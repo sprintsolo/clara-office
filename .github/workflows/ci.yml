@@ -84,7 +84,7 @@ jobs:
         if: failure()
         with:
           name: browser-test-results
-          path: web/tests/browser/test-results
+          path: web/test-results
           retention-days: 7
 
   changes:
@@ -100,7 +100,7 @@ jobs:
         name: Did GenOffice's own code change?
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] ||
-            ! git diff --quiet HEAD^1 HEAD -- apps packages tools package.json package-lock.json; then
+            ! git diff --quiet HEAD^1 HEAD -- . ':!web' ':!docs' ':!.github' ':!*.md' ':!NOTICE'; then
             echo genoffice=true >> "$GITHUB_OUTPUT"
           fi
 

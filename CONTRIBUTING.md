@@ -27,7 +27,7 @@ npm run build
 npm run preview                          # http://localhost:5180/sheets.html
 ```
 
-`WEB_APPS=sheets npm run build` builds one editor. There is no hot-reloading server: the page and the worker need different replacements for the same modules, and Vite can only do that in a build.
+`WEB_APPS=sheets npm run build` builds one editor. The build collects the licenses of everything it bundles and stops at one that is not permissive. There is no hot-reloading server: the page and the worker need different replacements for the same modules, and Vite can only do that in a build.
 
 ## Checks
 
