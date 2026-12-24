@@ -57,7 +57,7 @@ If you patch a GenOffice source file, also run that package's own tests, for exa
 
 ## Taking a new GenOffice version
 
-Maintainers do this; see [docs/upstream.md](docs/upstream.md).
+Maintainers do this; see [docs/upstream.md](docs/upstream.md). [docs/releasing.md](docs/releasing.md) describes a release.
 
 ## License
 
