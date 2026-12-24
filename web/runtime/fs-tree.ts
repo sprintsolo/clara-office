@@ -53,9 +53,13 @@ export function parentOf(path: string, syscall: string): { dir: Directory; name:
   return { dir, name }
 }
 
-export function makeDirs(path: string): void {
+/** Makes the missing folders of a path and returns the first of them, as `fs.mkdir` does. */
+export function makeDirs(path: string): string | undefined {
   let dir = root
+  let at = ''
+  let first: string | undefined
   for (const part of partsOf(path)) {
+    at += `/${part}`
     let next = dir.contents.get(part)
     if (!next) {
       const created = new Directory(new Map())
@@ -63,10 +67,12 @@ export function makeDirs(path: string): void {
       touch(created)
       dir.contents.set(part, created)
       next = created
+      first ??= at
     }
     if (!(next instanceof Directory)) throw new FsError('ENOTDIR', 'mkdir', path)
     dir = next
   }
+  return first
 }
 
 const watchers = new Set<(path: string) => void>()

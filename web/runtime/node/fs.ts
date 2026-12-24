@@ -59,9 +59,11 @@ const bytesOf = (data: Data, encoding = 'utf8'): Uint8Array =>
       : new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
 
 function need(path: string, syscall: string): Directory | File {
+  if (!path) throw new FsError('ENOENT', syscall, path)
   const node = lookup(path)
-  if (!node) throw new FsError('ENOENT', syscall, path)
-  return node as Directory | File
+  if (node) return node as Directory | File
+  parentOf(path, syscall)
+  throw new FsError('ENOENT', syscall, path)
 }
 function needFile(path: string, syscall: string): File {
   const node = need(path, syscall)
@@ -114,7 +116,7 @@ class Stats {
 
 export const existsSync = (path: unknown): boolean => {
   try {
-    return lookup(text(path)) !== null
+    return !!need(text(path), 'access')
   } catch {
     return false
   }
@@ -151,18 +153,25 @@ function put(path: string, data: Uint8Array, exclusive = false): void {
 /** Writes a file the page handed over, without reporting it as saved. */
 export const placeFile = (path: string, data: Data): void => put(path, bytesOf(data))
 export function writeFileSync(path: unknown, data: Data, options?: Options): void {
-  const flag = typeof options === 'object' ? options?.flag : undefined
-  if (typeof path === 'number') return void writeSync(path, data)
-  put(text(path), bytesOf(data, encodingOf(options) ?? 'utf8'), flag?.includes('x'))
-  fileWritten(text(path))
+  const flag = (typeof options === 'object' && options?.flag) || 'w'
+  const bytes = bytesOf(data, encodingOf(options) ?? 'utf8')
+  const fd = typeof path === 'number' ? path : openSync(path, flag)
+  try {
+    writeSync(fd, bytes)
+    descriptor(fd).written = true
+  } finally {
+    if (fd !== path) closeSync(fd)
+  }
 }
-export function appendFileSync(path: unknown, data: Data): void {
-  const before = existsSync(path) ? needFile(text(path), 'open').data : new Uint8Array(0)
-  put(text(path), Buffer.concat([before, bytesOf(data)]))
+/** Not a finished save: the editors append only to their logs. */
+export function appendFileSync(path: unknown, data: Data, options?: Options): void {
+  const fd = openSync(path, 'a')
+  writeSync(fd, bytesOf(data, encodingOf(options) ?? 'utf8'))
+  descriptors.delete(fd)
 }
 export function mkdirSync(path: unknown, options?: Options): string | undefined {
   const target = text(path)
-  if (typeof options === 'object' && options?.recursive) return void makeDirs(target)
+  if (typeof options === 'object' && options?.recursive) return makeDirs(target)
   const { dir, name } = parentOf(target, 'mkdir')
   if (dir.contents.has(name)) throw new FsError('EEXIST', 'mkdir', target)
   makeDirs(target)
@@ -196,20 +205,25 @@ export function rmSync(path: unknown, options?: Options): void {
     if (o?.force) return
     throw new FsError('ENOENT', 'rm', target)
   }
-  if (node instanceof Directory && !o?.recursive) throw new FsError('EISDIR', 'rm', target)
+  if (node instanceof Directory && !o?.recursive) throw new FsError('ERR_FS_EISDIR', 'rm', target)
   const { dir, name } = parentOf(target, 'rm')
   dir.contents.delete(name)
 }
 export function rmdirSync(path: unknown): void {
   const node = need(text(path), 'rmdir')
-  if (node instanceof Directory && node.contents.size)
-    throw new FsError('ENOTEMPTY', 'rmdir', text(path))
+  if (!(node instanceof Directory)) throw new FsError('ENOTDIR', 'rmdir', text(path))
+  if (node.contents.size) throw new FsError('ENOTEMPTY', 'rmdir', text(path))
   rmSync(path, { recursive: true })
 }
 export function renameSync(from: unknown, to: unknown): void {
   const node = need(text(from), 'rename')
   const target = parentOf(text(to), 'rename')
   const source = parentOf(text(from), 'rename')
+  const replaced = target.dir.contents.get(target.name)
+  if (replaced instanceof Directory) {
+    if (!(node instanceof Directory)) throw new FsError('EISDIR', 'rename', text(to))
+    if (replaced.contents.size) throw new FsError('ENOTEMPTY', 'rename', text(to))
+  }
   source.dir.contents.delete(source.name)
   target.dir.contents.set(target.name, node)
   if (node instanceof File) fileWritten(text(to))
@@ -219,7 +233,6 @@ export function copyFileSync(from: unknown, to: unknown, mode = 0): void {
   fileWritten(text(to))
 }
 export const chmodSync = (): void => {}
-export const utimesSync = (): void => {}
 
 interface Descriptor {
   file: File
@@ -249,7 +262,7 @@ export function openSync(path: unknown, flags: string | number = 'r'): number {
     file,
     path: target,
     position: 0,
-    append: !numeric && flags.startsWith('a'),
+    append: numeric ? (flags & constants.O_APPEND) !== 0 : flags.startsWith('a'),
     written: false,
   })
   return fd
@@ -278,12 +291,23 @@ export function readSync(
 export function writeSync(
   fd: number,
   data: Data,
-  offset = 0,
-  length?: number,
+  offset?: number | null,
+  length?: number | string,
   position: number | null = null,
 ): number {
+  // A string is followed by its position and encoding, not by an offset and a length.
+  if (typeof data === 'string')
+    return writeSync(fd, bytesOf(data, String(length ?? 'utf8')), 0, undefined, offset)
+  return writeBytes(fd, bytesOf(data), offset ?? 0, length as number | undefined, position)
+}
+function writeBytes(
+  fd: number,
+  all: Uint8Array,
+  offset: number,
+  length: number | undefined,
+  position: number | null,
+): number {
   const d = descriptor(fd)
-  const all = bytesOf(data)
   const chunk = all.subarray(offset, length === undefined ? undefined : offset + length)
   const start = d.append ? d.file.data.byteLength : (position ?? d.position)
   d.file.data = grown(d.file.data, start + chunk.byteLength)
@@ -393,7 +417,6 @@ export const promises = {
   rmdir: later(rmdirSync),
   stat: later(statSync),
   unlink: later(unlinkSync),
-  utimes: later(utimesSync),
   writeFile: later(writeFileSync),
   open: async (path: unknown, flags?: string | number) => new FileHandle(openSync(path, flags)),
   constants,

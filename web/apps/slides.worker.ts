@@ -1,6 +1,9 @@
 import '../runtime/globals'
-import { createSlidesView } from '../../apps/slides/src/main/slides-main'
+import { createSlidesView, slidesIsDirty } from '../../apps/slides/src/main/slides-main'
 import { serve } from '../runtime/host'
 import type { WebContents } from '../runtime/electron-main'
 
-serve((path) => createSlidesView(path).webContents as unknown as WebContents)
+serve({
+  open: async (path) => createSlidesView(path).webContents as unknown as WebContents,
+  hasUnsavedEdits: slidesIsDirty,
+})

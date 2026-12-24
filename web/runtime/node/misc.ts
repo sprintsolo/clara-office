@@ -1,23 +1,19 @@
 /** Node modules the browser has no counterpart for; reached only by features that are off. */
 import EventEmitter from 'events'
+import { unavailable } from '../unavailable'
 
-const missing = (name: string) => (): never => {
-  throw new Error(`${name} is not available in the browser`)
-}
 export { EventEmitter }
-export const lookup = missing('dns.lookup')
-export const createServer = missing('http.createServer')
-export const createConnection = missing('net.createConnection')
-export const isIP = (): number => 0
+export const lookup = unavailable('dns.lookup')
+export const createServer = unavailable('http.createServer')
+export const createConnection = unavailable('net.createConnection')
+export const isIP = unavailable('net.isIP')
 export class BlockList {
   addSubnet() {}
   addAddress() {}
   addRange() {}
-  check() {
-    return false
-  }
+  check = unavailable('net.BlockList.check')
 }
-export const createRequire = missing('module.createRequire')
+export const createRequire = unavailable('module.createRequire')
 export const fileURLToPath = (url: string | URL): string =>
   decodeURIComponent(new URL(url).pathname)
 export const pathToFileURL = (path: string): URL => new URL(`file://${encodeURI(path)}`)

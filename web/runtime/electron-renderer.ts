@@ -1,6 +1,6 @@
 /** Electron's preload-side API over the worker connection. */
 import EventEmitter from 'events'
-import type { ToPage, ToWorker } from './protocol'
+import type { Question, ToPage, ToWorker } from './protocol'
 
 let worker: Worker
 const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>()
@@ -128,10 +128,10 @@ export interface SavedFile {
   bytes: Uint8Array
 }
 /** What the page answers when the main process asks for something only a window can do. */
-export type PageHost = Record<
-  'message' | 'open' | 'save' | 'external',
-  (options: unknown) => Promise<unknown>
-> & { saved(file: SavedFile): void }
+export type PageHost = Record<Question, (options: unknown) => Promise<unknown>> & {
+  saved(file: SavedFile): void
+  unsaved(unsaved: boolean): void
+}
 export function connect(
   target: Worker,
   host: PageHost,
@@ -170,6 +170,8 @@ export function connect(
           )
         case 'saved':
           return host.saved({ name: message.name, bytes: message.bytes })
+        case 'unsaved':
+          return host.unsaved(message.unsaved)
       }
     })
   })

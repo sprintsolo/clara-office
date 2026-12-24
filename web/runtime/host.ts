@@ -20,20 +20,42 @@ declare class FileReaderSync {
   readAsArrayBuffer(blob: Blob): ArrayBuffer
 }
 
-const WORK = '/work'
+/** The folder of the user's documents. A file written here is handed to the page. */
+export const WORK = '/work'
+
+export interface Editor {
+  /** Shows a document, or a new one, in an editor tab. */
+  open(path: string | null): Promise<WebContents>
+  hasUnsavedEdits(webContentsId: number): boolean
+}
 
 // The editors ask for these even with the AI off; the desktop shell answers them.
 ipcMain.handle('ai:get-settings', () => defaultAiSettings())
 
-export function serve(open: (path: string | null) => WebContents): void {
+const isWork = (path: string): boolean => path.startsWith(`${WORK}/`)
+const handOver = (path: string): void =>
+  post({
+    type: 'saved',
+    name: path.slice(path.lastIndexOf('/') + 1),
+    bytes: readFileSync(path) as Uint8Array,
+  })
+
+/** The first save of a new deck goes to the drafts folder, where recovery copies are written too. */
+function handOverDraft(channel: string, result: unknown): void {
+  const { ok, path } = (result ?? {}) as { ok?: boolean; path?: string }
+  if (channel.endsWith(':save') && ok && path && !isWork(path)) handOver(path)
+}
+
+export function serve({ open, hasUnsavedEdits }: Editor): void {
   let sender: WebContents | null = null
+  let unsaved = false
+  const reportUnsaved = (): void => {
+    if (!sender || hasUnsavedEdits(sender.id) === unsaved) return
+    unsaved = !unsaved
+    post({ type: 'unsaved', unsaved })
+  }
   onFileWritten((path) => {
-    if (!sender || !path.startsWith(`${WORK}/`) || path.endsWith('.tmp')) return
-    post({
-      type: 'saved',
-      name: path.slice(path.lastIndexOf('/') + 1),
-      bytes: readFileSync(path) as Uint8Array,
-    })
+    if (sender && isWork(path) && !path.endsWith('.tmp')) handOver(path)
   })
   const onMessage = async (message: ToWorker): Promise<void> => {
     switch (message.type) {
@@ -42,16 +64,14 @@ export function serve(open: (path: string | null) => WebContents): void {
         setUiLang(normalizeLang(message.language))
         const path = message.bytes ? `${WORK}/${message.name}` : null
         if (path && message.bytes) placeFile(path, message.bytes)
-        sender = open(path)
+        sender = await open(path)
         return post({ type: 'opened' })
       }
       case 'invoke':
         try {
-          return post({
-            type: 'result',
-            id: message.id,
-            value: await invoke(sender!, message.channel, message.args),
-          })
+          const value = await invoke(sender!, message.channel, message.args)
+          handOverDraft(message.channel, value)
+          return post({ type: 'result', id: message.id, value })
         } catch (error) {
           return post({ type: 'result', id: message.id, error: String(error) })
         }
@@ -74,10 +94,12 @@ export function serve(open: (path: string | null) => WebContents): void {
     }
   }
   self.addEventListener('message', (event: MessageEvent<ToWorker>) => {
-    onMessage(event.data).catch((error: unknown) => {
-      console.error(error)
-      post({ type: 'failed', message: String(error) })
-    })
+    onMessage(event.data)
+      .catch((error: unknown) => {
+        console.error(error)
+        post({ type: 'failed', message: String(error) })
+      })
+      .finally(reportUnsaved)
   })
   post({ type: 'ready' })
 }

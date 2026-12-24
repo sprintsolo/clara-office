@@ -51,7 +51,4 @@ export class Engine {
     const length = engine_handle(pointer, request.byteLength)
     return decoder.decode(new Uint8Array(memory.buffer, engine_response(), length))
   }
-  get memoryBytes(): number {
-    return this.exports.memory.buffer.byteLength
-  }
 }

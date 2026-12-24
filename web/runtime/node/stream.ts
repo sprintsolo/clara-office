@@ -1,13 +1,17 @@
-/** `node:stream` as a base class only: pngjs derives from it, nothing here is piped. */
+/** `node:stream`: a base class for pngjs, and a source of chunks for ../stub/jszip.ts. */
 import EventEmitter from 'events'
+import { unavailable } from '../unavailable'
 
-const missing = (name: string) => (): never => {
-  throw new Error(`${name} is not available in the browser`)
-}
 export class Stream extends EventEmitter {}
 export class Readable extends Stream {
-  static from = missing('stream.Readable.from')
-  static toWeb = missing('stream.Readable.toWeb')
+  private chunks: Iterable<Uint8Array> = []
+  static from(chunks: Iterable<Uint8Array>): Readable {
+    return Object.assign(new Readable(), { chunks })
+  }
+  [Symbol.iterator](): Iterator<Uint8Array> {
+    return this.chunks[Symbol.iterator]()
+  }
+  static toWeb = unavailable('stream.Readable.toWeb')
 }
 export class Writable extends Stream {}
 export class Transform extends Stream {}

@@ -1,6 +1,9 @@
 /** Electron's main-process API, as far as the editors use it, inside a Web Worker. */
 import EventEmitter from 'events'
-import type { ToPage } from './protocol'
+import { clipboard, createNativeImage } from './image'
+import { readFileSync } from './node/fs'
+import type { Question, ToPage } from './protocol'
+import { unavailable } from './unavailable'
 
 const scope = self as unknown as { postMessage(message: ToPage, transfer?: Transferable[]): void }
 export const post = (message: ToPage, transfer: Transferable[] = []): void =>
@@ -8,7 +11,7 @@ export const post = (message: ToPage, transfer: Transferable[] = []): void =>
 
 let nextAsk = 0
 const asks = new Map<number, (value: unknown) => void>()
-const ask = <T>(what: 'message' | 'open' | 'save' | 'external', options: unknown): Promise<T> =>
+const ask = <T>(what: Question, options: unknown): Promise<T> =>
   new Promise((resolve) => {
     const id = ++nextAsk
     asks.set(id, resolve as (value: unknown) => void)
@@ -23,9 +26,6 @@ type Handler = (event: unknown, ...args: unknown[]) => unknown
 const handlers = new Map<string, Handler>()
 class IpcMain extends EventEmitter {
   handle(channel: string, handler: Handler): void {
-    handlers.set(channel, handler)
-  }
-  handleOnce(channel: string, handler: Handler): void {
     handlers.set(channel, handler)
   }
   removeHandler(channel: string): void {
@@ -89,9 +89,7 @@ export class WebContents extends EventEmitter {
   async getPrintersAsync(): Promise<unknown[]> {
     return []
   }
-  async executeJavaScript(): Promise<never> {
-    throw new Error('executeJavaScript is not available in the browser')
-  }
+  executeJavaScript = unavailable('webContents.executeJavaScript')
   setZoomFactor(): void {}
   setIgnoreMenuShortcuts(): void {}
   focus(): void {}
@@ -159,44 +157,20 @@ export const dialog = {
 export const shell = {
   openExternal: (url: string) => ask<void>('external', { url }),
   openPath: async () => 'not available in the browser',
-  showItemInFolder() {},
+  showItemInFolder: unavailable('shell.showItemInFolder'),
   beep() {},
 }
 export const Menu = {
-  buildFromTemplate: (items: unknown[]) => ({ items, popup() {}, getMenuItemById: () => null }),
+  buildFromTemplate: (items: unknown[]) => ({
+    items,
+    popup: unavailable('Menu.popup'),
+    getMenuItemById: () => null,
+  }),
   setApplicationMenu() {},
   getApplicationMenu: () => null,
 }
-const emptyImage = {
-  isEmpty: () => true,
-  getSize: () => ({ width: 0, height: 0 }),
-  toPNG: () => new Uint8Array(0),
-  toJPEG: () => new Uint8Array(0),
-  toDataURL: () => '',
-  toBitmap: () => new Uint8Array(0),
-  resize: () => emptyImage,
-  crop: () => emptyImage,
-}
-export const nativeImage = {
-  createEmpty: () => emptyImage,
-  createFromBuffer: () => emptyImage,
-  createFromPath: () => emptyImage,
-  createFromDataURL: () => emptyImage,
-  createThumbnailFromPath: async () => emptyImage,
-}
-export const clipboard = {
-  availableFormats: () => [] as string[],
-  readBuffer: () => new Uint8Array(0),
-  readImage: () => emptyImage,
-  readText: () => '',
-  readHTML: () => '',
-  has: () => false,
-  write() {},
-  writeText() {},
-  writeBuffer() {},
-  writeImage() {},
-  clear() {},
-}
+export { clipboard }
+export const nativeImage = createNativeImage((path) => readFileSync(path) as Uint8Array)
 type SchemeHandler = (request: Request | { url: string }) => Response | Promise<Response>
 const schemes = new Map<string, SchemeHandler>()
 export const protocol = {

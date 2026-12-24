@@ -17,7 +17,6 @@ export const {
   rmdir,
   stat,
   unlink,
-  utimes,
   writeFile,
   constants,
 } = promises

@@ -12,8 +12,8 @@ class EngineProcess extends EventEmitter {
   private readonly queue: string[] = []
   private scheduled = false
   private readonly log = (line: string): void => void this.stderr.emit('data', `${line}\n`)
-  private readonly sessions = new Engine(this.log)
-  private files: Engine | null = null
+  private readonly sessionEngine = new Engine(this.log)
+  private fileEngine: Engine | null = null
   readonly stdin = Object.assign(new EventEmitter(), {
     write: (chunk: string, done?: (error?: Error) => void): boolean => {
       const line = chunk.trimEnd()
@@ -31,23 +31,29 @@ class EngineProcess extends EventEmitter {
     this.queue.length = 0
     return true
   }
+  private files(): Engine {
+    return (this.fileEngine ??= new Engine(this.log))
+  }
   /**
    * The desktop engine survives a panic in a workbook recalculation through
    * catch_unwind, which WebAssembly lacks. Requests that name a file instead of
    * a session run on an instance of their own, so a panic costs that request only.
+   * That instance keeps recalculation models, which the engine drops when a session closes.
    */
   private handle(line: string): string {
     const request = JSON.parse(line) as { command: string; requestId: string; sessionId?: string }
+    if (request.command === 'close') this.fileEngine = null
+    if (request.command === 'cancel') this.files().handleLine(line)
     if (
       request.sessionId !== undefined ||
       request.command === 'open' ||
       request.command === 'cancel'
     )
-      return this.sessions.handleLine(line)
+      return this.sessionEngine.handleLine(line)
     try {
-      return (this.files ??= new Engine(this.log)).handleLine(line)
+      return this.files().handleLine(line)
     } catch (error) {
-      this.files = null
+      this.fileEngine = null
       const failure = {
         code: 'engine_panicked',
         message: `The workbook engine stopped: ${String(error)}`,

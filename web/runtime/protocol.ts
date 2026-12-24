@@ -7,6 +7,9 @@ export type ToWorker =
   | { type: 'media'; id: number; url: string }
   | { type: 'answer'; id: number; value: unknown }
 
+/** What only a window can do for the main process. */
+export type Question = 'message' | 'open' | 'save' | 'external'
+
 export type ToPage =
   | { type: 'ready' }
   | { type: 'opened' }
@@ -14,5 +17,6 @@ export type ToPage =
   | { type: 'result'; id: number; value?: unknown; error?: string }
   | { type: 'event'; channel: string; args: unknown[] }
   | { type: 'media'; id: number; body: Uint8Array | null; mime: string }
-  | { type: 'ask'; id: number; what: 'message' | 'open' | 'save' | 'external'; options: unknown }
+  | { type: 'ask'; id: number; what: Question; options: unknown }
   | { type: 'saved'; name: string; bytes: Uint8Array }
+  | { type: 'unsaved'; unsaved: boolean }

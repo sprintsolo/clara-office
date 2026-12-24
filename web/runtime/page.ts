@@ -34,20 +34,32 @@ export async function startPage(
   }
   // The renderer reads these the way it does inside a tab of GenOffice's shell.
   query.set('mode', 'tab')
-  if (bytes) query.set('openingWorkbook', '1')
+  query.set('openingWorkbook', '1')
   history.replaceState(null, '', `?${query}`)
 
-  const name = decodeURIComponent(source?.split('/').pop() ?? '')
+  let unsaved = false
+  window.addEventListener('beforeunload', (event) => {
+    if (unsaved) event.preventDefault()
+  })
+
+  const name = source
+    ? decodeURIComponent(new URL(source, location.href).pathname.split('/').pop()!)
+    : ''
   await connect(
     worker,
     {
       saved: download,
+      unsaved(value) {
+        unsaved = value
+      },
       message: (options) => showMessage(options as MessageOptions),
       async open(options) {
         const { filters = [], properties = [] } = options as {
           filters?: Filter[]
           properties?: string[]
         }
+        // What the editors write to a folder reaches the user as downloads.
+        if (properties.includes('openDirectory')) return { canceled: false, filePaths: ['/work'] }
         const files = await pickFiles(filters, properties.includes('multiSelections'))
         return {
           canceled: files.length === 0,
