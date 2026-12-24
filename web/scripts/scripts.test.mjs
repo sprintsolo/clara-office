@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { addedLines, problemsIn } from './public-text.mjs'
+import { changelogSection, notes, releaseVersion } from './release.mjs'
 import { matches, violations } from './upstream.mjs'
 
 const config = {
@@ -66,4 +67,23 @@ test('added lines carry their file and number', () => {
       ['x', 5, 'two'],
     ],
   )
+})
+
+test('a release needs one version in the tag, the package and the changelog', () => {
+  assert.deepEqual(releaseVersion('v1.2.0', '1.2.0'), { version: '1.2.0', section: '1.2.0' })
+  assert.deepEqual(releaseVersion('', '0.0.0'), { version: '0.0.0', section: 'Unreleased' })
+  assert.throws(() => releaseVersion('v1.2.1', '1.2.0'), /says 1\.2\.0/)
+  assert.throws(() => releaseVersion('v0.15.259-beta;x', '0.15.259'), /not a version tag/)
+
+  const changelog =
+    '# Changelog\n\n## [Unreleased]\n\n## [1.2.0] - 2027-01-01\n\n- New.\n\n## [1.1.0]\n\n- Old.\n'
+  assert.equal(changelogSection(changelog, '1.2.0'), '- New.')
+  assert.throws(() => changelogSection(changelog, '2.0.0'), /no "## \[2\.0\.0\]"/)
+})
+
+test('release notes name GenOffice, link it, and give its version', () => {
+  const text = notes({ changes: '- New.', base: 'a'.repeat(40), release: 'v9.9.9' })
+  assert.match(text, /^- New\./)
+  assert.match(text, /\[GenOffice\]\(https:\/\/github\.com\/genspark-ai\/genoffice\)/)
+  assert.match(text, /GenOffice v9\.9\.9 at commit \[`aaaaaaaaa`\]/)
 })

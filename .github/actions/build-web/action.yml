@@ -1,0 +1,35 @@
+name: Build the web editors
+description: Installs what the build needs, checks and tests web/, and builds web/dist.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: |
+          package-lock.json
+          web/package-lock.json
+    - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+      with:
+        workspaces: web/engine
+    - run: npm ci
+      shell: bash
+      env:
+        ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    - run: |
+        npm ci
+        npm run check
+        npm run build:engine
+        npm test
+        npm run build
+        npx playwright install --with-deps chromium
+        npm run test:browser
+      shell: bash
+      working-directory: web
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: failure()
+      with:
+        name: browser-test-results
+        path: web/test-results
+        retention-days: 7
