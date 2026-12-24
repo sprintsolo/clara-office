@@ -1,0 +1,236 @@
+/** Electron's main-process API, as far as the editors use it, inside a Web Worker. */
+import EventEmitter from 'events'
+import { clipboard, createNativeImage } from './image'
+import { readFileSync } from './node/fs'
+import type { Question, ToPage } from './protocol'
+import { unavailable } from './unavailable'
+
+const scope = self as unknown as { postMessage(message: ToPage, transfer?: Transferable[]): void }
+export const post = (message: ToPage, transfer: Transferable[] = []): void =>
+  scope.postMessage(message, transfer)
+
+let nextAsk = 0
+const asks = new Map<number, (value: unknown) => void>()
+const ask = <T>(what: Question, options: unknown): Promise<T> =>
+  new Promise((resolve) => {
+    const id = ++nextAsk
+    asks.set(id, resolve as (value: unknown) => void)
+    post({ type: 'ask', id, what, options: JSON.parse(JSON.stringify(options ?? {})) })
+  })
+export function answered(id: number, value: unknown): void {
+  asks.get(id)?.(value)
+  asks.delete(id)
+}
+
+type Handler = (event: unknown, ...args: unknown[]) => unknown
+const handlers = new Map<string, Handler>()
+class IpcMain extends EventEmitter {
+  handle(channel: string, handler: Handler): void {
+    handlers.set(channel, handler)
+  }
+  removeHandler(channel: string): void {
+    handlers.delete(channel)
+  }
+}
+export const ipcMain = new IpcMain()
+export async function invoke(
+  sender: WebContents,
+  channel: string,
+  args: unknown[],
+): Promise<unknown> {
+  const handler = handlers.get(channel)
+  if (!handler) throw new Error(`No handler registered for '${channel}'`)
+  return handler(eventFrom(sender), ...args)
+}
+export const eventFrom = (sender: WebContents) => ({
+  sender,
+  senderFrame: sender.mainFrame,
+  frameId: 1,
+  processId: 1,
+  returnValue: undefined,
+  preventDefault() {},
+  reply: sender.send.bind(sender),
+})
+
+const contents = new Map<number, WebContents>()
+let nextId = 0
+export class WebContents extends EventEmitter {
+  readonly id = ++nextId
+  readonly mainFrame = { url: 'app://editor', frameTreeNodeId: 1 }
+  readonly session = {
+    get defaultSession() {
+      return session.defaultSession
+    },
+  }
+  constructor() {
+    super()
+    contents.set(this.id, this)
+  }
+  send(channel: string, ...args: unknown[]): void {
+    post({ type: 'event', channel, args })
+  }
+  isDestroyed(): boolean {
+    return false
+  }
+  isLoading(): boolean {
+    return false
+  }
+  isFocused(): boolean {
+    return true
+  }
+  setWindowOpenHandler(): void {}
+  async loadURL(): Promise<void> {}
+  getURL(): string {
+    return 'app://editor'
+  }
+  getOSProcessId(): number {
+    return 0
+  }
+  async getPrintersAsync(): Promise<unknown[]> {
+    return []
+  }
+  executeJavaScript = unavailable('webContents.executeJavaScript')
+  setZoomFactor(): void {}
+  setIgnoreMenuShortcuts(): void {}
+  focus(): void {}
+  static fromId = (id: number): WebContents | undefined => contents.get(id)
+  static getAllWebContents = (): WebContents[] => [...contents.values()]
+  static getFocusedWebContents = (): WebContents | null => [...contents.values()][0] ?? null
+}
+export const webContents = WebContents
+
+export class WebContentsView {
+  readonly webContents = new WebContents()
+  setBackgroundColor(): void {}
+  setBounds(): void {}
+  setVisible(): void {}
+}
+export class BrowserWindow extends EventEmitter {
+  constructor() {
+    super()
+    throw new Error('a second window is not available in the browser')
+  }
+  static fromWebContents = (): null => null
+  static getAllWindows = (): BrowserWindow[] => []
+  static getFocusedWindow = (): null => null
+  static fromId = (): null => null
+}
+
+class App extends EventEmitter {
+  name = 'clara-office'
+  readonly isPackaged = true
+  readonly commandLine = { appendSwitch() {}, hasSwitch: () => false, getSwitchValue: () => '' }
+  language = 'en'
+  getName = () => this.name
+  getVersion = () => '0.0.0'
+  getLocale = () => this.language
+  getSystemLocale = () => this.language
+  getPreferredSystemLanguages = () => [this.language]
+  getAppPath = () => '/app'
+  getPath = (name: string) =>
+    ({ temp: '/tmp', home: '/home', documents: '/home/Documents', downloads: '/home/Downloads' })[
+      name
+    ] ?? '/home/.app'
+  setPath() {}
+  whenReady = async () => {}
+  isReady = () => true
+  requestSingleInstanceLock = () => true
+  getAppMetrics = () => []
+  getGPUFeatureStatus = () => ({})
+  quit() {}
+  exit() {}
+}
+export const app = new App()
+
+type DialogArgs = [unknown, unknown] | [unknown]
+const optionsOf = (args: DialogArgs) => (args.length === 2 ? args[1] : args[0])
+export const dialog = {
+  showMessageBox: (...args: DialogArgs) =>
+    ask<{ response: number; checkboxChecked: boolean }>('message', optionsOf(args)),
+  showOpenDialog: (...args: DialogArgs) =>
+    ask<{ canceled: boolean; filePaths: string[] }>('open', optionsOf(args)),
+  showSaveDialog: (...args: DialogArgs) =>
+    ask<{ canceled: boolean; filePath: string }>('save', optionsOf(args)),
+  showErrorBox: (title: string, content: string) =>
+    void ask('message', { message: title, detail: content }),
+}
+export const shell = {
+  openExternal: (url: string) => ask<void>('external', { url }),
+  openPath: async () => 'not available in the browser',
+  showItemInFolder: unavailable('shell.showItemInFolder'),
+  beep() {},
+}
+export const Menu = {
+  buildFromTemplate: (items: unknown[]) => ({
+    items,
+    popup: unavailable('Menu.popup'),
+    getMenuItemById: () => null,
+  }),
+  setApplicationMenu() {},
+  getApplicationMenu: () => null,
+}
+export { clipboard }
+export const nativeImage = createNativeImage((path) => readFileSync(path) as Uint8Array)
+type SchemeHandler = (request: Request | { url: string }) => Response | Promise<Response>
+const schemes = new Map<string, SchemeHandler>()
+export const protocol = {
+  registerSchemesAsPrivileged() {},
+  handle: (scheme: string, handler: SchemeHandler) => void schemes.set(scheme, handler),
+  unhandle: (scheme: string) => void schemes.delete(scheme),
+}
+export async function readScheme(url: string): Promise<{ body: Uint8Array; mime: string } | null> {
+  const response = await schemes.get(url.slice(0, url.indexOf(':')))?.({ url })
+  if (!response?.ok) return null
+  return {
+    body: new Uint8Array(await response.arrayBuffer()),
+    mime: response.headers.get('Content-Type') ?? '',
+  }
+}
+export const session = {
+  defaultSession: {
+    protocol,
+    setDisplayMediaRequestHandler() {},
+    setPermissionRequestHandler() {},
+    setPermissionCheckHandler() {},
+    resolveProxy: async () => 'DIRECT',
+    webRequest: { onHeadersReceived() {}, onBeforeRequest() {} },
+    availableSpellCheckerLanguages: [],
+  },
+}
+export const net = {
+  fetch: async (): Promise<never> => {
+    throw new Error('network access is off')
+  },
+}
+export const screen = Object.assign(new EventEmitter(), {
+  getAllDisplays: () => [],
+  getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 }, scaleFactor: 1 }),
+  getDisplayMatching: () => null,
+})
+export const systemPreferences = {
+  getMediaAccessStatus: () => 'denied',
+  askForMediaAccess: async () => false,
+}
+export const desktopCapturer = { getSources: async () => [] }
+export const nativeTheme = Object.assign(new EventEmitter(), {
+  shouldUseDarkColors: false,
+  themeSource: 'system',
+})
+export const powerMonitor = new EventEmitter()
+// Imported by helpers shared with the preload; never called on this side.
+export const ipcRenderer = null
+export const webUtils = null
+export const contextBridge = null
+export default {
+  app,
+  ipcMain,
+  dialog,
+  shell,
+  Menu,
+  session,
+  BrowserWindow,
+  WebContentsView,
+  webContents,
+  protocol,
+  net,
+}

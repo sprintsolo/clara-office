@@ -25,7 +25,7 @@ The engine is the unmodified crate at `apps/sheets/native/xlsx-engine`. `web/eng
 
 The other way to do this is to write a browser backend that answers the preload API directly. It gives a smaller bundle and full control over every call. It also means writing the behaviour of the main process a second time, tens of thousands of lines of it, and following every upstream change by hand.
 
-GenOffice changes daily. Running its main process as it is means that a new release is a git merge, and that saving, recovery and session handling behave as they do on the desktop because they are the same code. The price is that the runtime has to keep up when GenOffice starts using another Electron or Node.js API.
+GenOffice changes daily. Running its main process as it is means that a new release is a git merge, and that saving and session handling behave as they do on the desktop because they are the same code. The price is that the runtime has to keep up when GenOffice starts using another Electron or Node.js API.
 
 ## Consequences
 
@@ -33,4 +33,5 @@ GenOffice changes daily. Running its main process as it is means that a new rele
 - **A panic ends a WebAssembly instance.** The desktop engine catches panics while it recalculates a workbook. WebAssembly has no unwinding, so requests that name a file instead of a session run in an instance of their own, and a panic costs that one request.
 - **There are no threads.** The engine indexes a worksheet when it is first read instead of in the background. This also means the host page needs no cross-origin isolation headers.
 - **A page cannot block on the worker.** Electron's `sendSync` returns `undefined`.
-- **The page makes no network request** other than for its own static files. The built-in AI, accounts, statistics and the updater are resolved to modules that do nothing.
+- **The disk lives as long as the tab.** The page hands every file saved to `/work` to the user. GenOffice's recovery copies stay on the in-memory disk and are lost with it, so the page asks before it closes with unsaved changes.
+- **The page makes no network request** other than for its own static files. Its content security policy enforces that for the page. The policy does not reach the worker, so `web/runtime/network.ts` refuses other addresses there. The main process's code for the built-in AI and accounts is partly replaced by stubs, and what is left of it cannot reach a server.

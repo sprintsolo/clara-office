@@ -51,6 +51,8 @@ test('private text is found, allowed text is not', () => {
   assert.deepEqual(problemsIn('web/a.ts', '1+a@users.noreply.github.com and a@example.com'), [])
   assert.deepEqual(problemsIn('web/a.ts', '// \ud55c\uae00'), ['not English'])
   assert.deepEqual(problemsIn('web/a.ts', "type('\ud55c\uae00')"), [])
+  assert.deepEqual(problemsIn('web/a.py', "f'{m}\uc6d4', m * 3"), [])
+  assert.deepEqual(problemsIn('web/a.ts', ' * \ud55c\uae00'), ['not English'])
   assert.deepEqual(problemsIn('docs/a.md', '\ud55c\uae00'), ['not English'])
 })
 

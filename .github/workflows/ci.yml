@@ -45,10 +45,118 @@ jobs:
           base=$(node -p "require('./web/upstream.json').base")
           ./gitleaks git --no-banner --redact --log-opts="${base}..HEAD" .
 
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        with:
+          workspaces: web/engine
+      - run: npm ci
+      - run: npm ci
+        working-directory: web
+      - run: npm run check
+        working-directory: web
+      - run: npm run build:engine
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm run test:browser
+        working-directory: web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: browser-test-results
+          path: web/test-results
+          retention-days: 7
+
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      genoffice: ${{ steps.diff.outputs.genoffice }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: diff
+        name: Did GenOffice's own code change?
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] ||
+            ! git diff --quiet HEAD^1 HEAD -- . ':!web' ':!docs' ':!.github' ':!*.md' ':!NOTICE'; then
+            echo genoffice=true >> "$GITHUB_OUTPUT"
+          fi
+
+  # GenOffice's own tests: after a merge of a new version, or a patch to its sources.
+  genoffice:
+    needs: [changes]
+    if: needs.changes.outputs.genoffice == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: types
+            run: npm run licenses && npm run typecheck
+          - name: engines
+            run: >-
+              for p in i18n electron-utils font-metrics zip-gate docx-engine pdf2docx html2docx
+              compound-file doc2docx hwp2docx ppt2pptx file-parse vsdx-reader pptx-engine
+              xlsx-gateway pptx-ops pptx-render pipelines ai-search agent-core ai-provider
+              project-store ui; do npm run test -w "@genoffice/$p" || exit 1; done
+          - name: docs
+            run: npm run test -w @genoffice/docs
+          - name: sheets
+            run: >-
+              npm run native:build -w @genoffice/sheets && npm run fixtures -w @genoffice/sheets &&
+              npm run test -w @genoffice/sheets && npm run compat -w @genoffice/sheets &&
+              npm run test -w @genoffice/cli
+          - name: slides
+            run: npm run test -w @genoffice/slides
+    name: genoffice (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable branch, 2026-07
+        if: matrix.name == 'sheets'
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        if: matrix.name == 'sheets'
+        with:
+          workspaces: apps/sheets/native/xlsx-engine
+      - run: npm ci
+      - run: npm run fixtures
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxml2-utils
+      - run: ${{ matrix.run }}
+
   # The one check that branch protection requires.
   ci:
     if: always()
-    needs: [repository]
+    needs: [repository, web, changes, genoffice]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed

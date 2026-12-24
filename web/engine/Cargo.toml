@@ -1,0 +1,23 @@
+# The Excel engine as a WebAssembly reactor. It wraps the unmodified engine
+# crate through its public `protocol::Engine`; no engine source is patched.
+[package]
+name = "xlsx-engine-wasm"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+xlsx-sidecar = { path = "../../apps/sheets/native/xlsx-engine" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]

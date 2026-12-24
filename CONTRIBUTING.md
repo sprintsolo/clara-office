@@ -19,12 +19,15 @@ Change a GenOffice source file only when `web/` cannot solve the problem. If you
 You need Node.js 22.12 or later, npm 10 or later, and [rustup](https://rustup.rs). The engine build installs its pinned Rust toolchain through rustup.
 
 ```bash
-npm ci
+ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci   # GenOffice's packages; the desktop shell is not needed
 cd web
 npm ci
-npm run build:engine   # Excel engine to WebAssembly
-npm run dev            # http://localhost:5180/sheets.html
+npm run build:engine                     # Excel engine to WebAssembly
+npm run build
+npm run preview                          # http://localhost:5180/sheets.html
 ```
+
+`WEB_APPS=sheets npm run build` builds one editor. The build collects the licenses of everything it bundles and stops at one that is not permissive. There is no hot-reloading server: the page and the worker need different replacements for the same modules, and Vite can only do that in a build.
 
 ## Checks
 
@@ -37,6 +40,8 @@ npm test               # unit tests
 npm run build
 npm run test:browser   # opens, edits and saves real files in Chromium
 ```
+
+Before the first browser test run `npx playwright install chromium`, or set `BROWSER_CHANNEL=chrome` to use the Chrome you have.
 
 A change that touches opening or saving needs a test that edits one place and shows that the rest of the file is unchanged.
 

@@ -1,0 +1,25 @@
+import '../runtime/globals'
+import engineUrl from '../engine/dist/xlsx-engine.wasm?url'
+import {
+  configureSheetsRuntime,
+  createSheetsView,
+  queueWorkbookForView,
+  sheetsPendingEditCount,
+} from '../../apps/sheets/src/main/sheets-main'
+import { loadEngine } from '../runtime/engine'
+import { serve, WORK } from '../runtime/host'
+import { newWorkbook } from './new-workbook'
+import { ENGINE_PATH } from '../runtime/node/child_process'
+import type { WebContents } from '../runtime/electron-main'
+
+await loadEngine(engineUrl)
+configureSheetsRuntime({ preloadPath: '', rendererFile: '', sidecarPath: ENGINE_PATH })
+serve({
+  async open(path) {
+    const workbook = path ?? (await newWorkbook(WORK))
+    const { webContents } = createSheetsView({ includeAiHandlers: false, openingWorkbook: true })
+    queueWorkbookForView(webContents, workbook)
+    return webContents as unknown as WebContents
+  },
+  hasUnsavedEdits: (id) => sheetsPendingEditCount(id) > 0,
+})
