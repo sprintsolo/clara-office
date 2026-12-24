@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -77,17 +77,31 @@ function desktop(side: 'main' | 'renderer'): Plugin {
   }
 }
 
+const PACKAGE_FOLDER = /^(?:\0(?:\w+:)?)?(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//
+const packages = new Set<string>()
+/** Lists the npm packages of the page and its worker for scripts/notices.mjs. */
+const listPackages = (): Plugin => ({
+  name: 'list-packages',
+  generateBundle() {
+    for (const id of this.getModuleIds()) {
+      const directory = PACKAGE_FOLDER.exec(id)?.[1]
+      if (directory) packages.add(directory)
+    }
+    if (process.env.WEB_PACKAGE_LIST)
+      writeFileSync(process.env.WEB_PACKAGE_LIST, JSON.stringify([...packages]))
+  },
+})
+
 const app = process.env.WEB_APP
 const react = require('@vitejs/plugin-react').default
 
 export default defineConfig({
   root: resolve(here, 'apps'),
   base: './',
-  publicDir: resolve(here, 'public'),
-  plugins: [desktop('renderer'), react()],
-  worker: { format: 'es', plugins: () => [desktop('main')] },
+  publicDir: false,
+  plugins: [desktop('renderer'), react(), listPackages()],
+  worker: { format: 'es', plugins: () => [desktop('main'), listPackages()] },
   define: { 'process.env.GENOFFICE_DEBUG_HOOKS': 'undefined' },
-  server: { fs: { allow: [repo] } },
   build: {
     outDir: resolve(here, 'dist'),
     emptyOutDir: false,

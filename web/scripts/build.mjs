@@ -1,23 +1,34 @@
 // Node's default heap limit is 2 GB on a machine with 8 GB of memory. Excel alone nearly fills it,
 // so each editor is built in its own process with a higher limit.
 import { spawnSync } from 'node:child_process'
-import { rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { writeNotices } from './notices.mjs'
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const dist = join(web, 'dist')
 const vite = join(
   dirname(createRequire(import.meta.url).resolve('vite/package.json')),
   'bin/vite.js',
 )
 
-rmSync(join(web, 'dist'), { recursive: true, force: true })
+const lists = mkdtempSync(join(tmpdir(), 'clara-office-'))
+const directories = new Set()
+rmSync(dist, { recursive: true, force: true })
 for (const app of (process.env.WEB_APPS ?? 'sheets,slides').split(',')) {
+  const list = join(lists, `${app}.json`)
   const { status } = spawnSync(process.execPath, ['--max-old-space-size=4096', vite, 'build'], {
     cwd: web,
     stdio: 'inherit',
-    env: { ...process.env, WEB_APP: app },
+    env: { ...process.env, WEB_APP: app, WEB_PACKAGE_LIST: list },
   })
   if (status !== 0) process.exit(status ?? 1)
+  for (const directory of JSON.parse(readFileSync(list, 'utf8'))) directories.add(directory)
 }
+rmSync(lists, { recursive: true })
+
+const { packages, engine } = writeNotices([...directories], dist)
+console.log(`notices: ${packages.length} npm packages, ${engine.length} Rust crates`)

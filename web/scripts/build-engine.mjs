@@ -3,8 +3,8 @@
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { TARGET, TOOLCHAIN } from './engine-target.mjs'
 
-const TOOLCHAIN = '1.90.0'
 const engine = fileURLToPath(new URL('../engine/', import.meta.url))
 // A no-op when it is already installed.
 execFileSync(
@@ -14,7 +14,7 @@ execFileSync(
     'install',
     TOOLCHAIN,
     '--profile=minimal',
-    '--target=wasm32-wasip1',
+    `--target=${TARGET}`,
     '--no-self-update',
   ],
   { stdio: 'inherit' },
@@ -28,7 +28,7 @@ execFileSync(
     '--release',
     '--locked',
     '--target',
-    'wasm32-wasip1',
+    TARGET,
     '--manifest-path',
     `${engine}Cargo.toml`,
   ],
@@ -38,7 +38,4 @@ execFileSync(
   },
 )
 mkdirSync(`${engine}dist`, { recursive: true })
-copyFileSync(
-  `${target}/wasm32-wasip1/release/xlsx_engine_wasm.wasm`,
-  `${engine}dist/xlsx-engine.wasm`,
-)
+copyFileSync(`${target}/${TARGET}/release/xlsx_engine_wasm.wasm`, `${engine}dist/xlsx-engine.wasm`)
