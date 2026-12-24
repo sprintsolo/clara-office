@@ -6,11 +6,11 @@ test('Excel: Hangul typed over a selected cell is saved, the rest stays', async 
   await expect(page.getByText('통합 문서를 모두 로드했습니다').first()).toBeVisible({
     timeout: 30_000,
   })
-  // One click selects a cell; the typing itself has to open it. Row heights depend on the fonts of
+  // One click selects a cell; the typing itself has to open it. Cell sizes depend on the fonts of
   // the machine, so the name box says which cell it was.
   await page.locator('canvas[id^=univer-sheet-main-canvas]').click({ position: { x: 110, y: 97 } })
   const address = await page.locator('[data-u-comp=defined-name] input').inputValue()
-  expect(address).toMatch(/^B\d+$/)
+  expect(address).toMatch(/^[A-Z]+\d+$/)
   await compose(page, [
     [['ㅎ', '하', '한'], '한'],
     [['ㄱ', '그', '글'], '글'],
