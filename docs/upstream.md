@@ -1,0 +1,20 @@
+# Following GenOffice
+
+The `upstream` branch is an exact mirror of GenOffice's `main`. None of our commits go there. A new version reaches `main` as one pull request that merges `upstream`.
+
+```bash
+git remote add upstream https://github.com/genspark-ai/genoffice.git   # once
+git remote set-url --push upstream DISABLED                            # we never push there
+
+git fetch upstream main
+git push origin upstream/main:upstream                                 # fast-forward only
+git switch -c sync/<date> origin/main
+node web/scripts/upstream.mjs merge                                    # merge, resolving what we own
+node web/scripts/upstream.mjs check
+```
+
+`merge` merges `origin/upstream`. It keeps our version of the files listed under `replaced` in `web/upstream.json`, keeps the files under `removed` deleted, and records the new base commit. It leaves every other conflict to you. Such a conflict can only be in a file listed under `patched`, so read the reason there first: the patch may no longer be needed.
+
+Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md). If the build reports that a module under `web/runtime` lacks an export, GenOffice started using another Electron or Node.js API; add it there. The pull request also runs GenOffice's own unit tests.
+
+Do not push GenOffice's tags. Tags in this repository are clara-office releases.

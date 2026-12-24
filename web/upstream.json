@@ -1,0 +1,18 @@
+{
+  "base": "048c683ee3e4a91f4ebf571407eec458d5100c11",
+  "release": "v0.15.259",
+  "replaced": [
+    ".github/CODEOWNERS",
+    ".github/ISSUE_TEMPLATE/**",
+    ".github/pull_request_template.md",
+    ".github/workflows/ci.yml",
+    "CODE_OF_CONDUCT.md",
+    "CONTRIBUTING.md",
+    "NOTICE",
+    "PRIVACY.md",
+    "README.md",
+    "SECURITY.md"
+  ],
+  "removed": ["docs/assets/readme/**", "docs/i18n/**", "ee/**"],
+  "patched": {}
+}
