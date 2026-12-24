@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { addedLines, problemsIn } from './public-text.mjs'
+import { matches, violations } from './upstream.mjs'
+
+const config = {
+  replaced: ['README.md'],
+  removed: ['ee/**'],
+  patched: { 'apps/sheets/src/main/a.ts': 'why' },
+}
+const marked = () => '// Modified by clara-office: why'
+
+test('patterns: tree, direct children, one path', () => {
+  assert.ok(matches('ee/a/b', 'ee/**'))
+  assert.ok(matches('docs/a.md', 'docs/*') && !matches('docs/x/a.md', 'docs/*'))
+  assert.ok(matches('NOTICE', '*') && !matches('apps/a', '*'))
+})
+
+test('declared changes pass', () => {
+  const changes = [
+    ['M', 'README.md'],
+    ['D', 'ee/LICENSE'],
+    ['A', 'web/runtime/a.ts'],
+    ['A', 'docs/architecture.md'],
+    ['M', 'apps/sheets/src/main/a.ts'],
+  ]
+  assert.deepEqual(violations(changes, config, marked), [])
+})
+
+test('an undeclared edit, addition or deletion of a GenOffice file fails', () => {
+  const patched = ['M', 'apps/sheets/src/main/a.ts']
+  for (const change of [
+    ['M', 'apps/docs/src/main/docs-main.ts'],
+    ['A', 'packages/ui/src/new.ts'],
+    ['D', 'apps/pdf/package.json'],
+    ['M', 'package.json'],
+  ])
+    assert.equal(violations([patched, change], config, marked).length, 1, change[1])
+})
+
+test('a patched file needs the mark, and a stale entry fails', () => {
+  assert.match(violations([['M', 'apps/sheets/src/main/a.ts']], config, () => '')[0], /comment/)
+  assert.match(violations([], config, marked)[0], /same as in GenOffice/)
+})
+
+test('private text is found, allowed text is not', () => {
+  const home = ['/Us', 'ers/someone/x'].join('')
+  const mail = ['someone', 'corp.dev'].join('@')
+  assert.deepEqual(problemsIn('web/a.ts', `const p = '${home}'`), ['home directory path'])
+  assert.deepEqual(problemsIn('web/a.ts', mail), ['e-mail address'])
+  assert.deepEqual(problemsIn('web/a.ts', '1+a@users.noreply.github.com and a@example.com'), [])
+  assert.deepEqual(problemsIn('web/a.ts', '// \ud55c\uae00'), ['not English'])
+  assert.deepEqual(problemsIn('web/a.ts', "type('\ud55c\uae00')"), [])
+  assert.deepEqual(problemsIn('docs/a.md', '\ud55c\uae00'), ['not English'])
+})
+
+test('added lines carry their file and number', () => {
+  const diff =
+    '--- a/x\n+++ b/x\n@@ -3,0 +4,2 @@\n+one\n+two\n--- a/y\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone'
+  assert.deepEqual(
+    [...addedLines(diff)],
+    [
+      ['x', 4, 'one'],
+      ['x', 5, 'two'],
+    ],
+  )
+})

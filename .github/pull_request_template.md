@@ -1,27 +1,11 @@
-## Summary
+## What and why
 
-- What changed?
-- Why is this change needed?
+<!-- What changes, and what problem it solves. Link the issue: Closes # -->
 
-## Related issue
+## How it was checked
 
-Closes #
+<!-- Commands you ran and what they showed. For a visible change, add a before/after picture. -->
 
-## Validation
-
-- [ ] `npm run format:check`
-- [ ] `npm run lint`
-- [ ] `npm run typecheck`
-- [ ] `npm test`
-
-List any checks not run and explain why:
-
-## Screenshots or recordings
-
-Include before/after evidence for visible changes, or write "Not applicable."
-
-## Contributor checklist
-
-- [ ] The change is focused and does not include unrelated reformatting or refactoring.
-- [ ] User-facing strings use the existing i18n resources.
-- [ ] File open/save changes include an appropriate round-trip or fidelity test.
+- [ ] `npm run check`, `npm test`, `npm run build` and `npm run test:browser` pass in `web/`
+- [ ] GenOffice source files are unchanged, or listed with a reason in `web/upstream.json`
+- [ ] README (both languages), docs and CHANGELOG match the change

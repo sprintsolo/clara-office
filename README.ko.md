@@ -1,0 +1,54 @@
+# clara-office
+
+[English](README.md) · **한국어**
+
+clara-office는 Genspark(Mainfunc, Inc.)의 오픈소스 오피스 [GenOffice](https://github.com/genspark-ai/genoffice)를 웹용으로 옮긴 프로젝트입니다. 독립 프로젝트이며, Genspark와 제휴하거나 Genspark의 보증을 받지 않았습니다.
+
+GenOffice의 워드 · 엑셀 · 파워포인트 편집기를 정적 파일만으로 브라우저에서 돌립니다. 서버가 없습니다. 문서는 탭 안에서 열고, 고치고, 저장하며 어디로도 보내지 않습니다.
+
+> **상태: 개발 초기.** 아직 릴리스가 없습니다. 아래 표에는 확인한 것만 적습니다.
+
+|                      | 워드    | 엑셀    | 파워포인트 |
+| -------------------- | ------- | ------- | ---------- |
+| 브라우저에서 열기    | 시작 전 | 됨      | 됨         |
+| 한 곳 고쳐 저장      | 시작 전 | 됨      | 됨         |
+| 다른 앱에 붙이는 API | 시작 전 | 시작 전 | 시작 전    |
+| 에이전트로 조종      | 시작 전 | 시작 전 | 시작 전    |
+
+## 동작 방식
+
+GenOffice는 데스크톱 앱입니다. 편집기를 그리는 창과, 파일을 다루는 메인 프로세스로 나뉩니다. clara-office는 둘을 그대로 두고 그 아래만 바꿉니다. 메인 프로세스를 고치지 않은 채 Web Worker에서 돌리고, Electron과 Node.js 자리는 작은 런타임이 대신합니다. Rust로 쓴 엑셀 엔진은 WebAssembly로 컴파일합니다. 설계와 이유는 [docs/architecture.md](docs/architecture.md)(영어)에 있습니다.
+
+저장 방식은 GenOffice와 같습니다. 고친 곳만 다시 쓰고, 나머지 부분은 바이트까지 그대로 복사합니다.
+
+## 빌드
+
+Node.js 22.12 이상과 [rustup](https://rustup.rs)이 필요합니다.
+
+```bash
+npm ci
+cd web
+npm ci
+npm run build:engine
+npm run build
+```
+
+`web/dist` 에 정적 파일이 생깁니다.
+
+## 넣지 않은 것
+
+- PDF · 마크다운 · HTML 편집과 한글(`.hwp`) 문서. GenOffice에는 있지만 이 프로젝트의 범위가 아닙니다.
+- 실시간 동시 편집.
+- GenOffice의 내장 AI 창, 로그인, 사용 통계, 업데이트, 글꼴 내려받기. 모두 껐습니다.
+
+## GenOffice와의 관계
+
+문서 엔진과 편집기는 GenOffice가 만든 것입니다. 이 저장소는 GenOffice의 git 이력을 이어받고, 새 버전을 병합해 따라가며, 직접 쓴 코드는 [`web/`](web/)에 둡니다. 바꾼 내용은 [MODIFICATIONS.md](MODIFICATIONS.md)에 있습니다. 데스크톱 앱이나 AI 기능이 필요하면 [GenOffice](https://github.com/genspark-ai/genoffice)를 쓰세요.
+
+## 기여
+
+[CONTRIBUTING.md](CONTRIBUTING.md)를 봐 주세요. 보안 문제는 [SECURITY.md](SECURITY.md)에 적은 대로 비공개로 알려 주세요.
+
+## 라이선스
+
+GenOffice와 같은 [Apache License 2.0](LICENSE)입니다. 고지는 [NOTICE](NOTICE)에 있습니다.
