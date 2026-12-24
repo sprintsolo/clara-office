@@ -68,6 +68,45 @@ test('rename replaces the target', () => {
   })
 })
 
+test('strings go where Node puts them: position, encoding, append flag', () => {
+  sameAsNode((fs, d) => {
+    const fd = fs.openSync(`${d}/a`, 'w')
+    fs.writeSync(fd, 'hello world')
+    const written = fs.writeSync(fd, 'J', 0, 'utf8')
+    fs.closeSync(fd)
+    fs.writeFileSync(`${d}/b`, 'one')
+    fs.writeFileSync(`${d}/b`, 'two', { flag: 'a' })
+    fs.appendFileSync(`${d}/b`, 'dGhyZWU=', 'base64')
+    const { O_WRONLY, O_CREAT, O_APPEND } = fs.constants
+    const log = fs.openSync(`${d}/b`, O_WRONLY | O_CREAT | O_APPEND)
+    fs.writeSync(log, Buffer.from('!'))
+    fs.closeSync(log)
+    return [written, text(fs, `${d}/a`), text(fs, `${d}/b`)]
+  })
+})
+
+test('a file never replaces a folder', () => {
+  sameAsNode((fs, d) => {
+    fs.writeFileSync(`${d}/a`, 'file')
+    fs.mkdirSync(`${d}/dir/deep`, { recursive: true })
+    const codes = [`${d}/dir`, `${d}/none/a`].map((target) => {
+      try {
+        return fs.renameSync(`${d}/a`, target)
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code
+      }
+    })
+    return [codes, text(fs, `${d}/a`), fs.existsSync(`${d}/dir/deep`), fs.existsSync('')]
+  })
+})
+
+test('mkdir names the first folder it made', () => {
+  sameAsNode((fs, d) => [
+    fs.mkdirSync(`${d}/p/q/r`, { recursive: true })?.slice(d.length),
+    fs.mkdirSync(`${d}/p/q/r`, { recursive: true }),
+  ])
+})
+
 test('errors carry the codes the editors branch on', () => {
   const failing: ((fs: Fs, d: string) => unknown)[] = [
     (fs, d) => fs.readFileSync(`${d}/none`),
@@ -85,6 +124,10 @@ test('errors carry the codes the editors branch on', () => {
     ),
     (fs, d) => (fs.mkdirSync(`${d}/n/m`, { recursive: true }), fs.rmdirSync(`${d}/n`)),
     (fs, d) => fs.rmSync(`${d}/none`, { force: true }),
+    (fs, d) => fs.rmSync(d),
+    (fs) => fs.statSync(''),
+    (fs, d) => (fs.writeFileSync(`${d}/a`, ''), fs.statSync(`${d}/a/b`)),
+    (fs, d) => (fs.writeFileSync(`${d}/a`, ''), fs.rmdirSync(`${d}/a`)),
   ]
   for (const script of failing) sameAsNode(script)
 })

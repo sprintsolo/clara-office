@@ -4,7 +4,7 @@ import { beforeAll, expect, test, vi } from 'vitest'
 import { loadEngine } from '../runtime/engine'
 import { makeDirs } from '../runtime/fs-tree'
 import { ENGINE_PATH, spawn } from '../runtime/node/child_process'
-import { placeFile, readdirSync, readFileSync as readWeb } from '../runtime/node/fs'
+import { existsSync, placeFile, readdirSync, readFileSync as readWeb } from '../runtime/node/fs'
 
 const file = (path: string) => readFileSync(new URL(path, import.meta.url))
 const sales = file('./samples/sales.xlsx')
@@ -12,7 +12,12 @@ const sales = file('./samples/sales.xlsx')
 interface Answer {
   ok: boolean
   error?: { code: string }
-  result: { sessionId: string; sheets: { id: string }[]; cells: { value: unknown }[] }
+  result: {
+    sessionId: string
+    sheets: { id: string; name: string }[]
+    cells: { value: unknown }[]
+    cached: boolean
+  }
 }
 let next = 0
 function client(engine = spawn(ENGINE_PATH)) {
@@ -21,9 +26,8 @@ function client(engine = spawn(ENGINE_PATH)) {
     const answer = JSON.parse(line) as Answer & { requestId: string }
     waiting.get(answer.requestId)?.(answer)
   })
-  return (command: string, input: object) =>
+  return (command: string, input: object, requestId = String(++next)) =>
     new Promise<Answer>((resolve) => {
-      const requestId = String(++next)
       waiting.set(requestId, resolve)
       engine.stdin.write(`${JSON.stringify({ version: 1, requestId, command, ...input })}\n`)
     })
@@ -98,4 +102,39 @@ test('a panic in a recalculation fails that request and keeps the open workbook'
   const range = await request('read_range', firstRows(result.sessionId, result.sheets[0]!.id))
   expect(range.result.cells).toHaveLength(6)
   expect((await request('recalc_cells', recalc)).ok).toBe(false)
+})
+
+test('closing a workbook drops its recalculation model', async () => {
+  placeFile('/work/sales.xlsx', sales)
+  const request = client()
+  const { result } = await request('open', { path: '/work/sales.xlsx', locale: 'ko' })
+  const range = { startRow: 1, endRow: 1, startColumn: 4, endColumn: 4 }
+  const reads = [{ sheet: result.sheets[0]!.name, range }]
+  const recalc = { path: '/work/sales.xlsx', edits: [], reads }
+  expect((await request('recalc_cells', recalc)).result.cached).toBe(false)
+  expect((await request('recalc_cells', recalc)).result.cached).toBe(true)
+  await request('close', { sessionId: result.sessionId })
+  expect((await request('recalc_cells', recalc)).result.cached).toBe(false)
+})
+
+test('a cancel reaches a queued request on a file', async () => {
+  placeFile('/work/sales.xlsx', sales)
+  placeFile('/work/part.xml', '<a/>')
+  const request = client()
+  const replacements = [{ name: 'xl/theme/theme1.xml', contentPath: '/work/part.xml' }]
+  const target = '/work/cancelled.xlsx'
+  const save = request(
+    'save_archive',
+    {
+      sourcePath: '/work/sales.xlsx',
+      targetPath: target,
+      replacements,
+      removals: [],
+      additions: [],
+    },
+    'save',
+  )
+  void request('cancel', { targetRequestId: 'save' })
+  expect(await save).toMatchObject({ ok: false, error: { code: 'cancelled' } })
+  expect(existsSync(target)).toBe(false)
 })
