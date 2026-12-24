@@ -1,0 +1,60 @@
+.co-dialog {
+  min-width: 320px;
+  max-width: min(480px, calc(100vw - 32px));
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
+}
+.co-dialog::backdrop {
+  background: color-mix(in srgb, var(--text) 30%, transparent);
+}
+.co-dialog h2 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.co-dialog p {
+  margin: 0 0 12px;
+  white-space: pre-line;
+}
+.co-dialog label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.co-dialog input[type='text'] {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+.co-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.co-dialog button,
+.co-dialog select {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+.co-dialog button:hover {
+  background: var(--hover);
+}
+.co-dialog button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--surface);
+}

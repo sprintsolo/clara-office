@@ -26,14 +26,15 @@ Files are saved the way GenOffice saves them. Only what you edited is rewritten;
 You need Node.js 22.12 or later and [rustup](https://rustup.rs).
 
 ```bash
-npm ci
+ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci
 cd web
 npm ci
 npm run build:engine
 npm run build
+npm run preview
 ```
 
-`web/dist` then holds the static files.
+`web/dist` then holds the static files, and the preview serves them at `http://localhost:5180/sheets.html` and `/slides.html`.
 
 ## Not included
 

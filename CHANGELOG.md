@@ -8,4 +8,5 @@ Based on GenOffice v0.15.259 and the commits after it, up to `048c683e`.
 
 ### Added
 
+- Excel and PowerPoint editors that open, edit and save files in the browser.
 - Project documents, statement of modifications, and continuous integration.

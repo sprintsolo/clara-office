@@ -1,0 +1,18 @@
+/** Messages between the page (the renderer) and the worker (the main process). */
+export type ToWorker =
+  | { type: 'open'; name: string; bytes: ArrayBuffer | null; language: string }
+  | { type: 'invoke'; id: number; channel: string; args: unknown[] }
+  | { type: 'send'; channel: string; args: unknown[] }
+  | { type: 'file'; path: string; file: File }
+  | { type: 'media'; id: number; url: string }
+  | { type: 'answer'; id: number; value: unknown }
+
+export type ToPage =
+  | { type: 'ready' }
+  | { type: 'opened' }
+  | { type: 'failed'; message: string }
+  | { type: 'result'; id: number; value?: unknown; error?: string }
+  | { type: 'event'; channel: string; args: unknown[] }
+  | { type: 'media'; id: number; body: Uint8Array | null; mime: string }
+  | { type: 'ask'; id: number; what: 'message' | 'open' | 'save' | 'external'; options: unknown }
+  | { type: 'saved'; name: string; bytes: Uint8Array }

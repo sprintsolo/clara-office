@@ -1,0 +1,176 @@
+/** Electron's preload-side API over the worker connection. */
+import EventEmitter from 'events'
+import type { ToPage, ToWorker } from './protocol'
+
+let worker: Worker
+const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>()
+const mediaPending = new Map<number, (media: { body: Uint8Array | null; mime: string }) => void>()
+let nextId = 0
+const send = (message: ToWorker, transfer: Transferable[] = []): void =>
+  worker.postMessage(message, transfer)
+
+class IpcRenderer extends EventEmitter {
+  invoke(channel: string, ...args: unknown[]): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const id = ++nextId
+      pending.set(id, {
+        resolve,
+        reject: (e) => reject(new Error(`Error invoking remote method '${channel}': ${e.message}`)),
+      })
+      send({ type: 'invoke', id, channel, args })
+    })
+  }
+  send(channel: string, ...args: unknown[]): void {
+    send({ type: 'send', channel, args })
+  }
+  /** A page cannot block on a worker; the callers treat no answer as "not claimed". */
+  sendSync(channel: string, ...args: unknown[]): undefined {
+    this.send(channel, ...args)
+  }
+}
+export const ipcRenderer = new IpcRenderer()
+ipcRenderer.setMaxListeners(0)
+
+export const contextBridge = {
+  exposeInMainWorld: (name: string, api: unknown): void =>
+    void Object.assign(window, { [name]: api }),
+}
+export const webFrame = {
+  isWordMisspelled: () => false,
+  getWordSuggestions: () => [],
+  setZoomFactor() {},
+  getZoomFactor: () => 1,
+}
+
+const paths = new WeakMap<File, string>()
+let nextFile = 0
+/**
+ * Puts a file on the worker's disk under `folder` and returns its path at once. The worker reads
+ * messages in order, so the bytes are there before any later call that names the path.
+ */
+export function sendFile(file: File, folder: string): string {
+  const known = paths.get(file)
+  if (known) return known
+  const path = `${folder}/${++nextFile}/${file.name}`
+  paths.set(file, path)
+  send({ type: 'file', path, file })
+  return path
+}
+export const webUtils = { getPathForFile: (file: File): string => sendFile(file, '/tmp/picked') }
+// Named by helpers the preload shares with the main process; never called on this side.
+export const app = null,
+  BrowserWindow = null,
+  dialog = null,
+  ipcMain = null,
+  Menu = null,
+  net = null,
+  protocol = null,
+  session = null
+export const shell = null,
+  webContents = null,
+  WebContentsView = null,
+  screen = null,
+  desktopCapturer = null,
+  systemPreferences = null
+export const clipboard = null,
+  nativeImage = null
+
+/** `<img>` and `fetch` of the slide-media scheme, which only Electron can register. */
+const SCHEME = 'genoffice-slide-media:'
+const mediaUrls = new Map<string, Promise<string>>()
+const readMedia = (url: string) =>
+  new Promise<{ body: Uint8Array | null; mime: string }>((resolve) => {
+    const id = ++nextId
+    mediaPending.set(id, resolve)
+    send({ type: 'media', id, url })
+  })
+const blobUrl = (url: string): Promise<string> => {
+  let found = mediaUrls.get(url)
+  if (!found) {
+    found = readMedia(url).then(({ body, mime }) =>
+      body ? URL.createObjectURL(new Blob([body as BlobPart], { type: mime })) : 'data:,',
+    )
+    mediaUrls.set(url, found)
+  }
+  return found
+}
+function installMediaScheme(): void {
+  const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!
+  const setAttribute = Element.prototype.setAttribute
+  const load = (img: HTMLImageElement, url: string) =>
+    void blobUrl(url).then((blob) => src.set!.call(img, blob))
+  Object.defineProperty(HTMLImageElement.prototype, 'src', {
+    ...src,
+    set(this: HTMLImageElement, url: string) {
+      if (typeof url === 'string' && url.startsWith(SCHEME)) load(this, url)
+      else src.set!.call(this, url)
+    },
+  })
+  Element.prototype.setAttribute = function (name: string, value: string) {
+    if (name === 'src' && this instanceof HTMLImageElement && String(value).startsWith(SCHEME))
+      load(this, value)
+    else setAttribute.call(this, name, value)
+  }
+  const original = window.fetch
+  window.fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (!url.startsWith(SCHEME)) return original(input, init)
+    const { body, mime } = await readMedia(url)
+    if (!body) return new Response(null, { status: 404 })
+    return new Response(body as BodyInit, {
+      headers: { 'Content-Type': mime, 'Content-Length': String(body.byteLength) },
+    })
+  }
+}
+
+export interface SavedFile {
+  name: string
+  bytes: Uint8Array
+}
+/** What the page answers when the main process asks for something only a window can do. */
+export type PageHost = Record<
+  'message' | 'open' | 'save' | 'external',
+  (options: unknown) => Promise<unknown>
+> & { saved(file: SavedFile): void }
+export function connect(
+  target: Worker,
+  host: PageHost,
+  file: { name: string; bytes: ArrayBuffer | null; language: string },
+): Promise<void> {
+  worker = target
+  installMediaScheme()
+  return new Promise((resolve, reject) => {
+    target.addEventListener('error', (event) =>
+      reject(new Error(event.message || 'worker failed to start')),
+    )
+    target.addEventListener('message', (event: MessageEvent<ToPage>) => {
+      const message = event.data
+      switch (message.type) {
+        case 'ready':
+          return send({ type: 'open', ...file }, file.bytes ? [file.bytes] : [])
+        case 'opened':
+          return resolve()
+        case 'failed':
+          return reject(new Error(message.message))
+        case 'result': {
+          const waiter = pending.get(message.id)
+          pending.delete(message.id)
+          return message.error === undefined
+            ? waiter?.resolve(message.value)
+            : waiter?.reject(new Error(message.error))
+        }
+        case 'event':
+          return void ipcRenderer.emit(message.channel, {}, ...message.args)
+        case 'media':
+          mediaPending.get(message.id)?.(message)
+          return void mediaPending.delete(message.id)
+        case 'ask':
+          return void host[message.what](message.options).then((value) =>
+            send({ type: 'answer', id: message.id, value }),
+          )
+        case 'saved':
+          return host.saved({ name: message.name, bytes: message.bytes })
+      }
+    })
+  })
+}

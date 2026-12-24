@@ -1,0 +1,101 @@
+import { readFileSync } from 'node:fs'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import { beforeAll, expect, test, vi } from 'vitest'
+import { loadEngine } from '../runtime/engine'
+import { makeDirs } from '../runtime/fs-tree'
+import { ENGINE_PATH, spawn } from '../runtime/node/child_process'
+import { placeFile, readdirSync, readFileSync as readWeb } from '../runtime/node/fs'
+
+const file = (path: string) => readFileSync(new URL(path, import.meta.url))
+const sales = file('./samples/sales.xlsx')
+
+interface Answer {
+  ok: boolean
+  error?: { code: string }
+  result: { sessionId: string; sheets: { id: string }[]; cells: { value: unknown }[] }
+}
+let next = 0
+function client(engine = spawn(ENGINE_PATH)) {
+  const waiting = new Map<string, (answer: Answer) => void>()
+  engine.stdout.on('line', (line: string) => {
+    const answer = JSON.parse(line) as Answer & { requestId: string }
+    waiting.get(answer.requestId)?.(answer)
+  })
+  return (command: string, input: object) =>
+    new Promise<Answer>((resolve) => {
+      const requestId = String(++next)
+      waiting.set(requestId, resolve)
+      engine.stdin.write(`${JSON.stringify({ version: 1, requestId, command, ...input })}\n`)
+    })
+}
+const firstRows = (sessionId: string, sheetId: string) => ({
+  sessionId,
+  sheetId,
+  range: { startRow: 0, endRow: 1, startColumn: 0, endColumn: 2 },
+})
+
+beforeAll(async () => {
+  // `npm run build:engine` makes this file.
+  const module = file('../engine/dist/xlsx-engine.wasm')
+  vi.stubGlobal(
+    'fetch',
+    async () => new Response(module, { headers: { 'Content-Type': 'application/wasm' } }),
+  )
+  await loadEngine('engine')
+  makeDirs('/tmp')
+  makeDirs('/work')
+})
+
+test('opens a workbook, reads cells, and leaves nothing behind when it closes', async () => {
+  placeFile('/work/sales.xlsx', sales)
+  const request = client()
+  const { result } = await request('open', { path: '/work/sales.xlsx', locale: 'ko' })
+  const range = await request('read_range', firstRows(result.sessionId, result.sheets[0]!.id))
+  expect(range.result.cells.map((c) => c.value)).toEqual([
+    '월',
+    '지점',
+    '매출',
+    '1월',
+    '동부',
+    4510000,
+  ])
+  expect(readdirSync('/tmp')).toHaveLength(1)
+  expect((await request('close', { sessionId: result.sessionId })).ok).toBe(true)
+  expect(readdirSync('/tmp')).toEqual([])
+})
+
+test('writes an archive in which only the replaced part differs', async () => {
+  placeFile('/work/sales.xlsx', sales)
+  placeFile('/work/part.xml', '<a/>')
+  const answer = await client()('save_archive', {
+    sourcePath: '/work/sales.xlsx',
+    targetPath: '/work/out.xlsx',
+    replacements: [{ name: 'xl/theme/theme1.xml', contentPath: '/work/part.xml' }],
+    removals: [],
+    additions: [],
+  })
+  expect(answer.ok).toBe(true)
+  const before = unzipSync(sales)
+  const after = unzipSync(readWeb('/work/out.xlsx') as Uint8Array)
+  expect(strFromU8(after['xl/theme/theme1.xml']!)).toBe('<a/>')
+  const changed = Object.keys(before).filter((n) => !Buffer.from(before[n]!).equals(after[n]!))
+  expect(changed).toEqual(['xl/theme/theme1.xml'])
+})
+
+test('a panic in a recalculation fails that request and keeps the open workbook', async () => {
+  const parts = unzipSync(sales)
+  parts['xl/styles.xml'] = strToU8(
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<fonts count="1"><font/></fonts><cellStyleXfs count="1"><xf/></cellStyleXfs>' +
+      '<cellXfs count="5"><xf/><xf/><xf/><xf/><xf/></cellXfs></styleSheet>',
+  )
+  placeFile('/work/odd.xlsx', zipSync(parts))
+  const request = client()
+  const { result } = await request('open', { path: '/work/odd.xlsx', locale: 'ko' })
+  const recalc = { path: '/work/odd.xlsx', edits: [], reads: [] }
+  const failed = await request('recalc_cells', recalc)
+  expect(failed).toMatchObject({ ok: false, error: { code: 'engine_panicked' } })
+  const range = await request('read_range', firstRows(result.sessionId, result.sheets[0]!.id))
+  expect(range.result.cells).toHaveLength(6)
+  expect((await request('recalc_cells', recalc)).ok).toBe(false)
+})

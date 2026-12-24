@@ -1,0 +1,32 @@
+{
+  "name": "clara-office-web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "build:engine": "node scripts/build-engine.mjs",
+    "build": "vite build",
+    "preview": "vite preview --port 5180",
+    "check": "npm run check:format && npm run check:lint && npm run check:types && npm run check:upstream && npm run check:text",
+    "check:format": "prettier --check .",
+    "check:lint": "eslint --max-warnings 0 .",
+    "check:types": "tsc -p .",
+    "check:upstream": "node scripts/upstream.mjs check",
+    "check:text": "node scripts/public-text.mjs",
+    "test": "node --test 'scripts/*.test.mjs' && vitest run",
+    "test:browser": "playwright test -c tests/browser"
+  },
+  "dependencies": {
+    "@bjorn3/browser_wasi_shim": "^0.4.2",
+    "@noble/hashes": "^2.5.1",
+    "buffer": "^6.0.3",
+    "events": "^3.3.0",
+    "fflate": "^0.8.4",
+    "path-browserify": "^1.0.1"
+  },
+  "devDependencies": {
+    "@types/path-browserify": "^1.0.3"
+  },
+  "description": "Web port of GenOffice: Word, Excel and PowerPoint editors that run in the browser with no server."
+}

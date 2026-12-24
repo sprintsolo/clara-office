@@ -26,14 +26,15 @@ GenOffice는 데스크톱 앱입니다. 편집기를 그리는 창과, 파일을
 Node.js 22.12 이상과 [rustup](https://rustup.rs)이 필요합니다.
 
 ```bash
-npm ci
+ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci
 cd web
 npm ci
 npm run build:engine
 npm run build
+npm run preview
 ```
 
-`web/dist` 에 정적 파일이 생깁니다.
+`web/dist` 에 정적 파일이 생기고, 미리보기는 `http://localhost:5180/sheets.html` 과 `/slides.html` 에서 뜹니다.
 
 ## 넣지 않은 것
 
