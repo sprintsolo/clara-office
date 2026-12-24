@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
-import { changedParts, open, openNew, sample, save } from './editor'
+import { changedParts, contents, open, openNew, sample, save } from './editor'
 
 const picture = Object.entries(unzipSync(sample('plan.pptx'))).find(([path]) =>
   path.endsWith('.png'),
@@ -111,7 +110,7 @@ test('a new workbook is saved under the name the user gives', async ({ page }) =
   await dialog.getByRole('button', { name: '저장' }).click()
   const file = await download
   expect(file.suggestedFilename()).toBe('첫 파일.xlsx')
-  const sheet = unzipSync(readFileSync(await file.path()))['xl/worksheets/sheet1.xml']!
+  const sheet = unzipSync(await contents(file))['xl/worksheets/sheet1.xml']!
   expect(strFromU8(sheet)).toContain('<v>123</v>')
   expect(problems).toEqual([])
 })
@@ -128,7 +127,7 @@ test('a new presentation reaches the user on its first save', async ({ page }) =
   await page.getByRole('button', { name: /^저장 ?\(/ }).click()
   const file = await download
   expect(file.suggestedFilename()).toMatch(/\.pptx$/)
-  expect(unzipSync(readFileSync(await file.path()))).toHaveProperty(['ppt/slides/slide2.xml'])
+  expect(unzipSync(await contents(file))).toHaveProperty(['ppt/slides/slide2.xml'])
   expect(problems).toEqual([])
 })
 

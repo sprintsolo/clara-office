@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
-import type { Page } from '@playwright/test'
+import { buffer } from 'node:stream/consumers'
+import type { Download, Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
 
 export const sample = (name: string) => readFileSync(new URL(`../samples/${name}`, import.meta.url))
@@ -57,12 +58,14 @@ export async function compose(page: Page, syllables: [steps: string[], done: str
   }
 }
 
+export const contents = async (download: Download) => buffer(await download.createReadStream())
+
 export async function save(page: Page): Promise<Buffer> {
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: /^저장 ?\(/ }).click(),
   ])
-  return readFileSync(await download.path())
+  return contents(download)
 }
 
 export function changedParts(before: Buffer, after: Buffer) {
