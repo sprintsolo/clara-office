@@ -12,7 +12,7 @@ const HOME =
 const EMAIL =
   /[\w.+-]+@(?!(?:users\.noreply\.github\.com|example\.(?:com|org|invalid))\b)[\w-]+\.[a-z][\w.-]+/i
 const HANGUL = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/
-const COMMENT = /(?:^|\s)(?:\/\/|\/?\*|#)/
+const COMMENT = /(?:^|\s)\/\/|^\s*\/?\*|(?:^|\s)#\s/
 
 export function problemsIn(file, line) {
   const found = []
