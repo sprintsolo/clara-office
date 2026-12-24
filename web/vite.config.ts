@@ -77,8 +77,7 @@ function desktop(side: 'main' | 'renderer'): Plugin {
   }
 }
 
-/** `WEB_APPS=slides` builds one editor. */
-const apps = (process.env.WEB_APPS ?? 'sheets,slides').split(',')
+const app = process.env.WEB_APP
 const react = require('@vitejs/plugin-react').default
 
 export default defineConfig({
@@ -90,12 +89,12 @@ export default defineConfig({
   define: { 'process.env.GENOFFICE_DEBUG_HOOKS': 'undefined' },
   server: { fs: { allow: [repo] } },
   build: {
-    outDir: resolve(here, process.env.WEB_OUT ?? 'dist'),
-    emptyOutDir: true,
+    outDir: resolve(here, 'dist'),
+    emptyOutDir: false,
     target: 'esnext',
     assetsInlineLimit: 0,
     rollupOptions: {
-      input: Object.fromEntries(apps.map((app) => [app, resolve(here, `apps/${app}.html`)])),
+      input: app && { [app]: resolve(here, `apps/${app}.html`) },
     },
   },
 })

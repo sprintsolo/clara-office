@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "scripts": {
     "build:engine": "node scripts/build-engine.mjs",
-    "build": "vite build",
+    "build": "node scripts/build.mjs",
     "preview": "vite preview --port 5180",
     "check": "npm run check:format && npm run check:lint && npm run check:types && npm run check:upstream && npm run check:text",
     "check:format": "prettier --check .",
