@@ -1,4 +1,5 @@
-/** Node globals for the worker. Must be the first import of every worker entry. */
+/** Node globals for the worker. */
+import './network'
 import { Buffer } from 'buffer'
 import { makeDirs } from './fs-tree'
 
