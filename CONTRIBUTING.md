@@ -48,24 +48,26 @@ A change that touches opening or saving needs a test that edits one place and sh
 
 If you patch a GenOffice source file, also run that package's own tests, for example `npm test -w @genoffice/sheets` from the repository root.
 
-### GenOffice's Word tests
+### GenOffice's screen tests
 
-GenOffice has 604 screen tests for its Word editor. They run against the built page with their files unchanged. Only the helper that starts the desktop application is replaced, by `web/tests/upstream/helpers.ts`. Use a Mac: 47 of the tests compare with values that Word gave there.
+GenOffice's screen tests for Word (604) and Excel (70) run against the built page with their files unchanged. Only the helper that starts the desktop application is replaced, by `web/tests/upstream/helpers.ts`. Use a Mac for the Word suite: 47 of its tests compare with values that Word gave there.
 
 ```bash
 cd web
 npm run build
-npm run test:upstream                  # all of them, about 15 minutes
-npm run test:upstream -- docs-truths   # one file
+npm run test:upstream                       # all of them
+npm run test:upstream -- --project=sheets   # Excel's 70 tests
+npm run test:upstream -- --project=docs     # Word's 604 tests
+npm run test:upstream -- docs-truths        # one file
 ```
 
-`web/tests/upstream/exceptions.ts` lists every test that does not pass, by name, with the reason and what its failure says. The run fails when a test outside the list does not pass, when a test on the list passes, and when a test on the list stops for another cause. When a change makes a test pass, take the test off the list.
+`web/tests/upstream/exceptions.ts` (and `sheets-exceptions.ts` for Excel) lists every test that does not pass, by name, with the reason and what its failure says. The run fails when a test outside the list does not pass, when a test on the list passes, and when a test on the list stops for another cause. When a change makes a test pass, take the test off the list.
 
 Before you list a test as failing in the desktop application too, run it there from the repository root:
 
 ```bash
 npx install-electron                   # the setup above skipped it
-npm run build -w @genoffice/docs
+npm run build -w @genoffice/docs       # or @genoffice/sheets
 npm run build -w @genoffice/shell
 npx playwright test -c e2e/playwright.config.ts docs-truths
 ```

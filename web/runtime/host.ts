@@ -31,6 +31,22 @@ export interface Editor {
 
 // The editors ask for these even with the AI off; the desktop shell answers them.
 ipcMain.handle('ai:get-settings', () => defaultAiSettings())
+ipcMain.handle('app:get-auto-save-default', () => {
+  try {
+    const saved = JSON.parse(
+      readFileSync(`${app.getPath('userData')}/app-settings.json`, 'utf8') as string,
+    ) as { autoSaveDefault?: unknown; autoSaveDefaultUpdatedAt?: unknown }
+    return {
+      on: saved.autoSaveDefault === true,
+      updatedAt:
+        typeof saved.autoSaveDefaultUpdatedAt === 'number' && saved.autoSaveDefaultUpdatedAt > 0
+          ? saved.autoSaveDefaultUpdatedAt
+          : 0,
+    }
+  } catch {
+    return { on: false, updatedAt: 0 }
+  }
+})
 
 const isWork = (path: string): boolean => path.startsWith(`${WORK}/`)
 const handOver = (path: string): void =>
@@ -61,6 +77,7 @@ export function serve({ open, hasUnsavedEdits }: Editor): void {
     switch (message.type) {
       case 'open': {
         app.language = message.language
+        app.systemLocale = message.systemLocale ?? message.language
         setUiLang(normalizeLang(message.language))
         const path = message.bytes ? `${WORK}/${message.name}` : null
         if (path && message.bytes) placeFile(path, message.bytes)

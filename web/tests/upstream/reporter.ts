@@ -37,7 +37,7 @@ function outcomeOf({ results, annotations }: TestCase): Outcome {
 export default class implements Reporter {
   private readonly listed = new Map<string, ExceptionGroup>()
   private readonly problems: string[] = []
-  private specs: string[] = []
+  private projects: { specs: string[]; match: RegExp }[] = []
   private testDir = ''
   private tests: TestCase[] = []
   private done = 0
@@ -55,9 +55,13 @@ export default class implements Reporter {
   }
 
   onBegin({ projects }: FullConfig, suite: Suite): void {
-    const { testDir, testMatch } = projects[0]!
+    const { testDir } = projects[0]!
     this.testDir = testDir
-    this.specs = readdirSync(testDir).filter((file) => (testMatch as RegExp).test(`/${file}`))
+    const files = readdirSync(testDir)
+    this.projects = projects.map(({ testMatch }) => {
+      const match = testMatch as RegExp
+      return { match, specs: files.filter((file) => match.test(`/${file}`)) }
+    })
     this.tests = suite.allTests()
   }
 
@@ -88,9 +92,13 @@ export default class implements Reporter {
     }
 
     const collected = new Set(tests.map((test) => this.fileOf(test)))
-    if (this.specs.every((file) => collected.has(file)))
-      for (const name of listed.keys())
-        if (!names.has(name)) problems.push(`${name}\n  is on the list and is not a test`)
+    for (const { match, specs } of this.projects)
+      if (specs.length && specs.every((file) => collected.has(file)))
+        for (const name of listed.keys()) {
+          const file = name.split(' › ')[0]!
+          if (match.test(`/${file}`) && !names.has(name))
+            problems.push(`${name}\n  is on the list and is not a test`)
+        }
 
     for (const problem of problems) console.log(`\n${problem}`)
     console.log(`\n${tests.length} tests`)
