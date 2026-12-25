@@ -23,13 +23,15 @@ The engine is the unmodified crate at `apps/sheets/native/xlsx-engine`. `web/eng
 
 ## Without the built-in AI
 
-GenOffice's editors have an assistant of their own, which needs a server and an account. The page does not have it. So far this is done for the Word editor.
+GenOffice's editors have an assistant of their own, which needs a server and an account. The pages do not have it.
 
-GenOffice marks what belongs to the assistant with class names, component names and options. `web/without-built-in-ai.ts` takes the marked elements out of the JSX while it is compiled, together with a group or a separator that would be left empty. The marks are listed in `web/vite.config.ts`, and the build fails when one of them is no longer found. The elements are removed and not hidden, because the assistant's panel is the largest single part of a long document's memory, and because GenOffice's own tests take the first visible ribbon button as the sign that the ribbon is ready.
+GenOffice marks what belongs to the assistant with class names, component names and options, and some of it only by the text it shows. `web/without-built-in-ai.ts` takes what is marked out of the source while it is compiled, together with a group or a separator that would be left empty. The marks of each editor are listed in `web/vite.config.ts`, and the build of an editor fails when one of them is no longer found. The elements are removed and not hidden, because the assistant's panel is the largest single part of a long document's memory, and because GenOffice's own tests take the first visible ribbon button as the sign that the ribbon is ready.
 
-`web/apps/docs-without-ai.ts` takes the commands of the assistant out of GenOffice's tables before the editor reads them. A browser test walks through every ribbon tab, the right-click menus, the spelling dialog and the list of shortcuts, so a button that GenOffice adds there without a mark is noticed.
+In PowerPoint a key opens the assistant too. The call behind it is taken out, not only the box it opens: while GenOffice believes that the box is open, the wheel does not turn the page. In Excel the panel has a column of its own, so the page also answers GenOffice's question about its settings with the panel switched off.
 
-What an external agent uses stays: the code that reads and changes the open document, and the command that hides a selection from AI.
+`web/apps/docs-without-ai.ts` takes the commands of the assistant out of GenOffice's tables before the editor reads them, and the `*-without-ai.ts` files of all three editors change the messages that speak of it. Browser tests walk through every ribbon tab and the right-click menus, in Word also through the spelling dialog and the list of shortcuts, so a button that GenOffice adds there without a mark is noticed.
+
+What an external agent uses stays: the code that reads and changes the open document, and the command that hides a selection from AI. PowerPoint's thesaurus stays as well. It looks words up in a list that comes with the editor.
 
 ## What the Word page downloads
 

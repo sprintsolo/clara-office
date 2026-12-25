@@ -6,7 +6,7 @@ void startPage({
     name: 'slides-main',
   }),
   preload: () => import('../../apps/slides/src/preload/index'),
-  renderer: () => import('../../apps/slides/src/renderer/main'),
+  renderer: () => import('./slides-renderer'),
   mediaScheme: 'genoffice-slide-media:',
   unsavedEdits: 'reported by the worker',
 })

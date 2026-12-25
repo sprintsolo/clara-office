@@ -1,17 +1,14 @@
 import type { NodePath, PluginObj } from '@babel/core'
-import type { JSXElement, JSXFragment } from '@babel/types'
+import type { ArrayExpression, JSXElement, JSXFragment } from '@babel/types'
+
+type Mark =
+  'classes' | 'components' | 'cmdValues' | 'buttonIcons' | 'trueOptions' | 'messages' | 'calls'
 
 export interface BuiltInAi {
-  marks: {
-    classes: string[]
-    components: string[]
-    cmdValues: string[]
-    buttonIcons: string[]
-    trueOptions: string[]
-  }
-  buttonWrappers: string[]
-  separators: string[]
-  labels: string[]
+  marks: Partial<Record<Mark, string[]>>
+  buttonWrappers?: string[]
+  separators?: string[]
+  labels?: string[]
 }
 
 const nameOf = ({ node }: NodePath<JSXElement>) =>
@@ -32,7 +29,21 @@ function enclosingChild(path: NodePath): NodePath {
   throw path.buildCodeFrameError('The built-in AI cannot be taken out from here.')
 }
 
-export function withoutBuiltInAi({ marks, buttonWrappers, separators, labels }: BuiltInAi) {
+const isInList = (path: NodePath) => !!path.parentPath?.isArrayExpression()
+
+function takeFromList(entry: NodePath) {
+  const list = entry.parentPath!.node as ArrayExpression
+  entry.remove()
+  const onlySeparatorsAreLeft = list.elements.every((each) => each?.type === 'NullLiteral')
+  if (onlySeparatorsAreLeft) list.elements = []
+}
+
+export function withoutBuiltInAi({
+  marks,
+  buttonWrappers = [],
+  separators = [],
+  labels = [],
+}: BuiltInAi) {
   const unused = new Set(
     Object.entries(marks).flatMap(([kind, names]) => names.map((name) => `${kind}: ${name}`)),
   )
@@ -52,6 +63,8 @@ export function withoutBuiltInAi({ marks, buttonWrappers, separators, labels }: 
 
         const idle = [...separators, ...labels]
         const take = (path: NodePath): void => {
+          if (path.isExpressionStatement()) return void path.remove()
+          if (isInList(path)) return takeFromList(path)
           const child = enclosingChild(path)
           const parent = child.parentPath as NodePath<JSXElement | JSXFragment>
           const siblings = parent.get('children').filter(isContent)
@@ -71,8 +84,8 @@ export function withoutBuiltInAi({ marks, buttonWrappers, separators, labels }: 
         }
 
         const found: { mark: string; path: NodePath }[] = []
-        const look = (kind: keyof typeof marks, carried: string[], path: NodePath) => {
-          const name = marks[kind].find((each) => carried.includes(each))
+        const look = (kind: Mark, carried: string[], path: NodePath) => {
+          const name = marks[kind]?.find((each) => carried.includes(each))
           if (name) found.push({ mark: `${kind}: ${name}`, path })
         }
         program.traverse({
@@ -83,6 +96,17 @@ export function withoutBuiltInAi({ marks, buttonWrappers, separators, labels }: 
             look('cmdValues', words(path, 'cmd'), path)
             const button = path.findParent((p) => p.isJSXElement() && nameOf(p) === 'button')
             if (button) look('buttonIcons', classes, button)
+          },
+          CallExpression(path) {
+            const { callee, arguments: args } = path.node
+            const named = callee.type === 'MemberExpression' ? callee.property : callee
+            if (named.type !== 'Identifier') return
+            if (path.parentPath.isExpressionStatement())
+              look('calls', [named.name], path.parentPath)
+            const [key] = args
+            if (named.name !== 't' || key?.type !== 'StringLiteral') return
+            const labelled = path.findParent((p) => p.isJSXElement() || isInList(p))
+            if (labelled) look('messages', [key.value], labelled)
           },
           ObjectProperty({ node: { key, value }, parentPath }) {
             const call = parentPath.parentPath

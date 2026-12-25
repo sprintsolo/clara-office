@@ -10,20 +10,19 @@ const editor = () =>
       cmdValues: ['ask-ai'],
       buttonIcons: ['ai-icon'],
       trueOptions: ['ai'],
+      messages: ['askAi'],
+      calls: ['openAi'],
     },
     buttonWrappers: ['split'],
     separators: ['sep'],
     labels: ['label'],
   })
-function compile(jsx: string, { plugin } = editor()) {
+function compileScript(script: string, { plugin } = editor()) {
   const parserOpts = { plugins: ['jsx' as const] }
-  const { code } = transformSync(`<>${jsx}</>`, {
-    configFile: false,
-    parserOpts,
-    plugins: [plugin],
-  })!
+  const { code } = transformSync(script, { configFile: false, parserOpts, plugins: [plugin] })!
   return code!.replace(/\s*\n\s*/g, '')
 }
+const compile = (jsx: string, from = editor()) => compileScript(`<>${jsx}</>`, from)
 const group = (content: string) =>
   `<div className="group"><div>${content}</div><p className="label">Name</p></div>`
 const SEPARATOR = `<hr className="sep" />`
@@ -58,6 +57,26 @@ test('what a button opens goes with it, and its neighbors stay', () => {
   expect(compile(split('<Command cmd="ask-ai" /><li />'))).toBe(`<>${split('<li />')}</>;`)
 })
 
+test('what is only named by its text goes, whether it is an element or an entry of a list', () => {
+  const said = `<button>{t('askAi')}</button><div className="menu" title={t('askAi')}><b /></div>`
+  expect(compile(`${NEIGHBOR}${said}{t('other')}`)).toBe(`<>${NEIGHBOR}{t('other')}</>;`)
+
+  const entry = `{ label: t('askAi'), run: () => ask() }`
+  const other = `{label: t('other')}`
+  expect(compileScript(`show([${other}, ${entry}, null, ${other}])`)).toBe(
+    `show([${other}, null, ${other}]);`,
+  )
+  expect(compileScript(`show([...(open ? [${entry}, null] : []), ${other}])`)).toBe(
+    `show([...(open ? [] : []), ${other}]);`,
+  )
+})
+
+test('a key that opened the AI does nothing else', () => {
+  expect(compileScript(`if (key === 'k') { stop(); app.openAi(); done() }`)).toBe(
+    `if (key === 'k') {stop();done();}`,
+  )
+})
+
 test('a mark that is found nowhere is reported', () => {
   const { plugin, unused } = editor()
   compile(`${NEIGHBOR}<div className={\`ai\${open ? '' : ' closed'}\`} />{item({ ai: false })}`, {
@@ -69,6 +88,8 @@ test('a mark that is found nowhere is reported', () => {
     'cmdValues: ask-ai',
     'buttonIcons: ai-icon',
     'trueOptions: ai',
+    'messages: askAi',
+    'calls: openAi',
   ])
 })
 
