@@ -92,6 +92,11 @@ const REPLACED_MODULES = [
     importer: 'apps/docs/src/renderer/components/CustomizeKeyboardDialog.tsx',
     stub: 'stub/docs-keybindings.ts',
   },
+  ...['edit-journal', 'formula-view'].map((name) => ({
+    id: `./${name}`,
+    importer: 'apps/sheets/src/renderer/App.tsx',
+    stub: `stub/sheets-${name}.ts`,
+  })),
 ]
 
 /** Swaps what the desktop provides (Electron, Node) for ../runtime; the app sources stay as they are. */

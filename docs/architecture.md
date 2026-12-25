@@ -17,7 +17,7 @@ A GenOffice editor has two halves. The **renderer** is a React page that draws t
 | Disk                    | An in-memory tree in the worker                         |
 | Workbook engine process | A WebAssembly instance in the worker                    |
 
-GenOffice's sources are not rewritten for this. At build time the bundler resolves `electron` and `node:*` to modules under `web/runtime`, which implement the part the editors use. A few of GenOffice's own modules that a page has to do without are replaced in the same way. They are listed in `web/vite.config.ts`, and the build fails when it no longer finds one. The worker plays the role of GenOffice's shell: it puts the document on the in-memory disk, creates an editor tab, and queues the document for it.
+GenOffice's sources are not rewritten for this. At build time the bundler resolves `electron` and `node:*` to modules under `web/runtime`, which implement the part the editors use. A few of GenOffice's own modules that a page has to do without are replaced in the same way. Three Excel modules are wrapped, so that an edit which is undone in a large workbook does not leave a result in the place of a formula in the saved file. All of them are listed in `web/vite.config.ts`, and the build fails when it no longer finds one. The worker plays the role of GenOffice's shell: it puts the document on the in-memory disk, creates an editor tab, and queues the document for it.
 
 The engine is the unmodified crate at `apps/sheets/native/xlsx-engine`. `web/engine` wraps its public `protocol::Engine` in three exported functions and compiles it for `wasm32-wasip1`. Its WASI file system is the same in-memory tree that `node:fs` uses, so a path means the same file to both.
 

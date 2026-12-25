@@ -1,13 +1,18 @@
-import type { FUniver } from '@univerjs/core/facade'
-import type {} from '@univerjs/sheets/facade'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { open, sample, save } from './editor'
+import { open, sample } from './editor'
+import {
+  cell,
+  everythingLoaded,
+  focusGrid,
+  letTestsReadCells,
+  savedCells,
+  SHEET,
+  typeInto,
+} from './grid'
 
 declare global {
   interface Window {
-    __genofficeDebugHooks?: boolean
-    __genofficeDebug?: { univerAPI: FUniver }
     holdUps: number[]
   }
 }
@@ -17,7 +22,6 @@ const NUMBERS = [...'BCDEFGHIJKLMNOPQRS']
 const numberAt = (row: number, column: number) => (row * 7919 + column * 104_729) % 1_000_000
 const sumOf = (row: number) => NUMBERS.reduce((sum, _, column) => sum + numberAt(row, column), 0)
 const FREEZE = 5_000
-const SHEET = 'xl/worksheets/sheet1.xml'
 
 function manyFormulasWithoutResults() {
   const rows = Array.from({ length: ROWS }, (_, index) => {
@@ -41,40 +45,6 @@ function manyFormulasWithoutResults() {
     }),
   )
 }
-
-const letTestsReadCells = (page: Page) =>
-  page.addInitScript(() => {
-    window.__genofficeDebugHooks = true
-  })
-
-const range = (page: Page, address: string) =>
-  page.evaluateHandle(
-    (address) =>
-      window.__genofficeDebug!.univerAPI.getActiveWorkbook()!.getActiveSheet().getRange(address),
-    address,
-  )
-
-const cell = async (page: Page, address: string) =>
-  (await range(page, address)).evaluate((cells) => ({
-    value: cells.getValue(),
-    formula: cells.getFormula(),
-  }))
-
-async function typeInto(page: Page, address: string, text: string) {
-  await (await range(page, address)).evaluate((cells) => void cells.activate())
-  await page.keyboard.type(text)
-  await page.keyboard.press('Enter')
-}
-
-async function savedCells(page: Page) {
-  const xml = strFromU8(unzipSync(await save(page))[SHEET]!)
-  return (address: string) => new RegExp(`<c r="${address}".*?</c>`, 's').exec(xml)![0]
-}
-
-const everythingLoaded = (page: Page) =>
-  expect(page.getByText('통합 문서를 모두 로드했습니다').first()).toBeVisible({ timeout: 30_000 })
-const focusGrid = (page: Page) =>
-  page.locator('canvas[id^=univer-sheet-main-canvas]').click({ position: { x: 300, y: 200 } })
 
 test('Excel: ten thousand formulas do not freeze the page', async ({ page }) => {
   await letTestsReadCells(page)

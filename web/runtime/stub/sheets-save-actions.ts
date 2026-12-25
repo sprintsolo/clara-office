@@ -1,4 +1,5 @@
 import * as original from '../../../apps/sheets/src/renderer/save-actions'
+import { markSaveStarted } from '../../apps/sheets-undo-keeps-formulas'
 import { holdSavedFiles } from '../saved-files'
 
 export * from '../../../apps/sheets/src/renderer/save-actions'
@@ -40,7 +41,9 @@ async function untilFullyLoaded(
  * GenOffice saves some workbooks in two steps, and both write the whole file under the same name. It opens the result
  * again after the last step that succeeded.
  */
-export const handleSave: typeof original.handleSave = async (ctx, ...rest) => {
+export const handleSave: typeof original.handleSave = async (ctx, mode, ...rest) => {
+  const workbook = ctx.lazyWorkbookRef.current
+  if (workbook && mode !== 'recovery') markSaveStarted(workbook.editJournal)
   const handOverHeldFiles = holdSavedFiles()
   const openLazyWorkbook: OpenWorkbook = async (file, options) => {
     handOverHeldFiles()
@@ -57,7 +60,7 @@ export const handleSave: typeof original.handleSave = async (ctx, ...rest) => {
     return isOpen ?? true
   }
   try {
-    const outcome = await original.handleSave({ ...ctx, openLazyWorkbook }, ...rest)
+    const outcome = await original.handleSave({ ...ctx, openLazyWorkbook }, mode, ...rest)
     lastSaveFailed = !outcome.ok
     return outcome
   } finally {

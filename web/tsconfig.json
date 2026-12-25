@@ -7,12 +7,19 @@
     "allowImportingTsExtensions": true,
     "paths": { "jszip-real": ["../node_modules/jszip/index.d.ts"] }
   },
-  "include": ["runtime/**/*.ts", "vite.config.ts", "tests/**/*.ts"],
+  "include": [
+    "apps/sheets-undo-keeps-formulas.ts",
+    "runtime/**/*.ts",
+    "vite.config.ts",
+    "tests/**/*.ts"
+  ],
   "exclude": [
     "runtime/stub/docs-file-actions.ts",
     "runtime/stub/docs-keybindings.ts",
     "runtime/stub/docs-shortcuts.ts",
     "runtime/stub/docs-system-fonts.ts",
+    "runtime/stub/sheets-edit-journal.ts",
+    "runtime/stub/sheets-formula-view.ts",
     "runtime/stub/sheets-page-layout-actions.ts",
     "runtime/stub/sheets-save-actions.ts",
     "runtime/stub/slides-file-actions.ts",
