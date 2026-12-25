@@ -1,10 +1,3 @@
-/**
- * Other people's code and data that no package manager knows about: copied into GenOffice's sources,
- * shipped inside an npm package under a license of its own, or linked into the Excel engine.
- * notices.mjs writes the entries a build contains and stops at a file that needs one.
- *
- * `files` are the patterns of upstream.mjs, and `text` the license, from the root of the repository.
- */
 import { inAny, matches } from './upstream.mjs'
 
 export const ENGINE = 'web/engine/dist/xlsx-engine.wasm'
@@ -12,6 +5,7 @@ export const RUST_LIBRARY = 'RUST-STANDARD-LIBRARY.html'
 
 const FONTS = 'apps/docs/src/renderer/fonts'
 const OFL = { license: 'OFL-1.1', text: `${FONTS}/LICENSE-OFL.txt` }
+const APACHE = 'web/licenses/Apache-2.0.txt'
 const NOTO_CJK = 'https://github.com/notofonts/noto-cjk'
 const ADOBE_SANS =
   'Copyright 2014-2021 Adobe (http://www.adobe.com/), Google LLC, with Reserved Font Name "Source"'
@@ -47,9 +41,20 @@ export const COPIED = [
     name: 'Univer',
     license: 'Apache-2.0',
     url: 'https://github.com/dream-num/univer',
-    files: ['apps/sheets/src/renderer/excel-jump-nav.ts'],
-    note: 'Copyright 2023-present DreamNum Co., Ltd. findNextGapRange, ported and changed by GenOffice.',
-    text: 'node_modules/@univerjs/sheets-ui/LICENSE',
+    files: [
+      'apps/sheets/src/renderer/create-univer.ts',
+      'apps/sheets/src/renderer/decimal-step.ts',
+      'apps/sheets/src/renderer/excel-jump-nav.ts',
+      'apps/sheets/src/renderer/excel-shortcuts.ts',
+      'apps/sheets/src/renderer/large-filter.ts',
+      'apps/sheets/src/renderer/lazy-find.ts',
+      'apps/sheets/src/renderer/picture-paste.ts',
+      'apps/sheets/src/renderer/rich-text-bidi-fix.ts',
+      'apps/sheets/src/renderer/rtl-grid-mirror.ts',
+      'packages/xlsx-gateway/src/domain/text-compare.ts',
+    ],
+    note: 'Copyright 2023-present DreamNum Co., Ltd. GenOffice took functions over into these files and changed them.',
+    text: APACHE,
   },
   {
     name: 'pdftext',
@@ -57,7 +62,29 @@ export const COPIED = [
     url: 'https://github.com/datalab-to/pdftext',
     files: ['packages/pdf2docx/src/analyze/lines.ts'],
     note: 'Copyright 2024 Vikas Paruchuri. The rules that join characters into lines, ported to TypeScript and changed by GenOffice.',
-    text: 'LICENSE',
+    text: APACHE,
+  },
+  {
+    name: 'LibreOffice',
+    license: 'MPL-2.0',
+    url: 'https://git.libreoffice.org/core/+/refs/heads/master/oox/source/drawingml/table/predefined-table-styles.cxx',
+    files: ['packages/pptx-engine/src/table-style.ts'],
+    note: 'The color rules of the built-in table styles, converted to TypeScript by GenOffice.',
+    text: 'web/licenses/MPL-2.0.txt',
+  },
+  {
+    name: 'HarfBuzz, inside harfbuzzjs',
+    license: 'MIT-Modern-Variant AND Unicode-3.0',
+    url: 'https://github.com/harfbuzz/harfbuzz',
+    files: ['node_modules/harfbuzzjs/dist/*'],
+    text: 'web/licenses/harfbuzz.txt',
+  },
+  {
+    name: 'The libraries inside PDFium',
+    license: 'a license for each library',
+    url: 'https://pdfium.googlesource.com/pdfium/',
+    files: ['node_modules/@embedpdf/pdfium/dist/*'],
+    text: 'web/licenses/pdfium-parts.txt',
   },
   {
     name: 'Fluent UI System Icons',
@@ -146,7 +173,7 @@ export const COPIED = [
     url: 'https://github.com/huertatipografica/Caladea',
     files: [`${FONTS}/Caladea-*`, `${FONTS}/BookmanOldStyleGO-*`],
     note: 'Copyright (c) 2012 Huerta Tipografica. The GO font is changed by GenOffice.',
-    text: 'LICENSE',
+    text: APACHE,
   },
   {
     name: 'Noto Sans CJK, also as GenOffice Sans KR, Che Latin KR and UI Kana JP',
@@ -243,99 +270,142 @@ export const COPIED = [
   },
 ]
 
-/** Files that look copied and are not: [pattern, why], or [pattern, why, the words that look so]. */
-const OWN = [
-  [`${FONTS}/GenOfficePUABlank.woff2`, 'drawn by tools/build-pua-blank-font.py'],
-  [`${FONTS}/GenOfficeBalancedSpace.woff2`, 'drawn by tools/build-balanced-space-font.py'],
-  [`${FONTS}/stand-in-boxes.json`, 'measured by tools/build-stand-in-boxes.py'],
-  [`${FONTS}/fonts.css`, 'declares the fonts'],
-  [`${FONTS}/fonts.generated.css`, 'declares the fonts'],
-  ['packages/font-metrics/measurements/**', "GenOffice's measurements of fonts"],
-  ['packages/font-metrics/word-faces.json', 'measured by tools/build-word-faces.py'],
-  ['packages/ui/src/assets/*', "GenOffice's file icons"],
-  ['apps/docs/src/renderer/assets/*', "GenOffice's icons"],
-  ['apps/sheets/src/renderer/assets/*', "GenOffice's icons"],
-  ['apps/slides/src/renderer/assets/app-icon.png', "GenOffice's icon"],
-  ['apps/slides/src/renderer/assets/attach-icon.png', "GenOffice's icon"],
-  ['apps/slides/src/renderer/assets/textures/*', "GenOffice's fill textures"],
-  ['packages/electron-utils/src/font-catalog.ts', 'lists fonts to download and holds none'],
-  ['packages/electron-utils/src/github-menu.ts', 'an address', 'genspark-ai/genoffice'],
-  ['apps/docs/src/renderer/App.tsx', 'an address', 'genspark-ai/genoffice'],
-  ['apps/docs/src/renderer/editor/*', 'an address', 'genspark-ai/genoffice'],
-  ['apps/docs/src/renderer/story-font.ts', 'names bundled fonts', 'IBM Plex Mono, SIL OFL'],
-  ['apps/docs/src/renderer/icon-library/index.ts', 'reads icons.json', 'Fluent UI System Icons'],
-  ['apps/docs/src/renderer/zotero/quick-cite.ts', 'an identifier', 'csl-citation.json'],
-  ['apps/sheets/src/renderer/create-univer.ts', 'names an npm package', 'Apache-2.0 presets'],
-  ['apps/sheets/src/renderer/icon-catalog.ts', 'names an npm package', "Fluent UI's icon set"],
-  ['apps/slides/src/shared/ipc.ts', 'a type', 'Curated downloadable (OFL) font catalog'],
-  [
-    'apps/slides/src/renderer/text-warp.ts',
-    'angles that the file format defines',
-    'presetTextWarpDefinitions',
-  ],
-  ['packages/docx-engine/src/metafile.ts', 'calls emf-converter', 'via the vendored'],
-  ['packages/pptx-engine/src/embedded-fonts.ts', 'calls the decoder', 'vendored MTX decoder'],
-  ['packages/hwp2docx/src/hwp.ts', 'names an npm package', 'rhwp (MIT'],
-  ['packages/ui/src/image-dialogs.tsx', "from GenOffice's own editors", 'apps/pdf ImageDialogs'],
+const NOT_COPIED = [
+  { file: `${FONTS}/GenOfficePUABlank.woff2`, why: 'drawn by tools/build-pua-blank-font.py' },
+  {
+    file: `${FONTS}/GenOfficeBalancedSpace.woff2`,
+    why: 'drawn by tools/build-balanced-space-font.py',
+  },
+  { file: `${FONTS}/stand-in-boxes.json`, why: 'measured by tools/build-stand-in-boxes.py' },
+  { file: `${FONTS}/fonts.css`, why: 'declares the fonts' },
+  { file: `${FONTS}/fonts.generated.css`, why: 'declares the fonts' },
+  { file: 'packages/font-metrics/measurements/**', why: "GenOffice's measurements of fonts" },
+  { file: 'packages/font-metrics/word-faces.json', why: 'measured by tools/build-word-faces.py' },
+  { file: 'packages/ui/src/assets/*', why: "GenOffice's file icons" },
+  { file: 'apps/docs/src/renderer/assets/*', why: "GenOffice's icons" },
+  { file: 'apps/sheets/src/renderer/assets/*', why: "GenOffice's icons" },
+  { file: 'apps/slides/src/renderer/assets/app-icon.png', why: "GenOffice's icon" },
+  { file: 'apps/slides/src/renderer/assets/attach-icon.png', why: "GenOffice's icon" },
+  { file: 'apps/slides/src/renderer/assets/textures/*', why: "GenOffice's fill textures" },
+  {
+    file: 'packages/electron-utils/src/font-catalog.ts',
+    why: 'lists fonts to download and holds none',
+  },
+  {
+    file: 'packages/electron-utils/src/github-menu.ts',
+    why: 'an address',
+    onlyLinesWith: 'genspark-ai/genoffice',
+  },
+  {
+    file: 'apps/docs/src/renderer/App.tsx',
+    why: 'an address',
+    onlyLinesWith: 'genspark-ai/genoffice',
+  },
+  {
+    file: 'apps/docs/src/renderer/editor/*',
+    why: 'an address',
+    onlyLinesWith: 'genspark-ai/genoffice',
+  },
+  {
+    file: 'apps/docs/src/renderer/story-font.ts',
+    why: 'names bundled fonts',
+    onlyLinesWith: 'IBM Plex Mono, SIL OFL',
+  },
+  {
+    file: 'apps/docs/src/renderer/icon-library/index.ts',
+    why: 'reads icons.json',
+    onlyLinesWith: 'Fluent UI System Icons',
+  },
+  {
+    file: 'apps/docs/src/renderer/zotero/quick-cite.ts',
+    why: 'an identifier',
+    onlyLinesWith: 'csl-citation.json',
+  },
+  {
+    file: 'apps/sheets/src/renderer/icon-catalog.ts',
+    why: 'names an npm package',
+    onlyLinesWith: "Fluent UI's icon set",
+  },
+  {
+    file: 'apps/slides/src/shared/ipc.ts',
+    why: 'a type',
+    onlyLinesWith: 'Curated downloadable (OFL) font catalog',
+  },
+  {
+    file: 'apps/slides/src/renderer/text-warp.ts',
+    why: 'angles that the file format defines',
+    onlyLinesWith: 'presetTextWarpDefinitions',
+  },
+  {
+    file: 'packages/docx-engine/src/metafile.ts',
+    why: 'calls emf-converter',
+    onlyLinesWith: 'via the vendored',
+  },
+  {
+    file: 'packages/pptx-engine/src/embedded-fonts.ts',
+    why: 'calls the decoder',
+    onlyLinesWith: 'vendored MTX decoder',
+  },
+  { file: 'packages/hwp2docx/src/hwp.ts', why: 'names an npm package', onlyLinesWith: 'rhwp (MIT' },
+  {
+    file: 'packages/ui/src/image-dialogs.tsx',
+    why: "from GenOffice's own editors",
+    onlyLinesWith: 'apps/pdf ImageDialogs',
+  },
 ]
 
 const SOURCE = /\.(?:[cm]?[jt]sx?|css|html|md|rs)$/
 const COPIED_FOLDER = /(?:^|\/)(?:vendor|vendored|third[-_]?party)\//
-const LICENSE_FILE = /^(?:licen[cs]e|copying)(?:[.-].*)?$/i
+export const LICENSE_FILE =
+  /^(?:(?:licen[cs]e|copying|notice|unlicense)(?:[.-].*)?|third[-_]?party[-_]?(?:notice|licen[cs]e).*)$/i
 const MARK = new RegExp(
   [
     /[Cc]opyright (?:\([Cc]\)|©|\d{4})|\([Cc]\) ?\d{4}|© ?\d{4}|SPDX-|[Ll]icen[sc]ed under/,
     /\b(?:MIT|MPL|[AL]?GPL|BSD|OFL|ISC|Apache|CC0|CC-BY|WTFPL|Unlicense)\b/,
     /\b(?:[Pp]ort(?:ed)?|[Aa]dapted|[Tt]ranscribed) (?:of|from) (?!apps\/)|\b[Vv]endored\b/,
+    /\b[Rr]e-?implements?\b|[Mm]irrors? (?:Univer|upstream)|\b[Ss]tock (?:logic|.* verbatim)/,
+    /(?:converted against|follow) the LibreOffice/,
     /(?:github|gitlab|codepen|sourceforge|stackoverflow|npmjs)\.(?:com|io|net)\/\w/,
   ]
     .map(({ source }) => source)
     .join('|'),
 )
 
-/** Says why a file looks like other people's work, or returns undefined. */
-function suspicion(file, { read, list, named }) {
-  const own = OWN.filter(([pattern]) => matches(file, pattern))
-  if (own.some(([, , words]) => !words)) return
+function whyItLooksCopied(file, { read, list, namedInNotice }) {
+  const exemptions = NOT_COPIED.filter((exemption) => matches(file, exemption.file))
+  if (exemptions.some(({ onlyLinesWith }) => !onlyLinesWith)) return
   if (COPIED_FOLDER.test(file)) return 'is in a folder for copied code'
-  if (named.has(file)) return 'is named in NOTICE'
+  if (namedInNotice.has(file)) return 'is named in NOTICE'
   if (list(file.slice(0, file.lastIndexOf('/'))).some((name) => LICENSE_FILE.test(name)))
     return 'has a license file next to it'
   if (!SOURCE.test(file)) return 'is data'
   const lines = read(file).split('\n')
   const marked = lines.findIndex(
-    (line) => MARK.test(line) && !own.some(([, , words]) => line.includes(words)),
+    (line) => MARK.test(line) && !exemptions.some((each) => line.includes(each.onlyLinesWith)),
   )
   if (marked >= 0) return `line ${marked + 1}: ${lines[marked].trim().slice(0, 100)}`
 }
 
-/**
- * The entries for what a build is made of, each with the patterns that apply to it. Throws when a
- * file needs an entry and has none.
- *
- * @param files paths from the root of the repository
- * @param read the text of such a file
- * @param list the names in such a folder
- */
-export function copiedIn(files, { read, list }, entries = COPIED) {
-  const named = new Set(read('NOTICE').match(/\b(?:apps|packages)\/[\w./-]+\.\w+/g))
-  const missing = files
-    .filter((file) => !/(?:^|\/)node_modules\//.test(file))
+export function entriesFor(filesInRepo, { read, list }, entries = COPIED) {
+  const namedInNotice = new Set(read('NOTICE').match(/\b(?:apps|packages)\/[\w./-]+\.\w+/g))
+  const hasPackageLicense = (file) => /(?:^|\/)node_modules\//.test(file) && !file.endsWith('.wasm')
+  const missing = filesInRepo
+    .filter((file) => !hasPackageLicense(file))
     .filter((file) => !entries.some((entry) => inAny(file, entry.files)))
-    .map((file) => [file, suspicion(file, { read, list, named })])
+    .map((file) => [file, whyItLooksCopied(file, { read, list, namedInNotice })])
     .filter(([, why]) => why)
   if (missing.length)
     throw new Error(
       [
         "The build contains what looks like other people's work without an entry in web/scripts/copied.mjs:",
         ...missing.map(([file, why]) => `  ${file}: ${why}`),
-        'Add its license and source to COPIED. If it is not copied, say why in OWN.',
+        'Add its license and source to COPIED. If it is not copied, say why in NOT_COPIED.',
       ].join('\n'),
     )
   return entries
     .map((entry) => ({
       ...entry,
-      files: entry.files.filter((pattern) => files.some((file) => matches(file, pattern))),
+      files: entry.files.filter((pattern) => filesInRepo.some((file) => matches(file, pattern))),
     }))
     .filter((entry) => entry.files.length)
 }

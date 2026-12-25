@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { copiedIn, ENGINE, RUST_LIBRARY } from './copied.mjs'
+import { ENGINE, entriesFor, LICENSE_FILE, RUST_LIBRARY } from './copied.mjs'
 import { TARGET, TOOLCHAIN } from './engine-target.mjs'
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -17,19 +17,22 @@ const VERIFIED = { '@univerjs/telemetry': 'Apache-2.0' }
 const line = (mark) => mark.repeat(72)
 const heading = (title) => `\n${line('=')}\n${title}\n${line('=')}\n`
 
-const LICENSE_FILE = /^(licen[cs]e|copying|notice|unlicense)([.-].*)?$/i
-const licenseText = (directory) =>
-  readdirSync(directory, { withFileTypes: true })
-    .filter((file) => file.isFile() && LICENSE_FILE.test(file.name))
-    .map((file) => readFileSync(join(directory, file.name), 'utf8').trim())
-    .filter((text, index, all) => text && all.indexOf(text) === index)
-    .join('\n\n')
+const README_LICENSE = /^#+ licen[cs]e\b[\s\S]*?(?=^#+ |$(?![\s\S]))/im
+
+function licenseText(directory) {
+  const files = readdirSync(directory, { withFileTypes: true }).filter((file) => file.isFile())
+  const text = ({ name }) => readFileSync(join(directory, name), 'utf8').trim()
+  const texts = files.filter(({ name }) => LICENSE_FILE.test(name)).map(text)
+  if (texts.length) return [...new Set(texts)].filter(Boolean).join('\n\n')
+  const readme = files.find(({ name }) => /^readme\b/i.test(name))
+  return (readme && README_LICENSE.exec(text(readme))?.[0].trim()) ?? ''
+}
 
 /** Components that share a text are listed together above it. */
 function entries(components) {
   const groups = new Map()
   for (const component of components) {
-    const text = component.text || 'No license file is published.'
+    const text = component.text || 'The package publishes no license text.'
     groups.set(text, [...(groups.get(text) ?? []), component])
   }
   return [...groups].map(([text, group]) => {
@@ -133,7 +136,7 @@ function rustLibraryNotices() {
   return join(root, 'share/doc/rust/COPYRIGHT-library.html')
 }
 
-const HOME = 'https://github.com/sprintsolo/clara-office'
+const REPOSITORY = 'https://github.com/sprintsolo/clara-office'
 const read = (path) => readFileSync(join(repo, path), 'utf8')
 const list = (path) => readdirSync(join(repo, path))
 
@@ -141,33 +144,30 @@ function copiedComponent({ files, note, text, ...entry }) {
   const here = files.filter((file) => !file.startsWith('node_modules/') && file !== ENGINE)
   return {
     ...entry,
-    details: [note, here.length && `In clara-office: ${here.join(', ')}`].filter(Boolean),
+    details: [text && note, here.length && `In clara-office: ${here.join(', ')}`].filter(Boolean),
     text: text ? read(text).trim() : note,
   }
 }
 
 const byName = (a, b) => a.name.localeCompare(b.name)
 
-/**
- * Writes the notices of a build into `out`.
- *
- * @param files absolute paths of everything the build is made of, besides the engine
- */
-export function writeNotices(files, out) {
-  const slashed = [...new Set(files.map((file) => file.replaceAll('\\', '/')))]
+export function writeNotices(absoluteSources, out) {
+  const slashed = [...new Set(absoluteSources.map((file) => file.replaceAll('\\', '/')))]
   const directories = new Set(slashed.map((file) => PACKAGE_FOLDER.exec(file)?.[1]).filter(Boolean))
   if (!directories.size) throw new Error('the build listed no npm package')
   const { crates, sources } = engineParts()
   const inRepo = [...slashed, ...sources].map((file) => relative(repo, file).replaceAll('\\', '/'))
-  const copied = copiedIn([...inRepo, ENGINE], { read, list })
+  const copied = entriesFor([...inRepo, ENGINE], { read, list })
   const packages = [...directories].map(npmPackage).sort(byName)
   const engine = crates.sort(byName)
+  const { version } = JSON.parse(read('web/package.json'))
+  const { base } = JSON.parse(read('web/upstream.json'))
   writeFileSync(
     join(out, 'THIRD-PARTY-NOTICES.txt'),
     [
       'clara-office: third-party notices\n\nWhat this build contains besides clara-office and GenOffice. NOTICE covers those two.\n',
       heading(`Copied code, data and fonts (${copied.length})`),
-      `\nThe files named here are in ${HOME}, in the version this build was made from.\nFor a license that asks for the source code, such as the MPL-2.0, that is where it is.\n`,
+      `\nThe files named here are in ${REPOSITORY}, version ${version}.\nGenOffice, where they come from, has them at https://github.com/genspark-ai/genoffice/tree/${base}.\nFor a license that asks for the source code, such as the MPL-2.0, that is where it is.\n`,
       ...entries(copied.map(copiedComponent)),
       heading(`npm packages (${packages.length})`),
       ...entries(packages),

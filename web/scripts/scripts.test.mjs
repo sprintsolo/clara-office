@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { COPIED, copiedIn } from './copied.mjs'
+import { COPIED, entriesFor } from './copied.mjs'
 import { addedLines, problemsIn } from './public-text.mjs'
 import { changelogSection, notes, releaseVersion } from './release.mjs'
 import { matches, violations } from './upstream.mjs'
@@ -111,11 +111,16 @@ const tree = {
 }
 
 test('a build of our own code needs no entry, and an entry is listed for the files that are in it', () => {
-  assert.deepEqual(copiedIn(['packages/a/src/own.ts'], tree, [decoder]), [])
+  assert.deepEqual(entriesFor(['packages/a/src/own.ts'], tree, [decoder]), [])
   const built = ['packages/a/src/own.ts', 'packages/a/src/vendor/decoder/index.ts']
-  assert.deepEqual(copiedIn(built, tree, [decoder]), [
+  assert.deepEqual(entriesFor(built, tree, [decoder]), [
     { ...decoder, files: ['packages/a/src/vendor/decoder/*'] },
   ])
+})
+
+test('a package brings its own license, except for what is compiled into it', () => {
+  assert.deepEqual(entriesFor(['node_modules/b/index.js'], tree, []), [])
+  assert.throws(() => entriesFor(['node_modules/b/b.wasm'], tree, []), /b\.wasm: is data/)
 })
 
 test('a build with copied work that has no entry stops and names the file', () => {
@@ -127,7 +132,7 @@ test('a build with copied work that has no entry stops and names the file', () =
     ['packages/a/src/other/code.ts', /license file next to it/],
   ])
     assert.throws(
-      () => copiedIn(['packages/a/src/own.ts', file], tree, []),
+      () => entriesFor(['packages/a/src/own.ts', file], tree, []),
       (error) => error.message.includes(file) && why.test(error.message),
       file,
     )
@@ -136,7 +141,6 @@ test('a build with copied work that has no entry stops and names the file', () =
 test('every entry names its license, its source and a license text that exists', () => {
   for (const { name, license, url, note, text } of COPIED) {
     assert.ok(license && /^https:/.test(url), name)
-    if (text?.startsWith('node_modules/')) continue
     assert.ok(
       text ? existsSync(fileURLToPath(new URL(`../../${text}`, import.meta.url))) : note,
       name,

@@ -84,7 +84,6 @@ const offline = {
   },
 }
 
-/** Bundles the command into `out` and returns the files it is made of. */
 export async function bundleCli(out) {
   const { version } = ourPackage()
   rmSync(out, { recursive: true, force: true })
@@ -125,7 +124,8 @@ export async function bundleCli(out) {
     plugins: [offline],
   })
   copyFileSync(join(web, 'engine/dist/xlsx-engine.wasm'), join(out, 'xlsx-engine.wasm'))
-  copyFileSync(require.resolve('@embedpdf/pdfium/pdfium.wasm'), join(out, 'pdfium.wasm'))
+  const pdfium = require.resolve('@embedpdf/pdfium/pdfium.wasm')
+  copyFileSync(pdfium, join(out, 'pdfium.wasm'))
   const outside = Object.values(metafile.outputs).flatMap(({ imports }) => imports)
   for (const { path } of outside)
     if (!isBuiltin(path) && !NOT_BUNDLED.includes(path))
@@ -133,9 +133,7 @@ export async function bundleCli(out) {
   const used = Object.values(metafile.outputs).flatMap(({ inputs }) =>
     Object.keys(inputs).filter((path) => inputs[path].bytesInOutput > 0 && !path.startsWith('<')),
   )
-  return [...used, 'node_modules/@embedpdf/pdfium/pdfium.wasm'].map((path) =>
-    join(repo, path.replace(/\?.*$/, '')),
-  )
+  return [...used.map((path) => join(repo, path.replace(/\?.*$/, ''))), pdfium]
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

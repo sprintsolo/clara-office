@@ -78,7 +78,6 @@ function desktop(side: 'main' | 'renderer'): Plugin {
 }
 
 const sources = new Set<string>()
-/** Lists the files the page and its worker are made of for scripts/notices.mjs. */
 const listSources = (): Plugin => ({
   name: 'list-sources',
   generateBundle(_, bundle) {
