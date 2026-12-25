@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire, isBuiltin } from 'node:module'
 import { dirname, join, relative, resolve } from 'node:path'
@@ -152,10 +152,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   writeFileSync(join(out, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
   const [{ size, unpackedSize, files }] = JSON.parse(
-    execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
-      cwd: out,
-      encoding: 'utf8',
-    }),
+    execSync('npm pack --dry-run --json --ignore-scripts', { cwd: out, encoding: 'utf8' }),
   )
   const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`
   console.log(
