@@ -23,13 +23,25 @@ The engine is the unmodified crate at `apps/sheets/native/xlsx-engine`. `web/eng
 
 ## Without the built-in AI
 
-GenOffice's editors have an assistant of their own, which needs a server and an account. The page does not have it. So far this is done for the Word editor.
+GenOffice's editors have an assistant of their own, which needs a server and an account. The pages do not have it.
 
-GenOffice marks what belongs to the assistant with class names, component names and options. `web/without-built-in-ai.ts` takes the marked elements out of the JSX while it is compiled, together with a group or a separator that would be left empty. The marks are listed in `web/vite.config.ts`, and the build fails when one of them is no longer found. The elements are removed and not hidden, because the assistant's panel is the largest single part of a long document's memory, and because GenOffice's own tests take the first visible ribbon button as the sign that the ribbon is ready.
+GenOffice marks what belongs to the assistant with class names, component names and options, and some of it only by the text it shows. `web/without-built-in-ai.ts` takes what is marked out of the source while it is compiled, together with a group or a separator that would be left empty. The marks of each editor are listed in `web/vite.config.ts`, and the build of an editor fails when one of them is no longer found. The elements are removed and not hidden, because the assistant's panel is the largest single part of a long document's memory, and because GenOffice's own tests take the first visible ribbon button as the sign that the ribbon is ready.
 
-`web/apps/docs-without-ai.ts` takes the commands of the assistant out of GenOffice's tables before the editor reads them. A browser test walks through every ribbon tab, the right-click menus, the spelling dialog and the list of shortcuts, so a button that GenOffice adds there without a mark is noticed.
+In PowerPoint a key opens the assistant too. The call behind it is taken out, not only the box it opens: while GenOffice believes that the box is open, the wheel does not turn the page. In Excel the panel has a column of its own, so the page also answers GenOffice's question about its settings with the panel switched off.
 
-What an external agent uses stays: the code that reads and changes the open document, and the command that hides a selection from AI.
+`web/apps/docs-without-ai.ts` takes the commands of the assistant out of GenOffice's tables before the editor reads them, and the `*-without-ai.ts` files of all three editors change the messages that speak of it. Browser tests walk through every ribbon tab and the right-click menus, in Word also through the spelling dialog and the list of shortcuts, so a button that GenOffice adds there without a mark is noticed.
+
+What an external agent uses stays: the code that reads and changes the open document, and the command that hides a selection from AI. PowerPoint's thesaurus stays as well. It looks words up in a list that comes with the editor.
+
+## What the Word page downloads
+
+On the desktop every part of the editor is a file on the disk. Here it is a download, so the build of the Word editor changes three things.
+
+- **One interface language.** GenOffice's tables hold the text of 23 languages, 3.4 MB in the page alone. `web/split-interface-text.ts` moves each language to a file of its own. The page and its worker load the chosen one, next to English, which is shown where a translation is missing, and Chinese, which defines the keys. The tables are listed in `web/vite.config.ts`. The language is fixed when the page loads. When its file does not arrive, the interface is in English.
+- **Chinese characters only for text that has them.** GenOffice falls back to two Chinese fonts of 2.1 and 2.8 MB for much more than Chinese: for signs such as ※ and 「」, for wide quotation marks, and, because their declarations claim every character, for Hangul that they do not contain. `web/chinese-fonts-on-demand.ts` splits each declaration in two. GenOffice's file is asked for Chinese characters only, and a copy without them, 130 or 180 KB, for the rest. The copy is made from the same font, so both draw what the whole font would. GenOffice also measures these fonts each time it opens a document, to see whether they are installed. The build puts the answer in the place of the measurement.
+- **No converter for Hancom documents.** It is 12 MB, and this port does not open those documents.
+
+The build stops when GenOffice no longer has what these steps change.
 
 ## Why not a rewritten bridge
 

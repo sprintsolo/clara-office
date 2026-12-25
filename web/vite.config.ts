@@ -3,6 +3,8 @@ import { createRequire } from 'node:module'
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
+import { chineseFontsOnDemand } from './chinese-fonts-on-demand'
+import { splitInterfaceText } from './split-interface-text'
 import { withoutBuiltInAi } from './without-built-in-ai'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -48,6 +50,11 @@ const REPLACED_MODULES = [
     id: './file-actions',
     importer: 'apps/docs/src/renderer/App.tsx',
     stub: 'stub/docs-file-actions.ts',
+  },
+  {
+    id: '../../../../packages/hwp2docx/src',
+    importer: 'apps/docs/src/main/docs-main.ts',
+    stub: 'stub/hwp2docx.ts',
   },
   {
     id: './system-fonts',
@@ -113,27 +120,73 @@ function desktop(side: 'main' | 'renderer'): Plugin {
   }
 }
 
-const WORD_PAGE = `${resolve(repo, 'apps/docs/src/renderer')}/`
-const wordAi = withoutBuiltInAi({
-  marks: {
-    classes: ['ai-dock', 'ai-entry', 'qa-name-with-ai', 'spelling-check-grammar'],
-    components: ['AiAskPopover'],
-    cmdValues: ['tools-thesaurus'],
-    buttonIcons: ['ai-feature-icon'],
-    trueOptions: ['ai'],
-  },
-  buttonWrappers: ['rb-split-wrap', 'ctx-item-wrap'],
-  separators: ['ribbon-sep', 'ctx-sep'],
-  labels: ['ribbon-group-label'],
-})
-const wordAiIsGone = (): Plugin => ({
-  name: 'word-ai-is-gone',
+const inRepo = (path: string) => resolve(repo, path)
+const pageOf = (editor: string) => `${inRepo(`apps/${editor}/src/renderer`)}/`
+const builtInAi = {
+  docs: withoutBuiltInAi({
+    marks: {
+      classes: ['ai-dock', 'ai-entry', 'qa-name-with-ai', 'spelling-check-grammar'],
+      components: ['AiAskPopover'],
+      cmdValues: ['tools-thesaurus'],
+      buttonIcons: ['ai-feature-icon'],
+      trueOptions: ['ai'],
+    },
+    buttonWrappers: ['rb-split-wrap', 'ctx-item-wrap'],
+    separators: ['ribbon-sep', 'ctx-sep'],
+    labels: ['ribbon-group-label'],
+  }),
+  sheets: withoutBuiltInAi({
+    marks: {
+      classes: ['ai-entry', 'qa-name-with-ai'],
+      components: ['AiChatPanel', 'AiSelectionAsk'],
+      messages: ['appTranslateTitle'],
+    },
+  }),
+  slides: withoutBuiltInAi({
+    marks: {
+      classes: ['ai-dock', 'ai-entry', 'stage-ai-bar'],
+      components: ['AiAskTrigger', 'AiAskPopover', 'TranslateDialog'],
+      buttonIcons: ['ai-feature-icon'],
+      messages: ['aiNameFile', 'appCtxTranslate'],
+      calls: ['openAskPopover'],
+    },
+    buttonWrappers: ['rb-drop-wrap'],
+    separators: ['ribbon-sep'],
+  }),
+}
+type Editor = keyof typeof builtInAi
+const AI_OUTSIDE_JSX = ['context-menu-items.ts', 'keyboard-actions.ts'].map(
+  (name) => pageOf('slides') + name,
+)
+const aiRemoverFor = (file: string) =>
+  file.endsWith('.tsx') || AI_OUTSIDE_JSX.includes(file)
+    ? Object.entries(builtInAi)
+        .filter(([editor]) => file.startsWith(pageOf(editor)))
+        .map(([, { plugin }]) => plugin)
+    : []
+const aiIsGone = (editor: Editor): Plugin => ({
+  name: 'ai-is-gone',
   renderStart() {
-    if (wordAi.unused.size)
+    const { unused } = builtInAi[editor]
+    if (unused.size)
       this.error(
-        `nothing in the Word editor carries these marks of its built-in AI: ${[...wordAi.unused].join(', ')}`,
+        `nothing in apps/${editor} carries these marks of its built-in AI: ${[...unused].join(', ')}`,
       )
   },
+})
+
+const wordText = splitInterfaceText({
+  page: [
+    ...['app', 'ribbon', 'table', 'editor', 'ai', 'zotero'].map(
+      (name) => `apps/docs/src/renderer/i18n/strings-${name}.ts`,
+    ),
+    'packages/ui/src/strings-image-viewer.ts',
+  ].map(inRepo),
+  worker: [
+    'apps/docs/src/main/docs-main.ts',
+    'packages/electron-utils/src/app-menu.ts',
+    'packages/electron-utils/src/context-menu.ts',
+  ].map(inRepo),
 })
 
 const sources = new Set<string>()
@@ -153,7 +206,7 @@ const listSources = (): Plugin => ({
   },
 })
 
-const app = process.env.WEB_APP
+const app = process.env.WEB_APP as Editor | undefined
 const react = require('@vitejs/plugin-react').default
 
 export default defineConfig({
@@ -162,15 +215,15 @@ export default defineConfig({
   publicDir: false,
   plugins: [
     desktop('renderer'),
-    react({
-      babel: (id: string) => ({
-        plugins: id.startsWith(WORD_PAGE) && /\.tsx$/.test(id) ? [wordAi.plugin] : [],
-      }),
-    }),
-    app === 'docs' && wordAiIsGone(),
+    react({ babel: (id: string) => ({ plugins: aiRemoverFor(id) }) }),
+    app && aiIsGone(app),
+    app === 'docs' && [wordText.page(), chineseFontsOnDemand(pageOf('docs'))],
     listSources(),
   ],
-  worker: { format: 'es', plugins: () => [desktop('main'), listSources()] },
+  worker: {
+    format: 'es',
+    plugins: () => [desktop('main'), app === 'docs' && wordText.worker(), listSources()],
+  },
   define: { 'process.env.GENOFFICE_DEBUG_HOOKS': 'undefined' },
   build: {
     outDir: resolve(here, 'dist'),

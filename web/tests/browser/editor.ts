@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { buffer } from 'node:stream/consumers'
-import type { Download, Page } from '@playwright/test'
+import { expect, type Download, type Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
 
 export const sample = (name: string) => readFileSync(new URL(`../samples/${name}`, import.meta.url))
@@ -77,4 +77,63 @@ export function changedParts(before: Buffer, after: Buffer) {
     before: (n: string) => strFromU8(a[n]!),
     after: (n: string) => strFromU8(b[n]!),
   }
+}
+
+export const HIDE_FROM_AI = '선택한 부분을 AI에서 숨기기'
+export const SHOW_TO_AI = '선택 영역을 AI에 다시 표시'
+
+export async function expectNoTraceOf(words: RegExp, page: Page, place: string) {
+  const { said, holes } = await page.evaluate(() => {
+    const shown = (element: Element) => element.getClientRects().length > 0
+    const all = (selector: string) =>
+      [...document.querySelectorAll<HTMLElement>(selector)].filter(shown)
+    const attributes = ['data-tip', 'title', 'aria-label', 'placeholder']
+    const said = attributes.flatMap((name) => all(`[${name}]`).map((e) => e.getAttribute(name)!))
+    const emptyGroups = all('.ribbon-group').filter(
+      (e) =>
+        !(e.querySelector('.ribbon-group-content') ?? e).querySelector('button, input, select'),
+    )
+    const idleSeparators = ['.ribbon-sep', '.ctx-sep'].flatMap((separator) =>
+      all(separator).filter((e) => {
+        const row = [...e.parentElement!.children].filter(shown)
+        const at = row.indexOf(e)
+        return [row[at - 1], row[at + 1]].some((beside) => !beside || beside.matches(separator))
+      }),
+    )
+    return {
+      said: [...document.body.innerText.split('\n'), ...said],
+      holes: [...emptyGroups, ...idleSeparators].map((e) => e.outerHTML),
+    }
+  })
+  const about = said.filter(
+    (text) => words.test(text) && text !== HIDE_FROM_AI && text !== SHOW_TO_AI,
+  )
+  expect.soft({ about, holes }, place).toEqual({ about: [], holes: [] })
+}
+
+export async function confirmHiding(page: Page, placeholder: string) {
+  const dialog = page.getByRole('dialog', { name: HIDE_FROM_AI })
+  await expect(dialog).not.toContainText('이 앱의 AI')
+  await expect(dialog).toContainText('CLI, MCP 도구')
+  await dialog.getByRole('textbox').fill(placeholder)
+  await dialog.getByRole('button', { name: '숨기기' }).click()
+  await expect(dialog).toHaveCount(0)
+}
+
+export function askAsAgent(page: Page, editor: string, command: string, payload?: object) {
+  const worker = page.workers().find((each) => each.url().includes(`/${editor}.worker`))!
+  return worker.evaluate(
+    ([editor, question]) =>
+      new Promise<unknown>((resolve, reject) => {
+        addEventListener('message', function answered({ data }) {
+          if (data.channel !== `${editor}:mcp-result`) return
+          removeEventListener('message', answered)
+          const [{ ok, result, error }] = data.args
+          if (ok) resolve(result)
+          else reject(new Error(error))
+        })
+        postMessage({ type: 'event', channel: `${editor}:mcp-command`, args: [question] })
+      }),
+    [editor, { requestId: 'asked', command, payload }] as const,
+  )
 }

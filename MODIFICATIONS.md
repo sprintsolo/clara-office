@@ -10,8 +10,11 @@ that section 4(b) of the license asks for.
 - **Added.** Everything under `web/`: the browser runtime, the page and worker entries, the
   WebAssembly wrapper around the workbook engine, the command line, and their tests. The build of the
   command line changes GenOffice's texts, in memory, as `web/cli/text.mjs` lists. The build of the
-  Word page leaves out the elements of GenOffice's built-in AI that `web/vite.config.ts` lists, and
-  `web/apps/docs-without-ai.ts` takes its commands out when the page starts.
+  pages leaves out the parts of GenOffice's built-in AI that `web/vite.config.ts` lists, and
+  `web/apps/*-without-ai.ts` takes it out of commands and messages when a page starts. The build of
+  the Word page also changes four things in memory so that it downloads less: where the interface text of each language is
+  (`web/split-interface-text.ts`), the declarations of the Chinese fonts and the two functions that
+  look for them (`web/chinese-fonts-on-demand.ts`).
 - **Replaced.** The project documents and the GitHub configuration (`replaced` in
   `web/upstream.json`), because they describe this project.
 - **Removed.** GenOffice's translated READMEs and README artwork, and the `ee/` directory, which carries a different license (`removed` in `web/upstream.json`).

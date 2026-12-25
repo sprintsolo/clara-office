@@ -11,6 +11,6 @@
   "exclude": [
     "runtime/stub/docs-file-actions.ts",
     "runtime/stub/docs-system-fonts.ts",
-    "tests/docs-without-ai.test.ts"
+    "tests/without-ai-text.test.ts"
   ]
 }
