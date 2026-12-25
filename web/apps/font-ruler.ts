@@ -52,7 +52,7 @@ export function boxOfInstalled(canvas: Canvas, family: string): Box | null {
   const { width, fontBoundingBoxAscent, fontBoundingBoxDescent } = measure(family)
   const ascent = fontBoundingBoxAscent / LARGEST
   if (ascent === MARKER.ascent) return null
-  // On a Mac, Blink draws Times New Roman for `Apple SD 산돌고딕 Neo`, the Korean name of a font it has.
+  // On a Mac, Blink draws Times New Roman for the Korean name of Apple SD Gothic Neo.
   const mayBeTimes = isMac && HAS_OTHER_THAN_ASCII.test(family)
   if (mayBeTimes && measure(TIMES).width === width) return null
   return { ascent, descent: fontBoundingBoxDescent / LARGEST }
