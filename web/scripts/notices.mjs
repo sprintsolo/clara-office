@@ -1,6 +1,6 @@
 /** Puts the licenses of everything a web build ships next to it. */
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { TARGET, TOOLCHAIN } from './engine-target.mjs'
@@ -96,34 +96,51 @@ function crates() {
 }
 
 /** The font and icon sections come from GenOffice's own notices, which it keeps up to date. */
-function assetNotices() {
+const ASSETS = ['Bundled fonts', 'Icon sets drawn inline in the source']
+function assetNotices(titles) {
   execFileSync(process.execPath, [join(repo, 'tools/gen-third-party-notices.mjs')], {
     stdio: ['ignore', 'ignore', 'inherit'],
   })
   const notices = readFileSync(join(repo, 'apps/shell/build/THIRD-PARTY-NOTICES.txt'), 'utf8')
   const sections = notices.split(/\n={72}\n(?=\d+\. .+\n={72}\n)/)
-  return ['Bundled fonts', 'Icon sets drawn inline in the source'].map((title) => {
+  return titles.map((title) => {
     const found = sections.find((section) => section.split('\n', 1)[0].endsWith(`. ${title}`))
     if (!found) throw new Error(`GenOffice's notices have no "${title}" section`)
     return { title, body: found.slice(found.indexOf(line('=')) + 73) }
   })
 }
 
+/** Code that GenOffice copied into its sources, each folder with its license. */
+function vendoredCode() {
+  const packages = join(repo, 'packages')
+  return readdirSync(packages)
+    .map((name) => join('packages', name, 'src/vendor'))
+    .filter((folder) => existsSync(join(repo, folder)))
+    .flatMap((folder) => readdirSync(join(repo, folder)).map((name) => join(folder, name)))
+    .map((folder) => {
+      const text = licenseText(join(repo, folder))
+      if (!text) throw new Error(`${folder} has no license file`)
+      return `\n${line('-')}\n${folder.replaceAll('\\', '/')}\n${line('-')}\n${text}\n`
+    })
+}
+
 const byName = (a, b) => a.name.localeCompare(b.name)
 
-export function writeNotices(directories, out) {
+export function writeNotices(directories, out, assets = ASSETS) {
   if (!directories.length) throw new Error('the build listed no npm package')
   const packages = directories.map(npmPackage).sort(byName)
   const engine = crates().sort(byName)
   writeFileSync(
     join(out, 'THIRD-PARTY-NOTICES.txt'),
     [
-      'clara-office: third-party notices\n\nWhat this web build contains besides clara-office and GenOffice. NOTICE covers those two.\n',
+      'clara-office: third-party notices\n\nWhat this build contains besides clara-office and GenOffice. NOTICE covers those two.\n',
       heading(`npm packages (${packages.length})`),
       ...entries(packages),
       heading(`Rust crates in the Excel engine (${engine.length})`),
       ...entries(engine),
-      ...assetNotices().flatMap(({ title, body }) => [heading(title), body]),
+      heading('Code copied into the sources'),
+      ...vendoredCode(),
+      ...assetNotices(assets).flatMap(({ title, body }) => [heading(title), body]),
     ].join(''),
   )
   for (const file of ['LICENSE', 'NOTICE', 'MODIFICATIONS.md'])
