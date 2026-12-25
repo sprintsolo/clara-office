@@ -10,8 +10,8 @@ It runs GenOffice's Word, Excel and PowerPoint editors in the browser as static 
 
 |                         | Word        | Excel       | PowerPoint  |
 | ----------------------- | ----------- | ----------- | ----------- |
-| Opens in the browser    | not started | yes         | yes         |
-| Edit one place and save | not started | yes         | yes         |
+| Opens in the browser    | yes         | yes         | yes         |
+| Edit one place and save | yes         | yes         | yes         |
 | Embedding API           | not started | not started | not started |
 | Agent control           | not started | not started | not started |
 
@@ -19,10 +19,13 @@ It runs GenOffice's Word, Excel and PowerPoint editors in the browser as static 
 
 GenOffice is a desktop application: a window that draws the editor, and a main process that owns the files. clara-office keeps both and changes what is underneath. The main process runs unmodified in a Web Worker, and a small runtime stands in for Electron and Node.js. The Excel engine, written in Rust, is compiled to WebAssembly. [docs/architecture.md](docs/architecture.md) explains the design and the reasons for it.
 
-Files are saved the way GenOffice saves them. A change to one cell or one slide rewrites the parts of the file that hold it and its style; the other parts are copied byte for byte.
+Files are saved the way GenOffice saves them. A change to one paragraph, one cell or one slide rewrites the parts of the file that hold it and its style; the other parts are copied byte for byte. Word documents also record the time and count of the save, as GenOffice does on the desktop.
 
 ## Not working yet
 
+- Starting a new Word document. The Word page opens an existing file, whose address has to end in `.docx`.
+- Commands of the Word editor that GenOffice offers only in its application menu.
+- Copying a passage of a Word document whose pictures are larger than 1 MB together. The pictures are lost.
 - Printing and PDF export, password-protected files, the presenter window, and keyboard shortcuts that GenOffice takes from its application menu.
 - Copying between the editor and other applications, except as the browser itself does it. Copy and paste inside a document works.
 - Compressing or converting pictures inside a presentation.
@@ -43,7 +46,7 @@ npm run build
 npm run preview
 ```
 
-`web/dist` then holds the static files, and the preview serves them at `http://localhost:5180/sheets.html` and `/slides.html`.
+`web/dist` then holds the static files, and the preview serves them at `http://localhost:5180/docs.html`, `/sheets.html` and `/slides.html`. `?file=` opens a file from the same site, and the Word page needs it.
 
 ## Not included
 

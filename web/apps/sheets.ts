@@ -1,10 +1,11 @@
 import { startPage } from '../runtime/page'
 
-void startPage(
-  new Worker(new URL('./sheets.worker.ts', import.meta.url), {
+void startPage({
+  worker: new Worker(new URL('./sheets.worker.ts', import.meta.url), {
     type: 'module',
     name: 'sheets-main',
   }),
-  () => import('../../apps/sheets/src/preload/index'),
-  () => import('../../apps/sheets/src/renderer/main'),
-)
+  preload: () => import('../../apps/sheets/src/preload/index'),
+  renderer: () => import('../../apps/sheets/src/renderer/main'),
+  unsavedEdits: 'reported by the worker',
+})
