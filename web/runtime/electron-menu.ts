@@ -11,7 +11,7 @@ interface MenuItemOptions {
   checked?: boolean
   visible?: boolean
   submenu?: MenuItemOptions[]
-  click?(item: MenuItem): void
+  click?(item: MenuItem, window: undefined, event: { triggeredByAccelerator: boolean }): void
 }
 
 class MenuItem {
@@ -35,10 +35,14 @@ class MenuItem {
     this.checked = options.checked ?? false
     this.visible = options.visible ?? true
   }
-  click(): void {
-    this.options.click?.(this)
+  click(triggeredByAccelerator = false): void {
+    this.options.click?.(this, undefined, { triggeredByAccelerator })
   }
 }
+
+const listeners = new Set<(menu: Menu) => void>()
+export const onApplicationMenuSet = (listener: (menu: Menu) => void): void =>
+  void listeners.add(listener)
 
 export class Menu {
   private static application: Menu | null = null
@@ -49,6 +53,7 @@ export class Menu {
   }
   static setApplicationMenu(menu: Menu | null): void {
     Menu.application = menu
+    if (menu) for (const listener of listeners) listener(menu)
   }
   static getApplicationMenu(): Menu | null {
     return Menu.application
@@ -122,5 +127,5 @@ export const acceleratorsOfApplicationMenu = (): string[] =>
 export function pressInApplicationMenu(accelerator: string): void {
   commandsWithKeys(Menu.getApplicationMenu()!)
     .find((item) => item.accelerator === accelerator && item.enabled)
-    ?.click()
+    ?.click(true)
 }

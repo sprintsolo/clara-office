@@ -2,6 +2,7 @@
 import './network'
 import { Buffer } from 'buffer'
 import { makeDirs } from './fs-tree'
+import { onMac } from './language'
 import { clearImmediate, setImmediate } from './node/timers'
 
 const stream = { write: (line: string) => void console.debug(line), isTTY: false }
@@ -14,7 +15,7 @@ Object.assign(globalThis, {
   process: {
     env: {},
     argv: ['clara-office'],
-    platform: 'linux',
+    platform: onMac ? 'darwin' : 'linux',
     arch: 'wasm32',
     pid: 1,
     version: 'v22.0.0',

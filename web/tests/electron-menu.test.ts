@@ -37,7 +37,9 @@ test('a choice runs the entry that was shown, also when the menu was rebuilt sin
   ])
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Undo Bold', click: rebuilt }]))
   chooseFromApplicationMenu(0)
-  expect(shown).toHaveBeenCalledOnce()
+  expect(shown).toHaveBeenCalledExactlyOnceWith(expect.anything(), undefined, {
+    triggeredByAccelerator: false,
+  })
   expect(rebuilt).not.toHaveBeenCalled()
 })
 
@@ -63,4 +65,5 @@ test('a key runs the first live entry that has it, and leaves copying to the bro
   expect([greyed, live, second, hidden].map((click) => click.mock.calls.length)).toEqual([
     0, 1, 0, 0,
   ])
+  expect(live).toHaveBeenCalledWith(expect.anything(), undefined, { triggeredByAccelerator: true })
 })

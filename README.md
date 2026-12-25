@@ -43,8 +43,8 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 ## Not working yet
 
 - Word files in other formats. The Word page opens only files whose address ends in `.docx`.
-- Printing in Excel and PowerPoint, writing a PDF file directly, password-protected files, the presenter window, and GenOffice's application menu with its keyboard shortcuts in Excel and PowerPoint. In Word, Convert to PDF opens the print dialog of the browser, which can save a PDF.
-- Copying between the editor and other applications, except as the browser itself does it. Copy and paste inside a document works. The menu of the Word editor has no Paste, so use the keyboard for it.
+- Printing in Excel and PowerPoint, writing a PDF file directly, password-protected files, and the presenter window. In Word, Convert to PDF opens the print dialog of the browser, which can save a PDF.
+- Copying between the editor and other applications, except as the browser itself does it. Copy and paste inside a document works. The menus of the Word and Excel editors have no Paste, so use the keyboard for it.
 - Replacing a picture in a Word document with one from the clipboard. Replacing it with a file works.
 - Compressing or converting pictures inside a presentation.
 - Korean text in PowerPoint is spaced too widely.

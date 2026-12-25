@@ -10,6 +10,10 @@ const isUndoOfTextField = ({ target }: KeyboardEvent, chord: string) =>
   target instanceof Element &&
   target.matches(TEXT_FIELD)
 
+/** The browser runs these, as Electron's roles do. */
+const KEYS_OF_THE_CLIPBOARD = ['CmdOrCtrl+X', 'CmdOrCtrl+C', 'CmdOrCtrl+V']
+const SAVES = ['CmdOrCtrl+S', 'Shift+CmdOrCtrl+S', 'CmdOrCtrl+Shift+S']
+
 function whenNothingUsed(event: KeyboardEvent, act: () => void): void {
   let settled = false
   const settle = () => {
@@ -33,7 +37,9 @@ const isNativeDialogOpen = () => document.querySelector('dialog:modal') !== null
 export function runApplicationMenuFromUnusedKeys(): void {
   ipcRenderer.on('application-menu:accelerators', (_event: unknown, accelerators: string[]) => {
     acceleratorOfChord = new Map(
-      accelerators.map((accelerator) => [readAccelerator(accelerator).chord, accelerator]),
+      accelerators
+        .filter((accelerator) => !KEYS_OF_THE_CLIPBOARD.includes(accelerator))
+        .map((accelerator) => [readAccelerator(accelerator).chord, accelerator]),
     )
   })
   window.addEventListener(
@@ -43,8 +49,9 @@ export function runApplicationMenuFromUnusedKeys(): void {
       if (!chord || isUndoOfTextField(event, chord)) return
       whenNothingUsed(event, () => {
         event.preventDefault()
-        if (isNativeDialogOpen()) return
-        ipcRenderer.send('application-menu:press', acceleratorOfChord.get(chord)!)
+        const accelerator = acceleratorOfChord.get(chord)!
+        if (isNativeDialogOpen() || (event.repeat && SAVES.includes(accelerator))) return
+        ipcRenderer.send('application-menu:press', accelerator)
       })
     },
     { capture: true },

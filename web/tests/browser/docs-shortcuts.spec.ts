@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { open, pretendToBeOn, sendMenuCommand } from './editor'
+import { open, press, pretendToBeOn, sendMenuCommand } from './editor'
 
 const body = (page: Page) => page.locator('.ProseMirror.doc-page')
 const paragraph = (page: Page) => body(page).locator('p', { hasText: '서부센터는 4월에 지게차' })
@@ -12,15 +12,6 @@ async function openReport(page: Page) {
   await expect(page.locator('.status-page')).toContainText('/4', { timeout: 30_000 })
   await paragraph(page).click()
   return problems
-}
-
-const MODIFIER = { Alt: 1, Control: 2, Meta: 4, Shift: 8 }
-async function press(page: Page, held: (keyof typeof MODIFIER)[], key: string, code: string) {
-  const keyboard = await page.context().newCDPSession(page)
-  const modifiers = held.reduce((sum, name) => sum + MODIFIER[name], 0)
-  for (const type of ['rawKeyDown', 'keyUp'] as const)
-    await keyboard.send('Input.dispatchKeyEvent', { type, modifiers, key, code })
-  await keyboard.detach()
 }
 
 async function waitForTheMenu(page: Page) {

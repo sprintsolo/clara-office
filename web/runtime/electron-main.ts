@@ -34,10 +34,10 @@ class IpcMain extends EventEmitter {
   }
 }
 export const ipcMain = new IpcMain()
-export function mapHandlerAnswer<T>(channel: string, toAnswer: (answer: T) => unknown): void {
+export function wrapHandler(channel: string, wrap: (handler: Handler) => Handler): void {
   const handler = handlers.get(channel)
   if (!handler) throw new Error(`No handler registered for '${channel}'`)
-  handlers.set(channel, async (...args) => toAnswer((await handler(...args)) as T))
+  handlers.set(channel, wrap(handler))
 }
 export async function invoke(
   sender: WebContents,
@@ -148,6 +148,7 @@ class App extends EventEmitter {
   getGPUFeatureStatus = () => ({})
   quit() {}
   exit() {}
+  isEmojiPanelSupported = () => false
 }
 export const app = new App()
 
@@ -213,8 +214,8 @@ export const screen = Object.assign(new EventEmitter(), {
   getDisplayMatching: () => null,
 })
 export const systemPreferences = {
-  getMediaAccessStatus: () => 'denied',
-  askForMediaAccess: async () => false,
+  /** The browser asks for the microphone itself, at the first use. */
+  getMediaAccessStatus: () => 'granted',
 }
 export const desktopCapturer = { getSources: async () => [] }
 export const nativeTheme = Object.assign(new EventEmitter(), {
