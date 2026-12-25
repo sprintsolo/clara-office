@@ -17,7 +17,8 @@
     "check:text": "node scripts/public-text.mjs",
     "test": "node --test 'scripts/*.test.mjs' && vitest run",
     "test:cli": "npm run fixtures -w @genoffice/sheets --prefix .. && vitest run -c cli/vitest.config.ts",
-    "test:browser": "playwright test -c tests/browser"
+    "test:browser": "playwright test -c tests/browser",
+    "test:upstream": "cd .. && playwright test -c web/tests/upstream"
   },
   "dependencies": {
     "@bjorn3/browser_wasi_shim": "^0.4.2",
