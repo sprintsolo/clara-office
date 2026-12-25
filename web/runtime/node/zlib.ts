@@ -1,6 +1,7 @@
 /** fflate names raw deflate `deflate`; Node names the zlib container that. */
 import { Buffer } from 'buffer'
 import * as flate from 'fflate'
+import { unavailable } from '../unavailable'
 
 type Level = { level?: number }
 const levelOf = (o?: Level) => ({ level: Math.min(9, Math.max(0, o?.level ?? 6)) as 6 })
@@ -13,6 +14,7 @@ export const gzipSync = (data: Uint8Array, options?: Level) =>
 export const inflateSync = (data: Uint8Array) => Buffer.from(flate.unzlibSync(data))
 export const inflateRawSync = (data: Uint8Array) => Buffer.from(flate.inflateSync(data))
 export const gunzipSync = (data: Uint8Array) => Buffer.from(flate.gunzipSync(data))
+export const brotliDecompressSync = unavailable('zlib.brotliDecompressSync')
 const TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
   for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1
   return n

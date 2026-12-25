@@ -72,6 +72,9 @@ export class WebContents extends EventEmitter {
   isDestroyed(): boolean {
     return false
   }
+  isCrashed(): boolean {
+    return false
+  }
   isLoading(): boolean {
     return false
   }
@@ -177,6 +180,7 @@ export const protocol = {
   registerSchemesAsPrivileged() {},
   handle: (scheme: string, handler: SchemeHandler) => void schemes.set(scheme, handler),
   unhandle: (scheme: string) => void schemes.delete(scheme),
+  isProtocolHandled: (scheme: string) => schemes.has(scheme),
 }
 export async function readScheme(url: string): Promise<{ body: Uint8Array; mime: string } | null> {
   const response = await schemes.get(url.slice(0, url.indexOf(':')))?.({ url })

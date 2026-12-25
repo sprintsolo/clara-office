@@ -37,6 +37,7 @@ const OFF = [
   '@genoffice/ai-provider/codex-app-server',
   '@genoffice/electron-utils/main-proxy',
   '@genoffice/file-parse',
+  'electron-updater',
   'undici',
 ]
 
@@ -106,7 +107,8 @@ export default defineConfig({
     outDir: resolve(here, 'dist'),
     emptyOutDir: false,
     target: 'esnext',
-    assetsInlineLimit: 0,
+    // GenOffice reads this font's address out of the style sheet and resolves it against the page.
+    assetsInlineLimit: (file) => file.endsWith('/GenOfficePUABlank.woff2'),
     rollupOptions: {
       input: app && { [app]: resolve(here, `apps/${app}.html`) },
     },
