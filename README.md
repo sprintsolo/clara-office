@@ -47,7 +47,6 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 - Copying between the editor and other applications, except as the browser itself does it. Copy and paste inside a document works. The menus of the Word and Excel editors have no Paste, so use the keyboard for it.
 - Replacing a picture in a Word document with one from the clipboard. Replacing it with a file works.
 - Compressing or converting pictures inside a presentation.
-- Korean text in PowerPoint is spaced too widely.
 - AutoSave hands you a new download each time it saves. It is off by default.
 - Recovery copies are lost when the tab closes, and the Word editor makes none. The page asks before it closes with unsaved changes.
 
