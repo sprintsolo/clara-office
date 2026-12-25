@@ -8,9 +8,10 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { zipSync } from 'fflate'
+import { RUST_LIBRARY } from './copied.mjs'
 
 const repo = resolve(fileURLToPath(import.meta.url), '../../..')
-const REQUIRED = ['LICENSE', 'NOTICE', 'MODIFICATIONS.md', 'THIRD-PARTY-NOTICES.txt']
+const REQUIRED = ['LICENSE', 'NOTICE', 'MODIFICATIONS.md', 'THIRD-PARTY-NOTICES.txt', RUST_LIBRARY]
 
 /** The text under one `## [name]` heading of a changelog. */
 export function changelogSection(changelog, name) {

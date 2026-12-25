@@ -119,21 +119,20 @@ export async function bundleCli(out) {
     plugins: [offline],
   })
   copyFileSync(join(web, 'engine/dist/xlsx-engine.wasm'), join(out, 'xlsx-engine.wasm'))
-  copyFileSync(require.resolve('@embedpdf/pdfium/pdfium.wasm'), join(out, 'pdfium.wasm'))
+  const pdfium = require.resolve('@embedpdf/pdfium/pdfium.wasm')
+  copyFileSync(pdfium, join(out, 'pdfium.wasm'))
   const outside = Object.values(metafile.outputs).flatMap(({ imports }) => imports)
   for (const { path } of outside)
     if (!isBuiltin(path)) throw new Error(`the command needs "${path}" at run time`)
   const used = Object.values(metafile.outputs).flatMap(({ inputs }) =>
-    Object.keys(inputs).filter((path) => inputs[path].bytesInOutput > 0),
+    Object.keys(inputs).filter((path) => inputs[path].bytesInOutput > 0 && !path.startsWith('<')),
   )
-  const folders = used.map((path) => /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(path)?.[1])
-  return [...new Set(folders.filter(Boolean))].map((path) => join(repo, path))
+  return [...used.map((path) => join(repo, path.replace(/\?.*$/, ''))), pdfium]
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const out = ours('dist')
-  const folders = await bundleCli(out)
-  const { packages, engine } = writeNotices(folders, out, ['Icon sets drawn inline in the source'])
+  const { packages, engine, copied } = writeNotices(await bundleCli(out), out)
   copyFileSync(ours('README.md'), join(out, 'README.md'))
   const { version, license } = ourPackage()
   const manifest = {
@@ -157,6 +156,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`
   console.log(
     `command line: ${files.length} files, ${megabytes(size)} packed, ${megabytes(unpackedSize)} installed; ` +
-      `notices: ${packages.length} npm packages, ${engine.length} Rust crates`,
+      `notices: ${packages.length} npm packages, ${engine.length} Rust crates, ${copied.length} copied parts`,
   )
 }

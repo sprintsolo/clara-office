@@ -1,6 +1,6 @@
 import { existsSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { basename, dirname, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 
@@ -78,18 +78,20 @@ function desktop(side: 'main' | 'renderer'): Plugin {
   }
 }
 
-const PACKAGE_FOLDER = /^(?:\0(?:\w+:)?)?(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//
-const packages = new Set<string>()
-/** Lists the npm packages of the page and its worker for scripts/notices.mjs. */
-const listPackages = (): Plugin => ({
-  name: 'list-packages',
-  generateBundle() {
+const sources = new Set<string>()
+const listSources = (): Plugin => ({
+  name: 'list-sources',
+  generateBundle(_, bundle) {
     for (const id of this.getModuleIds()) {
-      const directory = PACKAGE_FOLDER.exec(id)?.[1]
-      if (directory) packages.add(directory)
+      if (!this.getModuleInfo(id)?.isIncluded) continue
+      const file = id.replace(/^\0(?:\w+:)?/, '').replace(/\?.*$/, '')
+      sources.add(isAbsolute(file) ? file : require.resolve('vite/package.json'))
     }
-    if (process.env.WEB_PACKAGE_LIST)
-      writeFileSync(process.env.WEB_PACKAGE_LIST, JSON.stringify([...packages]))
+    for (const output of Object.values(bundle))
+      if (output.type === 'asset')
+        for (const name of output.originalFileNames) sources.add(resolve(here, 'apps', name))
+    if (process.env.WEB_SOURCE_LIST)
+      writeFileSync(process.env.WEB_SOURCE_LIST, JSON.stringify([...sources]))
   },
 })
 
@@ -100,8 +102,8 @@ export default defineConfig({
   root: resolve(here, 'apps'),
   base: './',
   publicDir: false,
-  plugins: [desktop('renderer'), react(), listPackages()],
-  worker: { format: 'es', plugins: () => [desktop('main'), listPackages()] },
+  plugins: [desktop('renderer'), react(), listSources()],
+  worker: { format: 'es', plugins: () => [desktop('main'), listSources()] },
   define: { 'process.env.GENOFFICE_DEBUG_HOOKS': 'undefined' },
   build: {
     outDir: resolve(here, 'dist'),

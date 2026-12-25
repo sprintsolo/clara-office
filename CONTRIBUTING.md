@@ -27,7 +27,7 @@ npm run build
 npm run preview                          # http://localhost:5180/sheets.html
 ```
 
-`WEB_APPS=sheets npm run build` builds one editor, and `npm run build:cli` only the command line. The build collects the licenses of everything it bundles and stops at one that is not permissive. There is no hot-reloading server: the page and the worker need different replacements for the same modules, and Vite can only do that in a build.
+`WEB_APPS=sheets npm run build` builds one editor, and `npm run build:cli` only the command line. The build collects the licenses of everything it bundles. It stops at an npm package or a Rust crate whose license is not permissive, and at a file that looks like other people's work and has no entry in `web/scripts/copied.mjs`. Add the license and the source there, or say why the file is not copied. There is no hot-reloading server: the page and the worker need different replacements for the same modules, and Vite can only do that in a build.
 
 ## Checks
 

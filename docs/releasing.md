@@ -14,6 +14,6 @@ Maintainers make a release from `main`. Every commit there has passed CI.
 3. The Release workflow builds and tests that commit, packages `web/dist`, and makes a draft release with the archive, `SHA256SUMS.txt` and the notes. It stops if the tag, `web/package.json` and `CHANGELOG.md` do not name the same version.
 4. Read the draft, try the archive, and publish it.
 
-The archive carries `LICENSE`, `NOTICE`, `MODIFICATIONS.md` and `THIRD-PARTY-NOTICES.txt`. The notes name the GenOffice version it is based on, from `web/upstream.json`.
+The archive carries `LICENSE`, `NOTICE`, `MODIFICATIONS.md`, `THIRD-PARTY-NOTICES.txt`, `RUST-STANDARD-LIBRARY.html` and the license files that `NOTICE` names. They lie next to the pages, so a server that serves `sheets.html` also serves `THIRD-PARTY-NOTICES.txt`. The notes name the GenOffice version it is based on, from `web/upstream.json`.
 
 To see the files without a release, run the workflow by hand, or run `node web/scripts/release.mjs` after a build and look in `web/release`.
