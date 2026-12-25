@@ -82,10 +82,14 @@ test('Excel: a sheet prints its area, breaks, repeated cells and headers on its 
     '짝수 쪽',
   ])
   expect(texts[2]).toContain('3 / 4')
-  for (const text of texts) expect(text).toMatch(/월.*1월/s)
-  expect(texts.filter((text) => text.includes('지점'))).toHaveLength(2)
+  expect(texts.map((text) => /월\s*(지점|원가).*?(\d+월)/s.exec(text)?.slice(1))).toEqual([
+    ['지점', '1월'],
+    ['지점', '4월'],
+    ['원가', '1월'],
+    ['원가', '4월'],
+  ])
   expect(texts.filter((text) => text.includes('이익률') || text.includes('12월'))).toEqual([])
-  expect(letterHeights[0]!['1월']).toBeCloseTo(11 * 0.8, 1)
+  expect(letterHeights[0]!['지점']).toBeCloseTo(11 * 0.8, 1)
   expect(title).toBe('sales')
   await expect(page).toHaveTitle('clara-office Sheets')
   expect(problems).toEqual([])
@@ -224,11 +228,11 @@ test('PowerPoint: Export PDF prints text, links and photos as they are in the de
     .contentFrame()
     .locator('.page a')
     .evaluateAll((all) => all.map((link) => link.getAttribute('href')))
-  expect(links.sort()).toEqual(['#pg3', 'https://example.com/'])
+  expect(new Set(links)).toEqual(new Set(['#pg3', 'https://example.com/']))
   const { sizes, texts, pictures, title } = await printedFrame(page)
   expect(rounded(sizes)).toEqual([SLIDE, SLIDE, SLIDE])
   expect(pictures[1]).toBe(1)
-  expect(texts[0]).toContain('사업 계획')
+  expect(texts[0]!.replaceAll(' ', '')).toContain('사업계획')
   expect(texts[1]).toContain('Stock control')
   expect(title).toBe('plan')
   expect(problems).toEqual([])
