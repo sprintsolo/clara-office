@@ -193,7 +193,7 @@ test('Word: the worker keeps one copy of an opened file', async ({ page }) => {
 })
 
 /** The report with more than 1 MB of pictures, the first of them on a line with text. */
-function reportWithLargePictures(): Buffer {
+function reportWithLargePictures() {
   const parts = unzipSync(sample('report.docx'))
   for (const name of Object.keys(parts).filter((part) => part.startsWith('word/media/')))
     parts[name] = Buffer.concat([parts[name]!, Buffer.alloc(500_000)])

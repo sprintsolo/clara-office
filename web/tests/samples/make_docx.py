@@ -462,8 +462,9 @@ def make_long():
     body, pictures = [para("물류센터 업무 편람", style="Title")], []
     number = 0
     for chapter in range(1, CHAPTERS + 1):
-        topic = TOPICS[(chapter - 1) % len(TOPICS)]
-        body.append(heading(f"제{chapter}장 {topic} 업무 {(chapter - 1) // len(TOPICS) + 1}"))
+        volume, index = divmod(chapter - 1, len(TOPICS))
+        topic = TOPICS[index]
+        body.append(heading(f"제{chapter}장 {topic} 업무 {volume + 1}"))
         for section in range(1, SECTIONS + 1):
             place = PLACES[(chapter + section) % len(PLACES)]
             body.append(heading(f"{chapter}.{section} {place}의 {topic}", 2))
