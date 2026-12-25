@@ -18,8 +18,11 @@ import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { bundleCli } from '../scripts/build-cli.mjs'
+
+/** The tools start processes, so a test gets the time that GenOffice gives its command line tests. */
+vi.setConfig({ testTimeout: 60_000 })
 
 const TOOLS = [
   'convert',
