@@ -80,6 +80,16 @@ const REPLACED_MODULES = [
     stub: 'stub/docs-system-fonts.ts',
   },
   {
+    id: './parse-off-thread',
+    importer: 'apps/docs/src/renderer/file-actions.ts',
+    stub: 'stub/docs-parse.ts',
+  },
+  {
+    id: '@genoffice/docx-engine',
+    importer: 'apps/docs/src/renderer/file-actions.ts',
+    stub: 'stub/docs-template.ts',
+  },
+  {
     id: './page-layout-actions',
     importer: 'apps/sheets/src/renderer/App.tsx',
     stub: 'stub/sheets-page-layout-actions.ts',
