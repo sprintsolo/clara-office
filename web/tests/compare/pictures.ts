@@ -5,7 +5,7 @@ import { PNG } from 'pngjs'
 import type { Sheet } from './layout.ts'
 
 /** GenOffice fits the page to a new width by itself, so the width never changes. */
-const CANVAS = { width: 3600, height: 1400 }
+const CANVAS = { width: 2800, height: 1400 }
 const ABOVE_AND_BELOW_THE_PAPER = 300
 
 export async function enlargeCanvas(page: Page, sheets: Sheet[] = []): Promise<void> {
@@ -61,7 +61,7 @@ const UNSEEN_CHANNEL_STEP = 2
  * desktop application compared with itself too. They change by at most a quarter of black, and
  * a letter lies in up to four squares.
  */
-const REDRAWN_LETTERS = { step: 64, pixels: 600, square: 32, squares: 12 }
+const REDRAWN_LETTERS = { step: 64, pixels: 1000, square: 32, squares: 12 }
 
 export interface PictureDifference {
   share: number

@@ -9,7 +9,7 @@ import { browser, checkBuilds, desktop, repository, type Side } from './sides.ts
 import { measure, measureDownload } from './speed.ts'
 import { table, type Measurements } from './table.ts'
 
-const AT_ONCE = 3
+const AT_ONCE = 2
 const ROUNDS = 3
 
 type Sides = [desktop: Side, browser: Side]
