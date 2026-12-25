@@ -27,7 +27,7 @@ npm run build
 npm run preview                          # http://localhost:5180/sheets.html
 ```
 
-`WEB_APPS=sheets npm run build` builds one editor. The build collects the licenses of everything it bundles and stops at one that is not permissive. There is no hot-reloading server: the page and the worker need different replacements for the same modules, and Vite can only do that in a build.
+`WEB_APPS=sheets npm run build` builds one editor, and `npm run build:cli` only the command line. The build collects the licenses of everything it bundles and stops at one that is not permissive. There is no hot-reloading server: the page and the worker need different replacements for the same modules, and Vite can only do that in a build.
 
 ## Checks
 
@@ -37,6 +37,7 @@ CI runs these on every pull request. Run them before you push:
 cd web
 npm run check          # format, lint, types, upstream list, public-text scan
 npm test               # unit tests
+npm run test:cli       # GenOffice's tests for its command line, on the WebAssembly engine
 npm run build
 npm run test:browser   # opens, edits and saves real files in Chromium
 ```

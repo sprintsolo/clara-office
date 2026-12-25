@@ -21,6 +21,18 @@ GenOffice는 데스크톱 앱입니다. 편집기를 그리는 창과, 파일을
 
 저장 방식은 GenOffice와 같습니다. 셀 하나나 슬라이드 하나를 고치면 그것과 그 서식이 든 부분만 다시 쓰고, 나머지 부분은 바이트까지 그대로 복사합니다.
 
+## 명령줄
+
+`clara-office` 명령은 브라우저 없이 `.docx` · `.xlsx` · `.pptx` 파일을 읽고, 고치고, 검사합니다. 편집기와 같은 코드를 씁니다. Node.js 22.12 이상만 있으면 되고, 네트워크 요청을 하지 않습니다. GenOffice의 명령줄에서 데스크톱 앱이나 웹이 필요한 부분을 뺀 것입니다.
+
+```bash
+clara-office docs read report.docx --json
+clara-office sheet apply budget.xlsx --cells cells.json --out budget-2.xlsx
+clara-office help
+```
+
+아직 배포한 패키지는 없습니다. `npm run build:cli` 가 `web/cli/dist` 에 만들고, `npm install --global ./cli/dist` 로 명령을 설치합니다. 자세한 것은 [web/cli/README.md](web/cli/README.md)(영어)에 있습니다.
+
 ## 아직 안 되는 것
 
 - 인쇄와 PDF 내보내기, 암호가 걸린 파일, 발표자 창, GenOffice가 앱 메뉴에서 받는 단축키.
@@ -43,7 +55,7 @@ npm run build
 npm run preview
 ```
 
-`web/dist` 에 정적 파일이 생기고, 미리보기는 `http://localhost:5180/sheets.html` 과 `/slides.html` 에서 뜹니다.
+`web/dist` 에 정적 파일이, `web/cli/dist` 에 명령줄이 생기고, 미리보기는 `http://localhost:5180/sheets.html` 과 `/slides.html` 에서 뜹니다.
 
 ## 넣지 않은 것
 
