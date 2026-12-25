@@ -37,7 +37,6 @@ There is no published package yet. `npm run build:cli` makes it in `web/cli/dist
 
 - Starting a new Word document. The Word page opens an existing file, whose address has to end in `.docx`.
 - Commands of the Word editor that GenOffice offers only in its application menu.
-- Copying a passage of a Word document whose pictures are larger than 1 MB together. The pictures are lost.
 - Printing and PDF export, password-protected files, the presenter window, and keyboard shortcuts that GenOffice takes from its application menu.
 - Copying between the editor and other applications, except as the browser itself does it. Copy and paste inside a document works.
 - Compressing or converting pictures inside a presentation.

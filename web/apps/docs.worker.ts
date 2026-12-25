@@ -5,7 +5,14 @@ import {
   registerDocsIpc,
   registerProjectIpc,
 } from '../../apps/docs/src/main/docs-main'
-import { app, type WebContents } from '../runtime/electron-main'
+import {
+  afterHandler,
+  app,
+  clipboard,
+  copyHtml,
+  dialog,
+  type WebContents,
+} from '../runtime/electron-main'
 import { serve, WORK } from '../runtime/host'
 import { placeFile } from '../runtime/node/fs'
 
@@ -21,6 +28,23 @@ placeFile(`${settings}/app-settings.json`, JSON.stringify({ defaultSaveDir: WORK
 configureDocsRuntime({ preloadPath: '', rendererFile: '' })
 registerProjectIpc()
 registerDocsIpc()
+
+/** GenOffice cuts the picture once this answers yes. */
+afterHandler<boolean>(
+  'docs:copy-image-to-clipboard',
+  (written) => written && copyHtml(clipboard.readHTML()),
+)
+/** GenOffice drops the error. A cancelled dialog has none. */
+afterHandler<{ ok: boolean; error?: string }>('docs:save-image-as', (result) => {
+  if (result.error)
+    dialog.showErrorBox(
+      app.language.startsWith('ko')
+        ? '그림을 저장하지 못했습니다'
+        : 'The picture could not be saved',
+      result.error,
+    )
+  return result
+})
 serve({
   async open(path) {
     if (!path || !/\.docx$/i.test(path))

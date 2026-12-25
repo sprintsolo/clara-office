@@ -33,6 +33,12 @@ class IpcMain extends EventEmitter {
   }
 }
 export const ipcMain = new IpcMain()
+/** Replaces what an existing handler answers with what `next` makes of it. */
+export function afterHandler<T>(channel: string, next: (answer: T) => unknown): void {
+  const handler = handlers.get(channel)
+  if (!handler) throw new Error(`No handler registered for '${channel}'`)
+  handlers.set(channel, async (...args) => next((await handler(...args)) as T))
+}
 export async function invoke(
   sender: WebContents,
   channel: string,
@@ -173,6 +179,8 @@ export const Menu = {
   getApplicationMenu: () => null,
 }
 export { clipboard }
+/** Puts HTML on the browser's clipboard, which a worker cannot reach. Answers whether it is there. */
+export const copyHtml = (html: string) => ask<boolean>('copy', { html })
 export const nativeImage = createNativeImage((path) => readFileSync(path) as Uint8Array)
 type SchemeHandler = (request: Request | { url: string }) => Response | Promise<Response>
 const schemes = new Map<string, SchemeHandler>()
@@ -182,8 +190,9 @@ export const protocol = {
   unhandle: (scheme: string) => void schemes.delete(scheme),
   isProtocolHandled: (scheme: string) => schemes.has(scheme),
 }
+const schemeHandler = (url: string) => schemes.get(url.slice(0, url.indexOf(':')))
 export async function readScheme(url: string): Promise<{ body: Uint8Array; mime: string } | null> {
-  const response = await schemes.get(url.slice(0, url.indexOf(':')))?.({ url })
+  const response = await schemeHandler(url)?.({ url })
   if (!response?.ok) return null
   return {
     body: new Uint8Array(await response.arrayBuffer()),
@@ -202,8 +211,10 @@ export const session = {
   },
 }
 export const net = {
-  fetch: async (): Promise<never> => {
-    throw new Error('network access is off')
+  fetch: async (url: string): Promise<Response> => {
+    const handler = schemeHandler(url)
+    if (!handler) throw new Error('network access is off')
+    return handler({ url })
   },
 }
 export const screen = Object.assign(new EventEmitter(), {

@@ -16,6 +16,23 @@ function download({ name, bytes }: SavedFile): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
+/** Works for a few seconds after a key press or a click, also where `navigator.clipboard` is missing. */
+function copyHtml(html: string): boolean {
+  let copied = false
+  const write = (event: ClipboardEvent) => {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    event.clipboardData!.setData('text/html', html)
+    copied = true
+  }
+  window.addEventListener('copy', write, { capture: true })
+  try {
+    return document.execCommand('copy') && copied
+  } finally {
+    window.removeEventListener('copy', write, { capture: true })
+  }
+}
+
 export interface EditorPage {
   worker: Worker
   preload(): Promise<unknown>
@@ -79,6 +96,7 @@ export async function startPage(page: EditorPage): Promise<void> {
         const chosen = await askFileName(defaultPath.split('/').pop() ?? '', filters, labels)
         return { canceled: chosen === null, filePath: chosen === null ? '' : `/work/${chosen}` }
       },
+      copy: async (options) => copyHtml((options as { html: string }).html),
       async external(options) {
         window.open((options as { url: string }).url, '_blank', 'noopener,noreferrer')
       },
