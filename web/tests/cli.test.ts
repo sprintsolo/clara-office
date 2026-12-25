@@ -92,8 +92,11 @@ test('changes one word of a Word file', async () => {
   ])
 })
 
-test('reads and checks a Word file', async () => {
+test('reads a Word file', async () => {
   expect((await ok(['docs', 'read', at('b.docx')])).out).toContain('First version of the text.')
+})
+
+test('checks a Word file', async () => {
   expect((await ok(['docs', 'check', at('b.docx')])).answer.detail).toBeDefined()
 })
 
