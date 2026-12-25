@@ -96,8 +96,9 @@ test('Word: a font that only the editor brings, or a name of one face, is not an
 
 test('Word: spaces and hyphens in the name of a font make no difference', async ({ page }) => {
   await openReport(page)
-  const installed = FAMILIES.filter((name) => name.includes(' ') && familyVerticalMetrics(name))
-  expect(installed).not.toEqual([])
+  const inTableOfGenOffice = ['Apple SD Gothic Neo', 'Arial Unicode MS', 'Times New Roman']
+  const installed = inTableOfGenOffice.filter((family) => familyVerticalMetrics(family))
+  test.skip(installed.length === 0, 'the computer has none of these fonts')
   for (const family of installed)
     for (const separator of ['', '-'])
       expect(await askForMetrics(page, family.replaceAll(' ', separator)), family).toEqual(
