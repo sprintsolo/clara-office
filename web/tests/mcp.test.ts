@@ -23,8 +23,6 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { bundleCli } from '../scripts/build-cli.mjs'
 
-vi.setConfig({ testTimeout: 60_000 })
-
 const TOOLS = [
   'convert',
   'create_docx',
