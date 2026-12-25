@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { text } from 'node:stream/consumers'
 import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -104,7 +104,7 @@ function contents(folder: string): Record<string, string> {
   return Object.fromEntries(
     entries.map((entry) => {
       const path = join(entry.parentPath, entry.name)
-      const name = path.slice(folder.length + 1).replaceAll('\\', '/')
+      const name = path.slice(folder.length + 1).replaceAll(sep, '/')
       return entry.isDirectory() ? [`${name}/`, ''] : [name, readFileSync(path).toString('base64')]
     }),
   )
