@@ -80,14 +80,14 @@ function entryOf(item: MenuItem): MenuEntry | null {
     const entries = entriesOf(submenu)
     return entries.length ? { type: 'submenu', label, entries } : null
   }
-  if (role && !isPageRole(role)) return null
+  if (role !== undefined && !isPageRole(role)) return null
   return {
     type: 'command',
     label,
     enabled,
     ...(type === 'checkbox' ? { checked: item.checked } : {}),
     accelerator: accelerator ?? (role && ACCELERATOR_OF_PAGE_ROLE[role]()),
-    action: role ? { role } : { id: lastOffered.push(item) - 1 },
+    action: role !== undefined ? { role } : { id: lastOffered.push(item) - 1 },
   }
 }
 
