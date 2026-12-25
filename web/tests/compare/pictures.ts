@@ -109,8 +109,9 @@ export function comparePictures(
   browser: Buffer | undefined,
   folder: string,
   page: number,
+  label = 'page',
 ): PictureDifference {
-  const name = `page-${String(page).padStart(3, '0')}`
+  const name = `${label}-${String(page).padStart(3, '0')}`
   if (desktop) writeFileSync(join(folder, `${name}-desktop.png`), desktop)
   if (browser) writeFileSync(join(folder, `${name}-browser.png`), browser)
   if (!desktop || !browser) return { share: 1, isReal: true }

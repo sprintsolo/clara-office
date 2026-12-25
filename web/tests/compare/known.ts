@@ -29,6 +29,20 @@ export const known: KnownDifferences[] = [
       ],
     },
   },
+  {
+    reason:
+      "Chrome 159 and the desktop's Chromium 150 rasterize mixed Arabic/CJK/Latin text edges slightly differently on canvas (element positions, line breaks and the emoji line match)",
+    documents: {
+      'packages/pptx-engine/tests/fixtures/05_unicode_cjk_emoji.pptx': ['pictures: slide 1 0.114%'],
+    },
+  },
+  {
+    reason:
+      'the desktop hands the macOS NanumGothic.ttc file directly to the page as a private FontFace, while the browser draws bold table header text with the system bold weight (all 49 elements, line breaks and the other 6 slides match)',
+    documents: {
+      'web/tests/samples/korean.pptx': ['pictures: slide 4 0.715%'],
+    },
+  },
 ]
 
 export interface Judged {

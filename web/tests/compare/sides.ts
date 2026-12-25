@@ -1,13 +1,23 @@
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, extname, join, resolve } from 'node:path'
 import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { _electron, chromium, type Page } from '@playwright/test'
+import { _electron, chromium, type ElectronApplication, type Page } from '@playwright/test'
 import { serve, type Connection } from './server.ts'
 
 export const repository = resolve(import.meta.dirname, '../../..')
+
+export type Editor = 'docs' | 'sheets' | 'slides'
+
+export function editorFor(file: string): Editor {
+  const extension = extname(file).toLowerCase()
+  if (extension === '.docx') return 'docs'
+  if (extension === '.xlsx') return 'sheets'
+  if (extension === '.pptx') return 'slides'
+  throw new Error(`unsupported file type: ${file}`)
+}
 
 export const WINDOW = { width: 1280, height: 720 }
 const OFFLINE = ['--proxy-server=127.0.0.1:9']
@@ -16,6 +26,7 @@ const COLLECT_ON_REQUEST = '--js-flags=--expose-gc'
 const START = join(import.meta.dirname, 'desktop-start.cjs')
 const LANGUAGE = 'ko'
 const SAVE_DEADLINE = 60_000
+const SHEETS_READY_DEADLINE = 60_000
 
 interface Megabytes {
   tabOrWindowAndMain: number
@@ -24,6 +35,8 @@ interface Megabytes {
 
 export interface Opened {
   page: Page
+  editor: Editor
+  openedAt: number
   applicationProcessId: number
   version: string
   save(): Promise<Buffer>
@@ -45,11 +58,13 @@ export interface Side {
 }
 
 function megabytesOf(pids: number[]): number {
-  const args = pids.flatMap((pid) => ['-pid', String(pid)])
+  const unique = [...new Set(pids.filter((pid) => Number.isFinite(pid) && pid > 0))]
+  if (!unique.length) return 0
+  const args = unique.flatMap((pid) => ['-pid', String(pid)])
   const lines = execFileSync('top', ['-l', '1', '-stats', 'pid,mem', ...args], { encoding: 'utf8' })
     .trim()
     .split('\n')
-    .slice(-pids.length)
+    .slice(-unique.length)
   return lines.reduce((sum, line) => {
     const [, amount, unit] = /\s([\d.]+)([KMG])/.exec(line) ?? []
     if (!amount) throw new Error(`top gave no memory: ${line}`)
@@ -72,7 +87,10 @@ function checkBuild(checkout: string, built: string, sources: string[]): void {
   if (newer) throw new Error(`${newer} is newer than ${join(checkout, built)}; build again`)
 }
 
-export function checkBuilds(genoffice: string): void {
+export function checkBuilds(
+  genoffice: string,
+  editors: readonly Editor[] = ['docs', 'sheets', 'slides'],
+): void {
   const { base } = JSON.parse(readFileSync(join(repository, 'web/upstream.json'), 'utf8'))
   if (git(genoffice, 'rev-parse', 'HEAD') !== base)
     throw new Error(
@@ -80,37 +98,110 @@ export function checkBuilds(genoffice: string): void {
     )
   const changed = git(genoffice, 'status', '--porcelain', 'apps', 'packages')
   if (changed) throw new Error(`${genoffice} has changes:\n${changed}`)
-  checkBuild(genoffice, 'apps/docs/out/main/index.js', ['apps/docs/src', 'packages/*/src'])
-  checkBuild(repository, 'web/dist/docs.html', [
-    'apps/docs/src',
-    'packages/*/src',
-    'web/apps',
-    'web/runtime',
-    ':(glob)web/*.ts',
-  ])
+  for (const editor of new Set(editors)) {
+    checkBuild(genoffice, `apps/${editor}/out/main/index.js`, [
+      `apps/${editor}/src`,
+      'packages/*/src',
+    ])
+    if (editor === 'sheets')
+      checkBuild(genoffice, 'apps/sheets/native/xlsx-engine/target/release/xlsx-sidecar', [
+        'apps/sheets/native/xlsx-engine/src',
+      ])
+    checkBuild(repository, `web/dist/${editor}.html`, [
+      `apps/${editor}/src`,
+      'packages/*/src',
+      'web/apps',
+      'web/runtime',
+      ':(glob)web/*.ts',
+    ])
+  }
+}
+
+async function openWorkbookInDesktop(
+  app: ElectronApplication,
+  page: Page,
+  copy: string,
+  before?: () => void,
+): Promise<number> {
+  await page.waitForSelector('canvas[id^=univer-sheet-main-canvas]', {
+    timeout: SHEETS_READY_DEADLINE,
+  })
+  await page.waitForFunction(
+    () => {
+      const ready = (window as { __genofficeSpareViewReady?: () => boolean })
+        .__genofficeSpareViewReady
+      return ready ? ready() : Boolean((window as { __genofficeDebug?: unknown }).__genofficeDebug)
+    },
+    undefined,
+    { timeout: SHEETS_READY_DEADLINE },
+  )
+  await sleep(1500)
+  const previousId = await page.evaluate(() => {
+    const api = (
+      window as {
+        __genofficeDebug?: { univerAPI?: { getActiveWorkbook(): { getId(): string } | null } }
+      }
+    ).__genofficeDebug?.univerAPI
+    return api?.getActiveWorkbook()?.getId() ?? ''
+  })
+  await page.evaluate((id) => {
+    ;(window as { __comparePreviousWorkbookId?: string }).__comparePreviousWorkbookId = id
+  }, previousId)
+  if (before) await page.evaluate(before)
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] })
+  }, copy)
+  const openedAt = await page.evaluate(() => performance.now())
+  await app.evaluate(({ Menu }) => {
+    const find = (items: Electron.MenuItem[]): Electron.MenuItem | undefined => {
+      for (const item of items) {
+        if (item.accelerator === 'CmdOrCtrl+O') return item
+        const nested = item.submenu && find(item.submenu.items)
+        if (nested) return nested
+      }
+      return undefined
+    }
+    const open = find(Menu.getApplicationMenu()?.items ?? [])
+    if (!open) throw new Error('CmdOrCtrl+O menu item not found')
+    open.click()
+  })
+  return openedAt
 }
 
 export const desktop = (checkout: string): Side => ({
   name: 'desktop',
   async open(file, { before } = {}) {
-    const main = join(checkout, 'apps/docs')
-    const folder = mkdtempSync(join(tmpdir(), 'compare-desktop-'))
+    const editor = editorFor(file)
+    const main = join(checkout, `apps/${editor}`)
+    const folder = mkdtempSync(join(tmpdir(), `compare-desktop-${editor}-`))
     const copy = join(folder, basename(file))
     copyFileSync(file, copy)
-    const preload = before && join(folder, 'before.cjs')
-    if (preload) writeFileSync(preload, `(${before})()`)
+    writeFileSync(join(folder, 'app-settings.json'), JSON.stringify({ showAiSidebar: false }))
+    const preload = before && editor !== 'sheets' ? join(folder, 'before.cjs') : undefined
+    if (preload && before) writeFileSync(preload, `(${before})()`)
     const { ELECTRON_RUN_AS_NODE: _, ...environment } = process.env
+    const fileArgs = editor === 'sheets' ? [] : [copy]
     const app = await _electron.launch({
       executablePath: join(
         checkout,
         'node_modules/electron/dist',
         readFileSync(join(checkout, 'node_modules/electron/path.txt'), 'utf8'),
       ),
-      args: ['-r', START, main, ...OFFLINE, ...COLORS_OF_PLAYWRIGHT, COLLECT_ON_REQUEST, copy],
+      args: [
+        '-r',
+        START,
+        main,
+        ...OFFLINE,
+        ...COLORS_OF_PLAYWRIGHT,
+        COLLECT_ON_REQUEST,
+        ...fileArgs,
+      ],
       env: {
         ...environment,
         AI_OFFICE_USER_DATA: folder,
+        GENOFFICE_USER_DATA: folder,
         GENOFFICE_LANG: LANGUAGE,
+        GENOFFICE_DEBUG_HOOKS: '1',
         COMPARE_START: JSON.stringify({ ...WINDOW, preload }),
       },
     })
@@ -125,16 +216,25 @@ export const desktop = (checkout: string): Side => ({
     }
     try {
       const page = await app.firstWindow()
-      const main = app.process().pid!
+      const mainPid = app.process().pid!
+      const openedAt =
+        editor === 'sheets' ? await openWorkbookInDesktop(app, page, copy, before) : 0
       return {
         page,
-        applicationProcessId: main,
+        editor,
+        openedAt,
+        applicationProcessId: mainPid,
         version: await page.evaluate(
           () => `Electron, Chromium ${/Chrome\/(\S+)/.exec(navigator.userAgent)![1]}`,
         ),
         async save() {
           const { mtimeMs } = statSync(copy)
-          await page.keyboard.press('ControlOrMeta+s')
+          if (editor === 'docs') await page.keyboard.press('ControlOrMeta+s')
+          else
+            await page
+              .getByRole('button', { name: /^저장 ?\(/ })
+              .first()
+              .click()
           const deadline = Date.now() + SAVE_DEADLINE
           while (statSync(copy).mtimeMs === mtimeMs) {
             if (Date.now() > deadline) throw new Error('the desktop application did not save')
@@ -143,14 +243,25 @@ export const desktop = (checkout: string): Side => ({
           return readFileSync(copy)
         },
         async megabytes() {
-          const children = (...filter: string[]) =>
-            execFileSync('pgrep', ['-P', String(main), ...filter], { encoding: 'utf8' })
-              .trim()
-              .split('\n')
-              .map(Number)
+          const children = (...filter: string[]) => {
+            try {
+              return execFileSync('pgrep', ['-P', String(mainPid), ...filter], { encoding: 'utf8' })
+                .trim()
+                .split('\n')
+                .filter(Boolean)
+                .map(Number)
+            } catch {
+              return []
+            }
+          }
+          const sidecar = editor === 'sheets' ? children('-f', 'xlsx-sidecar') : []
           return {
-            tabOrWindowAndMain: megabytesOf([main, ...children('-f', 'type=renderer')]),
-            everything: megabytesOf([main, ...children()]),
+            tabOrWindowAndMain: megabytesOf([
+              mainPid,
+              ...children('-f', 'type=renderer'),
+              ...sidecar,
+            ]),
+            everything: megabytesOf([mainPid, ...children()]),
           }
         },
         async collectGarbage() {
@@ -170,6 +281,7 @@ export const desktop = (checkout: string): Side => ({
 export const browser = (dist: string): Side => ({
   name: 'browser',
   async open(file, { before, connection } = {}) {
+    const editor = editorFor(file)
     const server = await serve(dist, file, connection)
     const chrome = await chromium.launch({
       channel: process.env.BROWSER_CHANNEL,
@@ -186,16 +298,29 @@ export const browser = (dist: string): Side => ({
       const system = await chrome.newBrowserCDPSession()
       const processes = async () => (await system.send('SystemInfo.getProcessInfo')).processInfo
       await fitWindow(page)
+      await page.addInitScript(() => {
+        ;(window as { __genofficeDebugHooks?: boolean }).__genofficeDebugHooks = true
+      })
       if (before) await page.addInitScript(before)
-      await page.goto(`${server.origin}/docs.html?lang=${LANGUAGE}&file=${server.document}`)
+      await page.goto(`${server.origin}/${editor}.html?lang=${LANGUAGE}&file=${server.document}`)
       return {
         page,
+        editor,
+        openedAt: 0,
         applicationProcessId: (await processes()).find(({ type }) => type === 'browser')!.id,
         version: `Chromium ${chrome.version()}`,
         async save() {
+          const trigger =
+            editor === 'docs'
+              ? () => page.keyboard.press('ControlOrMeta+s')
+              : () =>
+                  page
+                    .getByRole('button', { name: /^저장 ?\(/ })
+                    .first()
+                    .click()
           const [download] = await Promise.all([
             page.waitForEvent('download', { timeout: SAVE_DEADLINE }),
-            page.keyboard.press('ControlOrMeta+s'),
+            trigger(),
           ])
           return readFileSync(await download.path())
         },

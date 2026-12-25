@@ -2,7 +2,14 @@ import { strToU8, unzipSync, zipSync } from 'fflate'
 import { PNG } from 'pngjs'
 import { describe, expect, it } from 'vitest'
 import { sample } from './browser/editor'
-import { differentParts, layoutDifferences } from './compare/differences'
+import {
+  deckDifferences,
+  differentParts,
+  layoutDifferences,
+  workbookDifferences,
+  type DeckSnapshot,
+  type WorkbookSnapshot,
+} from './compare/differences'
 import { judge } from './compare/known'
 import type { Layout, Line } from './compare/layout'
 import { pictureDifference } from './compare/pictures'
@@ -76,6 +83,116 @@ describe('the layouts of the two sides', () => {
   })
 })
 
+describe('the workbooks of the two sides', () => {
+  const base: WorkbookSnapshot = {
+    sheets: [
+      {
+        name: 'Data',
+        cells: {
+          A1: { value: 'Sales', type: 1, formula: null, sharedId: null },
+          B1: { value: 120.5, type: 2, formula: '=SUM(C1:D1)', sharedId: null },
+        },
+      },
+    ],
+  }
+
+  it('are the same within floating-point rounding', () => {
+    const close: WorkbookSnapshot = {
+      sheets: [
+        {
+          name: 'Data',
+          cells: {
+            ...base.sheets[0]!.cells,
+            B1: { ...base.sheets[0]!.cells.B1!, value: 120.5 + 1e-13 },
+          },
+        },
+      ],
+    }
+    expect(workbookDifferences(base, close)).toEqual([])
+  })
+
+  it('differ when a calculated value or sheet list changes', () => {
+    const wrongValue: WorkbookSnapshot = {
+      sheets: [
+        {
+          name: 'Data',
+          cells: {
+            ...base.sheets[0]!.cells,
+            B1: { ...base.sheets[0]!.cells.B1!, value: 121.5 },
+          },
+        },
+      ],
+    }
+    expect(workbookDifferences(base, wrongValue)).toMatchObject([
+      { kind: 'calculated values', what: expect.stringContaining('Data!B1') },
+    ])
+    expect(
+      workbookDifferences(base, { sheets: [...base.sheets, { name: 'Extra', cells: {} }] }).map(
+        ({ kind }) => kind,
+      ),
+    ).toEqual(['sheets'])
+  })
+})
+
+describe('the decks of the two sides', () => {
+  const base: DeckSnapshot = {
+    slides: [
+      {
+        width: 960,
+        height: 540,
+        nodes: [
+          {
+            id: 'sp-1',
+            type: 'text',
+            left: 50,
+            top: 40,
+            width: 400,
+            height: 80,
+            lines: [['Quarterly Plan']],
+          },
+        ],
+      },
+    ],
+  }
+
+  it('are the same within half a pixel', () => {
+    const nudged: DeckSnapshot = {
+      slides: [
+        {
+          ...base.slides[0]!,
+          nodes: [{ ...base.slides[0]!.nodes[0]!, left: 50.4 }],
+        },
+      ],
+    }
+    expect(deckDifferences(base, nudged)).toEqual([])
+  })
+
+  it('differ when an element moves or wraps differently', () => {
+    const shifted: DeckSnapshot = {
+      slides: [
+        {
+          ...base.slides[0]!,
+          nodes: [{ ...base.slides[0]!.nodes[0]!, left: 52, lines: [['Quarterly', 'Plan']] }],
+        },
+      ],
+    }
+    expect(deckDifferences(base, shifted).map(({ kind }) => kind)).toEqual([
+      'line breaks',
+      'element positions',
+    ])
+  })
+
+  it('differ when slide count or slide size differs', () => {
+    const resized: DeckSnapshot = {
+      slides: [{ ...base.slides[0]!, width: 1000 }, base.slides[0]!],
+    }
+    expect(deckDifferences(base, resized).map(({ kind }) => kind)).toEqual([
+      'slide count',
+      'slide size',
+    ])
+  })
+})
+
 describe('two pictures of a page', () => {
   const page = (paint: { width: number; height: number; gray: number }[]) => {
     const picture = new PNG({ width: 1586, height: 2244 })
@@ -107,18 +224,19 @@ describe('two pictures of a page', () => {
 })
 
 describe('two saved files', () => {
-  const original = sample('report.docx')
-  const withPart = (name: string, change: (xml: string) => string) => {
-    const parts = unzipSync(original)
+  const withPart = (file: Buffer, name: string, change: (xml: string) => string) => {
+    const parts = unzipSync(file)
     parts[name] = strToU8(change(new TextDecoder().decode(parts[name])))
     return Buffer.from(zipSync(parts))
   }
+
+  const original = sample('report.docx')
 
   it('are compared part by part', () => {
     expect(differentParts(original, original)).toEqual([])
     const changed = differentParts(
       original,
-      withPart('word/styles.xml', (xml) => xml.replace('heading 1', 'heading 9')),
+      withPart(original, 'word/styles.xml', (xml) => xml.replace('heading 1', 'heading 9')),
     )
     expect(changed.map(({ part }) => part)).toEqual(['word/styles.xml'])
     expect(changed[0]!.at).toContain('heading 9')
@@ -132,9 +250,9 @@ describe('two saved files', () => {
     ])
   })
 
-  it('show the schema problems that saving added and no others', () => {
+  it('show the schema problems that saving added and no others for Word', () => {
     const wrong = (xml: string) => xml.replace('<w:jc w:val="center"/>', '<w:jc w:val="nowhere"/>')
-    const damaged = withPart('word/document.xml', wrong)
+    const damaged = withPart(original, 'word/document.xml', wrong)
     expect(problemsAddedBySaving(original, original)).toEqual([])
     expect(problemsAddedBySaving(damaged, damaged)).toEqual([])
     const added = problemsAddedBySaving(original, damaged)
@@ -142,8 +260,55 @@ describe('two saved files', () => {
     expect(added[0]!.message).toContain('nowhere')
   })
 
+  it('show the schema problems that saving added for Excel and PowerPoint', () => {
+    const book = sample('sales.xlsx')
+    expect(problemsAddedBySaving(book, book, 'sheets')).toEqual([])
+    const brokenBook = withPart(book, 'xl/worksheets/sheet1.xml', (xml) =>
+      xml.replace('<c r="A1"', '<c r="A1" t="bogus"'),
+    )
+    expect(problemsAddedBySaving(book, brokenBook, 'sheets').map(({ part }) => part)).toContain(
+      'xl/worksheets/sheet1.xml',
+    )
+
+    const deck = sample('plan.pptx')
+    expect(problemsAddedBySaving(deck, deck, 'slides')).toEqual([])
+    const brokenDeck = withPart(deck, 'ppt/slides/slide1.xml', (xml) =>
+      xml.replace('<a:t>', '<a:rPr sz="50"/><a:t>'),
+    )
+    expect(problemsAddedBySaving(deck, brokenDeck, 'slides').map(({ part }) => part)).toContain(
+      'ppt/slides/slide1.xml',
+    )
+  })
+
+  it('ignores random a16:creationId UUIDs in PowerPoint XML while catching any other byte change', () => {
+    const deck = sample('plan.pptx')
+    const idA =
+      '<a16:creationId xmlns:a16="http://schemas.microsoft.com/office/drawing/2014/main" id="{11111111-1111-1111-1111-111111111111}"/>'
+    const idB =
+      '<a16:creationId xmlns:a16="http://schemas.microsoft.com/office/drawing/2014/main" id="{22222222-2222-2222-2222-222222222222}"/>'
+    const withA = withPart(deck, 'ppt/slides/slide1.xml', (xml) =>
+      xml.replace(
+        '</p:cNvPr>',
+        `<a:extLst><a:ext uri="{FF2B5EF4-FFF2-40B4-BE49-F238E27FC236}">${idA}</a:ext></a:extLst></p:cNvPr>`,
+      ),
+    )
+    const withB = withPart(deck, 'ppt/slides/slide1.xml', (xml) =>
+      xml.replace(
+        '</p:cNvPr>',
+        `<a:extLst><a:ext uri="{FF2B5EF4-FFF2-40B4-BE49-F238E27FC236}">${idB}</a:ext></a:extLst></p:cNvPr>`,
+      ),
+    )
+    expect(differentParts(withA, withB)).toEqual([])
+    const withTextChange = withPart(withB, 'ppt/slides/slide1.xml', (xml) =>
+      xml.replace('사업 계획', '사업 변경'),
+    )
+    expect(differentParts(withA, withTextChange).map(({ part }) => part)).toEqual([
+      'ppt/slides/slide1.xml',
+    ])
+  })
+
   it('show a part that is no longer XML', () => {
-    const cut = withPart('word/styles.xml', (xml) => xml.slice(0, -20))
+    const cut = withPart(original, 'word/styles.xml', (xml) => xml.slice(0, -20))
     expect(problemsAddedBySaving(original, cut)[0]!.part).toBe('word/styles.xml')
   })
 })
@@ -176,6 +341,18 @@ describe('a measurement', () => {
   it('fails when every run is worse than every run of the desktop', () => {
     expect(verdict([60, 61, 62], [40, 45, 50], 100)).toBe('worse than the desktop')
   })
+  it('allows slower than desktop when the rule permits it within the limit', () => {
+    expect(
+      verdict([130, 132, 135], [80, 85, 88], { limit: 150, mayBeSlowerThanDesktop: true }),
+    ).toBe('holds')
+    expect(
+      verdict([160, 162, 165], [80, 85, 88], { limit: 150, mayBeSlowerThanDesktop: true }),
+    ).toBe('over the limit')
+  })
+  it('checks whether memory after garbage collection stops growing', () => {
+    expect(verdict([4, 6, 8], [20, 25, 30], { stopsGrowing: true })).toBe('holds')
+    expect(verdict([80, 90, 100], [90, 95, 100], { stopsGrowing: true })).toBe('still growing')
+  })
   it('does not count a difference smaller than the clock can tell', () => {
     expect(verdict([18.6], [18.3], 50, 8)).toBe('holds')
     expect(verdict([33.4], [16.7], 50, 8)).toBe('worse than the desktop')
@@ -191,6 +368,7 @@ describe('a measurement', () => {
 
 describe('the table', () => {
   const run = {
+    editor: 'docs' as const,
     pages: 1,
     devicePixelRatio: 2,
     key: 40,
@@ -203,6 +381,98 @@ describe('the table', () => {
 
   it('holds when every limit does', () => {
     expect(measured([run]).holds).toBe(true)
+  })
+  it('applies the revised #6 limits to a 120-page rich document', () => {
+    const richBrowser = {
+      editor: 'docs' as const,
+      pages: 120,
+      rich: true,
+      devicePixelRatio: 2,
+      firstParagraph: 900,
+      allPages: 2100,
+      firstParagraphOverLine: 1700,
+      key: 80,
+      scrollUntouched: 20,
+      scrollTyped: 150,
+      scrollLaidOut: 20,
+      save: 130,
+      memory: 755,
+    }
+    const richDesktop = {
+      ...richBrowser,
+      key: 88,
+      save: 85,
+      memory: 869,
+    }
+    expect(
+      table(
+        [{ document: 'long.docx', browser: [richBrowser], desktop: [richDesktop], failures: [] }],
+        false,
+      ).holds,
+    ).toBe(true)
+    expect(
+      table(
+        [
+          {
+            document: 'long.docx',
+            browser: [{ ...richBrowser, key: 100 }],
+            desktop: [richDesktop],
+            failures: [],
+          },
+        ],
+        false,
+      ).holds,
+    ).toBe(false)
+  })
+  it('checks #28 Excel and PowerPoint limits', () => {
+    const sheet10mb = {
+      editor: 'sheets' as const,
+      cells: 1_250_000,
+      formulas: 0,
+      fileMegabytes: 10.2,
+      devicePixelRatio: 2,
+      opened: 2400,
+      save: 3300,
+      memory: 1100,
+    }
+    expect(
+      table(
+        [
+          {
+            document: 'cells-10mb.xlsx',
+            browser: [sheet10mb],
+            desktop: [{ ...sheet10mb, opened: 1000, save: 2300, memory: 1000 }],
+            failures: [],
+          },
+        ],
+        false,
+      ).holds,
+    ).toBe(true)
+
+    const photos = {
+      editor: 'slides' as const,
+      slides: 30,
+      fileMegabytes: 40,
+      devicePixelRatio: 2,
+      opened: 2500,
+      key: 56,
+      slideTyping: 40,
+      save: 380,
+      memory: 430,
+    }
+    expect(
+      table(
+        [
+          {
+            document: 'pictures-60.pptx',
+            browser: [photos],
+            desktop: [{ ...photos, opened: 1500, memory: 590 }],
+            failures: [],
+          },
+        ],
+        false,
+      ).holds,
+    ).toBe(true)
   })
   it('fails when the two windows had another scale or another number of pages', () => {
     expect(measured([run], [{ ...run, devicePixelRatio: 1 }]).text).toContain(
