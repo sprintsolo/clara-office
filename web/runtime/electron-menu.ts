@@ -109,3 +109,18 @@ export function offerApplicationMenu(): MenuEntry[] {
   return menu ? entriesOf(menu) : []
 }
 export const chooseFromApplicationMenu = (id: number): void => lastOffered[id]!.click()
+
+function commandsWithKeys(menu: Menu): MenuItem[] {
+  return menu.items.flatMap((item) => {
+    if (!item.visible) return []
+    if (item.submenu) return commandsWithKeys(item.submenu)
+    return item.accelerator && item.role === undefined ? [item] : []
+  })
+}
+export const acceleratorsOfApplicationMenu = (): string[] =>
+  commandsWithKeys(Menu.getApplicationMenu()!).map(({ accelerator }) => accelerator!)
+export function pressInApplicationMenu(accelerator: string): void {
+  commandsWithKeys(Menu.getApplicationMenu()!)
+    .find((item) => item.accelerator === accelerator && item.enabled)
+    ?.click()
+}
