@@ -144,6 +144,12 @@ export function everyEntryDoesSomething(
     }) => {
       test.setTimeout(240_000)
       await context.grantPermissions(['clipboard-read', 'clipboard-write', 'local-fonts'])
+      // A new profile reads the names in every font file of the computer, which takes gigabytes.
+      await context.addInitScript(() => {
+        const browser = window as unknown as { queryLocalFonts?(): Promise<unknown[]> }
+        const query = browser.queryLocalFonts?.bind(window)
+        if (query) browser.queryLocalFonts = async () => (await query()).slice(0, 5)
+      })
       await context.addInitScript(() => localStorage.clear())
       const idle = new Map<string, string>()
       const rounds = [2_000, 10_000].flatMap((patience) =>
