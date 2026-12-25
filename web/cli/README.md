@@ -33,4 +33,4 @@ clara-office slides audit deck.pptx
 
 ## Not included
 
-GenOffice's commands for its desktop application, the web, generated pictures, whiteboards and Hancom documents: rendering pages as pictures, PDF output, opening a file in the application, and searching. `LICENSE`, `NOTICE`, `MODIFICATIONS.md` and `THIRD-PARTY-NOTICES.txt` are in the package.
+GenOffice's commands for its desktop application, the web, generated pictures, whiteboards and Hancom documents: rendering pages as pictures, PDF output, opening a file in the application, and searching. `LICENSE`, `NOTICE`, `MODIFICATIONS.md`, `THIRD-PARTY-NOTICES.txt` and `RUST-STANDARD-LIBRARY.html` are in the package.
