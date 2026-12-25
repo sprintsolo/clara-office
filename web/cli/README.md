@@ -18,11 +18,11 @@ clara-office slides audit deck.pptx
 ## What it does to a file
 
 - A change rewrites the parts of the file that hold it. The other parts keep their content.
-- `apply` writes into the file it was given unless `--out` names another one. `--dry-run` writes nothing.
+- `apply`, `sheet recalc`, `sheet links` and `slides replace` write into the file they were given unless `--out` names another one. `apply --dry-run` writes nothing.
 - A batch is applied as a whole or not at all, unless `--best-effort` or `--stop-on-error` says otherwise.
-- An existing file is replaced only with `--force`.
+- Another file that exists already is replaced only with `--force`.
 - If the workbook engine stops, a formula keeps the value it had and the answer says so in `warnings`.
-- Pictures are files or `data:` URLs. A web address is not downloaded.
+- Pictures are files; Word operations and slides also take `data:` URLs. A web address is not downloaded.
 
 ## Settings
 

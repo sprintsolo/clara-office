@@ -1,27 +1,25 @@
-/** The workbook engine as a process of its own: what the xlsx-sidecar program is on the desktop. */
 import { readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { WASI } from 'node:wasi'
+import { ConsoleStdout, OpenFile, PreopenDirectory, WASI } from '@bjorn3/browser_wasi_shim'
 import { EngineRequests, type EngineExports } from '../engine/requests'
+import { Directory, File } from '../runtime/fs-tree'
+import { Disk } from './disk'
 
-// An error thrown while a line is handled ends the process; GenOffice's client reports what it wrote here.
 process.once('uncaughtException', (error) => {
   process.stderr.write(`${String(error)}\n`, () => process.exit(1))
 })
 
+const IN_MEMORY_TMPDIR = '/clara-office-engine-memory'
 const module = new WebAssembly.Module(readFileSync(join(__dirname, 'xlsx-engine.wasm')))
 const requests = new EngineRequests(() => {
-  const wasi = new WASI({
-    version: 'preview1',
-    env: { TMPDIR: tmpdir() },
-    preopens: { '/': '/' },
-    // The protocol owns standard output; the engine's libraries print notes to theirs.
-    stdout: process.stderr.fd,
-  })
-  const instance = new WebAssembly.Instance(module, wasi.getImportObject() as WebAssembly.Imports)
-  wasi.initialize(instance)
+  // The protocol owns standard output; the engine's libraries print notes to theirs.
+  const notes = () => ConsoleStdout.lineBuffered((line) => process.stderr.write(`${line}\n`))
+  const temporary = new PreopenDirectory(IN_MEMORY_TMPDIR, new Directory(new Map()).contents)
+  const fds = [new OpenFile(new File([])), notes(), notes(), new Disk(), temporary]
+  const wasi = new WASI(['xlsx-engine'], [`TMPDIR=${IN_MEMORY_TMPDIR}`], fds, { debug: false })
+  const instance = new WebAssembly.Instance(module, { wasi_snapshot_preview1: wasi.wasiImport })
+  wasi.initialize(instance as Parameters<WASI['initialize']>[0])
   return instance.exports as unknown as EngineExports
 })
 createInterface({ input: process.stdin }).on('line', (line) => {

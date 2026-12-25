@@ -1,4 +1,3 @@
-/** Builds ../cli into one npm package, ../cli/dist. It needs the engine of `npm run build:engine`. */
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire, isBuiltin } from 'node:module'
@@ -17,8 +16,7 @@ const inRepo = (path) => relative(repo, path).replaceAll('\\', '/')
 
 const NETWORK =
   /^(?:node:)?(?:https?|http2|net|tls|dns|dgram)(?:\/|$)|^(?:undici|https?-proxy-agent)(?:\/|$)/
-/** GenOffice's modules for its application, the network and Hancom documents. */
-const OFF = new RegExp(
+const LEFT_OUT = new RegExp(
   `^packages/cli/src/(?:${[
     'cloud',
     'commands/(?:capabilities|image|install|mcp|media|open|render|search|selection|skill|whiteboard)',
@@ -30,15 +28,13 @@ const PACKAGES = {
   '@genoffice/ai-provider': 'off.ts',
   '@genoffice/ai-search': 'off.ts',
   '@genoffice/electron-utils/remote-image': 'remote-image.ts',
+  canvas: 'absent.cjs',
+  mermaid: 'absent.cjs',
 }
-/** [the importing file, what it imports, what it gets] */
 const REPLACED = [
   ['apps/sheets/src/main/xlsx-sidecar-client.ts', 'node:child_process', 'engine-process.ts'],
   ['packages/cli/src/dom.ts', 'node:module', 'jsdom-location.ts'],
 ]
-
-/** Reached only by a diagram on a page and by jsdom's canvas, which it does without. */
-const NOT_BUNDLED = ['mermaid', 'canvas']
 
 const offline = {
   name: 'offline',
@@ -54,7 +50,7 @@ const offline = {
         return { path: resolve(resolveDir, path.slice(0, -4)), suffix: '?raw' }
       if (!path.startsWith('.') || !from.startsWith('packages/cli/src/')) return
       const found = await find(path, { importer, kind, resolveDir, pluginData: 'found' })
-      if (OFF.test(inRepo(found.path))) return { path: ours('off.ts') }
+      if (LEFT_OUT.test(inRepo(found.path))) return { path: ours('off.ts') }
       if (inRepo(found.path) === 'packages/cli/src/resources.ts')
         return { path: ours('resources.ts') }
       return found
@@ -84,7 +80,6 @@ const offline = {
   },
 }
 
-/** Bundles the command into `out` and returns the folders of the npm packages in it. */
 export async function bundleCli(out) {
   const { version } = ourPackage()
   rmSync(out, { recursive: true, force: true })
@@ -118,7 +113,6 @@ export async function bundleCli(out) {
       js: "const bundleUrl = require('node:url').pathToFileURL(__filename).href;",
     },
     jsx: 'automatic',
-    external: NOT_BUNDLED,
     loader: Object.fromEntries(
       ['.css', '.ttf', '.woff', '.woff2', '.svg', '.png'].map((name) => [name, 'empty']),
     ),
@@ -128,8 +122,7 @@ export async function bundleCli(out) {
   copyFileSync(require.resolve('@embedpdf/pdfium/pdfium.wasm'), join(out, 'pdfium.wasm'))
   const outside = Object.values(metafile.outputs).flatMap(({ imports }) => imports)
   for (const { path } of outside)
-    if (!isBuiltin(path) && !NOT_BUNDLED.includes(path))
-      throw new Error(`the command needs "${path}" at run time`)
+    if (!isBuiltin(path)) throw new Error(`the command needs "${path}" at run time`)
   const used = Object.values(metafile.outputs).flatMap(({ inputs }) =>
     Object.keys(inputs).filter((path) => inputs[path].bytesInOutput > 0),
   )

@@ -1,4 +1,3 @@
-/** Stands in for GenOffice's `resources.ts`: everything lies beside the bundle, and there is no app. */
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 

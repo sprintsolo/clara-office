@@ -3,6 +3,8 @@ import {
   cpSync,
   existsSync,
   mkdtempSync,
+  mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -147,6 +149,19 @@ test('creates, reads, changes and checks a presentation', async () => {
   expect((await ok(['slides', 'read', at('new.pptx')])).out).toContain('Hi')
 })
 
+test('reads and exports a sheet of many rows and leaves nothing behind', async () => {
+  const rows = Array.from({ length: 5000 }, (_, row) => [`row ${row + 1}`, row + 1])
+  const temporary = mkdtempSync(at('tmp-'))
+  const env = { TMPDIR: temporary }
+  const table = json('many.json', rows)
+  await ok(['create', '--type', 'xlsx', '--from', table, '--out', at('many.xlsx')], { env })
+  const read = await ok(['sheet', 'read', at('many.xlsx'), '--range', 'A4999:B5000'], { env })
+  expect(read.answer.detail!.rows).toEqual(rows.slice(-2))
+  await ok(['convert', at('many.xlsx'), '--to', 'csv'], { env })
+  expect(readFileSync(at('many.csv'), 'utf8').trim().split(/\r?\n/)).toHaveLength(5000)
+  expect(readdirSync(temporary)).toEqual([])
+})
+
 /** A style list without names: IronCalc panics on it. */
 function workbookThatStopsTheEngine(): string {
   const parts = unzipSync(readFileSync(sample('sales.xlsx')))
@@ -187,7 +202,8 @@ test('says our name and offers only commands that exist', async () => {
   expect(commands).toEqual([
     ...['info', 'create', 'convert', 'docs', 'sheet', 'slides', 'merge', 'pdf', 'guide'],
   ])
-  const guides = [['docs'], ['sheets'], ['slides'], ['slides', 'design'], ['slides', 'spec']]
+  const topics = ['design', 'spec', 'deck', 'element', 'insert', 'slide', 'table', 'text']
+  const guides = [['docs'], ['sheets'], ['slides'], ...topics.map((topic) => ['slides', topic])]
   const texts = await Promise.all([
     ...commands.map((name) => run(['help', name])),
     ...guides.map((guide) => run(['guide', ...guide])),
@@ -199,6 +215,7 @@ test('says our name and offers only commands that exist', async () => {
   }
   for (const { out } of [{ out: help }, ...texts]) {
     expect(out).not.toMatch(/genoffice|genspark|uniwork/i)
+    expect(out).not.toMatch(/insert_web_image|generate_deck|set_slide_background|replace_image/)
     for (const [, name, verb] of out.matchAll(/`clara-office ([a-z]+) ?([a-z]*)/g)) {
       expect([...commands, 'help']).toContain(name)
       if (verb && verbs[name!]) expect(verbs[name!]).toContain(verb)
@@ -214,6 +231,8 @@ test.each([
   ['create', '--type', 'pdf', '--from', 'a.md', '--out', 'a.pdf'],
   ['convert', 'a.docx', '--to', 'pdf'],
   ['convert', 'a.hwp', '--to', 'docx'],
+  ['convert', 'without-extension', '--to', 'docx'],
+  ['info', 'a.whiteboard'],
   ['create', '--type', 'pptx', '--spec', 'p.json', '--out', 'x.pptx', '--render'],
 ])('refuses what needs the desktop application or the web: %s %s %s', async (...args) => {
   const { code, answer } = await run([...args.filter(Boolean), '--json'])
@@ -239,14 +258,23 @@ test('makes no network request, also for a picture on the web', async () => {
   const docs = await run(['docs', 'apply', at('web.docx'), '--ops', picture, '--json'], { env })
   expect(docs.code).toBe(1)
   expect(docs.out).toContain('a web address is not downloaded')
-  const image = json('image.json', [{ op: 'add_image', source: url, cell: 'A1' }])
+  const image = json('image.json', [{ op: 'add_image', path: url, anchorCell: 'A1' }])
   const sheet = await run(
     ['sheet', 'apply', sample('sales.xlsx'), '--ops', image, '--out', at('i.xlsx'), '--json'],
     { env },
   )
   expect(sheet.code).toBe(1)
+  expect(sheet.answer.message).toContain('a web address is not downloaded')
   expect(existsSync(at('i.xlsx'))).toBe(false)
   expect(existsSync(at('network.log'))).toBe(false)
+})
+
+test('takes nothing from the folder it is installed in', async () => {
+  for (const name of ['canvas', 'jsdom', 'mermaid']) {
+    mkdirSync(at(`node_modules/${name}`), { recursive: true })
+    writeFileSync(at(`node_modules/${name}/index.js`), 'process.exit(9)')
+  }
+  await ok(['docs', 'read', at('a.docx')])
 })
 
 test('runs through a link, as npm installs it', async () => {

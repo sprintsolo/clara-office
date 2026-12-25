@@ -22,6 +22,7 @@ runs:
         npm run check
         npm run build:engine
         npm test
+        npm run test:cli
         npm run build
         npx playwright install --with-deps chromium
         npm run test:browser

@@ -1,4 +1,3 @@
-/** GenOffice's own tests for its command line, on the WebAssembly engine. */
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import { bundle } from './test-setup'
