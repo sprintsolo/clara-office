@@ -12,6 +12,9 @@ import {
   typeInto,
 } from './grid'
 
+/** Browsers that run at the same time share the clipboard of the system. */
+test.describe.configure({ mode: 'default' })
+
 const NUMBERS = [...'ABCDEFGHIJKLMN']
 const ROWS = 4_000
 const SHARED = 300
@@ -41,6 +44,7 @@ function largeWorkbook() {
       ...(first ? [formula('Q1', '<f t="array" ref="Q1">SUM(A1:A3*B1:B3)</f>', results.Q1!)] : []),
       formula(`R${row}`, `<f>SUM(A${row}:N${row})</f>`, sumOf(row, 14)),
       ...(first ? [formula('S1', `<f>SUM(A1:N${ROWS})</f>`, total)] : []),
+      ...(first ? [formula('T1', '<f>요약!H9+A1</f>', numberAt(1, 0))] : []),
     ]
   }
   const rows = Array.from({ length: ROWS }, (_, index) => {
@@ -73,8 +77,20 @@ const redo = (page: Page) => page.keyboard.press('ControlOrMeta+y')
 const select = async (page: Page, address: string) =>
   (await range(page, address)).evaluate((cells) => void cells.activate())
 
+async function paste(page: Page, from: string, to: string, key: 'c' | 'x', firstValue: number) {
+  await expect(async () => {
+    await select(page, from)
+    await page.keyboard.press(`ControlOrMeta+${key}`)
+    const copied = await page.evaluate(() => navigator.clipboard.readText())
+    expect(copied.split(/\s/)[0]).toBe(`${firstValue}`)
+  }).toPass({ timeout: 10_000 })
+  await select(page, to)
+  await page.keyboard.press('ControlOrMeta+v')
+}
+
 async function openLarge(page: Page) {
   await letTestsReadCells(page)
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   const file = largeWorkbook()
   const problems = await open(page, 'sheets', 'large.xlsx', file)
   await everythingLoaded(page)
@@ -85,9 +101,7 @@ async function openLarge(page: Page) {
 
 test('Excel: an undone edit leaves the formulas of a large workbook in the saved file', async ({
   page,
-  context,
 }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const { file, problems } = await openLarge(page)
 
   for (const address of formulas) {
@@ -107,13 +121,15 @@ test('Excel: an undone edit leaves the formulas of a large workbook in the saved
   await undo(page)
   await expect.poll(() => values(page), 'deleted again').toEqual(results)
 
-  await select(page, 'A1:C2')
-  await page.keyboard.press('ControlOrMeta+c')
-  await select(page, 'P1')
-  await page.keyboard.press('ControlOrMeta+v')
+  await paste(page, 'A1:C2', 'P1', 'c', numberAt(1, 0))
   await expect.poll(async () => (await cell(page, 'R1')).value).toBe(numberAt(1, 2))
   await undo(page)
   await expect.poll(() => values(page), 'pasted').toEqual(results)
+
+  await paste(page, 'P1:R2', 'S10', 'x', results.P1!)
+  await expect.poll(async () => (await cell(page, 'R1')).value).toBeNull()
+  await undo(page)
+  await expect.poll(() => values(page), 'cut').toEqual(results)
 
   await typeInto(page, 'A2', '100')
   await expect.poll(async () => (await cell(page, 'P2')).value).toBe(100 + numberAt(2, 1))
@@ -129,11 +145,7 @@ test('Excel: an undone edit leaves the formulas of a large workbook in the saved
   expect(problems).toEqual([])
 })
 
-test('Excel: what is typed again or done again after an undo is saved', async ({
-  page,
-  context,
-}) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+test('Excel: what is typed again or done again after an undo is saved', async ({ page }) => {
   const { problems } = await openLarge(page)
   await typeInto(page, 'P2', '5')
   await undo(page)
@@ -144,10 +156,7 @@ test('Excel: what is typed again or done again after an undo is saved', async ({
   await undo(page)
   await expect.poll(async () => (await cell(page, 'R1')).value).toBe(results.R1)
   await typeInto(page, 'U1', `${results.R1}`)
-  await select(page, 'U1')
-  await page.keyboard.press('ControlOrMeta+c')
-  await select(page, 'R1')
-  await page.keyboard.press('ControlOrMeta+v')
+  await paste(page, 'U1', 'R1', 'c', results.R1!)
 
   await typeInto(page, 'R2', '1')
   await typeInto(page, 'R2', '2')
@@ -173,6 +182,10 @@ test('Excel: an edit undone after a save brings the formula back into the next f
 
   await undo(page)
   await expect.poll(async () => (await cell(page, 'R1')).value).toBe(results.R1)
+  await typeInto(page, 'A1', '100')
+  await expect
+    .poll(async () => (await cell(page, 'R1')).value)
+    .toBe(results.R1! - numberAt(1, 0) + 100)
   expect((await savedCells(page))('R1')).toContain('<f>SUM(A1:N1)</f>')
   expect(problems).toEqual([])
 })
@@ -213,5 +226,46 @@ test('Excel: the timed recovery copy does not count as a save of the file', asyn
 
   await typeInto(page, 'U1', '7')
   expect((await savedCells(page))('P1')).toContain('<f t="shared" ref="P1:P300" si="0">')
+  expect(problems).toEqual([])
+})
+
+test('Excel: a value pasted over a formula that an undo brought back is saved', async ({
+  page,
+}) => {
+  const { problems } = await openLarge(page)
+  await typeInto(page, 'R1', '5')
+  await save(page)
+  await everythingLoaded(page)
+  await expect.poll(async () => (await cell(page, 'R1')).value).toBe(5)
+  await undo(page)
+  await expect.poll(async () => (await cell(page, 'R1')).value).toBe(results.R1)
+
+  await paste(page, 'A2', 'R1', 'c', numberAt(2, 0))
+  await expect.poll(async () => (await cell(page, 'R1')).value).toBe(numberAt(2, 0))
+  const saved = await savedCells(page)
+  expect(saved('R1')).toContain(`<v>${numberAt(2, 0)}</v>`)
+  expect(saved('R1')).not.toContain('<f>')
+  expect(problems).toEqual([])
+})
+
+test('Excel: an undo after a save does not bring back a formula with an outdated reference', async ({
+  page,
+}) => {
+  const { problems } = await openLarge(page)
+  await page.evaluate(() => {
+    const book = window.__genofficeDebug!.univerAPI.getActiveWorkbook()!
+    const edited = book.getActiveSheet()
+    book.getSheetByName('요약')!.insertRowsBefore(0, 1)
+    book.setActiveSheet(edited)
+  })
+  await typeInto(page, 'T1', '5')
+  await expect.poll(async () => (await cell(page, 'T1')).value).toBe(5)
+  expect((await savedCells(page))('T1')).toContain('<v>5</v>')
+  await everythingLoaded(page)
+  await undo(page)
+  await expect.poll(async () => (await cell(page, 'T1')).value).toBe(numberAt(1, 0))
+  const saved = await savedCells(page)
+  expect(saved('T1')).toContain(`<v>${numberAt(1, 0)}</v>`)
+  expect(saved('T1')).not.toContain('H9')
   expect(problems).toEqual([])
 })

@@ -12,6 +12,14 @@ export const installFormulaTextInterceptor: typeof original.installFormulaTextIn
   const installed = original.installFormulaTextInterceptor(runtime, workbook)
   const remembering = rememberRecordsBeforeEdits(
     runtime.univer.__getInjector().get(ICommandService),
+    {
+      hasFormula: (sheetId, row, column) =>
+        !!runtime.univerAPI
+          .getActiveWorkbook()
+          ?.getSheetBySheetId(sheetId)
+          ?.getSheet()
+          .getCellRaw(row, column)?.f,
+    },
     () => (journalSuppression.active ? null : workbook.current),
   )
   return {
