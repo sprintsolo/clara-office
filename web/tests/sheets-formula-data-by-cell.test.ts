@@ -34,19 +34,11 @@ function someCells(pick: (below: number) => number, kinds: ('shared' | 'plain')[
     for (let column = 0; column < COLUMNS; column++) {
       const f = cellAt(`S${pick(3)}`, row, column)
       const plain = [
-        undefined,
-        null,
-        {},
-        { v: 1 },
-        { v: '=no', f: null, si: null },
-        { f },
-        { f: '' },
+        ...[undefined, null, {}, { v: 1 }, { v: '=no', f: null, si: null }],
+        ...[{ f }, { f, v: 3 }, { f: '' }, { f: 'no formula' }],
       ]
-      const shared = [
-        { f, si: `id${pick(3)}` },
-        { si: `id${pick(3)}` },
-        { si: `id${pick(3)}`, v: 2 },
-      ]
+      const id = `id${pick(3)}`
+      const shared = [{ f, si: id }, { si: id }, { si: id, v: 2 }]
       const choices = kinds[pick(kinds.length)] === 'shared' ? shared : plain
       const cell = choices[pick(choices.length)]
       if (cell !== undefined) (cells[row] ??= {})[column] = cell as Nullable<ICellData>
@@ -64,28 +56,46 @@ test.each([
   for (let seed = 1; seed <= 400; seed++) {
     const pick = numbersFrom(seed)
     const univer = new Univer()
-    univer.createUnit(UniverInstanceType.UNIVER_SHEET, {
-      id: 'book',
-      sheetOrder: ['one', 'two'],
-      sheets: {
-        one: { id: 'one', name: 'S1', cellData: someCells(pick, [...inSheet]) },
-        two: { id: 'two', name: 'S2', cellData: someCells(pick, [...inSheet]) },
-      },
-    })
+    for (const id of ['first', 'second'])
+      univer.createUnit(UniverInstanceType.UNIVER_SHEET, {
+        id,
+        sheetOrder: ['one', 'two'],
+        sheets: {
+          one: { id: 'one', name: 'S1', cellData: someCells(pick, [...inSheet]) },
+          two: { id: 'two', name: 'S2', cellData: someCells(pick, [...inSheet]) },
+        },
+      })
     const model = new FormulaDataModel(
       univer.__getInjector().get(IUniverInstanceService),
       new LexerTreeBuilder(),
     )
     const whole = someCells(pick, [...inWrite])
     const row = pick(ROWS)
-    for (const write of [whole, { [row]: whole[row] ?? {} }, { [row]: { 1: { v: 5 } } }]) {
-      const expected = asUniver.call(model, 'book', 'one', write)
-      changed += Object.keys(expected).length
-      expect(asHere.call(model, 'book', 'one', write), `seed ${seed}`).toStrictEqual(expected)
-    }
-    expect(asHere.call(model, 'book', 'gone', whole)).toStrictEqual(
-      asUniver.call(model, 'book', 'gone', whole),
-    )
+    const emptyRow = { ...whole, [row]: null } as unknown as Cells
+    for (const [book, sheet] of [
+      ...[
+        ['first', 'one'],
+        ['first', 'two'],
+        ['second', 'one'],
+      ],
+      ...[
+        ['first', 'gone'],
+        ['gone', 'one'],
+      ],
+    ] as [string, string][])
+      for (const write of [
+        whole,
+        emptyRow,
+        { [row]: whole[row] ?? {} },
+        { [row]: { 1: { v: 5 } } },
+      ]) {
+        const expected = asUniver.call(model, book, sheet, write)
+        changed += Object.keys(expected).length
+        expect(
+          asHere.call(model, book, sheet, write),
+          `seed ${seed}, ${book} ${sheet}`,
+        ).toStrictEqual(expected)
+      }
     univer.dispose()
   }
   expect(changed).toBeGreaterThan(400)
