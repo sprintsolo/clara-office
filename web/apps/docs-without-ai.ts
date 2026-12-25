@@ -27,7 +27,13 @@ shortcuts.splice(
     .map((row) => (row.id === 'tools-spelling' ? { ...row, win: `${row.win} / F7` } : row)),
 )
 
-for (const [language, strings] of Object.entries(appStrings)) {
-  const sentence = language === 'th' ? ' ' : /(?<=[.。।])|,/
-  strings.appNewDocCreated = strings.appNewDocCreated.split(sentence)[0]!
+/** The first statement of a message and the rest. Chinese may part them with a comma, Thai does with a space. */
+const statements = (message: string) =>
+  /^(.+?)(?:(?<=[.。।])\s*|,| (?=อธิบาย|CLI))(.+)$/.exec(message)!.slice(1)
+
+for (const strings of Object.values(appStrings)) {
+  // "Blank document created. Describe what to generate in the AI pane on the left."
+  strings.appNewDocCreated = statements(strings.appNewDocCreated)[0]!
+  // "Hiding covers this app's AI. The CLI, MCP tools and headless export read the file directly, …"
+  strings.redactDialogScope = statements(strings.redactDialogScope)[1]!
 }
