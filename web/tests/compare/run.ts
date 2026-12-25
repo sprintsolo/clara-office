@@ -4,8 +4,17 @@ import { loadavg } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { compareDocument, type Report } from './document.ts'
+import { generatedOfficeSamples } from './generated.ts'
 import { judge, type Judged } from './known.ts'
-import { browser, checkBuilds, desktop, repository, type Side } from './sides.ts'
+import {
+  browser,
+  checkBuilds,
+  desktop,
+  editorFor,
+  repository,
+  type Editor,
+  type Side,
+} from './sides.ts'
 import { measure, measureDownload } from './speed.ts'
 import { table, type Measurements } from './table.ts'
 
@@ -14,25 +23,59 @@ const ROUNDS = 3
 
 type Sides = [desktop: Side, browser: Side]
 const results = join(repository, 'web/test-results/compare')
-const samples = ['reviewed', 'long-text', 'long'].map((name) =>
+const wordSamples = ['reviewed', 'long-text', 'long'].map((name) =>
   join(repository, `web/tests/samples/${name}.docx`),
 )
 const named = (file: string) => relative(repository, file)
 
-const everyDocument = () =>
-  execFileSync('git', ['ls-files', '-z', '*.docx'], { cwd: repository, encoding: 'utf8' })
+function speedSamples(only?: Editor): string[] {
+  const list: string[] = []
+  if (!only || only === 'docs') list.push(...wordSamples)
+  if (!only || only === 'sheets' || only === 'slides') {
+    const generated = generatedOfficeSamples()
+    if (!only || only === 'sheets')
+      list.push(
+        join(repository, 'web/tests/samples/sales.xlsx'),
+        generated.formula200k,
+        generated.large10mb,
+      )
+    if (!only || only === 'slides') list.push(generated.slides100, generated.photos60)
+  }
+  return list
+}
+
+const PATTERNS: Record<Editor, string> = {
+  docs: '*.docx',
+  sheets: '*.xlsx',
+  slides: '*.pptx',
+}
+
+function everyDocument(only?: Editor): string[] {
+  const patterns = only ? [PATTERNS[only]] : Object.values(PATTERNS)
+  return execFileSync('git', ['ls-files', '-z', ...patterns], {
+    cwd: repository,
+    encoding: 'utf8',
+  })
     .split('\0')
     .filter(Boolean)
     .map((file) => join(repository, file))
+}
 
-function factsOf({ shows, pages, lines, ...report }: Report): string[] {
+function factsOf({ editor, shows, pages, lines, cells, ...report }: Report): string[] {
   if (shows.every((what) => what !== 'the document'))
     return [`no page to compare, both show a dialog: ${shows[1]}`]
-  const share = Math.max(...report.shareOfDifferentPixels) * 100
+  const share = Math.max(0, ...report.shareOfDifferentPixels) * 100
   const changed = report.partsChangedBySaving.map((parts) => parts.join(', ') || 'nothing')
+  const unit = editor === 'docs' ? 'pages' : editor === 'sheets' ? 'sheets' : 'slides'
+  const detail =
+    editor === 'docs'
+      ? `, ${lines.join(' and ')} lines`
+      : editor === 'sheets'
+        ? `, ${(cells ?? [0, 0]).join(' and ')} cells`
+        : `, ${lines.join(' and ')} elements`
   return [
-    `desktop and browser: ${pages.join(' and ')} pages, ${lines.join(' and ')} lines, ` +
-      `at most ${share.toFixed(4)}% of a page's pixels differ`,
+    `desktop and browser: ${pages.join(' and ')} ${unit}${detail}, ` +
+      `at most ${share.toFixed(4)}% of a ${unit.slice(0, -1)}'s pixels differ`,
     `saving changed ${changed.join(' and ')}`,
   ]
 }
@@ -62,26 +105,32 @@ async function compareAll(files: string[], sides: Sides): Promise<boolean> {
   const count = (which: keyof Judged) =>
     [...all.values()].filter((judged) => judged[which].length).length
   console.log(
-    `\n${all.size} documents, ${count('explained')} with a known difference, ` +
+    `\n${all.size} files, ${count('explained')} with a known difference, ` +
       `${count('problems')} with another\nPictures and saved files: ${named(results)}`,
   )
   return !count('problems')
 }
 
-async function measureAll(files: string[], sides: Sides, longUse: boolean): Promise<boolean> {
+async function measureAll(
+  files: string[],
+  sides: Sides,
+  longUse: boolean,
+  rounds: number,
+): Promise<boolean> {
   const all: Measurements[] = files.map((file) => ({
     document: named(file),
     desktop: [],
     browser: [],
     failures: [],
   }))
-  for (let round = 0; round < ROUNDS; round++)
+  for (let round = 0; round < rounds; round++)
     for (const [index, file] of files.entries())
       for (const side of round % 2 ? sides.toReversed() : sides) {
         const { document, failures, ...measured } = all[index]!
         try {
           const values = await measure(side, file, longUse)
-          if (side.name === 'browser') Object.assign(values, await measureDownload(side, file))
+          if (side.name === 'browser' && (values.fileMegabytes ?? 0) < 5)
+            Object.assign(values, await measureDownload(side, file))
           measured[side.name].push(values)
           const load = loadavg()[0]!.toFixed(1)
           console.log(`${document} ${side.name} ${JSON.stringify(values)} load ${load}`)
@@ -101,16 +150,31 @@ const { values, positionals } = parseArgs({
   options: {
     speed: { type: 'boolean', default: false },
     'long-use': { type: 'boolean', default: false },
+    only: { type: 'string' },
+    rounds: { type: 'string' },
   },
 })
+const only = values.only as Editor | undefined
+if (only && !['docs', 'sheets', 'slides'].includes(only))
+  throw new Error(`--only must be docs, sheets, or slides (got ${only})`)
+const rounds = values.rounds ? Number(values.rounds) : ROUNDS
+if (!Number.isInteger(rounds) || rounds < 1) throw new Error(`--rounds must be a positive integer`)
+
 const typedIn = process.env.INIT_CWD ?? process.cwd()
 const checkout = process.env.GENOFFICE_DESKTOP && resolve(typedIn, process.env.GENOFFICE_DESKTOP)
 if (!checkout) throw new Error('GENOFFICE_DESKTOP must name a built GenOffice; see CONTRIBUTING.md')
-checkBuilds(checkout)
-const sides: Sides = [desktop(checkout), browser(join(repository, 'web/dist'))]
 const files = positionals.map((file) => resolve(typedIn, file))
+const selected = values.speed
+  ? files.length
+    ? files
+    : speedSamples(only)
+  : files.length
+    ? files
+    : everyDocument(only)
+checkBuilds(checkout, selected.map(editorFor))
+const sides: Sides = [desktop(checkout), browser(join(repository, 'web/dist'))]
 mkdirSync(results, { recursive: true })
 const holds = values.speed
-  ? await measureAll(files.length ? files : samples, sides, values['long-use'])
-  : await compareAll(files.length ? files : everyDocument(), sides)
+  ? await measureAll(selected, sides, values['long-use'], rounds)
+  : await compareAll(selected, sides)
 process.exitCode = holds ? 0 : 1

@@ -12,7 +12,7 @@ const TYPES: Record<string, string> = {
   '.wasm': 'application/wasm',
   '.woff2': 'font/woff2',
 }
-const ALREADY_COMPRESSED = new Set(['.woff2', '.png', '.jpg', '.docx', '.gz'])
+const ALREADY_COMPRESSED = new Set(['.woff2', '.png', '.jpg', '.docx', '.xlsx', '.pptx', '.gz'])
 const CHUNK = 16 * 1024
 
 export interface Connection {

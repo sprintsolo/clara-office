@@ -3,6 +3,7 @@ import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { DOMParser, XMLSerializer } from '@xmldom/xmldom'
 import { strFromU8, unzipSync } from 'fflate'
 import {
   mcePreprocess,
@@ -10,11 +11,40 @@ import {
   type SchemaProblem,
 } from '../../../tools/ooxml-validate/validate-pptx.mjs'
 
+export type Format = 'docs' | 'sheets' | 'slides'
+
 const SCHEMAS = ['../../../tools/ooxml-validate/schemas/', './schemas/'].map((folder) =>
   fileURLToPath(new URL(folder, import.meta.url)),
 )
-const CHECKED =
-  /^word\/(document\d*|styles|numbering|settings|fontTable|webSettings|footnotes|endnotes|comments|header\d*|footer\d*)\.xml$/
+const AM3D = 'http://schemas.microsoft.com/office/drawing/2017/model3d'
+
+const PART_SCHEMAS: Record<Format, [RegExp, string][]> = {
+  docs: [
+    [
+      /^word\/(document\d*|styles|numbering|settings|fontTable|webSettings|footnotes|endnotes|comments|header\d*|footer\d*)\.xml$/,
+      'docx.xsd',
+    ],
+  ],
+  sheets: [
+    [
+      /^xl\/(workbook|styles|sharedStrings|calcChain|comments\d*)\.xml$|^xl\/(worksheets\/sheet\d*|tables\/table\d*|drawings\/drawing\d*)\.xml$/,
+      'xlsx.xsd',
+    ],
+    [/^xl\/charts\/chart[^/]*\.xml$/, 'dml-chart.xsd'],
+    [/^xl\/theme\/theme[^/]*\.xml$/, 'dml-main.xsd'],
+  ],
+  slides: [
+    [
+      /^ppt\/(slides|slideLayouts|slideMasters|notesSlides|notesMasters|handoutMasters|comments)\/[^/]+\.xml$/,
+      'pml.xsd',
+    ],
+    [/^ppt\/(presentation|presProps|viewProps|commentAuthors)\.xml$/, 'pml.xsd'],
+    [/^ppt\/charts\/chart[^/]*\.xml$/, 'dml-chart.xsd'],
+    [/^ppt\/diagrams\/(data|layout|quickStyle|colors)[^/]*\.xml$/, 'dml-diagram.xsd'],
+    [/^ppt\/theme\/theme[^/]*\.xml$/, 'dml-main.xsd'],
+    [/^ppt\/tableStyles\.xml$/, 'dml-main.xsd'],
+  ],
+}
 
 function xmllint(files: string[], cwd: string, schema?: string): [file: string, message: string][] {
   if (!files.length) return []
@@ -34,8 +64,8 @@ function xmllint(files: string[], cwd: string, schema?: string): [file: string, 
   return found
 }
 
-function problemsOf(docx: Uint8Array): SchemaProblem[] {
-  const folder = mkdtempSync(join(tmpdir(), 'docx-schema-'))
+function problemsOf(bytes: Uint8Array, format: Format): SchemaProblem[] {
+  const folder = mkdtempSync(join(tmpdir(), `${format}-schema-`))
   try {
     for (const schemas of SCHEMAS) cpSync(schemas, folder, { recursive: true })
     const parts = new Map<string, string>()
@@ -48,23 +78,45 @@ function problemsOf(docx: Uint8Array): SchemaProblem[] {
     const named = (found: [string, string][]) =>
       found.map(([file, message]) => ({ part: parts.get(basename(file))!, message }))
 
-    const xml = Object.entries(unzipSync(docx)).filter(([part]) => /\.(xml|rels)$/.test(part))
+    const xml = Object.entries(unzipSync(bytes)).filter(([part]) => /\.(xml|rels)$/.test(part))
     const broken = named(
       xmllint(
-        xml.map(([part, bytes]) => write(part, bytes)),
+        xml.map(([part, content]) => write(part, content)),
         folder,
       ),
     )
     const unreadable = new Set(broken.map(({ part }) => part))
-    const checked = xml
-      .filter(([part]) => CHECKED.test(part) && !unreadable.has(part))
-      .map(([part, bytes]) => write(part, mcePreprocess(strFromU8(bytes))))
-    if (!checked.length && !broken.length) throw new Error('the file has no part the schema covers')
-    return [...broken, ...named(xmllint(checked, folder, 'docx.xsd'))]
+    const groups = new Map<string, string[]>()
+    const queue = (schema: string, file: string) => {
+      const list = groups.get(schema) ?? []
+      list.push(file)
+      groups.set(schema, list)
+    }
+
+    for (const [part, content] of xml) {
+      if (unreadable.has(part)) continue
+      const schema = PART_SCHEMAS[format].find(([pattern]) => pattern.test(part))?.[1]
+      if (!schema) continue
+      const text = strFromU8(content)
+      queue(schema, write(part, mcePreprocess(text)))
+      if (format === 'slides' && /^ppt\/slides\/[^/]+\.xml$/.test(part)) {
+        const parsed = new DOMParser().parseFromString(text, 'text/xml')
+        for (const model of Array.from(parsed.getElementsByTagNameNS(AM3D, 'model3d')))
+          queue('am3d.xsd', write(part, new XMLSerializer().serializeToString(model)))
+      }
+    }
+    if (!groups.size && !broken.length) throw new Error('the file has no part the schema covers')
+    return [
+      ...broken,
+      ...[...groups.entries()].flatMap(([schema, files]) => named(xmllint(files, folder, schema))),
+    ]
   } finally {
-    rmSync(folder, { recursive: true })
+    rmSync(folder, { recursive: true, force: true })
   }
 }
 
-export const problemsAddedBySaving = (original: Uint8Array, saved: Uint8Array): SchemaProblem[] =>
-  newProblems(problemsOf(original), problemsOf(saved))
+export const problemsAddedBySaving = (
+  original: Uint8Array,
+  saved: Uint8Array,
+  format: Format = 'docs',
+): SchemaProblem[] => newProblems(problemsOf(original, format), problemsOf(saved, format))
