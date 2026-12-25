@@ -8,7 +8,9 @@ function dataUrlOf(blob: string): string {
   request.open('GET', blob, false)
   request.overrideMimeType('text/plain; charset=x-user-defined')
   request.send()
-  const bytes = Uint8Array.from(request.responseText, (char) => char.charCodeAt(0))
+  const text = request.responseText
+  const bytes = new Uint8Array(text.length)
+  for (let at = 0; at < bytes.length; at++) bytes[at] = text.charCodeAt(at)
   let binary = ''
   for (let at = 0; at < bytes.length; at += 0x8000)
     binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000))
