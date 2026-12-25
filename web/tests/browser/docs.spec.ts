@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Download, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { changedParts, compose, open, sample, save } from './editor'
+import { changedParts, compose, contents, open, openNew, sample, save } from './editor'
 
 const DOCUMENT = 'word/document.xml'
 const PROPERTIES = 'docProps/core.xml'
@@ -232,7 +232,186 @@ test('Word: a file it cannot read leaves a document whose first save arrives', a
   expect(strFromU8(saved[DOCUMENT]!)).toContain('한글')
 })
 
-for (const query of ['', '&file=/samples/contract', '&file=/samples/contract.doc'])
+const body = (page: Page) => page.locator('.ProseMirror.doc-page')
+
+async function openBlank(page: Page) {
+  const problems = await openNew(page, 'docs')
+  await expect(body(page).locator('p')).toHaveCount(1, { timeout: 30_000 })
+  await expect(body(page)).toHaveText('')
+  await body(page).click()
+  return problems
+}
+function collectDownloads(page: Page) {
+  const downloads: Download[] = []
+  page.on('download', (download) => downloads.push(download))
+  return downloads
+}
+const asksToClose = (page: Page) =>
+  new Promise<boolean>((resolve) => {
+    page.once('dialog', (dialog) => void dialog.dismiss().then(() => resolve(true)))
+    page.once('close', () => resolve(false))
+    void page.close({ runBeforeUnload: true })
+  })
+const chooseInMenu = (page: Page, command: string) =>
+  page
+    .workers()
+    .find((worker) => worker.url().includes('/docs.worker'))!
+    .evaluate((id) => postMessage({ type: 'event', channel: 'menu:command', args: [id] }), command)
+async function answerUnsaved(page: Page, answer: '저장' | '저장 안 함' | '취소') {
+  await page.locator('.co-dialog').getByRole('button', { name: answer, exact: true }).click()
+  await expect(page.locator('.co-dialog')).toHaveCount(0)
+}
+
+test('Word: a new document is unsaved until it is saved, and then it is a file', async ({
+  page,
+  context,
+}) => {
+  const untouched = await context.newPage()
+  await openBlank(untouched)
+  expect(await asksToClose(untouched)).toBe(false)
+
+  const expectToOpenWith = async (file: Buffer, paragraphs: string[]) => {
+    const reopened = await context.newPage()
+    await open(reopened, 'docs', 'saved.docx', Buffer.from(file))
+    await expect(body(reopened).locator('p')).toHaveText(paragraphs, { timeout: 30_000 })
+  }
+
+  await page.clock.install()
+  const downloads = collectDownloads(page)
+  const problems = await openBlank(page)
+  const saveButton = page.getByRole('button', { name: SAVE })
+  await typeHangul(page)
+  await page.clock.runFor(35_000)
+  await expect(saveButton).toBeEnabled()
+  expect(await asksToClose(page)).toBe(true)
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('second')
+
+  const first = await save(page)
+  await expect(saveButton).toBeDisabled()
+  expect(downloads.map((download) => download.suggestedFilename())).toEqual([
+    expect.stringMatching(/\.docx$/),
+  ])
+  await expectToOpenWith(first, ['한글', 'second'])
+
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(body(page)).not.toContainText('second')
+  expect(await asksToClose(page)).toBe(true)
+  await page.keyboard.type('third')
+  await expect(body(page)).toContainText('third')
+  const text = await body(page).locator('p').allInnerTexts()
+  await expectToOpenWith(await save(page), text)
+  await expect(saveButton).toBeDisabled()
+  expect(problems).toEqual([])
+  expect(await asksToClose(page)).toBe(false)
+  expect(downloads).toHaveLength(2)
+})
+
+for (const [computer, language, paper] of [
+  ['ko-KR', 'en', '<w:pgSz w:w="11906" w:h="16838"/>'],
+  ['en-US', 'ko', '<w:pgSz w:w="12240" w:h="15840"/>'],
+] as const)
+  test(`Word: a new document has the paper of a ${computer} computer when the interface is in "${language}"`, async ({
+    playwright,
+    channel,
+    baseURL,
+  }) => {
+    // Playwright's own locale setting reaches the page but not its workers.
+    const args = [`--accept-lang=${computer}`]
+    const browser = await playwright.chromium.launch({ channel, args })
+    try {
+      const page = await browser.newPage({ baseURL })
+      await page.goto(`/docs.html?lang=${language}`)
+      await expect(body(page)).toHaveText('', { timeout: 30_000 })
+      await body(page).click()
+      await page.keyboard.type('text')
+      const download = page.waitForEvent('download')
+      await page.getByRole('button', { name: /^(저장|Save) ?\(/ }).click()
+      const saved = unzipSync(await contents(await download))
+      expect(strFromU8(saved[DOCUMENT]!)).toContain(paper)
+    } finally {
+      await browser.close()
+    }
+  })
+
+test('Word: New asks about unsaved edits and does what the answer says', async ({ page }) => {
+  const downloads = collectDownloads(page)
+  const problems = await openWord(page, 'report.docx')
+  const edited = body(page).locator('p', { hasText: '서부센터는 4월에 지게차' })
+  await edited.click()
+  await page.keyboard.press('End')
+  await typeHangul(page)
+
+  await chooseInMenu(page, 'new')
+  await answerUnsaved(page, '취소')
+  await expect(edited).toContainText('한글')
+  expect(await asksToClose(page)).toBe(true)
+
+  await chooseInMenu(page, 'new')
+  await answerUnsaved(page, '저장 안 함')
+  await expect(body(page)).toHaveText('')
+  await body(page).click()
+  await page.keyboard.type('first')
+
+  await chooseInMenu(page, 'new')
+  await answerUnsaved(page, '저장')
+  await expect(body(page)).toHaveText('')
+  await body(page).click()
+  await page.keyboard.type('second')
+  await save(page)
+
+  expect(downloads).toHaveLength(2)
+  expect(new Set(downloads.map((download) => download.suggestedFilename())).size).toBe(2)
+  const texts = await Promise.all(
+    downloads.map(async (download) =>
+      strFromU8(unzipSync(await contents(download))[DOCUMENT]!)
+        .replace(/<[^>]*>/g, '')
+        .trim(),
+    ),
+  )
+  expect(texts).toEqual(['first', 'second'])
+  expect(problems()).toEqual([])
+})
+
+test('Word: a document made from a template is a new document', async ({ page }) => {
+  const TYPES = '[Content_Types].xml'
+  const parts = unzipSync(sample('report.docx'))
+  const types = strFromU8(parts[TYPES]!)
+  const main = 'wordprocessingml.document.main+xml'
+  const templateMain = 'wordprocessingml.template.main+xml'
+  parts[TYPES] = strToU8(types.replace(main, templateMain))
+  const template = {
+    name: 'letter.dotx',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from(zipSync(parts)),
+  }
+
+  const downloads = collectDownloads(page)
+  const problems = await openBlank(page)
+  await page.keyboard.type('unsaved')
+  await chooseInMenu(page, 'file-new-from-template')
+  const picker = page.waitForEvent('filechooser')
+  await page.locator('button[name=browse]').click()
+  await (await picker).setFiles(template)
+  await answerUnsaved(page, '저장 안 함')
+
+  const paragraph = body(page).locator('p', { hasText: '서부센터는 4월에 지게차' })
+  await paragraph.click()
+  await page.keyboard.press('End')
+  await typeHangul(page)
+  const saved = unzipSync(await save(page))
+  expect(downloads.map((download) => download.suggestedFilename())).toEqual([
+    expect.stringMatching(/\.docx$/),
+  ])
+  expect(strFromU8(saved[TYPES]!)).toContain(main)
+  expect(strFromU8(saved[TYPES]!)).not.toContain(templateMain)
+  const text = strFromU8(saved[DOCUMENT]!)
+  expect(text).toContain('한글')
+  expect(text).not.toContain('unsaved')
+  expect(problems).toEqual([])
+})
+
+for (const query of ['&file=/samples/contract', '&file=/samples/contract.doc'])
   test(`Word: a page opened with "${query}" says that it needs a .docx file`, async ({ page }) => {
     await page.route(
       (url) => url.pathname.startsWith('/samples/'),
