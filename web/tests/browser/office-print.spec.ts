@@ -68,7 +68,7 @@ test('Excel: a sheet prints its area, breaks, repeated cells and headers on its 
 }) => {
   const problems = await openWorkbook(page, workbookWithPageSetup())
   await choose(page, '파일', 'PDF 내보내기…')
-  const { sizes, texts, title } = await printedFrame(page)
+  const { sizes, texts, letterHeights, title } = await printedFrame(page)
 
   expect(rounded(sizes)).toEqual([A4_ACROSS, A4_ACROSS, A4_ACROSS, A4_ACROSS])
   expect(texts.map((text) => /첫 쪽|짝수 쪽|홀수 쪽/.exec(text)?.[0])).toEqual([
@@ -81,6 +81,7 @@ test('Excel: a sheet prints its area, breaks, repeated cells and headers on its 
   for (const text of texts) expect(text).toMatch(/월.*1월/s)
   expect(texts.filter((text) => text.includes('지점'))).toHaveLength(2)
   expect(texts.filter((text) => text.includes('이익률') || text.includes('12월'))).toEqual([])
+  expect(letterHeights[0]!['1월']).toBeCloseTo(11 * 0.8, 1)
   expect(title).toBe('sales')
   await expect(page).toHaveTitle('clara-office Sheets')
   expect(problems).toEqual([])
@@ -91,9 +92,6 @@ test('Excel: the dialog prints the chosen pages of every sheet, each on its own 
 }) => {
   await openWorkbook(page, workbookWithPageSetup())
   await openPrintDialog(page)
-  await expect(dialog(page).locator('.print-settings > label:visible').first()).toHaveText(
-    /^인쇄 대상/,
-  )
   await dialog(page).locator('select:has([value=workbook])').selectOption('workbook')
   await expect(dialog(page)).toContainText('/ 5')
   await pressPrint(page)
@@ -127,6 +125,20 @@ test('Excel: fills are printed although the browser leaves backgrounds out', asy
   expect(colours).toEqual(['exact', 'rgb(31, 78, 120)'])
 })
 
+test('Excel: the keyboard reaches every field of the print dialog', async ({ page }) => {
+  await openWorkbook(page)
+  await openPrintDialog(page)
+  const range = dialog(page).locator('select:has([value=workbook])')
+  await expect(dialog(page).locator('.print-settings > label:visible').first()).toContainText(
+    '인쇄 대상',
+  )
+  await expect(range).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(dialog(page).getByRole('button', { name: '인쇄', exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(range).toBeFocused()
+})
+
 async function openDeck(page: Page, bytes = sample('plan.pptx')) {
   const problems = await open(page, 'slides', 'plan.pptx', bytes)
   await expect(page.locator('.thumb').first()).toBeVisible({ timeout: 30_000 })
@@ -135,26 +147,23 @@ async function openDeck(page: Page, bytes = sample('plan.pptx')) {
 const SLIDE = { width: 720, height: 540 }
 
 const LAYOUTS = [
-  { layout: 'full', papers: [SLIDE, SLIDE, SLIDE] },
-  { layout: 'handout2', papers: [A4, A4] },
-  { layout: 'handout6', papers: [A4] },
-  { layout: 'notes', papers: [A4, A4, A4] },
-  { layout: 'outline', papers: [A4] },
+  { layout: 'full', papers: [SLIDE, SLIDE, SLIDE], slides: [1, 1, 1] },
+  { layout: 'handout2', papers: [A4, A4], slides: [2, 1] },
+  { layout: 'handout6', papers: [A4], slides: [3] },
+  { layout: 'notes', papers: [A4, A4, A4], slides: [1, 1, 1] },
+  { layout: 'outline', papers: [A4], slides: [0] },
 ]
 test('PowerPoint: slides, handouts and notes pages fill one sheet of paper each', async ({
   page,
 }) => {
   const problems = await openDeck(page)
-  for (const { layout, papers } of LAYOUTS) {
+  for (const { layout, papers, slides } of LAYOUTS) {
     await openPrintDialog(page)
     await expect(dialog(page).locator('fieldset:visible').last()).not.toContainText('프린터')
     await dialog(page).locator(`input[value=${layout}]`).check()
     await pressPrint(page)
-    const { sizes, title } = await printedFrame(page)
-    expect(
-      rounded(sizes).map(({ width, height }) => [width, height]),
-      layout,
-    ).toEqual(papers.map(({ width, height }) => [width, height]))
+    const { sizes, pictures, title } = await printedFrame(page)
+    expect({ papers: rounded(sizes), slides: pictures }, layout).toEqual({ papers, slides })
     expect(title).toBe('plan')
     await expect(dialog(page)).toHaveCount(0)
   }
@@ -169,20 +178,36 @@ test('PowerPoint: Export PDF prints text that can be selected, in the fonts of t
     changed('plan.pptx', {
       'ppt/slides/slide2.xml': (xml) =>
         xml
-          .replace('재고 관리를 새로 만든다', 'Stock control')
           .replace(
-            /<a:r>(?:<a:rPr[^>]*\/>)?<a:t>Stock/,
-            '<a:r><a:rPr lang="en-US"><a:latin typeface="Calibri"/></a:rPr><a:t>Stock',
+            '<a:r><a:t>올해 할 일',
+            '<a:r><a:rPr lang="ko-KR"><a:hlinkClick r:id="rIdSlide" action="ppaction://hlinksldjump"/></a:rPr><a:t>올해 할 일',
+          )
+          .replace(
+            '<a:r><a:t>재고 관리를 새로 만든다',
+            '<a:r><a:rPr lang="en-US"><a:latin typeface="Calibri"/><a:hlinkClick r:id="rIdLink"/></a:rPr><a:t>Stock control',
           ),
+      'ppt/slides/_rels/slide2.xml.rels': (xml) =>
+        xml.replace(
+          '</Relationships>',
+          '<Relationship Id="rIdSlide" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slide3.xml"/>' +
+            '<Relationship Id="rIdLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/" TargetMode="External"/></Relationships>',
+        ),
     }),
   )
   await choose(page, '파일', '내보내기', 'PDF로 내보내기…')
   await page.waitForFunction(() => window.framePrinted, null, { timeout: 60_000 })
-  expect(await page.evaluate(() => window.framePrinted!.html)).toContain(
-    '@font-face{font-family:"Carlito"',
+  expect(await page.evaluate(() => window.framePrinted!.html)).toMatch(
+    /@font-face\{font-family:"Carlito/,
   )
-  const { sizes, texts, title } = await printedFrame(page)
+  const links = await page
+    .locator('body > iframe')
+    .contentFrame()
+    .locator('.page a')
+    .evaluateAll((all) => all.map((link) => link.getAttribute('href')))
+  expect(links.sort()).toEqual(['#pg3', 'https://example.com/'])
+  const { sizes, texts, pictures, title } = await printedFrame(page)
   expect(rounded(sizes)).toEqual([SLIDE, SLIDE, SLIDE])
+  expect(pictures[1]).toBe(1)
   expect(texts[0]).toContain('사업 계획')
   expect(texts[1]).toContain('Stock control')
   expect(title).toBe('plan')

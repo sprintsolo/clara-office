@@ -12,6 +12,7 @@ import type {
 import { app, ipcMain, post, wrapHandler } from '../runtime/electron-main'
 import { WORK } from '../runtime/host'
 import { mkdtempSync, readFileSync, rmSync } from '../runtime/node/fs'
+import { tmpdir } from '../runtime/node/os'
 import { basename } from '../runtime/node/path'
 import { SLIDES_PDF_HTML } from './slides-pdf-html'
 
@@ -30,7 +31,7 @@ export function handOverPicturesAsOneFile(): void {
   wrapHandler('slides:export-images', (exportImages) => async (event, request) => {
     const op = request as ExportImagesOp
     if (op.pngsBase64.length === 1) return exportImages(event, { ...op, dir: WORK })
-    const folder = mkdtempSync('/tmp/pictures-')
+    const folder = mkdtempSync(`${tmpdir()}/pictures-`)
     try {
       const result = (await exportImages(event, { ...op, dir: folder })) as ExportImagesResult
       if (!result.ok || !result.paths) return result

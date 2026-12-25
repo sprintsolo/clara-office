@@ -68,6 +68,11 @@ const REPLACED_MODULES = [
     stub: 'stub/sheets-page-layout-actions.ts',
   },
   {
+    id: './PrintDialog',
+    importer: 'apps/sheets/src/renderer/ExcelShell.tsx',
+    stub: 'stub/sheets-print-dialog.tsx',
+  },
+  {
     id: './file-actions',
     importer: 'apps/slides/src/renderer/App.tsx',
     stub: 'stub/slides-file-actions.ts',

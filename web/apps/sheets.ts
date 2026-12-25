@@ -2,7 +2,6 @@ import { ipcRenderer } from '../runtime/electron-renderer'
 import { workerName } from '../runtime/language'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { startPage } from '../runtime/page'
-import '../runtime/print-dialog.css'
 
 ipcRenderer.answerInPage('app:get-ai-panel-prefs', async () => ({ showAiSidebar: false }))
 runApplicationMenuFromUnusedKeys()

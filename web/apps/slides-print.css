@@ -1,5 +1,4 @@
 /* The dialog of the browser asks for the printer, the copies and the sides. */
-.print-options > fieldset:last-of-type,
-.print-settings > label:nth-child(-n + 4) {
+.print-options > fieldset:last-of-type {
   display: none;
 }

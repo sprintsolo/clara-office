@@ -1,20 +1,24 @@
 import { expect, type Page } from '@playwright/test'
 import { PDFDocument } from 'pdf-lib'
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
 
 export async function read(bytes: Buffer) {
   const sizes = (await PDFDocument.load(bytes)).getPages().map((each) => each.getSize())
   const { promise } = getDocument({ data: new Uint8Array(bytes) })
   const pdf = await promise
   const texts: string[] = []
-  const links: string[][] = []
+  const pictures: number[] = []
+  const letterHeights: Record<string, number>[] = []
   for (let number = 1; number <= pdf.numPages; number++) {
     const page = await pdf.getPage(number)
     const { items } = await page.getTextContent()
-    texts.push(items.map((item) => ('str' in item ? item.str : '')).join(''))
-    links.push((await page.getAnnotations()).flatMap(({ url }) => (url ? [String(url)] : [])))
+    const written = items.flatMap((item) => ('str' in item ? [item] : []))
+    texts.push(written.map(({ str }) => str).join(''))
+    letterHeights.push(Object.fromEntries(written.map(({ str, height }) => [str, height])))
+    const { fnArray } = await page.getOperatorList()
+    pictures.push(fnArray.filter((name) => name === OPS.paintImageXObject).length)
   }
-  return { sizes, texts, links }
+  return { sizes, texts, pictures, letterHeights }
 }
 
 declare global {
@@ -59,5 +63,5 @@ export async function printedFrame(page: Page) {
     delete window.framePrinted
   })
   await expect(page.locator('body > iframe')).toHaveCount(0)
-  return { title, bytes, ...(await read(bytes)) }
+  return { title, ...(await read(bytes)) }
 }
