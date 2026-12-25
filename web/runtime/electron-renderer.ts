@@ -20,8 +20,17 @@ class IpcRenderer extends EventEmitter {
       send({ type: 'invoke', id, channel, args })
     })
   }
+  private question: { replyChannel: string; reply?: unknown } | null = null
+  askSync(channel: string, replyChannel: string): unknown {
+    const question: typeof this.question = { replyChannel }
+    this.question = question
+    this.emit(channel, {})
+    this.question = null
+    return question.reply
+  }
   send(channel: string, ...args: unknown[]): void {
-    send({ type: 'send', channel, args })
+    if (this.question?.replyChannel === channel) this.question.reply = args[0]
+    else send({ type: 'send', channel, args })
   }
   /** A page cannot block on a worker; the callers treat no answer as "not claimed". */
   sendSync(channel: string, ...args: unknown[]): undefined {
@@ -75,8 +84,6 @@ export const shell = null,
 export const clipboard = null,
   nativeImage = null
 
-/** `<img>` and `fetch` of the slide-media scheme, which only Electron can register. */
-const SCHEME = 'genoffice-slide-media:'
 const mediaUrls = new Map<string, Promise<string>>()
 const readMedia = (url: string) =>
   new Promise<{ body: Uint8Array | null; mime: string }>((resolve) => {
@@ -94,7 +101,8 @@ const blobUrl = (url: string): Promise<string> => {
   }
   return found
 }
-function installMediaScheme(): void {
+/** Serves `<img>` and `fetch` of an address scheme, which only Electron can register. */
+function installMediaScheme(scheme: string): void {
   const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!
   const setAttribute = Element.prototype.setAttribute
   const load = (img: HTMLImageElement, url: string) =>
@@ -102,19 +110,19 @@ function installMediaScheme(): void {
   Object.defineProperty(HTMLImageElement.prototype, 'src', {
     ...src,
     set(this: HTMLImageElement, url: string) {
-      if (typeof url === 'string' && url.startsWith(SCHEME)) load(this, url)
+      if (typeof url === 'string' && url.startsWith(scheme)) load(this, url)
       else src.set!.call(this, url)
     },
   })
   Element.prototype.setAttribute = function (name: string, value: string) {
-    if (name === 'src' && this instanceof HTMLImageElement && String(value).startsWith(SCHEME))
+    if (name === 'src' && this instanceof HTMLImageElement && String(value).startsWith(scheme))
       load(this, value)
     else setAttribute.call(this, name, value)
   }
   const original = window.fetch
   window.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    if (!url.startsWith(SCHEME)) return original(input, init)
+    if (!url.startsWith(scheme)) return original(input, init)
     const { body, mime } = await readMedia(url)
     if (!body) return new Response(null, { status: 404 })
     return new Response(body as BodyInit, {
@@ -136,9 +144,10 @@ export function connect(
   target: Worker,
   host: PageHost,
   file: { name: string; bytes: ArrayBuffer | null; language: string },
+  mediaScheme?: string,
 ): Promise<void> {
   worker = target
-  installMediaScheme()
+  if (mediaScheme) installMediaScheme(mediaScheme)
   return new Promise((resolve, reject) => {
     target.addEventListener('error', (event) =>
       reject(new Error(event.message || 'worker failed to start')),

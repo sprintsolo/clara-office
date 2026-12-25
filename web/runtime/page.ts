@@ -16,11 +16,16 @@ function download({ name, bytes }: SavedFile): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
-export async function startPage(
-  worker: Worker,
-  preload: () => Promise<unknown>,
-  renderer: () => Promise<unknown>,
-): Promise<void> {
+export interface EditorPage {
+  worker: Worker
+  preload(): Promise<unknown>
+  renderer(): Promise<unknown>
+  mediaScheme?: `${string}:`
+  /** For an editor whose renderer alone knows. The others report it from the worker. */
+  hasUnsavedEdits?(): boolean
+}
+
+export async function startPage(page: EditorPage): Promise<void> {
   const query = new URLSearchParams(location.search)
   const source = query.get('file')
   const language = query.get('lang') ?? navigator.language
@@ -39,14 +44,14 @@ export async function startPage(
 
   let unsaved = false
   window.addEventListener('beforeunload', (event) => {
-    if (unsaved) event.preventDefault()
+    if (page.hasUnsavedEdits?.() ?? unsaved) event.preventDefault()
   })
 
   const name = source
     ? decodeURIComponent(new URL(source, location.href).pathname.split('/').pop()!)
     : ''
   await connect(
-    worker,
+    page.worker,
     {
       saved: download,
       unsaved(value) {
@@ -79,7 +84,8 @@ export async function startPage(
       },
     },
     { name, bytes, language },
+    page.mediaScheme,
   )
-  await preload()
-  await renderer()
+  await page.preload()
+  await page.renderer()
 }
