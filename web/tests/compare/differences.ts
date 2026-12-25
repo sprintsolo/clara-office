@@ -21,6 +21,7 @@ export interface Difference {
 
 const MOST_NAMED = 3
 const quoted = (text = '') => JSON.stringify(text.length > 40 ? `${text.slice(0, 40)}…` : text)
+const quotedEnd = (text = '') => JSON.stringify(text.length > 24 ? `…${text.slice(-24)}` : text)
 const pixels = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)} px`
 
 function summary(all: string[]): string {
@@ -66,7 +67,9 @@ export function layoutDifferences(desktop: Layout, browser: Layout): Difference[
   for (const [key, line] of there) {
     const other = here.get(key)
     if (other?.text !== line.text) {
-      wraps.push(`page ${line.page + 1}: ${quoted(line.text)}, here ${quoted(other?.text)}`)
+      wraps.push(
+        `page ${line.page + 1}: a line ends ${quotedEnd(line.text)}, here ${quotedEnd(other?.text)}`,
+      )
       continue
     }
     if (other.page !== line.page) {

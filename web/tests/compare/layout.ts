@@ -144,7 +144,8 @@ export const readLayout = (page: Page): Promise<Layout> =>
         previous?.paragraph === paragraph &&
         shared! > Math.min(bottom - top, previous.bottom - previous.top) / 2
       ) {
-        previous.text += text
+        previous.text += afterSpace ? ` ${text}` : text
+        afterSpace = false
         previous.left = Math.min(previous.left, left)
         previous.top = Math.min(previous.top, top)
         previous.right = Math.max(previous.right, right)
@@ -156,13 +157,18 @@ export const readLayout = (page: Page): Promise<Layout> =>
         : block.closest('.doc-textbox')
           ? 'text box'
           : 'body'
+      afterSpace = false
       lines.push({ text, page: 0, paragraph, part, left, top, right, bottom })
     }
     const walker = document.createTreeWalker(wrap, NodeFilter.SHOW_TEXT)
     const range = document.createRange()
+    let afterSpace = false
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const text = node.nodeValue!
-      if (!text.trim()) continue
+      if (!text.trim()) {
+        afterSpace = true
+        continue
+      }
       const block = node.parentElement!.closest('p, h1, h2, h3, h4, h5, h6, li, td, div')!
       const onOneLine = (from: number, to: number) => {
         range.setStart(node, from)
