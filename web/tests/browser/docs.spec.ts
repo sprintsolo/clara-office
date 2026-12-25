@@ -246,14 +246,12 @@ function collectDownloads(page: Page) {
   page.on('download', (download) => downloads.push(download))
   return downloads
 }
-/** Closes the page the way its user does. A page that asks first is told to stay. */
 const asksToClose = (page: Page) =>
   new Promise<boolean>((resolve) => {
     page.once('dialog', (dialog) => void dialog.dismiss().then(() => resolve(true)))
     page.once('close', () => resolve(false))
     void page.close({ runBeforeUnload: true })
   })
-/** Starts a command as the application menu does. */
 const chooseInMenu = (page: Page, command: string) =>
   page
     .workers()

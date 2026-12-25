@@ -15,10 +15,8 @@ const settings = app.getPath('userData')
  * memory that ends with the tab, so a file in the folder's place keeps the copy from being made.
  */
 placeFile(`${settings}/originals`, '')
-/** GenOffice saves a new document in this folder without asking for a name. */
 placeFile(`${settings}/app-settings.json`, JSON.stringify({ defaultSaveDir: WORK }))
 
-/** The paper of a new document follows the computer, not the language of the interface. */
 app.getSystemLocale = () => navigator.language
 
 configureDocsRuntime({ preloadPath: '', rendererFile: '' })

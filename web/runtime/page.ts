@@ -1,6 +1,6 @@
 /**
- * The standalone page around an editor: opens `?file=<same-origin url>`, or a new document without it,
- * and hands every saved file to the browser as a download.
+ * The standalone page around an editor: opens `?file=<same-origin url>`, or a new document where the editor can, and
+ * hands every saved file to the browser as a download.
  */
 import { askFileName, pickFiles, showMessage, type Filter, type MessageOptions } from './dialog'
 import { connect, sendFile, type SavedFile } from './electron-renderer'
