@@ -83,7 +83,7 @@ async function ok(...call: Parameters<typeof run>): Promise<Answer> {
   return answer
 }
 
-beforeAll(() => putPackage(join(disk, PACKAGE)), 120_000)
+beforeAll(() => putPackage(join(disk, PACKAGE)))
 beforeEach(() => {
   for (const name of ['C/Users', 'C/Data', 'D', 'server'])
     rmSync(join(disk, name), { recursive: true, force: true })
