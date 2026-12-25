@@ -34,6 +34,7 @@ export default defineConfig({
   projects: [
     { name: 'docs', testMatch: /\/docs-[^/]*\.spec\.ts$/ },
     { name: 'sheets', testMatch: /\/sheets-[^/]*\.spec\.ts$/ },
+    { name: 'slides', testMatch: /\/[^/]*slides[^/]*\.spec\.ts$/ },
   ],
   outputDir: resolve(web, '../test-results/upstream'),
   globalSetup: resolve(here, 'browser.ts'),
@@ -44,7 +45,7 @@ export default defineConfig({
   workers: 3,
   use: { channel: process.env.BROWSER_CHANNEL },
   webServer: {
-    command: `npx vite preview --port ${port} --strictPort`,
+    command: `node tests/upstream/server.mjs ${port}`,
     cwd: web,
     url: `${origin}/docs.html`,
     reuseExistingServer: false,

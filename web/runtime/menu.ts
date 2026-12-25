@@ -71,8 +71,10 @@ function pickAndRestoreFocus(
       if (entry.type === 'submenu') {
         item.ariaHasPopup = 'menu'
         item.ariaExpanded = 'false'
+        if (entry.enabled === false) item.ariaDisabled = 'true'
         item.append(textOf(isRtl() ? '‹' : '›', true))
         press = (byKeyboard) => {
+          if (entry.enabled === false) return
           if (menus[depth + 1]?.opener !== item) {
             closeFrom(depth + 1)
             draw(entry.entries, entry.label, item)
@@ -101,7 +103,7 @@ function pickAndRestoreFocus(
         item.focus({ preventScroll: true })
         clearTimeout(hover)
         hover = setTimeout(() => {
-          if (entry.type === 'submenu') press(false)
+          if (entry.type === 'submenu' && entry.enabled !== false) press(false)
           else closeFrom(depth + 1)
         }, HOVER_MS)
       })

@@ -1,4 +1,5 @@
 import { sheetsExceptions } from './sheets-exceptions'
+import { slidesExceptions } from './slides-exceptions'
 
 export type Reason =
   | 'a browser cannot do it'
@@ -703,4 +704,5 @@ export const exceptions: ExceptionGroup[] = [
     ],
   },
   ...sheetsExceptions,
+  ...slidesExceptions,
 ]

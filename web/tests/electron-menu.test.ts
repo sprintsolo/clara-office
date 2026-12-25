@@ -67,3 +67,36 @@ test('a key runs the first live entry that has it, and leaves copying to the bro
   ])
   expect(live).toHaveBeenCalledWith(expect.anything(), undefined, { triggeredByAccelerator: true })
 })
+
+test('a disabled submenu stays disabled when offered to the page', () => {
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: 'Arrange',
+        submenu: [
+          { label: 'Rotate or Flip', enabled: false, submenu: [{ label: 'Rotate Right' }] },
+          { label: 'Order', submenu: [{ label: 'Bring to Front' }] },
+        ],
+      },
+    ]),
+  )
+  expect(offerApplicationMenu()).toEqual([
+    {
+      type: 'submenu',
+      label: 'Arrange',
+      entries: [
+        {
+          type: 'submenu',
+          label: 'Rotate or Flip',
+          enabled: false,
+          entries: [{ type: 'command', label: 'Rotate Right', enabled: true, action: { id: 0 } }],
+        },
+        {
+          type: 'submenu',
+          label: 'Order',
+          entries: [{ type: 'command', label: 'Bring to Front', enabled: true, action: { id: 1 } }],
+        },
+      ],
+    },
+  ])
+})
