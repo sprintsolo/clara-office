@@ -1,6 +1,16 @@
+import type { FUniver } from '@univerjs/core/facade'
+import type {} from '@univerjs/sheets/facade'
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { open, sample, save } from './editor'
+
+declare global {
+  interface Window {
+    __genofficeDebugHooks?: boolean
+    __genofficeDebug?: { univerAPI: FUniver }
+    holdUps: number[]
+  }
+}
 
 const ROWS = 10_000
 const NUMBERS = [...'BCDEFGHIJKLMNOPQRS']
@@ -8,8 +18,7 @@ const numberAt = (row: number, column: number) => (row * 7919 + column * 104_729
 const sumOf = (row: number) => NUMBERS.reduce((sum, _, column) => sum + numberAt(row, column), 0)
 const SHEET = 'xl/worksheets/sheet1.xml'
 
-/** 200,000 cells, 10,000 of them formulas whose results the file leaves out. */
-function manyFormulas() {
+function manyFormulasWithoutResults() {
   const rows = Array.from({ length: ROWS }, (_, index) => {
     const row = index + 1
     const numbers = NUMBERS.map(
@@ -32,22 +41,26 @@ function manyFormulas() {
   )
 }
 
-/** The grid is a canvas. GenOffice hands its cells to a test that asks before the page loads. */
 const letTestsReadCells = (page: Page) =>
-  page.addInitScript(() => Object.assign(window, { __genofficeDebugHooks: true }))
+  page.addInitScript(() => {
+    window.__genofficeDebugHooks = true
+  })
 
-const cell = (page: Page, address: string) =>
-  page.evaluate((address) => {
-    const { univerAPI } = (window as any).__genofficeDebug
-    const range = univerAPI.getActiveWorkbook().getActiveSheet().getRange(address)
-    return { value: range.getValue(), formula: range.getFormula() }
-  }, address)
+const range = (page: Page, address: string) =>
+  page.evaluateHandle(
+    (address) =>
+      window.__genofficeDebug!.univerAPI.getActiveWorkbook()!.getActiveSheet().getRange(address),
+    address,
+  )
+
+const cell = async (page: Page, address: string) =>
+  (await range(page, address)).evaluate((cells) => ({
+    value: cells.getValue(),
+    formula: cells.getFormula(),
+  }))
 
 async function typeInto(page: Page, address: string, text: string) {
-  await page.evaluate((address) => {
-    const { univerAPI } = (window as any).__genofficeDebug
-    univerAPI.getActiveWorkbook().getActiveSheet().getRange(address).activate()
-  }, address)
+  await (await range(page, address)).evaluate((cells) => void cells.activate())
   await page.keyboard.type(text)
   await page.keyboard.press('Enter')
 }
@@ -65,12 +78,12 @@ const focusGrid = (page: Page) =>
 test('Excel: ten thousand formulas never hold the page up for a second', async ({ page }) => {
   await letTestsReadCells(page)
   await page.addInitScript(() => {
-    const holdUps: number[] = Object.assign(window, { holdUps: [] }).holdUps
+    window.holdUps = []
     new PerformanceObserver((list) =>
-      holdUps.push(...list.getEntries().map(({ duration }) => duration)),
+      window.holdUps.push(...list.getEntries().map(({ duration }) => duration)),
     ).observe({ type: 'longtask', buffered: true })
   })
-  const problems = await open(page, 'sheets', 'formulas.xlsx', manyFormulas())
+  const problems = await open(page, 'sheets', 'formulas.xlsx', manyFormulasWithoutResults())
   await everythingLoaded(page)
   for (const row of [1, ROWS / 2, ROWS])
     await expect
@@ -94,8 +107,9 @@ test('Excel: ten thousand formulas never hold the page up for a second', async (
   expect(saved('T6')).toContain('<f>SUM(B6:S6)</f>')
   expect(saved('T7')).not.toContain('<f>')
 
-  const holdUps = await page.evaluate(() => (window as unknown as { holdUps: number[] }).holdUps)
-  expect(holdUps.filter((duration) => duration > 1_000)).toEqual([])
+  const longest = await page.evaluate(() => Math.max(...window.holdUps))
+  expect(longest).toBeGreaterThan(0)
+  expect(longest).toBeLessThan(1_000)
   expect(problems).toEqual([])
 })
 
@@ -105,14 +119,14 @@ test('Excel: a value typed over a formula removes it, and undo brings it back', 
   await letTestsReadCells(page)
   const problems = await open(page, 'sheets', 'sales.xlsx')
   await everythingLoaded(page)
-  const before = await cell(page, 'E3')
-  expect(before.formula).toBe('=C3-D3')
+  const calculated = { value: '1,670,000', formula: '=C3-D3' }
+  await expect.poll(() => cell(page, 'E3')).toEqual(calculated)
 
   await focusGrid(page)
   await typeInto(page, 'E3', '5')
   await expect.poll(() => cell(page, 'E3')).toEqual({ value: '5', formula: '' })
   await page.keyboard.press('ControlOrMeta+z')
-  await expect.poll(() => cell(page, 'E3')).toEqual(before)
+  await expect.poll(() => cell(page, 'E3')).toEqual(calculated)
   expect((await savedCells(page))('E3')).toContain('<f>C3-D3</f>')
   expect(problems).toEqual([])
 })

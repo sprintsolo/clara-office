@@ -8,10 +8,10 @@ import {
 import { FormulaDataModel, type IFormulaDataItem } from '@univerjs/engine-formula'
 
 /**
- * Before each write Univer lists every formula in the workbook, only to learn which of the written
- * cells gain or lose one, so laying ten thousand results over a sheet reads it ten thousand times.
- * The rest of the sheet has a say only through a shared formula, which moves to another cell when its
- * first one is overwritten. Without one, the written cells and what they hold now are enough.
+ * Before each value is written Univer lists every formula in the workbook, only to learn which of
+ * the written cells gain or lose one, so laying ten thousand results over a sheet reads it ten
+ * thousand times. The rest of the sheet has a say only through a shared formula, which moves to
+ * another cell when its first one is overwritten.
  */
 const readWholeWorkbook = FormulaDataModel.prototype.updateFormulaData
 
@@ -19,13 +19,15 @@ FormulaDataModel.prototype.updateFormulaData = function (unitId, sheetId, cellVa
   const workbooks: IUniverInstanceService = this['_univerInstanceService']
   const cells = workbooks.getUnit<Workbook>(unitId)?.getSheetBySheetId(sheetId)?.getCellMatrix()
   const changes = new ObjectMatrix<IFormulaDataItem | null>()
-  let known = cells !== undefined
+  let writtenCellsAreEnough = cells !== undefined
   new ObjectMatrix(cellValue).forValue((row, column, written) => {
     const held = cells?.getValue(row, column)
-    known &&= !isFormulaId(written?.si) && !isFormulaId(held?.si)
+    writtenCellsAreEnough &&= !isFormulaId(written?.si) && !isFormulaId(held?.si)
     if (isFormulaString(written?.f)) changes.setValue(row, column, { f: written!.f! })
     else if (isFormulaString(held?.f)) changes.setValue(row, column, null)
-    return known
+    return writtenCellsAreEnough
   })
-  return known ? changes.getMatrix() : readWholeWorkbook.call(this, unitId, sheetId, cellValue)
+  return writtenCellsAreEnough
+    ? changes.getMatrix()
+    : readWholeWorkbook.call(this, unitId, sheetId, cellValue)
 }
