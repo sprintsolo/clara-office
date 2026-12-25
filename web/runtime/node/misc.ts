@@ -41,7 +41,6 @@ export const ok = (value: unknown, message = 'assertion failed'): void => {
 export const inspect = (value: unknown): string => String(value)
 const TextDecoderGlobal = globalThis.TextDecoder
 export { TextDecoderGlobal as TextDecoder }
-export const setImmediate = (fn: () => void) => setTimeout(fn, 0)
 export default {
   EventEmitter,
   StringDecoder,
@@ -50,7 +49,6 @@ export default {
   promisify,
   inspect,
   ok,
-  setImmediate,
   TextDecoder: TextDecoderGlobal,
   fileURLToPath,
   pathToFileURL,

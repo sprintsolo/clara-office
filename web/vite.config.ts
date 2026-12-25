@@ -20,6 +20,7 @@ const NODE: Record<string, string> = {
   readline: 'node/readline.ts',
   stream: 'node/stream.ts',
   'stream/promises': 'node/stream-promises.ts',
+  timers: 'node/timers.ts',
 }
 const NODE_MISC = [
   'http',
@@ -30,7 +31,6 @@ const NODE_MISC = [
   'string_decoder',
   'util',
   'assert',
-  'timers',
 ]
 const OFF = [
   '@genoffice/ai-search',

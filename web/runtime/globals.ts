@@ -2,14 +2,14 @@
 import './network'
 import { Buffer } from 'buffer'
 import { makeDirs } from './fs-tree'
+import { clearImmediate, setImmediate } from './node/timers'
 
 const stream = { write: (line: string) => void console.debug(line), isTTY: false }
 Object.assign(globalThis, {
   global: globalThis,
   Buffer,
-  setImmediate: (fn: (...args: unknown[]) => void, ...args: unknown[]) =>
-    setTimeout(fn, 0, ...args),
-  clearImmediate: (id: number) => clearTimeout(id),
+  setImmediate,
+  clearImmediate,
   __dirname: '/app/out/main',
   process: {
     env: {},
