@@ -8,15 +8,19 @@ import {
 } from '../../apps/docs/src/main/docs-main'
 import type { CommandId } from '../../apps/docs/src/shared/commands'
 import { DOCS_MENU, type MenuNode, type MenuSlot } from '../../apps/docs/src/shared/menu-layout'
-import { ipcMain, Menu } from '../runtime/electron-main'
-import { chooseFromApplicationMenu, offerApplicationMenu } from '../runtime/electron-menu'
+import { ipcMain, Menu, post } from '../runtime/electron-main'
+import {
+  acceleratorsOfApplicationMenu,
+  chooseFromApplicationMenu,
+  offerApplicationMenu,
+  pressInApplicationMenu,
+} from '../runtime/electron-menu'
 import { AI_COMMANDS } from './docs-ai-commands'
 
 const NEEDS_THE_DESKTOP: (CommandId | MenuSlot)[] = [
   'close',
   'file-move',
   'file-rename',
-  'export-pdf',
   'export-images',
   'paste',
   'paste-match-style',
@@ -47,10 +51,18 @@ setDocsMenuDecorator(() => {
   const { about, checkUpdates } = appMenuLabels(getUiLang())
   for (const item of Menu.getApplicationMenu()!.items.at(-1)!.submenu!.items)
     if (item.label === about || item.label === checkUpdates) item.visible = false
+  post({
+    type: 'event',
+    channel: 'application-menu:accelerators',
+    args: [acceleratorsOfApplicationMenu()],
+  })
 })
 
 ipcMain.handle('application-menu', offerApplicationMenu)
 ipcMain.on('application-menu:choose', (_event, id: number) => chooseFromApplicationMenu(id))
+ipcMain.on('application-menu:press', (_event, accelerator: string) =>
+  pressInApplicationMenu(accelerator),
+)
 
 export function showDocsMenu(view: WebContents, onMac: boolean): void {
   if (onMac) Object.assign(process, { platform: 'darwin' })

@@ -10,6 +10,8 @@
   "include": ["runtime/**/*.ts", "vite.config.ts", "tests/**/*.ts"],
   "exclude": [
     "runtime/stub/docs-file-actions.ts",
+    "runtime/stub/docs-keybindings.ts",
+    "runtime/stub/docs-shortcuts.ts",
     "runtime/stub/docs-system-fonts.ts",
     "tests/without-ai-text.test.ts"
   ]

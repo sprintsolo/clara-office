@@ -5,6 +5,7 @@ import {
   registerDocsIpc,
   registerProjectIpc,
 } from '../../apps/docs/src/main/docs-main'
+import { SAVE_AS_EXPORT_FILTERS } from '../../apps/docs/src/shared/save-as-format'
 import { showDocsMenu } from './docs-menu'
 import { app, dialog, mapHandlerAnswer, type WebContents } from '../runtime/electron-main'
 import { serve, WORK } from '../runtime/host'
@@ -19,6 +20,12 @@ placeFile(`${settings}/originals`, '')
 placeFile(`${settings}/app-settings.json`, JSON.stringify({ defaultSaveDir: WORK }))
 
 app.getSystemLocale = () => navigator.language
+
+SAVE_AS_EXPORT_FILTERS.splice(
+  0,
+  SAVE_AS_EXPORT_FILTERS.length,
+  ...SAVE_AS_EXPORT_FILTERS.filter(({ extensions }) => !extensions.includes('pdf')),
+)
 
 configureDocsRuntime({ preloadPath: '', rendererFile: '' })
 registerProjectIpc()

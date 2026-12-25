@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { DOCS_MENU, type MenuNode } from '../../../apps/docs/src/shared/menu-layout'
-import { sendMenuCommand, open } from './editor'
+import { open, pretendToBeOn, sendMenuCommand } from './editor'
 
 const body = (page: Page) => page.locator('.ProseMirror.doc-page')
 const WORDS = '서부센터는 4월에 지게차'
@@ -31,10 +31,6 @@ async function openReport(page: Page) {
   await paragraph(page).click()
   return problems
 }
-const pretendToBeOn = (page: Page, platform: string) =>
-  page.addInitScript((value) => {
-    Object.defineProperty(navigator, 'platform', { get: () => value })
-  }, platform)
 
 interface Entry {
   path: number[]
@@ -200,7 +196,7 @@ for (let part = 0; part < PARTS; part++)
   })
 
 const ABSENT = [
-  ...['close', 'file-move', 'file-rename', 'name-with-ai', 'export-pdf', 'export-images'],
+  ...['close', 'file-move', 'file-rename', 'name-with-ai', 'export-images'],
   ...['paste', 'paste-match-style', 'edit-links', 'toggle-ai', 'ai-proofread'],
   ...['tools-hide-grammar', 'tools-thesaurus', 'tools-translate-selection'],
   ...['tools-translate-document', 'tools-translation-language'],

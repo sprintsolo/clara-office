@@ -40,8 +40,18 @@ On the desktop the operating system draws the application menu. GenOffice's main
 - **A page cannot do everything in the menu.** `web/apps/docs-menu.ts` lists the commands that are left out, such as those for windows, for the user's folders and for the built-in AI. An Electron role that the page does not know is left out as well, and so is a submenu with nothing in it. A browser test chooses every entry that is left and fails when one has no effect.
 - **The editor does not notice that the menu is open.** A native menu takes no focus. The page's menu needs the focus for the keyboard and for screen readers, so it keeps the focus events from the editor until the focus is back. Otherwise the editor would close a header that is being edited.
 - **The menu follows the computer.** The page tells the worker whether it runs on a Mac. The Word editor passes that on to GenOffice as the platform. The other two editors do not, because GenOffice's PowerPoint editor also takes the size of an inserted picture from it.
+- **The editor gets a key first.** Electron gives the menu only the keys that the page did not use. `web/runtime/menu-keys.ts` waits in the same way until every listener has seen the key, also when one of them stopped it, and then sends it to the worker if the menu has an entry for it. A key whose entry is greyed does nothing, in the browser either. Undo in a text field, such as the search box, stays with the browser.
+- **A browser keeps some keys.** Cmd or Ctrl with N, T or W, and the keys that change the tab, never reach a page. The menu, the list of shortcuts and Customize Keyboard do not show them.
 
-The button is there only in the Word editor so far.
+The button and the keys are there only in the Word editor so far.
+
+## Printing
+
+GenOffice's print dialog lays the document out as sheets, one for each page of the editor, and Electron prints those. The page prints the same sheets with the print dialog of the browser. `web/apps/docs-print.ts` gives each sheet a CSS page of its own size, so a document whose sections differ in size keeps every size. A browser leaves out shading and highlights unless the user asks for them, so the sheets say that their colours belong to the document. The desktop turns a landscape sheet onto portrait paper instead, because a printer job there has one paper.
+
+A browser lays a page out again to print it, and rounds the height of a line to the pixels of the paper. On a screen of high density the editor rounds to finer pixels, so in a long document the lines would move against the edges of the pages and be cut there. Electron can print a zoomed page at the inverse scale. A page cannot choose the scale of the print, so `docs-print.css` zooms the inside of each sheet to the pixels of the screen and scales it back.
+
+The dialog of the browser asks for the printer, the copies and the sides, so GenOffice's own fields for them are hidden. A browser does not tell a page whether the user printed or cancelled, and the dialog closes in both cases. The page cannot write a PDF file, so Convert to PDF opens the print dialog too. The browser's own Print entry does not go through these sheets.
 
 ## What the Word page downloads
 

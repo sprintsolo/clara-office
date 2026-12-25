@@ -1,26 +1,10 @@
+import { isKeptByBrowsers, readAccelerator } from './accelerator'
 import { ipcRenderer } from './electron-renderer'
 import './menu.css'
 import type { MenuAction, MenuEntry, PageRole } from './protocol'
 
 const HOVER_MS = 200
 const EDGE = 8
-
-const MODIFIERS = [
-  { name: /^(ctrl|control)$/i, aria: 'Control', mac: '⌃', other: 'Ctrl+' },
-  { name: /^(alt|option)$/i, aria: 'Alt', mac: '⌥', other: 'Alt+' },
-  { name: /^shift$/i, aria: 'Shift', mac: '⇧', other: 'Shift+' },
-  { name: /^(cmd|command)$/i, aria: 'Meta', mac: '⌘', other: '' },
-]
-function readAccelerator(accelerator: string) {
-  const onMac = /mac/i.test(navigator.platform)
-  const parts = accelerator.replace('CmdOrCtrl', onMac ? 'Cmd' : 'Ctrl').split('+')
-  const key = parts.pop()!
-  const held = MODIFIERS.filter(({ name }) => parts.some((part) => name.test(part)))
-  return {
-    text: held.map((modifier) => modifier[onMac ? 'mac' : 'other']).join('') + key,
-    aria: [...held.map(({ aria }) => aria), key].join('+'),
-  }
-}
 
 const menuButton = () => document.querySelector<HTMLElement>('[data-application-menu]')
 
@@ -101,10 +85,10 @@ function pickAndRestoreFocus(
           item.ariaChecked = String(entry.checked)
         }
         if (!entry.enabled) item.ariaDisabled = 'true'
-        if (entry.accelerator) {
-          const { text, aria } = readAccelerator(entry.accelerator)
-          item.setAttribute('aria-keyshortcuts', aria)
-          item.append(textOf(text, true))
+        const shortcut = entry.accelerator && readAccelerator(entry.accelerator)
+        if (shortcut && !isKeptByBrowsers(shortcut.text)) {
+          item.setAttribute('aria-keyshortcuts', shortcut.chord)
+          item.append(textOf(shortcut.text, true))
         }
         press = () => entry.enabled && finish(entry.action)
       }
