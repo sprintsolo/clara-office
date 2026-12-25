@@ -88,9 +88,12 @@ async function selectCell(page: Page, cell: string) {
     timeout: 30_000,
   })
   const address = page.locator('[data-u-comp=defined-name] input')
-  await address.fill(cell)
-  await address.press('Enter')
-  await expect(address).not.toBeFocused()
+  // The box shows the address in capitals once the selection has moved there.
+  await expect(async () => {
+    await address.fill(cell.toLowerCase())
+    await address.press('Enter')
+    await expect(address).toHaveValue(cell, { timeout: 1000 })
+  }).toPass()
 }
 
 test('Excel: a tool writes the file that the editor saves', async ({ page }, info) => {
