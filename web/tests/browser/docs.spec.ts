@@ -1,7 +1,17 @@
 import { randomBytes } from 'node:crypto'
 import { expect, test, type Download, type Locator, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { changedParts, compose, contents, open, openNew, sample, save } from './editor'
+import {
+  changedParts,
+  sendMenuCommand,
+  compose,
+  contents,
+  open,
+  openNew,
+  sample,
+  save,
+  wordWorker,
+} from './editor'
 
 const DOCUMENT = 'word/document.xml'
 const PROPERTIES = 'docProps/core.xml'
@@ -252,13 +262,6 @@ const asksToClose = (page: Page) =>
     page.once('close', () => resolve(false))
     void page.close({ runBeforeUnload: true })
   })
-const wordWorker = (page: Page) =>
-  page.workers().find((worker) => worker.url().includes('/docs.worker'))!
-const chooseInMenu = (page: Page, command: string) =>
-  wordWorker(page).evaluate(
-    (id) => postMessage({ type: 'event', channel: 'menu:command', args: [id] }),
-    command,
-  )
 async function answerUnsaved(page: Page, answer: '저장' | '저장 안 함' | '취소') {
   await page.locator('.co-dialog').getByRole('button', { name: answer, exact: true }).click()
   await expect(page.locator('.co-dialog')).toHaveCount(0)
@@ -344,18 +347,18 @@ test('Word: New asks about unsaved edits and does what the answer says', async (
   await page.keyboard.press('End')
   await typeHangul(page)
 
-  await chooseInMenu(page, 'new')
+  await sendMenuCommand(page, 'new')
   await answerUnsaved(page, '취소')
   await expect(edited).toContainText('한글')
   expect(await asksToClose(page)).toBe(true)
 
-  await chooseInMenu(page, 'new')
+  await sendMenuCommand(page, 'new')
   await answerUnsaved(page, '저장 안 함')
   await expect(body(page)).toHaveText('')
   await body(page).click()
   await page.keyboard.type('first')
 
-  await chooseInMenu(page, 'new')
+  await sendMenuCommand(page, 'new')
   await answerUnsaved(page, '저장')
   await expect(body(page)).toHaveText('')
   await body(page).click()
@@ -391,7 +394,7 @@ test('Word: a document made from a template is a new document', async ({ page })
   const downloads = collectDownloads(page)
   const problems = await openBlank(page)
   await page.keyboard.type('unsaved')
-  await chooseInMenu(page, 'file-new-from-template')
+  await sendMenuCommand(page, 'file-new-from-template')
   const picker = page.waitForEvent('filechooser')
   await page.locator('button[name=browse]').click()
   await (await picker).setFiles(template)
@@ -515,7 +518,7 @@ test('Word: no ribbon tab, right-click menu or message offers a built-in AI', as
       'tableDesign tableLayout pictureFormat shapeFormat headerFooter',
   )
 
-  await chooseInMenu(page, 'new')
+  await sendMenuCommand(page, 'new')
   await expect(page.locator('.status-msg')).toHaveText('— 빈 문서를 만들었습니다.')
   await expectNoBuiltInAi(page, 'a new document')
   expect(problems()).toEqual([])
@@ -537,7 +540,7 @@ for (const platform of ['MacIntel', 'Win32'])
     await page.keyboard.press('Escape')
     await expect(spelling).toHaveCount(0)
 
-    await chooseInMenu(page, 'shortcuts')
+    await sendMenuCommand(page, 'shortcuts')
     await expect(page.locator('.sc-row', { hasText: '맞춤법 및 문법' })).toContainText('F7')
     await expectNoBuiltInAi(page, 'the list of shortcuts')
     await page.keyboard.press('Escape')

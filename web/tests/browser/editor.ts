@@ -78,3 +78,11 @@ export function changedParts(before: Buffer, after: Buffer) {
     after: (n: string) => strFromU8(b[n]!),
   }
 }
+
+export const wordWorker = (page: Page) =>
+  page.workers().find((worker) => worker.url().includes('/docs.worker'))!
+export const sendMenuCommand = (page: Page, ...command: [id: string, payload?: string]) =>
+  wordWorker(page).evaluate(
+    (args) => postMessage({ type: 'event', channel: 'menu:command', args }),
+    command,
+  )
