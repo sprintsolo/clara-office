@@ -204,7 +204,7 @@ export type PageHost = Record<Question, (options: unknown) => Promise<unknown>> 
 export function connect(
   target: Worker,
   host: PageHost,
-  file: { name: string; bytes: ArrayBuffer | null; language: string },
+  file: { name: string; bytes: ArrayBuffer | null; language: string; onMac: boolean },
   mediaScheme?: string,
 ): Promise<void> {
   worker = target

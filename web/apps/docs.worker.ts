@@ -5,6 +5,7 @@ import {
   registerDocsIpc,
   registerProjectIpc,
 } from '../../apps/docs/src/main/docs-main'
+import { showDocsMenu } from './docs-menu'
 import { app, dialog, mapHandlerAnswer, type WebContents } from '../runtime/electron-main'
 import { serve, WORK } from '../runtime/host'
 import { placeFile } from '../runtime/node/fs'
@@ -35,9 +36,11 @@ mapHandlerAnswer<{ ok: boolean; error?: string }>('docs:save-image-as', (result)
   return result
 })
 serve({
-  async open(path) {
+  async open(path, onMac) {
     if (path && !/\.docx$/i.test(path))
       throw new Error('the Word page opens only files whose address ends in .docx')
-    return createDocsView(path ?? undefined).webContents as unknown as WebContents
+    const { webContents } = createDocsView(path ?? undefined)
+    showDocsMenu(webContents, onMac)
+    return webContents as unknown as WebContents
   },
 })
