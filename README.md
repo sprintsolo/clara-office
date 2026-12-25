@@ -21,6 +21,18 @@ GenOffice is a desktop application: a window that draws the editor, and a main p
 
 Files are saved the way GenOffice saves them. A change to one cell or one slide rewrites the parts of the file that hold it and its style; the other parts are copied byte for byte.
 
+## Command line
+
+`clara-office` reads, changes and checks `.docx`, `.xlsx` and `.pptx` files without a browser, with the same code as the editors. It needs Node.js 22.12 or later and nothing else, and it makes no network request. It is the command line of GenOffice without the parts that need its desktop application or the web.
+
+```bash
+clara-office docs read report.docx --json
+clara-office sheet apply budget.xlsx --cells cells.json --out budget-2.xlsx
+clara-office help
+```
+
+There is no published package yet. `npm run build:cli` makes it in `web/cli/dist`, and `npm install --global ./cli/dist` puts the command on your path. [web/cli/README.md](web/cli/README.md) describes it.
+
 ## Not working yet
 
 - Printing and PDF export, password-protected files, the presenter window, and keyboard shortcuts that GenOffice takes from its application menu.
@@ -43,7 +55,7 @@ npm run build
 npm run preview
 ```
 
-`web/dist` then holds the static files, and the preview serves them at `http://localhost:5180/sheets.html` and `/slides.html`.
+`web/dist` then holds the static files, `web/cli/dist` the command line, and the preview serves them at `http://localhost:5180/sheets.html` and `/slides.html`.
 
 ## Not included
 
