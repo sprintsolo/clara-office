@@ -8,7 +8,8 @@ that section 4(b) of the license asks for.
   [`web/upstream.json`](web/upstream.json) (`base`), and the `upstream` branch mirrors GenOffice
   without any commit of ours.
 - **Added.** Everything under `web/`: the browser runtime, the page and worker entries, the
-  WebAssembly wrapper around the workbook engine, and their tests.
+  WebAssembly wrapper around the workbook engine, the command line, and their tests. The build of the
+  command line changes GenOffice's texts, in memory, as `web/cli/text.mjs` lists.
 - **Replaced.** The project documents and the GitHub configuration (`replaced` in
   `web/upstream.json`), because they describe this project.
 - **Removed.** GenOffice's translated READMEs and README artwork, and the `ee/` directory, which carries a different license (`removed` in `web/upstream.json`).
