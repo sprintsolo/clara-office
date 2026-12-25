@@ -35,7 +35,7 @@ There is no published package yet. `npm run build:cli` makes it in `web/cli/dist
 
 ## Not working yet
 
-- Starting a new Word document. The Word page opens an existing file, whose address has to end in `.docx`.
+- Word files in other formats. The Word page opens only files whose address ends in `.docx`.
 - Commands of the Word editor that GenOffice offers only in its application menu.
 - Printing and PDF export, password-protected files, the presenter window, and keyboard shortcuts that GenOffice takes from its application menu.
 - Copying between the editor and other applications, except as the browser itself does it. Copy and paste inside a document works.
@@ -43,7 +43,7 @@ There is no published package yet. `npm run build:cli` makes it in `web/cli/dist
 - Compressing or converting pictures inside a presentation.
 - Korean text in PowerPoint is spaced too widely.
 - AutoSave hands you a new download each time it saves. It is off by default.
-- Recovery copies are lost when the tab closes. The page asks before it closes with unsaved changes.
+- Recovery copies are lost when the tab closes, and the Word editor makes none. The page asks before it closes with unsaved changes.
 
 ## Build
 
@@ -58,7 +58,7 @@ npm run build
 npm run preview
 ```
 
-`web/dist` then holds the static files, `web/cli/dist` the command line, and the preview serves the pages at `http://localhost:5180/docs.html`, `/sheets.html` and `/slides.html`. `?file=` opens a file from the same site, and the Word page needs it.
+`web/dist` then holds the static files, `web/cli/dist` the command line, and the preview serves the pages at `http://localhost:5180/docs.html`, `/sheets.html` and `/slides.html`. `?file=` opens a file from the same site; without it, the page starts a new document.
 
 ## Not included
 
