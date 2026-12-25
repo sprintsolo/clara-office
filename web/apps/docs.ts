@@ -6,7 +6,7 @@ import './docs-font-list'
 
 ipcRenderer.answerInPage('docs:copy-image-to-clipboard', copyPicture)
 ipcRenderer.answerInPage('docs:font-metrics', async (family) =>
-  (await import('./docs-font-metrics')).measureFont(family!),
+  (await import('./docs-font-metrics')).measureInstalledFont(family!),
 )
 
 void startPage({

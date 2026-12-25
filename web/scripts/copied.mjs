@@ -286,7 +286,7 @@ const NOT_COPIED = [
   { file: `${FONTS}/stand-in-boxes.json`, why: 'measured by tools/build-stand-in-boxes.py' },
   { file: `${FONTS}/fonts.css`, why: 'declares the fonts' },
   { file: `${FONTS}/fonts.generated.css`, why: 'declares the fonts' },
-  { file: 'web/apps/east-asian-wide.otf', why: 'drawn by web/scripts/east-asian-wide.mjs' },
+  { file: 'web/apps/missing-marker.otf', why: 'drawn by web/scripts/missing-marker.mjs' },
   { file: 'packages/font-metrics/measurements/**', why: "GenOffice's measurements of fonts" },
   { file: 'packages/font-metrics/word-faces.json', why: 'measured by tools/build-word-faces.py' },
   { file: 'packages/ui/src/assets/*', why: "GenOffice's file icons" },

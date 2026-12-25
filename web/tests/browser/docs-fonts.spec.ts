@@ -49,63 +49,85 @@ const lineOf = (face: FaceVerticalMetrics) => ({
 const isEastAsian = (face: FaceVerticalMetrics) =>
   ((face.codePageRange1 ?? 0) & EAST_ASIAN_CODE_PAGES) !== 0
 
-test('Word: on a dense screen and with no permission, an installed font measures as its file says', async ({
-  playwright,
-  channel,
-  baseURL,
-}) => {
-  const args = ['--force-device-scale-factor=4']
-  const browser = await playwright.chromium.launch({ channel, args })
-  try {
-    const page = await browser.newPage({ baseURL })
-    await openReport(page)
+for (const density of [1.25, 4])
+  test(`Word: with no permission and ${density} pixels to the point, an installed font measures as its file says`, async ({
+    playwright,
+    channel,
+    baseURL,
+  }) => {
+    const args = [`--force-device-scale-factor=${density}`]
+    const browser = await playwright.chromium.launch({ channel, args })
+    try {
+      const page = await browser.newPage({ baseURL })
+      await openReport(page)
 
-    const installed = FAMILIES.filter((family) => familyVerticalMetrics(family))
-    expect(installed).not.toEqual([])
-    for (const family of installed) {
-      const [measured, inFile] = [await askForMetrics(page, family), familyVerticalMetrics(family)!]
-      expect(measured, family).not.toBeNull()
-      const [line, expected] = [lineOf(measured!), lineOf(inFile)]
-      for (const part of ['ascent', 'descent', 'gap'] as const)
-        expect(line[part], `${family} ${part}`).toBeCloseTo(expected[part], 2.5)
-      expect(isEastAsian(measured!), `${family} is East Asian`).toBe(isEastAsian(inFile))
+      const installed = FAMILIES.filter((family) => familyVerticalMetrics(family))
+      expect(installed).not.toEqual([])
+      for (const family of installed) {
+        const [measured, inFile] = [
+          await askForMetrics(page, family),
+          familyVerticalMetrics(family)!,
+        ]
+        expect(measured, family).not.toBeNull()
+        const [line, expected] = [lineOf(measured!), lineOf(inFile)]
+        for (const part of ['ascent', 'descent', 'gap'] as const)
+          expect(line[part], `${family} ${part}`).toBeCloseTo(expected[part], 4)
+        expect(isEastAsian(measured!), `${family} is East Asian`).toBe(isEastAsian(inFile))
+      }
+    } finally {
+      await browser.close()
     }
-  } finally {
-    await browser.close()
-  }
-})
+  })
 
 test('Word: a font that only the editor brings, or a name of one face, is not an installed font', async ({
   page,
 }) => {
   await openReport(page)
   await page.evaluate(() => document.fonts.load('16px "Latin Sans GO"'))
-  for (const name of ['No Such Font', 'Latin Sans GO', 'ArialMT', 'TimesNewRomanPS-BoldMT'])
+  for (const name of [
+    'No Such Font',
+    'Latin Sans GO',
+    'ArialMT',
+    'TimesNewRomanPS-BoldMT',
+    'PingFangSC-Regular',
+  ])
     expect(await askForMetrics(page, name), name).toBeNull()
 })
 
+test('Word: spaces and hyphens in the name of a font make no difference', async ({ page }) => {
+  await openReport(page)
+  const installed = FAMILIES.filter((name) => name.includes(' ') && familyVerticalMetrics(name))
+  expect(installed).not.toEqual([])
+  for (const family of installed)
+    for (const separator of ['', '-'])
+      expect(await askForMetrics(page, family.replaceAll(' ', separator)), family).toEqual(
+        await askForMetrics(page, family),
+      )
+})
+
 /** Unlike `page.evaluate`, does not count as a click, which would let the page ask for fonts. */
-async function countQuestions(page: Page) {
-  let questions = 0
+async function watchQuestions(page: Page) {
+  const seen = { asked: 0, answered: 0 }
   page.on('console', (message) => {
-    if (message.text() === 'asked for fonts') questions++
+    if (message.text() === 'fonts asked') seen.asked++
+    if (message.text() === 'fonts answered') seen.answered++
   })
   await page.addInitScript(() => {
-    const page = window as unknown as { queryLocalFonts(): Promise<unknown> }
-    const query = page.queryLocalFonts
-    page.queryLocalFonts = () => {
-      console.log('asked for fonts')
-      return query.call(window)
+    const browser = window as unknown as { queryLocalFonts(): Promise<unknown> }
+    const query = browser.queryLocalFonts
+    browser.queryLocalFonts = () => {
+      console.log('fonts asked')
+      return query.call(window).finally(() => console.log('fonts answered'))
     }
   })
-  return () => questions
+  return seen
 }
 
-test('Word: only the font list asks for fonts, has its own when refused and the installed ones when allowed', async ({
+test('Word: opening documents asks for no fonts; the font list does, has its own when refused and the installed ones when allowed', async ({
   page,
   context,
 }) => {
-  const questions = await countQuestions(page)
+  const questions = await watchQuestions(page)
   const problems = await openReport(page)
   const caret = page.locator('.rb-font-family + .rb-combo-caret')
   const own = page.locator('.rb-font-family-menu [data-font-key^="b:"]')
@@ -117,10 +139,10 @@ test('Word: only the font list asks for fonts, has its own when refused and the 
     .find((worker) => worker.url().includes('/docs.worker'))!
     .evaluate(() => postMessage({ type: 'event', channel: 'menu:command', args: ['new'] }))
   await expect(page.locator('.ProseMirror.doc-page')).toHaveText('')
-  expect(questions()).toBe(0)
+  expect(questions.asked).toBe(0)
 
   await caret.click()
-  await expect.poll(questions).toBe(1)
+  await expect.poll(() => questions.answered).toBe(1)
   await expect(own).not.toHaveCount(0)
   await expect(installed).toHaveCount(0)
   await caret.click()
@@ -128,11 +150,11 @@ test('Word: only the font list asks for fonts, has its own when refused and the 
   await context.grantPermissions(['local-fonts'])
   await caret.click()
   await expect(installed).not.toHaveCount(0)
-  expect(questions()).toBe(2)
+  expect(questions.asked).toBe(2)
   const listed = [...(await own.allInnerTexts()), ...(await installed.allInnerTexts())]
   const families = await page.evaluate(async () => {
-    const page = window as unknown as { queryLocalFonts(): Promise<{ family: string }[]> }
-    return (await page.queryLocalFonts()).map((font) => font.family)
+    const browser = window as unknown as { queryLocalFonts(): Promise<{ family: string }[]> }
+    return (await browser.queryLocalFonts()).map((font) => font.family)
   })
   expect(listed).toEqual(expect.arrayContaining(families))
   expect(problems).toEqual([])

@@ -1,7 +1,6 @@
-/** What GenOffice's main process reads from the file of an installed font, measured in the page. */
 import type { FaceVerticalMetrics } from '@genoffice/font-metrics'
 import wordFaces from '@genoffice/font-metrics/word-faces.json'
-import wideGlyphs from './east-asian-wide.otf?inline'
+import missingMarker from './missing-marker.otf?inline'
 
 interface FaceTraits {
   xAvg: number | null
@@ -17,17 +16,23 @@ const { system, faces } = wordFaces as unknown as Record<
   Record<string, Face | undefined>
 >
 
-/** Korean fonts of macOS that GenOffice's table lacks. Their files do not say they are East Asian. */
-const KOREAN_OF_MACOS: Record<string, FaceTraits | undefined> = {
+/** What the files of these fonts say, where GenOffice's table has nothing or another version. */
+const TRAITS_ON_MACOS: Record<string, FaceTraits | undefined> = {
+  'comic sans ms': { xAvg: 0.4683, eastAsian: false },
   gungseo: { xAvg: null, eastAsian: false },
   headlinea: { xAvg: 0.868, eastAsian: false },
   pcmyungjo: { xAvg: 0.989, eastAsian: false },
   pilgi: { xAvg: 0.979, eastAsian: false },
+  'trebuchet ms': { xAvg: 0.4536, eastAsian: false },
 }
+const isMac = navigator.platform.startsWith('Mac')
 
-/** Blink rounds ascent and descent to whole pixels. Most fonts have 2048 or 1000 units to the em. */
-const EM = 4096
-const GENERIC_FAMILIES = ['monospace', 'serif', 'sans-serif']
+/** The largest font Blink draws, in pixels of the screen, which zoom and a dense screen divide. */
+const LARGEST = 10_000
+/** Blink rounds ascent, descent and gap to whole pixels. */
+const ROUNDING = 0.55 / LARGEST
+const COMMON_UNITS_PER_EM = [1000, 2048, 2000, 1025]
+const MARKER = { family: 'Missing Marker', ascent: 10, advance: 3 }
 const HANGUL_KANA_HAN = ['가', 'あ', '一']
 const EAST_ASIAN_CODE_PAGE = 1 << 19
 
@@ -37,48 +42,65 @@ const EAST_ASIAN_CODE_PAGE = 1 << 19
  */
 const RENAMED_BY_BLINK = ['courier', 'helvetica', 'times']
 
-/** macOS keeps these where GenOffice does not look for fonts. */
-const HIDDEN_BY_MACOS = /^pingfang /
+/** macOS 27 keeps the file in a private folder, where GenOffice does not find it. */
+const isPingFang = (family: string) => family.startsWith('pingfang ')
 
-const withoutSpaces = (name: string) => name.replaceAll(' ', '')
-const knownFamilies = new Set([...Object.keys(system), ...Object.keys(faces)].map(withoutSpaces))
+const withoutSeparators = (name: string) => name.replace(/[\s\-_]/g, '')
+const spellingInTable = new Map(
+  [...Object.keys(faces), ...Object.keys(system)].map((name) => [withoutSeparators(name), name]),
+)
 
-/** Blink also finds a font by a name like `ArialMT` or `Arial-BoldMT`. GenOffice looks for families. */
+/** Blink also finds one face by a name like `ArialMT`, `Arial-BoldMT` or `NanumGothicBold`. */
 function isPostScriptName(name: string): boolean {
-  const family = name.replace(/(?:ps)?(?:mt|-[a-z]+)$/, '')
-  return family !== name && !knownFamilies.has(withoutSpaces(name)) && knownFamilies.has(family)
+  if (name.includes(' ') || spellingInTable.has(withoutSeparators(name))) return false
+  const family = name.replace(/(?:ps)?(?:mt|(?:extra)?bold|light)$/, '')
+  const isFamilyAndStyle = /^[!-~]+-[a-z\d]+$/.test(name)
+  return isFamilyAndStyle || (family !== name && spellingInTable.has(family))
 }
 
-/** A document of its own, where the fonts that the editor and the open file bring do not exist. */
-async function openRuler() {
+async function openRulerWithoutFontsOfThePage() {
   const frame = document.createElement('iframe')
   frame.style.cssText = 'position:absolute;width:0;height:0;border:0;visibility:hidden'
   frame.ariaHidden = 'true'
   document.body.append(frame)
-  const page = frame.contentDocument!
-  const wide = new (frame.contentWindow as Window & typeof globalThis).FontFace(
-    'Wide',
-    `url(${wideGlyphs})`,
+  const inside = frame.contentDocument!
+  const marker = new (frame.contentWindow as Window & typeof globalThis).FontFace(
+    MARKER.family,
+    `url(${missingMarker})`,
   )
-  page.fonts.add(await wide.load())
-  const line = page.createElement('div')
+  inside.fonts.add(await marker.load())
+  const line = inside.createElement('div')
   line.style.cssText = 'position:absolute;line-height:normal'
-  line.append(page.createElement('br'))
-  page.body.append(line)
-  return { line, canvas: page.createElement('canvas').getContext('2d')! }
+  line.append(inside.createElement('br'))
+  inside.body.append(line)
+  return { line, canvas: inside.createElement('canvas').getContext('2d')! }
 }
-let ruler: ReturnType<typeof openRuler> | undefined
+let openedRuler: Promise<Ruler> | undefined
 
-/** Blink draws no font above 10,000 pixels of the screen, which zoom and a dense screen divide. */
-const drawnSize = (element: Element) => parseFloat(getComputedStyle(element).fontSize)
+const computedFontSize = (element: Element) => parseFloat(getComputedStyle(element).fontSize)
+
+function unitsPerEmOf({ ascent, descent, hheaTotal }: Face): number {
+  const isWhole = (ems: number, units: number, tolerance: number) =>
+    Math.abs(ems * units - Math.round(ems * units)) <= tolerance * units
+  return (
+    COMMON_UNITS_PER_EM.find(
+      (units) =>
+        isWhole(ascent, units, ROUNDING) &&
+        isWhole(descent, units, ROUNDING) &&
+        isWhole(hheaTotal, units, 3 * ROUNDING),
+    ) ?? LARGEST
+  )
+}
 
 function inUnits(face: Face): FaceVerticalMetrics {
-  const units = (ems: number) => Math.round(ems * EM)
+  const unitsPerEm = unitsPerEmOf(face)
+  const units = (ems: number) => Math.round(ems * unitsPerEm)
+  const [ascent, descent] = [units(face.ascent), units(face.descent)]
   return {
-    unitsPerEm: EM,
-    hheaAscender: units(face.ascent),
-    hheaDescender: -units(face.descent),
-    hheaLineGap: units(face.hheaTotal - face.ascent - face.descent),
+    unitsPerEm,
+    hheaAscender: ascent,
+    hheaDescender: -descent,
+    hheaLineGap: units(face.hheaTotal) - ascent - descent,
     typoAscender: null,
     typoDescender: null,
     typoLineGap: null,
@@ -90,34 +112,45 @@ function inUnits(face: Face): FaceVerticalMetrics {
   }
 }
 
-/** The answer to `docs:font-metrics`. It needs no permission; null when the font is not installed. */
-export async function measureFont(family: string): Promise<FaceVerticalMetrics | null> {
-  const inTable = system[family] ?? faces[family]
-  if (RENAMED_BY_BLINK.includes(family))
-    return inTable && navigator.platform.startsWith('Mac') ? inUnits(inTable) : null
-  if (HIDDEN_BY_MACOS.test(family) || isPostScriptName(family)) return null
+type Ruler = Awaited<ReturnType<typeof openRulerWithoutFontsOfThePage>>
 
-  const { line, canvas } = await (ruler ??= openRuler())
-  const known = inTable ?? KOREAN_OF_MACOS[family]
-  const name = JSON.stringify(family)
-  const boxes = GENERIC_FAMILIES.map((fallback) => {
-    canvas.font = `${EM}px ${name}, ${fallback}`
-    const { fontBoundingBoxAscent, fontBoundingBoxDescent } = canvas.measureText('')
-    return { ascent: fontBoundingBoxAscent / EM, descent: fontBoundingBoxDescent / EM }
-  })
-  const [{ ascent, descent }] = boxes as [(typeof boxes)[number]]
-  if (boxes.some((box) => box.ascent !== ascent || box.descent !== descent)) return null
+const setFont = (canvas: CanvasRenderingContext2D, family: string) => {
+  canvas.font = `${LARGEST}px ${JSON.stringify(family)}, "${MARKER.family}"`
+}
 
-  line.style.fontFamily = name
-  line.style.fontSize = `${EM}px`
-  canvas.font = `${EM}px ${name}, Wide`
-  return inUnits({
-    ascent,
-    descent,
-    hheaTotal: line.getBoundingClientRect().height / drawnSize(line),
-    xAvg: known?.xAvg ?? null,
-    eastAsian:
-      known?.eastAsian ??
-      HANGUL_KANA_HAN.some((letter) => canvas.measureText(letter).width < 2 * EM),
-  })
+function lineBoxOf(family: string, { line, canvas }: Ruler) {
+  setFont(canvas, family)
+  const { fontBoundingBoxAscent, fontBoundingBoxDescent } = canvas.measureText('')
+  const ascent = fontBoundingBoxAscent / LARGEST
+  if (ascent === MARKER.ascent) return null
+
+  line.style.fontFamily = JSON.stringify(family)
+  line.style.fontSize = `${LARGEST}px`
+  const hheaTotal = line.getBoundingClientRect().height / computedFontSize(line)
+  return { ascent, descent: fontBoundingBoxDescent / LARGEST, hheaTotal }
+}
+
+function hasEastAsianLetter(family: string, { canvas }: Ruler): boolean {
+  setFont(canvas, family)
+  return HANGUL_KANA_HAN.some(
+    (letter) => canvas.measureText(letter).width < MARKER.advance * LARGEST,
+  )
+}
+
+/** Linux gives Caladea for a missing Cambria. */
+const isCaladea = (family: string, { ascent }: { ascent: number }, ruler: Ruler) =>
+  family === 'cambria' && lineBoxOf('Caladea', ruler)?.ascent === ascent
+
+export async function measureInstalledFont(family: string): Promise<FaceVerticalMetrics | null> {
+  const spelling = spellingInTable.get(withoutSeparators(family)) ?? family
+  const inTable = system[spelling] ?? faces[spelling]
+  if (RENAMED_BY_BLINK.includes(spelling)) return inTable && isMac ? inUnits(inTable) : null
+  if (isPingFang(family) || isPostScriptName(family)) return null
+
+  const ruler = await (openedRuler ??= openRulerWithoutFontsOfThePage())
+  const box = lineBoxOf(family, ruler) ?? lineBoxOf(spelling, ruler)
+  if (!box || isCaladea(family, box, ruler)) return null
+  const { xAvg, eastAsian } = (isMac && TRAITS_ON_MACOS[spelling]) ||
+    inTable || { xAvg: null, eastAsian: hasEastAsianLetter(family, ruler) }
+  return inUnits({ ...box, xAvg, eastAsian })
 }
