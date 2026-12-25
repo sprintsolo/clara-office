@@ -26,7 +26,7 @@ export const WORK = '/work'
 export interface Editor {
   /** Shows a document, or a new one, in an editor tab. */
   open(path: string | null): Promise<WebContents>
-  hasUnsavedEdits(webContentsId: number): boolean
+  hasUnsavedEdits?(webContentsId: number): boolean
 }
 
 // The editors ask for these even with the AI off; the desktop shell answers them.
@@ -50,7 +50,7 @@ export function serve({ open, hasUnsavedEdits }: Editor): void {
   let sender: WebContents | null = null
   let unsaved = false
   const reportUnsaved = (): void => {
-    if (!sender || hasUnsavedEdits(sender.id) === unsaved) return
+    if (!sender || !hasUnsavedEdits || hasUnsavedEdits(sender.id) === unsaved) return
     unsaved = !unsaved
     post({ type: 'unsaved', unsaved })
   }
