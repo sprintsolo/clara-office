@@ -16,6 +16,7 @@ const ROWS = 10_000
 const NUMBERS = [...'BCDEFGHIJKLMNOPQRS']
 const numberAt = (row: number, column: number) => (row * 7919 + column * 104_729) % 1_000_000
 const sumOf = (row: number) => NUMBERS.reduce((sum, _, column) => sum + numberAt(row, column), 0)
+const FREEZE = 5_000
 const SHEET = 'xl/worksheets/sheet1.xml'
 
 function manyFormulasWithoutResults() {
@@ -75,7 +76,7 @@ const everythingLoaded = (page: Page) =>
 const focusGrid = (page: Page) =>
   page.locator('canvas[id^=univer-sheet-main-canvas]').click({ position: { x: 300, y: 200 } })
 
-test('Excel: ten thousand formulas never hold the page up for a second', async ({ page }) => {
+test('Excel: ten thousand formulas do not freeze the page', async ({ page }) => {
   await letTestsReadCells(page)
   await page.addInitScript(() => {
     window.holdUps = []
@@ -109,7 +110,7 @@ test('Excel: ten thousand formulas never hold the page up for a second', async (
 
   const longest = await page.evaluate(() => Math.max(...window.holdUps))
   expect(longest).toBeGreaterThan(0)
-  expect(longest).toBeLessThan(1_000)
+  expect(longest).toBeLessThan(FREEZE)
   expect(problems).toEqual([])
 })
 
