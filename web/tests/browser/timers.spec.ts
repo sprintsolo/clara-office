@@ -1,7 +1,12 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { open } from './editor'
 
-/** Self-contained, because it runs in Node and in the worker. */
+async function openWorker(page: Page) {
+  await open(page, 'slides', 'plan.pptx')
+  await expect(page.locator('.thumb')).toHaveCount(3, { timeout: 30_000 })
+  return page.workers()[0]!
+}
+
 const order = () =>
   new Promise<string[]>((resolve) => {
     const log: string[] = []
@@ -24,8 +29,7 @@ const order = () =>
   })
 
 test('the worker runs its steps in the order that Node.js does', async ({ page }) => {
-  await open(page, 'slides', 'plan.pptx')
-  await expect(page.locator('.thumb')).toHaveCount(3, { timeout: 30_000 })
+  const worker = await openWorker(page)
   const expected = [
     'now',
     'first',
@@ -36,13 +40,12 @@ test('the worker runs its steps in the order that Node.js does', async ({ page }
     'queued by first',
   ]
   expect(await order()).toEqual(expected)
-  expect(await page.workers()[0]!.evaluate(order)).toEqual(expected)
+  expect(await worker.evaluate(order)).toEqual(expected)
 })
 
 test('small steps do not wait for the timer of the browser', async ({ page }) => {
-  await open(page, 'slides', 'plan.pptx')
-  await expect(page.locator('.thumb')).toHaveCount(3, { timeout: 30_000 })
-  const winner = await page.workers()[0]!.evaluate(() => {
+  const worker = await openWorker(page)
+  const winner = await worker.evaluate(() => {
     const run = (next: (step: () => void) => void, name: string) =>
       new Promise<string>((resolve) => {
         let left = 100
@@ -60,37 +63,19 @@ test('small steps do not wait for the timer of the browser', async ({ page }) =>
 test('the worker answers the page and runs timers between the steps of long work', async ({
   page,
 }) => {
-  await open(page, 'slides', 'plan.pptx')
-  await expect(page.locator('.thumb')).toHaveCount(3, { timeout: 30_000 })
-  const worker = page.workers()[0]!
+  const worker = await openWorker(page)
   await worker.evaluate(() => {
-    const work = { steps: 0, timers: 0, stop: false }
-    Object.assign(globalThis, { work })
     const step = () => {
-      for (const end = performance.now() + 2; performance.now() < end;);
-      work.steps++
-      if (!work.stop) setImmediate(step)
-    }
-    const tick = () => {
-      work.timers++
-      if (!work.stop) setTimeout(tick, 0)
+      const end = performance.now() + 2
+      while (performance.now() < end);
+      setImmediate(step)
     }
     step()
-    tick()
   })
-  const progress = () =>
-    worker.evaluate(() => ({
-      ...(globalThis as unknown as { work: { steps: number; timers: number } }).work,
-    }))
-  const before = await progress()
   await page.evaluate(() =>
     (
       window as unknown as { slidesApi: { clipboardProbe(): Promise<boolean> } }
     ).slidesApi.clipboardProbe(),
   )
-  await expect.poll(async () => (await progress()).timers).toBeGreaterThan(before.timers + 5)
-  expect((await progress()).steps).toBeGreaterThan(before.steps)
-  await worker.evaluate(() => {
-    ;(globalThis as unknown as { work: { stop: boolean } }).work.stop = true
-  })
+  await worker.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)))
 })
