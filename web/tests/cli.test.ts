@@ -14,8 +14,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { bundleCli } from '../scripts/build-cli.mjs'
+
+/** Every test starts processes, so it gets the time that GenOffice gives its command line tests. */
+vi.setConfig({ testTimeout: 60_000 })
 
 const dir = mkdtempSync(join(tmpdir(), 'clara-office-cli-'))
 const bundle = join(dir, 'package')
@@ -92,11 +95,8 @@ test('changes one word of a Word file', async () => {
   ])
 })
 
-test('reads a Word file', async () => {
+test('reads and checks a Word file', async () => {
   expect((await ok(['docs', 'read', at('b.docx')])).out).toContain('First version of the text.')
-})
-
-test('checks a Word file', async () => {
   expect((await ok(['docs', 'check', at('b.docx')])).answer.detail).toBeDefined()
 })
 
