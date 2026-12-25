@@ -270,6 +270,12 @@ test('Word: a new document is unsaved until it is saved, and then it is a file',
   await openBlank(untouched)
   expect(await asksToClose(untouched)).toBe(false)
 
+  const expectToOpenWith = async (file: Buffer, paragraphs: string[]) => {
+    const reopened = await context.newPage()
+    await open(reopened, 'docs', 'saved.docx', file)
+    await expect(body(reopened).locator('p')).toHaveText(paragraphs, { timeout: 30_000 })
+  }
+
   await page.clock.install()
   const downloads = collectDownloads(page)
   const problems = await openBlank(page)
@@ -286,17 +292,15 @@ test('Word: a new document is unsaved until it is saved, and then it is a file',
   expect(downloads.map((download) => download.suggestedFilename())).toEqual([
     expect.stringMatching(/\.docx$/),
   ])
-  const reopened = await context.newPage()
-  await open(reopened, 'docs', 'first.docx', Buffer.from(first))
-  await expect(body(reopened).locator('p')).toHaveText(['한글', 'second'], { timeout: 30_000 })
+  await expectToOpenWith(first, ['한글', 'second'])
 
   await page.keyboard.press('ControlOrMeta+z')
   await expect(body(page)).not.toContainText('second')
   expect(await asksToClose(page)).toBe(true)
   await page.keyboard.type('third')
-  const later = strFromU8(unzipSync(await save(page))[DOCUMENT]!)
-  expect(later).toContain('third')
-  expect(later).not.toContain('second')
+  await expect(body(page)).toContainText('third')
+  const text = await body(page).locator('p').allInnerTexts()
+  await expectToOpenWith(await save(page), text)
   await expect(saveButton).toBeDisabled()
   expect(problems).toEqual([])
   expect(await asksToClose(page)).toBe(false)

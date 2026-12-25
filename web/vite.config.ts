@@ -89,6 +89,7 @@ function desktop(side: 'main' | 'renderer'): Plugin {
     async renderStart() {
       for (const { id, importer, stub } of REPLACED_MODULES) {
         const from = resolve(repo, importer)
+        if (!existsSync(from)) this.error(`${stub} is not used: ${importer} is gone`)
         const imported = this.getModuleInfo(from)?.importedIds
         if (!imported) continue
         if (!imported.includes(at(stub)))
