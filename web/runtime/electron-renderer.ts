@@ -81,7 +81,7 @@ export function sendFile(file: File, folder: string): string {
   send({ type: 'file', path, file })
   return path
 }
-export const webUtils = { getPathForFile: (file: File): string => sendFile(file, '/tmp/picked') }
+export const webUtils = { getPathForFile: (file: File): string => sendFile(file, '/work') }
 // Named by helpers the preload shares with the main process; never called on this side.
 export const app = null,
   BrowserWindow = null,
