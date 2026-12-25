@@ -25,7 +25,6 @@ const shownSheet = ({ lazyWorkbookRef, univerRef }: original.PageLayoutContext) 
   sheetId: univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getSheetId(),
 })
 
-/** A page cannot write a PDF file, but the browser's print dialog can. */
 export const handleExportPdf: typeof original.handleExportPdf = async (ctx, outPath) => {
   if (outPath) return original.handleExportPdf(ctx, outPath)
   try {
