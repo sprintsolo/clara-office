@@ -1,4 +1,5 @@
 import './docs-without-ai'
+import './docs-font-aliases'
 import '../../apps/docs/src/renderer/main'
 import { MENU_COMMAND_HANDLERS } from '../../apps/docs/src/renderer/commands/menu-commands'
 

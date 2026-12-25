@@ -14,6 +14,8 @@ Based on GenOffice v0.15.259 and the commits after it, up to `048c683e`.
 - A question about unsaved edits before Excel or PowerPoint opens another file over the document.
 - Printing from the three editors. Each page of a document or a sheet, each slide, handout and notes page becomes one sheet of its own paper size. The print dialog of the browser can save a PDF.
 - Export of slides as pictures. Several pictures arrive in one zip file.
+- Korean text on slides has the width of its font, and a changed text box keeps the size that GenOffice gives it.
+- A font is found by its Korean and by its English name, once you let the browser list your fonts.
 - A command line that creates, reads, changes and checks Word, Excel and PowerPoint files with Node.js alone.
 - An MCP server, `clara-office mcp`, with which Claude Code and other agents work on those files.
 - Third-party notices, generated with each build. They cover the npm packages, the Rust crates and standard library, the fonts, and the code and data that GenOffice copied into its sources.

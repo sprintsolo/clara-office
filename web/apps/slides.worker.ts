@@ -6,6 +6,7 @@ import {
 } from '../../apps/slides/src/main/slides-main'
 import { serve } from '../runtime/host'
 import { askBeforeReplacing } from '../runtime/replace-document'
+import { prepareFonts } from './slides-fonts'
 import type { WebContents } from '../runtime/electron-main'
 import { handOverPicturesAsOneFile } from './slides-export'
 import { showSlidesMenu } from './slides-menu'
@@ -15,6 +16,7 @@ const mayReplace = (view: WebContents) =>
 
 serve({
   async open(path) {
+    await prepareFonts()
     const { webContents } = createSlidesView(path)
     askBeforeReplacing('slides:open', mayReplace)
     askBeforeReplacing('slides:open-path', mayReplace, () => true)

@@ -6,11 +6,13 @@ import { startPage } from '../runtime/page'
 import { copyPicture } from './docs-picture-copy'
 import { printSheetsOnOwnPaper } from './docs-print'
 import './docs-font-list'
+import { declareFontsOfOtherNames } from './second-names'
 
 ipcRenderer.answerInPage('docs:copy-image-to-clipboard', copyPicture)
-ipcRenderer.answerInPage('docs:font-metrics', async (family) =>
-  (await import('./docs-font-metrics')).measureInstalledFont(family!),
-)
+ipcRenderer.answerInPage('docs:font-metrics', async (family) => {
+  void declareFontsOfOtherNames([family!])
+  return (await import('./docs-font-metrics')).measureInstalledFont(family!)
+})
 ipcRenderer.answerInPage('docs:print', printSheetsOnOwnPaper)
 runApplicationMenuFromUnusedKeys()
 
