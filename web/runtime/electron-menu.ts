@@ -1,0 +1,111 @@
+import type { MenuEntry, PageRole } from './protocol'
+import { unavailable } from './unavailable'
+
+interface MenuItemOptions {
+  id?: string
+  label?: string
+  role?: string
+  type?: 'normal' | 'separator' | 'submenu' | 'checkbox'
+  accelerator?: string
+  enabled?: boolean
+  checked?: boolean
+  visible?: boolean
+  submenu?: MenuItemOptions[]
+  click?(item: MenuItem): void
+}
+
+class MenuItem {
+  readonly id
+  readonly label
+  readonly role
+  readonly type
+  readonly accelerator
+  readonly submenu
+  enabled
+  checked
+  visible
+  constructor(private readonly options: MenuItemOptions) {
+    this.id = options.id
+    this.label = options.label ?? ''
+    this.role = options.role
+    this.type = options.type ?? (options.submenu ? 'submenu' : 'normal')
+    this.accelerator = options.accelerator
+    this.submenu = options.submenu && Menu.buildFromTemplate(options.submenu)
+    this.enabled = options.enabled ?? true
+    this.checked = options.checked ?? false
+    this.visible = options.visible ?? true
+  }
+  click(): void {
+    this.options.click?.(this)
+  }
+}
+
+export class Menu {
+  private static application: Menu | null = null
+  readonly popup = unavailable('Menu.popup')
+  private constructor(readonly items: MenuItem[]) {}
+  static buildFromTemplate(template: MenuItemOptions[]): Menu {
+    return new Menu(template.map((options) => new MenuItem(options)))
+  }
+  static setApplicationMenu(menu: Menu | null): void {
+    Menu.application = menu
+  }
+  static getApplicationMenu(): Menu | null {
+    return Menu.application
+  }
+  getMenuItemById(id: string): MenuItem | null {
+    for (const item of this.items) {
+      const found = item.id === id ? item : item.submenu?.getMenuItemById(id)
+      if (found) return found
+    }
+    return null
+  }
+}
+
+const ACCELERATOR_OF_PAGE_ROLE: Record<PageRole, () => string> = {
+  cut: () => 'CmdOrCtrl+X',
+  copy: () => 'CmdOrCtrl+C',
+  selectAll: () => 'CmdOrCtrl+A',
+  togglefullscreen: () => (process.platform === 'darwin' ? 'Ctrl+Cmd+F' : 'F11'),
+}
+const isPageRole = (role: string): role is PageRole => role in ACCELERATOR_OF_PAGE_ROLE
+
+let lastOffered: MenuItem[] = []
+
+function entryOf(item: MenuItem): MenuEntry | null {
+  const { type, label, role, submenu, enabled, accelerator } = item
+  if (!item.visible) return null
+  if (type === 'separator') return { type }
+  if (submenu) {
+    const entries = entriesOf(submenu)
+    return entries.length ? { type: 'submenu', label, entries } : null
+  }
+  if (role && !isPageRole(role)) return null
+  return {
+    type: 'command',
+    label,
+    enabled,
+    ...(type === 'checkbox' ? { checked: item.checked } : {}),
+    accelerator: accelerator ?? (role && ACCELERATOR_OF_PAGE_ROLE[role]()),
+    action: role ? { role } : { id: lastOffered.push(item) - 1 },
+  }
+}
+
+function entriesOf(menu: Menu): MenuEntry[] {
+  const entries: MenuEntry[] = []
+  for (const item of menu.items) {
+    const entry = entryOf(item)
+    if (!entry) continue
+    const afterSeparator = (entries.at(-1)?.type ?? 'separator') === 'separator'
+    if (entry.type !== 'separator' || !afterSeparator) entries.push(entry)
+  }
+  if (entries.at(-1)?.type === 'separator') entries.pop()
+  return entries
+}
+
+export function offerApplicationMenu(): MenuEntry[] {
+  lastOffered = []
+  const menu = Menu.getApplicationMenu()
+  return menu ? entriesOf(menu) : []
+}
+export const chooseFromApplicationMenu = (id: number): void => lastOffered[id]!.click()
