@@ -12,6 +12,7 @@ import { table, type Measurements } from './table.ts'
 const USAGE = `npm run compare -- [file.docx ...]            pages, lines, pictures and the saved file
 npm run compare -- --speed [file.docx ...]    speed and memory
 Without a file: every Word document in this repository, or the three samples for --speed.
+  --long-use      with --speed: also how memory grows; two minutes more for each run
   --rounds <n>    how often each side is measured (3)
   --workers <n>   how many documents are compared at once (2)`
 
@@ -41,10 +42,14 @@ async function compareAll(files: string[], sides: [Side, Side], workers: number)
         continue
       }
       found.set(name, report.differences)
-      const { pages, lines, changed, differences } = report
-      const counts = `${pages.join(' and ')} pages, ${lines.join(' and ')} lines`
-      console.log(`\n${name}  ${counts}`)
-      console.log(`  saving changed ${changed[1]!.join(', ') || 'nothing'}`)
+      const { shows, pages, lines, changed, differences } = report
+      console.log(`\n${name}`)
+      if (pages[1])
+        console.log(
+          `  desktop and browser: ${pages.join(' and ')} pages, ${lines.join(' and ')} lines\n` +
+            `  saving changed ${changed.map((parts) => parts.join(', ') || 'nothing').join(' and ')}`,
+        )
+      else console.log(`  shows ${shows[1]}`)
       for (const { kind, what } of differences) console.log(`  ${kind}: ${what}`)
       if (!differences.length) console.log('  no difference')
     }
@@ -60,7 +65,12 @@ async function compareAll(files: string[], sides: [Side, Side], workers: number)
   return !different.length
 }
 
-async function measureAll(files: string[], sides: [Side, Side], rounds: number): Promise<boolean> {
+async function measureAll(
+  files: string[],
+  sides: [Side, Side],
+  rounds: number,
+  longUse: boolean,
+): Promise<boolean> {
   const measured: Measurements[] = files.map((file) => ({
     document: named(file),
     desktop: [],
@@ -69,7 +79,7 @@ async function measureAll(files: string[], sides: [Side, Side], rounds: number):
   for (let round = 0; round < rounds; round++)
     for (const [index, file] of files.entries()) {
       for (const side of round % 2 ? sides.toReversed() : sides) {
-        const values: Measured = await measure(side, file)
+        const values: Measured = await measure(side, file, longUse)
         if (side.name === 'browser') Object.assign(values, await measureOverLine(side, file))
         measured[index]![side.name].push(values)
         const load = loadavg()[0]!.toFixed(1)
@@ -86,6 +96,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     speed: { type: 'boolean', default: false },
+    'long-use': { type: 'boolean', default: false },
     rounds: { type: 'string', default: '3' },
     workers: { type: 'string', default: '2' },
     help: { type: 'boolean', default: false },
@@ -101,6 +112,11 @@ const sides: [Side, Side] = [desktop(resolve(checkout)), browser(join(repository
 const files = positionals.map((file) => resolve(process.env.INIT_CWD ?? '.', file))
 mkdirSync(results, { recursive: true })
 const holds = values.speed
-  ? await measureAll(files.length ? files : samples, sides, Number(values.rounds))
+  ? await measureAll(
+      files.length ? files : samples,
+      sides,
+      Number(values.rounds),
+      values['long-use'],
+    )
   : await compareAll(files.length ? files : everyDocument(), sides, Number(values.workers))
 process.exitCode = holds ? 0 : 1

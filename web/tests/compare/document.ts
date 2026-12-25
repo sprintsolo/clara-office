@@ -47,6 +47,8 @@ async function visit(side: Side, file: string): Promise<Visit> {
 
 export interface Report {
   versions: string[]
+  /** What each side shows: the document, or the text of a dialog in its place. */
+  shows: string[]
   pages: number[]
   lines: number[]
   /** The share of different pixels on each page. */
@@ -65,11 +67,10 @@ export async function compareDocument(
   mkdirSync(folder, { recursive: true })
   const [desktop, browser] = await Promise.all(sides.map((side) => visit(side, file)))
   const differences: Difference[] = []
-  const shown = (visit: Visit) => (visit.outcome.opened ? 'the document' : visit.outcome.shows)
-  if (shown(desktop!) !== shown(browser!))
-    differences.push({ kind: 'opening', what: `${shown(desktop!)}, here ${shown(browser!)}` })
-
   const both = [desktop!, browser!]
+  const shows = both.map(({ outcome }) => (outcome.opened ? 'the document' : outcome.shows))
+  if (shows[0] !== shows[1])
+    differences.push({ kind: 'opening', what: `${shows[0]}, here ${shows[1]}` })
   if (desktop!.layout && browser!.layout)
     differences.push(...layoutDifferences(desktop!.layout, browser!.layout))
 
@@ -99,6 +100,7 @@ export async function compareDocument(
 
   const report: Report = {
     versions: both.map(({ version }) => version),
+    shows,
     pages: both.map(({ layout }) => layout?.pages.length ?? 0),
     lines: both.map(({ layout }) => layout?.lines.length ?? 0),
     pictures,

@@ -152,7 +152,7 @@ async function useForLong({ page, save, megabytes }: Opened): Promise<Measured> 
   return { growth, growthCollected: ((await collect()) / startCollected - 1) * 100 }
 }
 
-export async function measure(side: Side, file: string): Promise<Measured> {
+export async function measure(side: Side, file: string, longUse: boolean): Promise<Measured> {
   const opened = await side.open(file, { before: markFirstParagraph })
   const { page } = opened
   try {
@@ -191,7 +191,7 @@ export async function measure(side: Side, file: string): Promise<Measured> {
       scrollLaidOut: Math.max(...laidOut),
       save,
       memory: await opened.megabytes(),
-      ...(await useForLong(opened)),
+      ...(longUse ? await useForLong(opened) : {}),
     }
   } finally {
     await opened.close()

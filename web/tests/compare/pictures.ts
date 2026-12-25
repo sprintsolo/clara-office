@@ -28,6 +28,7 @@ export async function enlargeCanvas(page: Page, sheets: Sheet[] = []): Promise<v
 export async function picturesOf(page: Page, sheets: Sheet[]): Promise<Buffer[]> {
   await enlargeCanvas(page, sheets)
   const cdp = await page.context().newCDPSession(page)
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   const pictures: Buffer[] = []
   for (const sheet of sheets) {
     const clip = await page.evaluate(async ({ left, top, width, height }) => {

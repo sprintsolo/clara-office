@@ -99,7 +99,9 @@ export interface ChangedPart {
 
 export function differentParts(a: Uint8Array, b: Uint8Array): ChangedPart[] {
   const [left, right] = [unzipSync(a), unzipSync(b)]
-  const names = [...new Set([...Object.keys(left), ...Object.keys(right)])].sort()
+  const names = [...new Set([...Object.keys(left), ...Object.keys(right)])]
+    .filter((name) => !name.endsWith('/'))
+    .sort()
   return names.flatMap((part) => {
     const [x, y] = [left[part], right[part]]
     if (!x || !y) return [{ part, at: x ? 'only in the first' : 'only in the second' }]
