@@ -8,23 +8,41 @@ const WHEEL = { by: 900, every: 33 }
 const LONG_USE = { letters: 2000, saves: 20 }
 export const LINE = { megabitsPerSecond: 50 }
 
+export interface Description {
+  what: string
+  unit: 'ms' | 'MB' | '%'
+  /** A smaller difference between the two sides is none. */
+  step?: number
+}
+/** Event Timing rounds to 8 ms, and a pause is a number of frames. */
+const STEP = 8
+
 export const MEASURES = {
   firstParagraph: { what: 'First paragraph', unit: 'ms' },
   allPages: { what: 'All pages laid out', unit: 'ms' },
-  key: { what: 'Key press to screen, 95th percentile', unit: 'ms' },
-  scrollUntouched: { what: 'Longest pause while scrolling: nothing typed', unit: 'ms' },
-  scrollTyped: { what: 'Longest pause while scrolling: right after typing', unit: 'ms' },
-  scrollLaidOut: { what: 'Longest pause while scrolling: pages laid out again', unit: 'ms' },
+  key: { what: 'Key press to screen, 95th percentile', unit: 'ms', step: STEP },
+  scrollUntouched: { what: 'Longest pause while scrolling: nothing typed', unit: 'ms', step: STEP },
+  scrollTyped: {
+    what: 'Longest pause while scrolling: right after typing',
+    unit: 'ms',
+    step: STEP,
+  },
+  scrollLaidOut: {
+    what: 'Longest pause while scrolling: pages laid out again',
+    unit: 'ms',
+    step: STEP,
+  },
   save: { what: 'Saving', unit: 'ms' },
   memory: { what: 'Memory', unit: 'MB' },
   growth: { what: 'Growth in memory after long use', unit: '%' },
-  growthCollected: { what: 'The same after a garbage collection', unit: '%' },
+  growthInMegabytes: { what: 'The same in megabytes', unit: 'MB' },
+  growthCollected: { what: 'The same after collecting garbage before and after', unit: 'MB' },
   firstParagraphOverLine: {
     what: `First paragraph over ${LINE.megabitsPerSecond} Mbps`,
     unit: 'ms',
   },
   download: { what: 'First download', unit: 'MB' },
-} as const
+} satisfies Record<string, Description>
 export type Measure = keyof typeof MEASURES
 export type Measured = Partial<Record<Measure | 'pages', number>>
 
@@ -132,10 +150,9 @@ async function scrollToEnd(page: Page): Promise<number[]> {
 const scrollToStart = (page: Page) =>
   page.evaluate(() => void (document.querySelector('.editor-scroll')!.scrollTop = 0))
 
-async function useForLong({ page, save, megabytes }: Opened): Promise<Measured> {
+async function useForLong({ page, save, megabytes, collectGarbage }: Opened): Promise<Measured> {
   const collect = async () => {
-    const cdp = await page.context().newCDPSession(page)
-    await cdp.send('HeapProfiler.collectGarbage')
+    await collectGarbage()
     await page.waitForTimeout(1500)
     return megabytes()
   }
@@ -149,8 +166,12 @@ async function useForLong({ page, save, megabytes }: Opened): Promise<Measured> 
     await save()
   }
   await page.waitForTimeout(1500)
-  const growth = ((await megabytes()) / start - 1) * 100
-  return { growth, growthCollected: ((await collect()) / startCollected - 1) * 100 }
+  const end = await megabytes()
+  return {
+    growth: (end / start - 1) * 100,
+    growthInMegabytes: end - start,
+    growthCollected: (await collect()) - startCollected,
+  }
 }
 
 export async function measure(side: Side, file: string, longUse: boolean): Promise<Measured> {

@@ -1,4 +1,4 @@
-import { MEASURES, type Measure, type Measured } from './speed.ts'
+import { MEASURES, type Description, type Measure, type Measured } from './speed.ts'
 
 export interface Measurements {
   document: string
@@ -37,9 +37,9 @@ const median = (values: number[]) => {
 
 export type Verdict = 'holds' | 'over the limit' | 'worse than the desktop' | 'within the spread'
 
-export function verdict(browser: number[], desktop: number[], limit = Infinity): Verdict {
+export function verdict(browser: number[], desktop: number[], limit = Infinity, step = 0): Verdict {
   if (median(browser) > limit) return 'over the limit'
-  if (!desktop.length || median(browser) <= median(desktop)) return 'holds'
+  if (!desktop.length || median(browser) <= median(desktop) + step) return 'holds'
   return Math.min(...browser) > Math.max(...desktop)
     ? 'worse than the desktop'
     : 'within the spread'
@@ -57,7 +57,7 @@ export function table(all: Measurements[]): { text: string; holds: boolean } {
       '| What | Limit | Browser | Desktop | |',
       '| --- | ---: | ---: | ---: | --- |',
     )
-    for (const [measure, { what, unit }] of Object.entries(MEASURES)) {
+    for (const [measure, { what, unit, step }] of Object.entries<Description>(MEASURES)) {
       const of = (side: Measured[]) => side.flatMap((values) => values[measure as Measure] ?? [])
       const [here, there] = [of(browser), of(desktop)]
       if (!here.length) continue
@@ -68,7 +68,7 @@ export function table(all: Measurements[]): { text: string; holds: boolean } {
         return `${middle.toFixed(digits)} (${low.toFixed(digits)} to ${high.toFixed(digits)})`
       }
       const limit = limits[measure as Measure]
-      const result = verdict(here, there, limit)
+      const result = verdict(here, there, limit, step)
       if (result === 'over the limit' || result === 'worse than the desktop') holds = false
       lines.push(
         `| ${what}, ${unit} | ${limit ?? ''} | ${shown(here)} | ${shown(there)} | ${result} |`,

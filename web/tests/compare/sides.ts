@@ -20,6 +20,7 @@ export const repository = resolve(import.meta.dirname, '../../..')
 export const WINDOW = { width: 1280, height: 720 }
 const OFFLINE = ['--proxy-server=127.0.0.1:9']
 const COLORS_OF_PLAYWRIGHT = ['--force-color-profile=srgb']
+const COLLECT_ON_REQUEST = '--js-flags=--expose-gc'
 const START = join(import.meta.dirname, 'desktop-start.cjs')
 const LANGUAGE = 'ko'
 const SAVE_DEADLINE = 60_000
@@ -31,6 +32,8 @@ export interface Opened {
   save(): Promise<Buffer>
   /** What the operating system counts for the processes that hold the document. */
   megabytes(): Promise<number>
+  /** Collects the garbage of the page and of the code behind it. */
+  collectGarbage(): Promise<void>
   bytesReceived(): number
   close(): Promise<void>
 }
@@ -90,7 +93,7 @@ export const desktop = (checkout: string): Side => ({
         'node_modules/electron/dist',
         readFileSync(join(checkout, 'node_modules/electron/path.txt'), 'utf8'),
       ),
-      args: ['-r', START, main, ...OFFLINE, ...COLORS_OF_PLAYWRIGHT, copy],
+      args: ['-r', START, main, ...OFFLINE, ...COLORS_OF_PLAYWRIGHT, COLLECT_ON_REQUEST, copy],
       env: {
         ...environment,
         AI_OFFICE_USER_DATA: folder,
@@ -127,6 +130,10 @@ export const desktop = (checkout: string): Side => ({
           })
           return megabytesOf([main, ...renderers.trim().split('\n').map(Number)])
         },
+        async collectGarbage() {
+          await page.evaluate(() => globalThis.gc!())
+          await app.evaluate(() => void setTimeout(globalThis.gc!))
+        },
         bytesReceived: () => 0,
         close,
       }
@@ -145,7 +152,7 @@ export const browser = (dist: string): Side => ({
     const chrome = await chromium.launch({
       channel: process.env.BROWSER_CHANNEL,
       headless: false,
-      args: [`--window-size=${WINDOW.width},${WINDOW.height + 100}`],
+      args: [`--window-size=${WINDOW.width},${WINDOW.height + 100}`, COLLECT_ON_REQUEST],
       // With these a covered window counts as visible.
       ignoreDefaultArgs: [
         '--disable-backgrounding-occluded-windows',
@@ -177,6 +184,10 @@ export const browser = (dist: string): Side => ({
           const { processInfo } = await system.send('SystemInfo.getProcessInfo')
           const tabs = processInfo.filter(({ type }) => type === 'renderer')
           return Math.max(...tabs.map(({ id }) => megabytesOf([id])))
+        },
+        async collectGarbage() {
+          await page.evaluate(() => globalThis.gc!())
+          for (const worker of page.workers()) await worker.evaluate(() => globalThis.gc!())
         },
         bytesReceived: server.bytesSent,
         close,

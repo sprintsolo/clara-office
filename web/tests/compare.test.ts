@@ -173,6 +173,10 @@ describe('a measurement', () => {
   it('fails when every run is worse than every run of the desktop', () => {
     expect(verdict([60, 61, 62], [40, 45, 50], 100)).toBe('worse than the desktop')
   })
+  it('does not count a difference smaller than the clock can tell', () => {
+    expect(verdict([18.6], [18.3], 50, 8)).toBe('holds')
+    expect(verdict([33.4], [16.7], 50, 8)).toBe('worse than the desktop')
+  })
   it('is not judged when the runs of the two overlap', () => {
     expect(verdict([46, 48, 50], [40, 45, 47], 100)).toBe('within the spread')
   })
