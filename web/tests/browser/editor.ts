@@ -38,6 +38,11 @@ export async function open(
   return problems
 }
 
+export const pretendToBeOn = (page: Page, platform: string) =>
+  page.addInitScript((value) => {
+    Object.defineProperty(navigator, 'platform', { get: () => value })
+  }, platform)
+
 /** Types Hangul the way an input method does: compose, then commit. */
 export async function compose(page: Page, syllables: [steps: string[], done: string][]) {
   const cdp = await page.context().newCDPSession(page)

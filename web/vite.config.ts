@@ -66,6 +66,11 @@ const REPLACED_MODULES = [
     importer: 'apps/docs/src/renderer/App.tsx',
     stub: 'stub/docs-ribbon.tsx',
   },
+  {
+    id: '../shortcuts',
+    importer: 'apps/docs/src/renderer/components/ShortcutsDialog.tsx',
+    stub: 'stub/docs-shortcuts.ts',
+  },
 ]
 
 /** Swaps what the desktop provides (Electron, Node) for ../runtime; the app sources stay as they are. */
