@@ -6,6 +6,11 @@ const picture = Object.entries(unzipSync(sample('plan.pptx'))).find(([path]) =>
   path.endsWith('.png'),
 )![1]
 const EMU_PER_INCH = 914_400
+const MICROPHONE_OF_CHROME = [
+  '--use-fake-device-for-media-stream',
+  '--use-fake-ui-for-media-stream',
+]
+test.use({ launchOptions: { args: MICROPHONE_OF_CHROME } })
 
 async function openPlan(page: Page, platform: string) {
   await pretendToBeOn(page, platform)
@@ -39,18 +44,6 @@ for (const [platform, dpi] of [
 
 for (const platform of ['MacIntel', 'Win32']) {
   test(`PowerPoint: sound is recorded into a slide on ${platform}`, async ({ page }) => {
-    await page.addInitScript(() => {
-      navigator.mediaDevices.getUserMedia = async () => {
-        const audio = new AudioContext()
-        const out = audio.createMediaStreamDestination()
-        const tone = new OscillatorNode(audio)
-        tone.connect(out)
-        tone.start()
-        await audio.resume()
-        Object.assign(window, { keptFromTheGarbageCollector: tone })
-        return out.stream
-      }
-    })
     const problems = await openPlan(page, platform)
     await sendSlidesCommand(page, 'record-audio')
     const dialog = page.locator('.record-audio-dlg')
