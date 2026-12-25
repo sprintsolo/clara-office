@@ -120,9 +120,7 @@ async function watchQuestions(page: Page) {
       return query.call(window).finally(() => console.log('fonts answered'))
     }
   })
-  /** Chrome lists the fonts of the computer in 0.2 s, or in 8 s while eight browsers start. */
-  const answers = (count: number) =>
-    expect.poll(() => seen.answered, { timeout: 30_000 }).toBe(count)
+  const answers = (count: number) => expect.poll(() => seen.answered, { timeout: 0 }).toBe(count)
   return { seen, answers }
 }
 
@@ -130,6 +128,8 @@ test('Word: opening documents asks for no fonts; the font list does, has its own
   page,
   context,
 }) => {
+  // macOS lists its fonts in 0.2 s for one browser and took 16 s for five at once.
+  test.slow()
   const { seen, answers } = await watchQuestions(page)
   const problems = await openReport(page)
   const caret = page.locator('.rb-font-family + .rb-combo-caret')
