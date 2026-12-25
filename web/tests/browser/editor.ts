@@ -79,6 +79,14 @@ export function changedParts(before: Buffer, after: Buffer) {
   }
 }
 
+export const wordWorker = (page: Page) =>
+  page.workers().find((worker) => worker.url().includes('/docs.worker'))!
+export const sendMenuCommand = (page: Page, ...command: [id: string, payload?: string]) =>
+  wordWorker(page).evaluate(
+    (args) => postMessage({ type: 'event', channel: 'menu:command', args }),
+    command,
+  )
+
 export const HIDE_FROM_AI = '선택한 부분을 AI에서 숨기기'
 export const SHOW_TO_AI = '선택 영역을 AI에 다시 표시'
 

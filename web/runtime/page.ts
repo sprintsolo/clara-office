@@ -83,7 +83,7 @@ export async function startPage(page: EditorPage): Promise<void> {
         window.open((options as { url: string }).url, '_blank', 'noopener,noreferrer')
       },
     },
-    { name, bytes, language },
+    { name, bytes, language, onMac: /mac/i.test(navigator.platform) },
     page.mediaScheme,
   )
   await page.preload()

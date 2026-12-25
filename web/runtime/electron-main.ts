@@ -1,5 +1,6 @@
 /** Electron's main-process API, as far as the editors use it, inside a Web Worker. */
 import EventEmitter from 'events'
+import { Menu } from './electron-menu'
 import { clipboard, createNativeImage } from './image'
 import { readFileSync } from './node/fs'
 import type { Question, ToPage } from './protocol'
@@ -168,15 +169,7 @@ export const shell = {
   showItemInFolder: unavailable('shell.showItemInFolder'),
   beep() {},
 }
-export const Menu = {
-  buildFromTemplate: (items: unknown[]) => ({
-    items,
-    popup: unavailable('Menu.popup'),
-    getMenuItemById: () => null,
-  }),
-  setApplicationMenu() {},
-  getApplicationMenu: () => null,
-}
+export { Menu }
 export { clipboard }
 export const nativeImage = createNativeImage((path) => readFileSync(path) as Uint8Array)
 type SchemeHandler = (request: Request | { url: string }) => Response | Promise<Response>

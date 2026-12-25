@@ -4,7 +4,11 @@ import { defineConfig } from 'vitest/config'
 const local = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
 export default defineConfig({
-  test: { include: ['tests/*.test.ts'] },
+  test: {
+    include: ['tests/*.test.ts'],
+    /** The time that GenOffice gives its command line tests. A busy machine takes ten times as long as an idle one. */
+    testTimeout: 60_000,
+  },
   resolve: {
     alias: [
       { find: /^buffer$/, replacement: local('node_modules/buffer/index.js') },

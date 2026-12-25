@@ -1,6 +1,6 @@
 /** Messages between the page (the renderer) and the worker (the main process). */
 export type ToWorker =
-  | { type: 'open'; name: string; bytes: ArrayBuffer | null; language: string }
+  | { type: 'open'; name: string; bytes: ArrayBuffer | null; language: string; onMac: boolean }
   | { type: 'invoke'; id: number; channel: string; args: unknown[] }
   | { type: 'send'; channel: string; args: unknown[] }
   | { type: 'file'; path: string; file: File }
@@ -20,3 +20,17 @@ export type ToPage =
   | { type: 'ask'; id: number; what: Question; options: unknown }
   | { type: 'saved'; name: string; bytes: Uint8Array }
   | { type: 'unsaved'; unsaved: boolean }
+
+export type PageRole = 'cut' | 'copy' | 'selectAll' | 'togglefullscreen'
+export type MenuAction = { role: PageRole } | { id: number }
+export type MenuEntry =
+  | { type: 'separator' }
+  | { type: 'submenu'; label: string; entries: MenuEntry[] }
+  | {
+      type: 'command'
+      label: string
+      enabled: boolean
+      checked?: boolean
+      accelerator?: string
+      action: MenuAction
+    }
