@@ -125,30 +125,61 @@ function desktop(side: 'main' | 'renderer'): Plugin {
   }
 }
 
-const WORD_PAGE = `${resolve(repo, 'apps/docs/src/renderer')}/`
-const wordAi = withoutBuiltInAi({
-  marks: {
-    classes: ['ai-dock', 'ai-entry', 'qa-name-with-ai', 'spelling-check-grammar'],
-    components: ['AiAskPopover'],
-    cmdValues: ['tools-thesaurus'],
-    buttonIcons: ['ai-feature-icon'],
-    trueOptions: ['ai'],
-  },
-  buttonWrappers: ['rb-split-wrap', 'ctx-item-wrap'],
-  separators: ['ribbon-sep', 'ctx-sep'],
-  labels: ['ribbon-group-label'],
-})
-const wordAiIsGone = (): Plugin => ({
-  name: 'word-ai-is-gone',
+const inRepo = (path: string) => resolve(repo, path)
+const pageOf = (editor: string) => `${inRepo(`apps/${editor}/src/renderer`)}/`
+const builtInAi = {
+  docs: withoutBuiltInAi({
+    marks: {
+      classes: ['ai-dock', 'ai-entry', 'qa-name-with-ai', 'spelling-check-grammar'],
+      components: ['AiAskPopover'],
+      cmdValues: ['tools-thesaurus'],
+      buttonIcons: ['ai-feature-icon'],
+      trueOptions: ['ai'],
+    },
+    buttonWrappers: ['rb-split-wrap', 'ctx-item-wrap'],
+    separators: ['ribbon-sep', 'ctx-sep'],
+    labels: ['ribbon-group-label'],
+  }),
+  sheets: withoutBuiltInAi({
+    marks: {
+      classes: ['ai-entry', 'qa-name-with-ai'],
+      components: ['AiChatPanel', 'AiSelectionAsk'],
+      messages: ['appTranslateTitle'],
+    },
+  }),
+  slides: withoutBuiltInAi({
+    marks: {
+      classes: ['ai-dock', 'ai-entry', 'stage-ai-bar'],
+      components: ['AiAskTrigger', 'AiAskPopover', 'TranslateDialog'],
+      buttonIcons: ['ai-feature-icon'],
+      messages: ['aiNameFile', 'appCtxTranslate'],
+      calls: ['openAskPopover'],
+    },
+    buttonWrappers: ['rb-drop-wrap'],
+    separators: ['ribbon-sep'],
+  }),
+}
+type Editor = keyof typeof builtInAi
+const AI_OUTSIDE_JSX = ['context-menu-items.ts', 'keyboard-actions.ts'].map(
+  (name) => pageOf('slides') + name,
+)
+const aiRemoverFor = (file: string) =>
+  file.endsWith('.tsx') || AI_OUTSIDE_JSX.includes(file)
+    ? Object.entries(builtInAi)
+        .filter(([editor]) => file.startsWith(pageOf(editor)))
+        .map(([, { plugin }]) => plugin)
+    : []
+const aiIsGone = (editor: Editor): Plugin => ({
+  name: 'ai-is-gone',
   renderStart() {
-    if (wordAi.unused.size)
+    const { unused } = builtInAi[editor]
+    if (unused.size)
       this.error(
-        `nothing in the Word editor carries these marks of its built-in AI: ${[...wordAi.unused].join(', ')}`,
+        `nothing in apps/${editor} carries these marks of its built-in AI: ${[...unused].join(', ')}`,
       )
   },
 })
 
-const inRepo = (path: string) => resolve(repo, path)
 const wordText = splitInterfaceText({
   page: [
     ...['app', 'ribbon', 'table', 'editor', 'ai', 'zotero'].map(
@@ -180,7 +211,7 @@ const listSources = (): Plugin => ({
   },
 })
 
-const app = process.env.WEB_APP
+const app = process.env.WEB_APP as Editor | undefined
 const react = require('@vitejs/plugin-react').default
 
 export default defineConfig({
@@ -189,12 +220,9 @@ export default defineConfig({
   publicDir: false,
   plugins: [
     desktop('renderer'),
-    react({
-      babel: (id: string) => ({
-        plugins: id.startsWith(WORD_PAGE) && /\.tsx$/.test(id) ? [wordAi.plugin] : [],
-      }),
-    }),
-    app === 'docs' && [wordAiIsGone(), wordText.page(), chineseFontsOnDemand(WORD_PAGE)],
+    react({ babel: (id: string) => ({ plugins: aiRemoverFor(id) }) }),
+    app && aiIsGone(app),
+    app === 'docs' && [wordText.page(), chineseFontsOnDemand(pageOf('docs'))],
     listSources(),
   ],
   worker: {
