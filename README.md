@@ -37,9 +37,9 @@ There is no published package yet. `npm run build:cli` makes it in `web/cli/dist
 
 - Word files in other formats. The Word page opens only files whose address ends in `.docx`.
 - Commands of the Word editor that GenOffice offers only in its application menu.
-- Copying a passage of a Word document whose pictures are larger than 1 MB together. The pictures are lost.
 - Printing and PDF export, password-protected files, the presenter window, and keyboard shortcuts that GenOffice takes from its application menu.
 - Copying between the editor and other applications, except as the browser itself does it. Copy and paste inside a document works.
+- Replacing a picture in a Word document with one from the clipboard. Replacing it with a file works.
 - Compressing or converting pictures inside a presentation.
 - Korean text in PowerPoint is spaced too widely.
 - AutoSave hands you a new download each time it saves. It is off by default.
