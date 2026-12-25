@@ -1,7 +1,20 @@
 import { randomBytes } from 'node:crypto'
 import { expect, test, type Download, type Locator, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { changedParts, compose, contents, open, openNew, sample, save } from './editor'
+import {
+  HIDE_FROM_AI,
+  SHOW_TO_AI,
+  askAsAgent,
+  changedParts,
+  compose,
+  contents,
+  expectNoTraceOf,
+  confirmHiding,
+  open,
+  openNew,
+  sample,
+  save,
+} from './editor'
 
 const DOCUMENT = 'word/document.xml'
 const PROPERTIES = 'docProps/core.xml'
@@ -425,37 +438,8 @@ for (const query of ['&file=/samples/contract', '&file=/samples/contract.doc'])
     await expect(page.locator('.ProseMirror')).toHaveCount(0)
   })
 
-const BUILT_IN_AI = /AI|번역|동의어|문법 검사|Genspark/
-const HIDE_FROM_AI = '선택한 부분을 AI에서 숨기기'
-const SHOW_TO_AI = '선택 영역을 AI에 다시 표시'
-
-async function expectNoBuiltInAi(page: Page, place: string) {
-  const { said, holes } = await page.evaluate(() => {
-    const shown = (element: Element) => element.getClientRects().length > 0
-    const all = (selector: string) =>
-      [...document.querySelectorAll<HTMLElement>(selector)].filter(shown)
-    const attributes = ['data-tip', 'title', 'aria-label', 'placeholder']
-    const said = attributes.flatMap((name) => all(`[${name}]`).map((e) => e.getAttribute(name)!))
-    const emptyGroups = all('.ribbon-group').filter(
-      (e) => !e.querySelector('button, input, select'),
-    )
-    const idleSeparators = ['.ribbon-sep', '.ctx-sep'].flatMap((separator) =>
-      all(separator).filter((e) => {
-        const row = [...e.parentElement!.children].filter(shown)
-        const at = row.indexOf(e)
-        return [row[at - 1], row[at + 1]].some((beside) => !beside || beside.matches(separator))
-      }),
-    )
-    return {
-      said: [...document.body.innerText.split('\n'), ...said],
-      holes: [...emptyGroups, ...idleSeparators].map((e) => e.outerHTML),
-    }
-  })
-  const about = said.filter(
-    (text) => BUILT_IN_AI.test(text) && text !== HIDE_FROM_AI && text !== SHOW_TO_AI,
-  )
-  expect.soft({ about, holes }, place).toEqual({ about: [], holes: [] })
-}
+const expectNoBuiltInAi = (page: Page, place: string) =>
+  expectNoTraceOf(/AI|번역|동의어|문법 검사|Genspark/, page, place)
 
 async function openContextMenu(page: Page, at: Locator) {
   await at.click({ button: 'right' })
@@ -549,21 +533,8 @@ for (const platform of ['MacIntel', 'Win32'])
     expect(problems()).toEqual([])
   })
 
-const readAsAgent = (page: Page) =>
-  wordWorker(page).evaluate(
-    () =>
-      new Promise<string>((resolve, reject) => {
-        addEventListener('message', function answered({ data }) {
-          if (data.channel !== 'docs:mcp-result') return
-          removeEventListener('message', answered)
-          const [{ ok, result, error }] = data.args
-          if (ok) resolve(result.text)
-          else reject(new Error(error))
-        })
-        const question = { requestId: 'read', command: 'read_document' }
-        postMessage({ type: 'event', channel: 'docs:mcp-command', args: [question] })
-      }),
-  )
+const readAsAgent = async (page: Page) =>
+  ((await askAsAgent(page, 'docs', 'read_document')) as { text: string }).text
 
 test('Word: words hidden from AI stay in the document and do not reach an agent', async ({
   page,
@@ -578,12 +549,7 @@ test('Word: words hidden from AI stay in the document and do not reach an agent'
   }
   const hide = async () => {
     await chooseForParagraph(HIDE_FROM_AI)
-    const dialog = page.getByRole('dialog', { name: HIDE_FROM_AI })
-    await expect(dialog).not.toContainText('이 앱의 AI')
-    await expect(dialog).toContainText('CLI, MCP 도구')
-    await dialog.getByRole('textbox').fill('센터 소식')
-    await dialog.getByRole('button', { name: '숨기기' }).click()
-    await expect(dialog).toHaveCount(0)
+    await confirmHiding(page, '센터 소식')
     await expect(paragraph).toBeVisible()
   }
 
