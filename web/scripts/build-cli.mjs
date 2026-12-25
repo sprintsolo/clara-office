@@ -34,6 +34,10 @@ const PACKAGES = {
 const REPLACED = [
   ['apps/sheets/src/main/xlsx-sidecar-client.ts', 'node:child_process', 'engine-process.ts'],
   ['packages/cli/src/dom.ts', 'node:module', 'jsdom-location.ts'],
+  ['packages/cli/src/mcp/run.ts', '../cli', 'run.ts'],
+  ['packages/cli/src/mcp/server.ts', './deck', 'mcp-tools.ts'],
+  ['packages/cli/src/mcp/server.ts', './run', 'mcp-tools.ts'],
+  ['packages/cli/src/mcp/server.ts', './tools', 'mcp-tools.ts'],
 ]
 
 const offline = {
