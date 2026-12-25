@@ -2,23 +2,21 @@ import type { Difference } from './differences.ts'
 
 export interface KnownDifferences {
   reason: string
-  /** As the command prints them, so that another difference in the same document is not hidden. */
   documents: Record<string, string[]>
 }
 
 const truth = (name: string) => `packages/docx-engine/tests/fixtures/truths/${name}/probe.docx`
+const NEWER_CHROMIUM =
+  'the page shows no difference in the Chromium 150 of the desktop application, but Chrome 159'
 
-/** On a Mac with Chrome 159, beside the Chromium 150 of the desktop application. */
 export const known: KnownDifferences[] = [
   {
-    reason:
-      'the newer Chromium draws it otherwise: the same page in the Chromium of the desktop application shows no difference',
-    documents: {
-      // The wavy line under a changed format goes on without a break from one word to the next.
-      'web/tests/samples/reviewed.docx': ['pictures: page 1 0.069%'],
-      // It takes a heavier weight of the installed font for SimHei.
-      [truth('apple-sd-gothic-factor')]: ['pictures: page 5 0.674%'],
-    },
+    reason: `${NEWER_CHROMIUM} draws the wavy line under a changed format without a break between words`,
+    documents: { 'web/tests/samples/reviewed.docx': ['pictures: page 1 0.069%'] },
+  },
+  {
+    reason: `${NEWER_CHROMIUM} takes a heavier weight of the installed font for SimHei`,
+    documents: { [truth('apple-sd-gothic-factor')]: ['pictures: page 5 0.674%'] },
   },
   {
     reason:

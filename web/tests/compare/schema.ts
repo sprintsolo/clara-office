@@ -66,6 +66,5 @@ function problemsOf(docx: Uint8Array): SchemaProblem[] {
   }
 }
 
-/** What the ISO/IEC 29500-4 schema finds wrong in `saved` and did not find in `original`. */
 export const problemsAddedBySaving = (original: Uint8Array, saved: Uint8Array): SchemaProblem[] =>
   newProblems(problemsOf(original), problemsOf(saved))

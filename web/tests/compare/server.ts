@@ -15,7 +15,6 @@ const TYPES: Record<string, string> = {
 const ALREADY_COMPRESSED = new Set(['.woff2', '.png', '.jpg', '.docx', '.gz'])
 const CHUNK = 16 * 1024
 
-/** All requests share it, as they share a household's. */
 export interface Connection {
   megabitsPerSecond: number
 }
@@ -35,7 +34,6 @@ function gzipped(path: string): Buffer {
   return known
 }
 
-/** Serves the built pages and one document. Over a `connection` it compresses as a public server does. */
 export async function serve(dist: string, file: string, connection?: Connection): Promise<Served> {
   const document = `/documents/${encodeURIComponent(basename(file))}`
   let sent = 0

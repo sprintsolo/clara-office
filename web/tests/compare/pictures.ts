@@ -4,10 +4,7 @@ import type { Page } from '@playwright/test'
 import { PNG } from 'pngjs'
 import type { Sheet } from './layout.ts'
 
-/**
- * Wide enough for a side panel, and for tables and comments beside the page on both of its sides.
- * GenOffice fits the page to a new width by itself, so the width never changes.
- */
+/** GenOffice fits the page to a new width by itself, so the width never changes. */
 const CANVAS = { width: 3600, height: 1400 }
 const ABOVE_AND_BELOW_THE_PAPER = 300
 
@@ -22,7 +19,6 @@ export async function enlargeCanvas(page: Page, sheets: Sheet[] = []): Promise<v
   })
 }
 
-/** The picture of every paper, in the pixels of the screen. */
 export async function picturesOf(page: Page, sheets: Sheet[]): Promise<Buffer[]> {
   await enlargeCanvas(page, sheets)
   const cdp = await page.context().newCDPSession(page)
@@ -59,8 +55,7 @@ export async function picturesOf(page: Page, sheets: Sheet[]): Promise<Buffer[]>
   return pictures
 }
 
-/** Of 255. The photographs of the two sides differ by one or two steps after decoding. */
-const SAME_COLOR = 2
+const UNSEEN_CHANNEL_STEP = 2
 /**
  * On some runs Chromium draws a few letters of a page a quarter of a pixel further on, in the
  * desktop application compared with itself too. They change by at most a quarter of black, and
@@ -69,9 +64,7 @@ const SAME_COLOR = 2
 const REDRAWN_LETTERS = { step: 64, pixels: 600, square: 32, squares: 12 }
 
 export interface PictureDifference {
-  /** Of all pixels of the page. */
   share: number
-  /** Whether it is more than the desktop application differs from itself. */
   isReal: boolean
   picture?: PNG
 }
@@ -89,10 +82,10 @@ export function pictureDifference(a: PNG, b: PNG): PictureDifference {
       Math.abs(a.data[at + 2]! - b.data[at + 2]!),
     )
     const faded = 200 + ((a.data[at]! + a.data[at + 1]! + a.data[at + 2]!) / 3) * 0.2
-    picture.data.fill(step > SAME_COLOR ? 0 : faded, at, at + 3)
-    if (step > SAME_COLOR) picture.data[at] = 255
+    picture.data.fill(step > UNSEEN_CHANNEL_STEP ? 0 : faded, at, at + 3)
+    if (step > UNSEEN_CHANNEL_STEP) picture.data[at] = 255
     picture.data[at + 3] = 255
-    if (step <= SAME_COLOR) continue
+    if (step <= UNSEEN_CHANNEL_STEP) continue
     different++
     const x = (at / 4) % a.width
     const y = Math.floor(at / 4 / a.width)
@@ -111,7 +104,6 @@ export function pictureDifference(a: PNG, b: PNG): PictureDifference {
   }
 }
 
-/** Writes both pictures and what differs between them. */
 export function comparePictures(
   desktop: Buffer | undefined,
   browser: Buffer | undefined,

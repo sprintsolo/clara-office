@@ -192,7 +192,7 @@ describe('a measurement', () => {
 describe('the table', () => {
   const run = {
     pages: 1,
-    scale: 2,
+    devicePixelRatio: 2,
     key: 40,
     memory: 200,
     firstParagraphOverLine: 1000,
@@ -205,7 +205,9 @@ describe('the table', () => {
     expect(measured([run]).holds).toBe(true)
   })
   it('fails when the two windows had another scale or another number of pages', () => {
-    expect(measured([run], [{ ...run, scale: 1 }]).text).toContain('the runs differ in scale: 1, 2')
+    expect(measured([run], [{ ...run, devicePixelRatio: 1 }]).text).toContain(
+      'the runs differ in devicePixelRatio: 1, 2',
+    )
     expect(measured([run], [{ ...run, pages: 150 }]).holds).toBe(false)
   })
   it('fails when a run failed, and when a limit was not measured', () => {

@@ -13,9 +13,7 @@ const NO_MORE_BYTES_FOR = 3000
 export interface Description {
   what: string
   unit: 'ms' | 'MB' | '%'
-  /** A smaller difference between the two sides is none. */
-  step?: number
-  /** Helps to explain another row, and has no verdict of its own. */
+  negligible?: number
   explains?: true
 }
 /** Event Timing rounds to 8 ms, and a pause is a number of frames. */
@@ -24,10 +22,22 @@ const STEP = 8
 export const MEASURES = {
   firstParagraph: { what: 'First paragraph', unit: 'ms' },
   allPages: { what: 'All pages laid out', unit: 'ms' },
-  key: { what: 'Key press to screen, 95th percentile', unit: 'ms', step: STEP },
-  scrollUntouched: { what: 'Longest pause, scrolling: nothing typed', unit: 'ms', step: STEP },
-  scrollTyped: { what: 'Longest pause, scrolling: right after typing', unit: 'ms', step: STEP },
-  scrollLaidOut: { what: 'Longest pause, scrolling: pages laid out again', unit: 'ms', step: STEP },
+  key: { what: 'Key press to screen, 95th percentile', unit: 'ms', negligible: STEP },
+  scrollUntouched: {
+    what: 'Longest pause, scrolling: nothing typed',
+    unit: 'ms',
+    negligible: STEP,
+  },
+  scrollTyped: {
+    what: 'Longest pause, scrolling: right after typing',
+    unit: 'ms',
+    negligible: STEP,
+  },
+  scrollLaidOut: {
+    what: 'Longest pause, scrolling: pages laid out again',
+    unit: 'ms',
+    negligible: STEP,
+  },
   save: { what: 'Saving, until the file is on the disk', unit: 'ms' },
   memory: { what: 'Memory: tab, or window and main process', unit: 'MB' },
   memoryOfEverything: { what: 'Memory: every process', unit: 'MB', explains: true },
@@ -47,8 +57,7 @@ export const MEASURES = {
 export type Measure = keyof typeof MEASURES
 export interface Measured extends Partial<Record<Measure, number>> {
   pages?: number
-  /** Pixels of the screen for one CSS pixel. */
-  scale?: number
+  devicePixelRatio?: number
 }
 
 declare global {
@@ -59,7 +68,6 @@ declare global {
   }
 }
 
-/** Marks the frame that shows the first text of the document. */
 function markFirstParagraph() {
   const look = () => {
     const paragraphs = document.querySelectorAll(
@@ -100,12 +108,12 @@ const percentile = (values: number[], share: number) => {
  * Asks macOS, because a covered page still says that it is visible. A page that is not on the
  * screen skips work and measures faster than it is.
  */
-function watchFront({ processId }: Opened): () => void {
+function watchFront({ applicationProcessId }: Opened): () => void {
   let other: string | undefined
   const look = () =>
     execFile('sh', ['-c', 'lsappinfo info -only pid,name "$(lsappinfo front)"'], (_, front) => {
       const [, name = 'nothing', id] = /"(.*?)".* pid = (\d+)/s.exec(front) ?? []
-      if (Number(id) !== processId) other ??= name
+      if (Number(id) !== applicationProcessId) other ??= name
     })
   look()
   const timer = setInterval(look, 1000).unref()
@@ -115,7 +123,6 @@ function watchFront({ processId }: Opened): () => void {
   }
 }
 
-/** With another size or with skipped frames the two sides would not do the same work. */
 async function checkWindow(page: Page, frames: number[]): Promise<void> {
   const seen = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
   if (seen.width !== WINDOW.width || seen.height !== WINDOW.height)
@@ -145,7 +152,6 @@ async function type(page: Page): Promise<number> {
   return percentile([...slow, ...quick], 0.95)
 }
 
-/** Scrolls from where it stands to the end and returns how long each frame took. */
 async function scrollToEnd(page: Page): Promise<number[]> {
   await page.mouse.move(WINDOW.width * 0.7, WINDOW.height * 0.6)
   const turns = await page.evaluate((by) => {
@@ -180,9 +186,9 @@ async function useForLong({ page, save, megabytes, collectGarbage }: Opened): Pr
   const collect = async () => {
     await collectGarbage()
     await page.waitForTimeout(1500)
-    return (await megabytes()).document
+    return (await megabytes()).tabOrWindowAndMain
   }
-  const start = (await megabytes()).document
+  const start = (await megabytes()).tabOrWindowAndMain
   const startCollected = await collect()
   await goToFirstParagraph(page)
   const letters = LETTERS.replaceAll(' ', '').repeat(LONG_USE.letters)
@@ -192,7 +198,7 @@ async function useForLong({ page, save, megabytes, collectGarbage }: Opened): Pr
     await save()
   }
   await page.waitForTimeout(1500)
-  const end = (await megabytes()).document
+  const end = (await megabytes()).tabOrWindowAndMain
   return {
     growth: (end / start - 1) * 100,
     growthInMegabytes: end - start,
@@ -209,9 +215,9 @@ export async function measure(side: Side, file: string, longUse: boolean): Promi
     const outcome = await settle(page)
     if (!outcome.opened) throw new Error(outcome.shows)
     const firstParagraph = await firstParagraphOf(page)
-    const { pages, scale, allPages } = await page.evaluate(() => ({
+    const { pages, devicePixelRatio, allPages } = await page.evaluate(() => ({
       pages: (window as EditorWindow).__pageDebug!.pageCuts.length,
-      scale: devicePixelRatio,
+      devicePixelRatio: window.devicePixelRatio,
       allPages: window.compareSettled,
     }))
 
@@ -230,13 +236,13 @@ export async function measure(side: Side, file: string, longUse: boolean): Promi
     await opened.save()
     const save = performance.now() - start
     await page.waitForTimeout(1500)
-    const { document, everything } = await opened.megabytes()
+    const { tabOrWindowAndMain, everything } = await opened.megabytes()
     const grown = longUse ? await useForLong(opened) : {}
     await checkWindow(page, untouched)
     checkFront()
     return {
       pages,
-      scale,
+      devicePixelRatio,
       firstParagraph,
       allPages,
       key,
@@ -244,7 +250,7 @@ export async function measure(side: Side, file: string, longUse: boolean): Promi
       scrollTyped: Math.max(...typed),
       scrollLaidOut: Math.max(...laidOut),
       save,
-      memory: document,
+      memory: tabOrWindowAndMain,
       memoryOfEverything: everything,
       ...grown,
     }
@@ -253,7 +259,6 @@ export async function measure(side: Side, file: string, longUse: boolean): Promi
   }
 }
 
-/** Only a browser downloads the editor. */
 export async function measureDownload(side: Side, file: string): Promise<Measured> {
   const opened = await side.open(file, { before: markFirstParagraph, connection: CONNECTION })
   const { page, bytesReceived } = opened

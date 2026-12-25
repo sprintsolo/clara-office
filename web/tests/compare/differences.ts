@@ -1,5 +1,5 @@
 import { strFromU8, unzipSync } from 'fflate'
-import { TOLERANCE, type Layout, type Line } from './layout.ts'
+import { TOLERANCE_PX, type Layout, type Line } from './layout.ts'
 
 export type Kind =
   | 'opening'
@@ -14,7 +14,6 @@ export type Kind =
 export interface Difference {
   kind: Kind
   what: string
-  /** Every one, where `what` names only the first of them. */
   all?: string[]
 }
 
@@ -54,7 +53,7 @@ export function layoutDifferences(desktop: Layout, browser: Layout): Difference[
     const [before, after] = [firstText(desktop, page), firstText(browser, page)]
     if (before !== after)
       breaks.push(`page ${page + 1} starts with ${quoted(before)}, here with ${quoted(after)}`)
-    else if (there && here && Math.abs(there.start - here.start) > TOLERANCE)
+    else if (there && here && Math.abs(there.start - here.start) > TOLERANCE_PX)
       breaks.push(`page ${page + 1} starts ${pixels(here.start - there.start)} along the text`)
   }
   add('page breaks', breaks)
@@ -78,7 +77,7 @@ export function layoutDifferences(desktop: Layout, browser: Layout): Difference[
     }
     const by = EDGES.map((edge) => other[edge] - line[edge])
     const most = by.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a))
-    if (Math.abs(most) <= TOLERANCE) continue
+    if (Math.abs(most) <= TOLERANCE_PX) continue
     furthest = Math.max(furthest, Math.abs(most))
     const edge = EDGES[by.indexOf(most)]
     moves.push(`page ${line.page + 1} ${quoted(line.text)} ${edge} ${pixels(most)}`)
@@ -96,7 +95,6 @@ export function layoutDifferences(desktop: Layout, browser: Layout): Difference[
 
 interface ChangedPart {
   part: string
-  /** Where the two first differ, with the text around it. */
   at: string
 }
 

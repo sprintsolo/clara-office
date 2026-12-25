@@ -49,7 +49,6 @@ async function visit(side: Side, file: string): Promise<Visit> {
 
 export interface Report {
   versions: string[]
-  /** The document, or the text of the dialog in its place. */
   shows: string[]
   pages: number[]
   lines: number[]

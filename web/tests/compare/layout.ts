@@ -1,17 +1,14 @@
 import type { Page } from '@playwright/test'
 
-/** GenOffice's own tests allow this much. */
-export const TOLERANCE = 0.5
+export const TOLERANCE_PX = 0.5
 const UNCHANGED_FOR = 2000
 /** GenOffice lays a document out this seldom while the rest of it still arrives. */
 const LONGEST_BETWEEN_PASSES = 15_000
 const DEADLINE = 90_000
 
-/** In CSS pixels at 100%, from the corner of the page the line is on. */
 export interface Line {
   text: string
   page: number
-  /** The paragraph it belongs to, counted from the start, headers and text boxes included. */
   paragraph: number
   part: 'body' | 'header or footer' | 'text box'
   left: number
@@ -28,11 +25,10 @@ export interface Sheet {
 }
 
 export interface Layout {
-  /** Where the flow of the text is cut, in pixels from its start, gaps between pages left out. */
   pages: { start: number; end: number }[]
   /**
-   * What there is to picture: each paper with what sticks out beside it. Pages are one sheet where
-   * a table row or a floating table runs over the turn, because the canvas has no gap there.
+   * Pages are one sheet where a table row or a floating table runs over the turn, because the
+   * canvas has no gap there.
    */
   sheets: Sheet[]
   lines: Line[]
@@ -53,7 +49,6 @@ interface PageCut {
   }
 }
 
-/** What GenOffice publishes on its window for its own tests. */
 export interface EditorWindow {
   __pageDebug?: {
     pageCuts: PageCut[]
@@ -81,7 +76,6 @@ interface EditorNode {
 
 export type Outcome = { opened: true } | { opened: false; shows: string }
 
-/** Waits until the pages have not moved for two seconds, or until a dialog asks something first. */
 export async function settle(page: Page): Promise<Outcome> {
   const deadline = Date.now() + DEADLINE
   let last = ''
@@ -241,7 +235,6 @@ export const readLayout = (page: Page): Promise<Layout> =>
     }
   })
 
-/** Puts the caret at the end of the first paragraph with text, or of the first one there is. */
 export const goToFirstParagraph = (page: Page): Promise<boolean> =>
   page.evaluate(() => {
     const { editor } = (window as EditorWindow).__aidocs!

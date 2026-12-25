@@ -38,17 +38,21 @@ const median = (values: number[]) => {
 
 type Verdict = 'holds' | 'over the limit' | 'worse than the desktop' | 'within the spread'
 
-export function verdict(browser: number[], desktop: number[], limit = Infinity, step = 0): Verdict {
+export function verdict(
+  browser: number[],
+  desktop: number[],
+  limit = Infinity,
+  negligible = 0,
+): Verdict {
   if (median(browser) > limit) return 'over the limit'
-  if (!desktop.length || median(browser) <= median(desktop) + step) return 'holds'
+  if (!desktop.length || median(browser) <= median(desktop) + negligible) return 'holds'
   return Math.min(...browser) > Math.max(...desktop)
     ? 'worse than the desktop'
     : 'within the spread'
 }
 
-/** The same document in windows of the same scale, or the numbers say nothing about each other. */
 function conditionsDiffer({ desktop, browser }: Measurements): string[] {
-  return (['pages', 'scale'] as const).flatMap((what) => {
+  return (['pages', 'devicePixelRatio'] as const).flatMap((what) => {
     const seen = new Set([...desktop, ...browser].map((values) => values[what]))
     return seen.size > 1 ? [`the runs differ in ${what}: ${[...seen].join(', ')}`] : []
   })
@@ -69,7 +73,7 @@ function rowsOf({ desktop, browser }: Measurements, longUse: boolean): Row[] {
     const of = (side: Measured[]) => side.flatMap((values) => values[measure] ?? [])
     const row = { ...description, limit: limits[measure], here: of(browser), there: of(desktop) }
     if (row.here.length) {
-      const result = verdict(row.here, row.there, row.limit, row.step)
+      const result = verdict(row.here, row.there, row.limit, row.negligible)
       return [row.explains ? row : { ...row, result }]
     }
     if (!row.limit) return []

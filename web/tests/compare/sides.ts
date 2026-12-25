@@ -9,7 +9,6 @@ import { serve, type Connection } from './server.ts'
 
 export const repository = resolve(import.meta.dirname, '../../..')
 
-/** The size of what both windows show, in CSS pixels. It fits the screen of a small notebook. */
 export const WINDOW = { width: 1280, height: 720 }
 const OFFLINE = ['--proxy-server=127.0.0.1:9']
 const COLORS_OF_PLAYWRIGHT = ['--force-color-profile=srgb']
@@ -18,23 +17,17 @@ const START = join(import.meta.dirname, 'desktop-start.cjs')
 const LANGUAGE = 'ko'
 const SAVE_DEADLINE = 60_000
 
-/** As the operating system counts them. */
 interface Megabytes {
-  /** The tab, or the window and the main process, which does for it what a worker does in the tab. */
-  document: number
-  /** With the processes for drawing, for the network and for the application itself. */
+  tabOrWindowAndMain: number
   everything: number
 }
 
 export interface Opened {
   page: Page
-  /** Of the application, not of the page. */
-  processId: number
+  applicationProcessId: number
   version: string
-  /** Presses the shortcut and waits until the whole file is on the disk. */
   save(): Promise<Buffer>
   megabytes(): Promise<Megabytes>
-  /** Collects the garbage of the page and of the code behind it. */
   collectGarbage(): Promise<void>
   bytesReceived(): number
   close(): Promise<void>
@@ -79,7 +72,6 @@ function checkBuild(checkout: string, built: string, sources: string[]): void {
   if (newer) throw new Error(`${newer} is newer than ${join(checkout, built)}; build again`)
 }
 
-/** Both have to be built from what the sources say now, and the desktop from the same GenOffice. */
 export function checkBuilds(genoffice: string): void {
   const { base } = JSON.parse(readFileSync(join(repository, 'web/upstream.json'), 'utf8'))
   if (git(genoffice, 'rev-parse', 'HEAD') !== base)
@@ -133,7 +125,7 @@ export const desktop = (checkout: string): Side => ({
       const main = app.process().pid!
       return {
         page,
-        processId: main,
+        applicationProcessId: main,
         version: await page.evaluate(
           () => `Electron, Chromium ${/Chrome\/(\S+)/.exec(navigator.userAgent)![1]}`,
         ),
@@ -154,7 +146,7 @@ export const desktop = (checkout: string): Side => ({
               .split('\n')
               .map(Number)
           return {
-            document: megabytesOf([main, ...children('-f', 'type=renderer')]),
+            tabOrWindowAndMain: megabytesOf([main, ...children('-f', 'type=renderer')]),
             everything: megabytesOf([main, ...children()]),
           }
         },
@@ -195,7 +187,7 @@ export const browser = (dist: string): Side => ({
       await page.goto(`${server.origin}/docs.html?lang=${LANGUAGE}&file=${server.document}`)
       return {
         page,
-        processId: (await processes()).find(({ type }) => type === 'browser')!.id,
+        applicationProcessId: (await processes()).find(({ type }) => type === 'browser')!.id,
         version: `Chromium ${chrome.version()}`,
         async save() {
           const [download] = await Promise.all([
@@ -208,7 +200,7 @@ export const browser = (dist: string): Side => ({
           const all = await processes()
           const tabs = all.filter(({ type }) => type === 'renderer')
           return {
-            document: Math.max(...tabs.map(({ id }) => megabytesOf([id]))),
+            tabOrWindowAndMain: Math.max(...tabs.map(({ id }) => megabytesOf([id]))),
             everything: megabytesOf(all.map(({ id }) => id)),
           }
         },
