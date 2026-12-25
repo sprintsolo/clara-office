@@ -7,7 +7,7 @@ const SENTENCES = {
     otherKind: 'The Word editor does not open files of this kind.',
     password: 'It is protected with a password. Remove the password in Word first.',
     tooLarge: 'It is too large.',
-    unreadable: 'It is damaged, or it is not a document that the Word editor can read.',
+    unreadable: 'It is damaged or not a document the editor can read.',
   },
   ko: {
     title: '파일을 열 수 없습니다',
@@ -21,8 +21,8 @@ const SENTENCES = {
 export const REFUSALS = SENTENCES[language.startsWith('ko') ? 'ko' : 'en']
 export type Refusal = Exclude<keyof typeof REFUSALS, 'title'>
 
-const TOO_LARGE = /^(?:Error: )?(?:zip rejected:|parse worker failed)/
+const LIMIT_EXCEEDED = /^(?:Error: )?(?:zip rejected: .*(?:limit \d|\d limit)|parse worker failed)/
+const reasonOf = (error: unknown): Refusal =>
+  error instanceof RangeError || LIMIT_EXCEEDED.test(String(error)) ? 'tooLarge' : 'unreadable'
 export const inPlainWords = (error: unknown): Error =>
-  new Error(TOO_LARGE.test(String(error)) ? REFUSALS.tooLarge : REFUSALS.unreadable, {
-    cause: error,
-  })
+  new Error(REFUSALS[reasonOf(error)], { cause: error })

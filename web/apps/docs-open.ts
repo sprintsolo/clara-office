@@ -5,6 +5,7 @@ import { requestDocsClose } from '../../apps/docs/src/main/docs-main'
 import type { OpenDocxResult } from '../../apps/docs/src/shared/ipc'
 import { OPENABLE_DOC_EXTENSIONS, docImportKindForPath } from '../../apps/docs/src/shared/open-file'
 import { isLegacyDocError, openLegacyDoc } from '../../packages/doc2docx/src'
+import { MAX_ODF_PART_BYTES } from '../../packages/odf2ooxml/src'
 import { dialog, ipcMain, wrapHandler } from '../runtime/electron-main'
 import { doNotHandOverNextWrite, unreadFiles } from '../runtime/host'
 import { readFileSync, rmSync, statSync } from '../runtime/node/fs'
@@ -37,28 +38,31 @@ const refuseProtected =
   }
 
 const { showOpenDialog, showSaveDialog } = dialog
-const copiesToName = new Set<string>()
+const conversionCopies = new Set<string>()
 dialog.showSaveDialog = async (...args) => {
   const { defaultPath = '' } = args.at(-1) as { defaultPath?: string }
-  if (!copiesToName.delete(defaultPath)) return showSaveDialog(...args)
+  if (!conversionCopies.delete(defaultPath)) return showSaveDialog(...args)
   doNotHandOverNextWrite(defaultPath)
   return { canceled: false, filePath: defaultPath }
 }
 
-function hasEncryptedParts(odf: Uint8Array): boolean {
+function whyNotReadAsOdf(bytes: Uint8Array): Refusal {
   const list = 'META-INF/manifest.xml'
+  let largestPart = 0
   try {
-    const manifest = unzipSync(odf, { filter: ({ name }) => name === list })[list]
-    return manifest !== undefined && strFromU8(manifest).includes(':encryption-data')
+    const manifest = unzipSync(bytes, {
+      filter({ name, originalSize }) {
+        largestPart = Math.max(largestPart, originalSize)
+        return name === list && originalSize <= MAX_ODF_PART_BYTES
+      },
+    })[list]
+    if (largestPart > MAX_ODF_PART_BYTES) return 'tooLarge'
+    return strFromU8(manifest!).includes(':encryption-data') ? 'password' : 'unreadable'
   } catch {
-    return false
+    return 'unreadable'
   }
 }
-function whyNotConverted(path: string): Refusal {
-  if (statSync(path)!.size > LARGEST_FILE) return 'tooLarge'
-  const bytes = readFileSync(path) as Uint8Array
-  if (docImportKindForPath(path) === 'odf')
-    return hasEncryptedParts(bytes) ? 'password' : 'unreadable'
+function whyNotReadAsLegacyWord(bytes: Uint8Array): Refusal {
   try {
     openLegacyDoc(bytes)
   } catch (error) {
@@ -66,6 +70,13 @@ function whyNotConverted(path: string): Refusal {
     if (isLegacyDocError(error) && error.code === 'limits_exceeded') return 'tooLarge'
   }
   return 'unreadable'
+}
+function whyNotConverted(path: string): Refusal {
+  if (statSync(path)!.size > LARGEST_FILE) return 'tooLarge'
+  const bytes = readFileSync(path) as Uint8Array
+  return docImportKindForPath(path) === 'odf'
+    ? whyNotReadAsOdf(bytes)
+    : whyNotReadAsLegacyWord(bytes)
 }
 
 let openDocument: Open
@@ -76,15 +87,20 @@ async function openTemplateFile(event: OpenEvent, path: string): Promise<OpenDoc
     dialog.showOpenDialog = showOpenDialog
     return { canceled: false, filePaths: [path] }
   }
-  return openTemplate(event)
+  try {
+    return await openTemplate(event)
+  } finally {
+    dialog.showOpenDialog = showOpenDialog
+  }
 }
 
 async function openConverted(event: OpenEvent, path: string): Promise<OpenDocxResult> {
   const copy = path.replace(/\.\w+$/, '.docx')
-  copiesToName.add(copy)
+  conversionCopies.add(copy)
   const opened = await openDocument(event, path)
-  const declined = copiesToName.delete(copy)
-  return opened || declined ? opened : refuse(path, whyNotConverted(path))
+  const declined = conversionCopies.delete(copy)
+  if (opened) return { ...opened, unsaved: true }
+  return declined ? null : refuse(path, whyNotConverted(path))
 }
 
 async function openWordFile(event: OpenEvent, path: string): Promise<OpenDocxResult> {
@@ -104,17 +120,20 @@ async function openWordFile(event: OpenEvent, path: string): Promise<OpenDocxRes
   }
 }
 
+function discard(path: string): void {
+  unreadFiles.delete(path)
+  rmSync(path, { force: true })
+}
 async function openHandedFile(event: OpenEvent, path: string): Promise<OpenDocxResult> {
   const opened = await openWordFile(event, path)
-  if (!opened) {
-    unreadFiles.delete(path)
-    rmSync(path, { force: true })
-  }
+  if (!opened) discard(path)
   return opened
 }
 
 async function openDroppedFile(event: OpenEvent, paths: string[]): Promise<void> {
-  const opened = await openHandedFile(event, paths.findLast(isWordFile) ?? paths.at(-1)!)
+  const path = paths.findLast(isWordFile) ?? paths.at(-1)!
+  paths.filter((other) => other !== path).forEach(discard)
+  const opened = await openHandedFile(event, path)
   if (opened && (await requestDocsClose(event.sender))) event.sender.send('docs:opened', opened)
 }
 

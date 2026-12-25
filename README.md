@@ -42,7 +42,7 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 
 ## Not working yet
 
-- Starting the Word page with a file in another format, or with a password-protected one. The address has to end in `.docx`. From inside the editor, Open and dropping a file on the window also take `.doc`, `.dot`, `.dotx`, `.odt` and `.ott`. Password-protected documents are refused with a message.
+- Starting the Word page with a file in another format. The address has to end in `.docx`. From inside the editor, Open and dropping a file on the window also take `.doc`, `.dot`, `.dotx`, `.odt` and `.ott`.
 - Password-protected files and the presenter window.
 - Writing a PDF file directly. The commands for it open the print dialog of the browser, which can save a PDF.
 - Exporting the pages of a Word document as pictures. GenOffice turns the document into a PDF and draws the pages from that. A browser keeps the PDF of its print dialog to itself and gives a page no picture of what it shows.

@@ -15,6 +15,8 @@ ipcRenderer.answerInPage('docs:font-metrics', async (family) => {
   return (await import('./docs-font-metrics')).measureInstalledFont(family!)
 })
 ipcRenderer.answerInPage('docs:print', printSheetsOnOwnPaper)
+const finishTypingInTables = () => window.dispatchEvent(new Event('ai-docs-commit-tables'))
+ipcRenderer.on('docs:close-check', finishTypingInTables)
 runApplicationMenuFromUnusedKeys()
 ;(OPENABLE_EXTENSIONS as string[]).push('dotx')
 
