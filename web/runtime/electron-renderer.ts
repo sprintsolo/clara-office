@@ -104,20 +104,31 @@ const blobUrl = (url: string): Promise<string> => {
 /** Serves `<img>` and `fetch` of an address scheme, which only Electron can register. */
 function installMediaScheme(scheme: string): void {
   const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!
-  const setAttribute = Element.prototype.setAttribute
-  const load = (img: HTMLImageElement, url: string) =>
-    void blobUrl(url).then((blob) => src.set!.call(img, blob))
+  const { getAttribute, setAttribute } = Element.prototype
+  const addresses = new WeakMap<Element, string>()
+  const load = (img: HTMLImageElement, url: string) => {
+    addresses.set(img, url)
+    void blobUrl(url).then((blob) => {
+      if (addresses.get(img) === url) src.set!.call(img, blob)
+    })
+  }
   Object.defineProperty(HTMLImageElement.prototype, 'src', {
     ...src,
     set(this: HTMLImageElement, url: string) {
-      if (typeof url === 'string' && url.startsWith(scheme)) load(this, url)
-      else src.set!.call(this, url)
+      if (typeof url === 'string' && url.startsWith(scheme)) return load(this, url)
+      addresses.delete(this)
+      src.set!.call(this, url)
     },
   })
   Element.prototype.setAttribute = function (name: string, value: string) {
-    if (name === 'src' && this instanceof HTMLImageElement && String(value).startsWith(scheme))
-      load(this, value)
-    else setAttribute.call(this, name, value)
+    if (name === 'src' && this instanceof HTMLImageElement) {
+      if (String(value).startsWith(scheme)) return load(this, value)
+      addresses.delete(this)
+    }
+    setAttribute.call(this, name, value)
+  }
+  Element.prototype.getAttribute = function (name: string) {
+    return (name === 'src' ? addresses.get(this) : undefined) ?? getAttribute.call(this, name)
   }
   const original = window.fetch
   window.fetch = async (input, init) => {
