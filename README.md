@@ -33,6 +33,12 @@ clara-office help
 
 There is no published package yet. `npm run build:cli` makes it in `web/cli/dist`, and `npm install --global ./cli/dist` puts the command on your path. [web/cli/README.md](web/cli/README.md) describes it.
 
+An agent can use it too. `clara-office mcp` gives Claude Code, or another MCP client, 23 tools that read and change files on your computer:
+
+```bash
+claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office mcp
+```
+
 ## Not working yet
 
 - Word files in other formats. The Word page opens only files whose address ends in `.docx`.

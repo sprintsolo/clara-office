@@ -15,6 +15,40 @@ clara-office slides audit deck.pptx
 
 `clara-office guide docs`, `guide sheets` and `guide slides` print the operations that `apply` takes.
 
+## Use it from Claude Code
+
+`clara-office mcp` offers the same work as tools of the [Model Context Protocol](https://modelcontextprotocol.io). In the folder that holds your documents:
+
+```bash
+claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office mcp
+```
+
+Or put this into `.mcp.json` in that folder, which is also the form that other MCP clients take:
+
+```json
+{
+  "mcpServers": {
+    "clara-office": {
+      "type": "stdio",
+      "command": "clara-office",
+      "args": ["mcp"],
+      "env": { "CLARA_OFFICE_ALLOWED_ROOTS": "${PWD}" }
+    }
+  }
+}
+```
+
+Then ask for a change: "In report.docx, replace 2025 with 2026." `CLARA_OFFICE_ALLOWED_ROOTS` keeps the tools inside the folder. Without it they reach every file that you can.
+
+| For        | Tools                                                                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Word       | `create_docx`, `docs_read`, `docs_apply`, `docs_check`                                                                                                  |
+| Excel      | `create_xlsx`, `sheet_read`, `sheet_apply`, `sheet_check`                                                                                               |
+| PowerPoint | `create_pptx`, `slides_read`, `slides_apply`, `slides_audit`, `slides_check`, `slides_replace`, `deck_start`, `deck_page`, `deck_build`, `deck_replace` |
+| All        | `info`, `convert`, `merge`, `guide`, `pdf_read`                                                                                                         |
+
+The tools change files on the disk. They do not reach a document that is open in a clara-office page, and a page does not notice that its file changed. The server handles one call at a time, so two changes to one file that arrive together are both kept. Two servers, or a server and a command, do not wait for each other.
+
 ## What it does to a file
 
 - A change rewrites the parts of the file that hold it. The other parts keep their content.

@@ -33,6 +33,7 @@ GenOffice has a command line that shares the editors' code: Word files go throug
 
 - **The sources stay as they are.** The build gives a few modules a replacement: where files lie, how the engine starts, and stubs for the application, the web and Hancom documents. `web/cli/commands.ts` lists the commands and options that remain. `web/cli/text.mjs` puts our name into string literals and guides and changes sentences that would promise something that is left out. The build stops when GenOffice no longer has a sentence that is listed there.
 - **The engine is the same WebAssembly file, in a process of its own**, as on the desktop. An engine that dies, or runs out of memory, is reported by the command that waited for it. It reads and writes the disk directly, and keeps its temporary files in memory, so nothing of a workbook is left behind when a command is interrupted.
+- **The MCP server is GenOffice's, over standard input and output.** `web/cli/mcp-tools.ts` names the 23 tools that are offered. The rest of GenOffice's 36 need the web, the desktop application or an editor that is not part of this port. GenOffice handles overlapping calls at the same time, and of two changes to one file the later one wins. Here a call waits for the one before it.
 - **There is no network code.** The build replaces Node's network modules and undici with an empty one, and the command refuses `fetch` and removes `WebSocket` when it starts.
 
 ## Consequences

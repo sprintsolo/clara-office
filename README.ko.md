@@ -33,6 +33,12 @@ clara-office help
 
 아직 배포한 패키지는 없습니다. `npm run build:cli` 가 `web/cli/dist` 에 만들고, `npm install --global ./cli/dist` 로 명령을 설치합니다. 자세한 것은 [web/cli/README.md](web/cli/README.md)(영어)에 있습니다.
 
+에이전트도 쓸 수 있습니다. `clara-office mcp` 는 Claude Code 같은 MCP 클라이언트에 이 컴퓨터의 파일을 읽고 고치는 도구 23개를 줍니다:
+
+```bash
+claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office mcp
+```
+
 ## 아직 안 되는 것
 
 - 워드에서 다른 형식의 파일 열기. 워드 페이지는 주소가 `.docx` 로 끝나는 파일만 엽니다.
