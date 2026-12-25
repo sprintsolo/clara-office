@@ -31,6 +31,8 @@ ipcRenderer.answerInPage('slides:print', async (op: PrintSlidesOp) => {
     })
     await printDocument(html, await nameOfDeck())
     return { ok: true }
+  } catch (error) {
+    return { ok: false, error: String(error) }
   } finally {
     srcs.forEach(URL.revokeObjectURL)
   }
