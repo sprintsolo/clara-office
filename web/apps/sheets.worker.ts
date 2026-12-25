@@ -26,7 +26,7 @@ serve({
       requestSheetsClose(view as unknown as typeof webContents),
     )
     queueWorkbookForView(webContents, workbook)
-    showSheetsMenu(webContents)
+    showSheetsMenu()
     return webContents as unknown as WebContents
   },
   hasUnsavedEdits: (id) => sheetsPendingEditCount(id) > 0,

@@ -9,7 +9,7 @@ let nextId = 0
 const send = (message: ToWorker, transfer: Transferable[] = []): void =>
   worker.postMessage(message, transfer)
 
-type PageAnswer = (...args: string[]) => Promise<unknown> | undefined
+type PageAnswer = (...args: never[]) => Promise<unknown> | undefined
 
 class IpcRenderer extends EventEmitter {
   private readonly pageAnswers = new Map<string, PageAnswer>()
@@ -22,7 +22,7 @@ class IpcRenderer extends EventEmitter {
   }
   invoke(channel: string, ...args: unknown[]): Promise<unknown> | undefined {
     const answer = this.pageAnswers.get(channel)
-    if (answer) return answer(...(args as string[]))
+    if (answer) return answer(...(args as never[]))
     const ready = this.preparations.get(channel)
     return ready ? ready().then(() => this.ask(channel, args)) : this.ask(channel, args)
   }
@@ -153,6 +153,13 @@ function installMediaScheme(scheme: string): void {
       if (typeof url === 'string' && url.startsWith(scheme)) return load(this, url)
       requestedAddress.delete(this)
       src.set!.call(this, url)
+    },
+  })
+  const currentSrc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'currentSrc')!
+  Object.defineProperty(HTMLImageElement.prototype, 'currentSrc', {
+    ...currentSrc,
+    get(this: HTMLImageElement) {
+      return addressOf(this, currentSrc.get!.call(this))
     },
   })
   Element.prototype.setAttribute = function (name: string, value: string) {

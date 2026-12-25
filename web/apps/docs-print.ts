@@ -1,3 +1,4 @@
+import { printAndWait } from '../runtime/print'
 import './docs-print.css'
 
 export async function printSheetsOnOwnPaper(): Promise<{ ok: true }> {
@@ -18,11 +19,7 @@ export async function printSheetsOnOwnPaper(): Promise<{ ok: true }> {
     .map(([size, name]) => `@page ${name} { size: ${size}; margin: 0 }`)
     .join('\n')
   document.head.append(rules)
-  const printed = new Promise((resolve) =>
-    window.addEventListener('afterprint', resolve, { once: true }),
-  )
-  window.print()
-  await printed
+  await printAndWait(window)
   rules.remove()
   chosen.at(-1)?.classList.remove('pv-print-tail')
   return { ok: true }

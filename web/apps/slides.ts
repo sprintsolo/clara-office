@@ -4,6 +4,7 @@ import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { startPage } from '../runtime/page'
 import { runClipboardOperation } from './slides-clipboard'
 import './slides-local-fonts'
+import './slides-print'
 import { finishTyping, isTextUnfinished } from './slides-typing'
 
 ipcRenderer.answerInPage('slides:native-clipboard', runClipboardOperation)
