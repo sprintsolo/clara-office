@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { expect, test, type Download, type Page } from '@playwright/test'
+import { expect, test, type Download, type Locator, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { changedParts, compose, contents, open, openNew, sample, save } from './editor'
 
@@ -252,11 +252,13 @@ const asksToClose = (page: Page) =>
     page.once('close', () => resolve(false))
     void page.close({ runBeforeUnload: true })
   })
+const wordWorker = (page: Page) =>
+  page.workers().find((worker) => worker.url().includes('/docs.worker'))!
 const chooseInMenu = (page: Page, command: string) =>
-  page
-    .workers()
-    .find((worker) => worker.url().includes('/docs.worker'))!
-    .evaluate((id) => postMessage({ type: 'event', channel: 'menu:command', args: [id] }), command)
+  wordWorker(page).evaluate(
+    (id) => postMessage({ type: 'event', channel: 'menu:command', args: [id] }),
+    command,
+  )
 async function answerUnsaved(page: Page, answer: '저장' | '저장 안 함' | '취소') {
   await page.locator('.co-dialog').getByRole('button', { name: answer, exact: true }).click()
   await expect(page.locator('.co-dialog')).toHaveCount(0)
@@ -422,3 +424,187 @@ for (const query of ['&file=/samples/contract', '&file=/samples/contract.doc'])
     expect((await refused).message).toContain('.docx')
     await expect(page.locator('.ProseMirror')).toHaveCount(0)
   })
+
+const BUILT_IN_AI = /AI|번역|동의어|문법 검사|Genspark/
+const HIDE_FROM_AI = '선택한 부분을 AI에서 숨기기'
+const SHOW_TO_AI = '선택 영역을 AI에 다시 표시'
+
+/** Reads what the page says and shows, and finds no built-in AI and no hole where it was. */
+async function expectNoBuiltInAi(page: Page, place: string) {
+  const { said, holes } = await page.evaluate(() => {
+    const shown = (element: Element) => element.getClientRects().length > 0
+    const all = (selector: string) =>
+      [...document.querySelectorAll<HTMLElement>(selector)].filter(shown)
+    const attributes = ['data-tip', 'title', 'aria-label', 'placeholder']
+    const said = attributes.flatMap((name) => all(`[${name}]`).map((e) => e.getAttribute(name)!))
+    const emptyGroups = all('.ribbon-group').filter(
+      (e) => !e.querySelector('button, input, select'),
+    )
+    const idleSeparators = ['.ribbon-sep', '.ctx-sep'].flatMap((separator) =>
+      all(separator).filter((e) => {
+        const row = [...e.parentElement!.children].filter(shown)
+        const at = row.indexOf(e)
+        return [row[at - 1], row[at + 1]].some((beside) => !beside || beside.matches(separator))
+      }),
+    )
+    return {
+      said: [...document.body.innerText.split('\n'), ...said],
+      holes: [...emptyGroups, ...idleSeparators].map((e) => e.outerHTML),
+    }
+  })
+  const about = said.filter(
+    (text) => BUILT_IN_AI.test(text) && text !== HIDE_FROM_AI && text !== SHOW_TO_AI,
+  )
+  expect.soft({ about, holes }, place).toEqual({ about: [], holes: [] })
+}
+
+async function openContextMenu(page: Page, at: Locator) {
+  await at.click({ button: 'right' })
+  await expect(page.locator('.ctx-menu')).toBeVisible()
+}
+const selectWhole = (paragraph: Locator) => paragraph.click({ clickCount: 3 })
+
+test('Word: no ribbon tab, right-click menu or message offers a built-in AI', async ({ page }) => {
+  const problems = await openWord(page, 'report.docx')
+  const walked: string[] = []
+  const walkNewTabs = async () => {
+    const tabs = page.locator('.ribbon-tab[data-tab]')
+    const names = await tabs.evaluateAll((all) =>
+      all.map((tab) => (tab as HTMLElement).dataset.tab!),
+    )
+    for (const name of names.filter((each) => !walked.includes(each))) {
+      const tab = page.locator(`.ribbon-tab[data-tab=${name}]`)
+      if (!/\bactive\b/.test((await tab.getAttribute('class'))!)) await tab.click()
+      await expect(tab).toHaveClass(/\bactive\b/)
+      await expectNoBuiltInAi(page, `the tab ${name}`)
+      walked.push(name)
+    }
+  }
+  const readMenu = async (at: Locator, place: string) => {
+    await openContextMenu(page, at)
+    await expectNoBuiltInAi(page, `the right-click menu on ${place}`)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.ctx-menu')).toHaveCount(0)
+  }
+
+  const paragraph = body(page).locator('p', { hasText: '서부센터는 4월에 지게차' })
+  await paragraph.click()
+  await walkNewTabs()
+  await readMenu(paragraph, 'a caret')
+  await selectWhole(paragraph)
+  await expectNoBuiltInAi(page, 'beside a selection')
+  await readMenu(paragraph, 'a selection')
+
+  const cell = body(page).locator('td', { hasText: '차도윤' })
+  const picture = body(page).locator('img').first()
+  const box = page.locator('.doc-textbox').getByText('핵심 지표')
+  for (const [at, tab] of [
+    [cell, 'tableLayout'],
+    [picture, 'pictureFormat'],
+    [box, 'shapeFormat'],
+  ] as const) {
+    await at.click()
+    await expect(page.locator(`.ribbon-tab[data-tab=${tab}]`)).toBeVisible()
+    await walkNewTabs()
+    await readMenu(at, tab)
+  }
+  await page.locator('.page-hf-header', { hasText: '물류기획팀' }).first().dblclick()
+  await expect(page.locator('.ribbon-tab[data-tab=headerFooter]')).toBeVisible()
+  await walkNewTabs()
+  expect(walked.join(' ')).toBe(
+    'home insert draw design layout references mailings review view ' +
+      'tableDesign tableLayout pictureFormat shapeFormat headerFooter',
+  )
+
+  await chooseInMenu(page, 'new')
+  await expect(page.locator('.status-msg')).toHaveText('— 빈 문서를 만들었습니다.')
+  await expectNoBuiltInAi(page, 'a new document')
+  expect(problems()).toEqual([])
+})
+
+for (const platform of ['MacIntel', 'Win32'])
+  test(`Word: F7 checks the spelling on ${platform}, and no list offers a built-in AI`, async ({
+    page,
+  }) => {
+    await page.addInitScript((value) => {
+      Object.defineProperty(navigator, 'platform', { get: () => value })
+    }, platform)
+    const problems = await openWord(page, 'report.docx')
+    await body(page).locator('p', { hasText: '서부센터는 4월에 지게차' }).click()
+    await page.keyboard.press('F7')
+    const spelling = page.getByRole('dialog', { name: '맞춤법 및 문법' })
+    await expect(spelling).toBeVisible()
+    await expectNoBuiltInAi(page, 'the spelling dialog')
+    await page.keyboard.press('Escape')
+    await expect(spelling).toHaveCount(0)
+
+    await chooseInMenu(page, 'shortcuts')
+    await expect(page.locator('.sc-row', { hasText: '맞춤법 및 문법' })).toContainText('F7')
+    await expectNoBuiltInAi(page, 'the list of shortcuts')
+    await page.keyboard.press('Escape')
+    if (platform === 'Win32') {
+      await page.locator('.ribbon-tab-file').click()
+      await expect(page.locator('.file-menu')).toBeVisible()
+      await expectNoBuiltInAi(page, 'the File menu')
+    }
+    expect(problems()).toEqual([])
+  })
+
+/** What an agent outside the page gets when it asks GenOffice for the document. */
+const readAsAgent = (page: Page) =>
+  wordWorker(page).evaluate(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        addEventListener('message', function answered({ data }) {
+          if (data.channel !== 'docs:mcp-result') return
+          removeEventListener('message', answered)
+          const [{ ok, result, error }] = data.args
+          if (ok) resolve(result.text)
+          else reject(new Error(error))
+        })
+        const question = { requestId: 'read', command: 'read_document' }
+        postMessage({ type: 'event', channel: 'docs:mcp-command', args: [question] })
+      }),
+  )
+
+test('Word: words hidden from AI stay in the document and do not reach an agent', async ({
+  page,
+}) => {
+  const problems = await openWord(page, 'report.docx')
+  const words = '서부센터는 4월에 지게차'
+  const paragraph = body(page).locator('p', { hasText: words })
+  const chooseForParagraph = async (name: string) => {
+    await selectWhole(paragraph)
+    await openContextMenu(page, paragraph)
+    await page.locator('.ctx-menu').getByRole('button', { name }).click()
+  }
+  const hide = async () => {
+    await chooseForParagraph(HIDE_FROM_AI)
+    const dialog = page.getByRole('dialog', { name: HIDE_FROM_AI })
+    await dialog.getByRole('textbox').fill('센터 소식')
+    await dialog.getByRole('button', { name: '숨기기' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(paragraph).toBeVisible()
+  }
+
+  await hide()
+  const read = await readAsAgent(page)
+  expect(read).toContain('{{센터 소식}}')
+  expect(read).not.toContain(words)
+
+  await chooseForParagraph(SHOW_TO_AI)
+  const readAgain = await readAsAgent(page)
+  expect(readAgain).toContain(words)
+  expect(readAgain).not.toContain('센터 소식')
+  expect(editedParagraphs(changedParts(sample('report.docx'), await save(page)))).toEqual([])
+
+  await hide()
+  const changes = changedParts(sample('report.docx'), await save(page))
+  expect(changes.changed).toEqual([PROPERTIES, DOCUMENT])
+  const [declaration, ...marked] = editedParagraphs(changes)
+  expect(declaration).toContain('mc:PreserveElements="go:redact"')
+  expect(marked).toEqual([
+    expect.stringMatching(new RegExp(`<go:redact w:label="센터 소식"/>.*${words}`)),
+  ])
+  expect(problems()).toEqual([])
+})
