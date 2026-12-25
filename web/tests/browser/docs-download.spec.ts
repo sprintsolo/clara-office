@@ -4,7 +4,8 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { open, sample } from './editor'
 
 const DOCUMENT = 'word/document.xml'
-const CHINESE_FONT = /Noto(Sans|Serif)CJKsc/
+const CHINESE_FONT = /Noto(Sans|Serif)CJKsc-Regular-subset/
+const WITHOUT_CHINESE = /Noto(Sans|Serif)CJKsc-without-Han/
 const INTERFACE_TEXT = /interface-text_([\w-]+)-[\w-]{8}\.js$/
 
 const DOCS = new URL('../../../apps/docs/src/', import.meta.url)
@@ -22,11 +23,14 @@ function downloads(page: Page) {
   page.on('request', (request) => files.push(new URL(request.url()).pathname))
   return {
     chineseFonts: () => files.filter((file) => CHINESE_FONT.test(file)),
+    fontsWithoutChinese: () => files.filter((file) => WITHOUT_CHINESE.test(file)),
     languages: () => new Set(files.flatMap((file) => INTERFACE_TEXT.exec(file)?.[1] ?? [])),
   }
 }
 
-/** The report, with `text` at the end of its first paragraph. */
+const IN_ARIAL =
+  '<w:rPr><w:rFonts w:hint="eastAsia" w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial"/></w:rPr>'
+
 function reportWith(text: string, runProperties = '') {
   const parts = unzipSync(sample('report.docx'))
   const run = `<w:r>${runProperties}<w:t xml:space="preserve">${text}</w:t></w:r>`
@@ -48,31 +52,13 @@ const chooseInMenu = (page: Page, command: string) =>
     .evaluate((id) => postMessage({ type: 'event', channel: 'menu:command', args: [id] }), command)
 
 test('Word: Korean text downloads its own language and no Chinese font', async ({ page }) => {
-  const { chineseFonts, languages } = downloads(page)
-  const wide = '<w:rPr><w:rFonts w:hint="eastAsia"/></w:rPr>'
-  const problems = await openReport(
-    page,
-    reportWith('“갑”은 ㈜서부, 면적은 33㎡, ㉠ ※ 「표」 뷁', wide),
-  )
+  const { chineseFonts, fontsWithoutChinese, languages } = downloads(page)
+  const text = '“갑”은 ㈜서부, 면적은 33㎡, ㉠ ① ※ ★ 「표」 뷁'
+  const problems = await openReport(page, reportWith(text, IN_ARIAL))
   await expect(page.locator('.doc-ea-quotes').first()).toHaveText('“')
+  await expect.poll(fontsWithoutChinese).not.toHaveLength(0)
   expect(chineseFonts()).toEqual([])
   expect([...languages()]).toEqual(['ko'])
-
-  const quotesIn = async (family: string) => {
-    await page.evaluate(async (fontFamily) => {
-      const quotes = Object.assign(document.createElement('p'), { textContent: '“”‘’' })
-      Object.assign(quotes.style, { fontFamily, position: 'fixed', top: '0', zIndex: '9999' })
-      document.querySelector('body > p')?.remove()
-      document.body.append(quotes)
-      quotes.getBoundingClientRect()
-      await document.fonts.ready
-    }, family)
-    return page.locator('body > p').screenshot()
-  }
-  const small = await quotesIn("'Wide Quotes'")
-  expect(chineseFonts()).toEqual([])
-  expect(await quotesIn("'Noto Serif CJK SC'")).toEqual(small)
-  expect(chineseFonts()).toHaveLength(1)
   expect(problems).toEqual([])
 })
 
@@ -87,16 +73,36 @@ test('Word: the stand-in for a missing Korean font is named without downloading 
   expect(chineseFonts()).toEqual([])
 })
 
+test('Word: Chinese characters in Korean text download the font that draws them', async ({
+  page,
+}) => {
+  const { chineseFonts } = downloads(page)
+  await openReport(page, reportWith('甲과 乙'))
+  await expect.poll(chineseFonts).toHaveLength(1)
+})
+
 for (const [what, text] of [
-  ['Chinese characters', '甲과 乙'],
   ['kana', 'カナ'],
   ['a Chinese number in parentheses', '㈠'],
 ] as const)
-  test(`Word: ${what} in Korean text download the font that draws them`, async ({ page }) => {
-    const { chineseFonts } = downloads(page)
+  test(`Word: ${what} in Korean text download the small font that draws them`, async ({ page }) => {
+    const { chineseFonts, fontsWithoutChinese } = downloads(page)
     await openReport(page, reportWith(text))
-    await expect.poll(chineseFonts).toHaveLength(1)
+    await expect.poll(fontsWithoutChinese).toHaveLength(1)
+    expect(chineseFonts()).toEqual([])
   })
+
+test('Word: the editor opens in English when the file of the language does not arrive', async ({
+  page,
+}) => {
+  await page.route(INTERFACE_TEXT, (route) => route.abort())
+  await openReport(page, sample('report.docx'))
+  await expect(page.locator('.ribbon-tab[data-tab=home]')).toHaveText('Home')
+  await page.locator('.ProseMirror p').first().click()
+  await page.keyboard.type('a')
+  await chooseInMenu(page, 'new')
+  await expect(page.locator('.co-dialog')).toContainText(textOfMain('en', 'closeUnsavedMsg'))
+})
 
 for (const lang of LANGUAGES)
   test(`Word: the ribbon, a dialog and a message are in the language ${lang}`, async ({ page }) => {

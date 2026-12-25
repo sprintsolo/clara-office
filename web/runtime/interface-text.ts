@@ -3,7 +3,9 @@ import { language } from './language'
 import textFiles from 'interface-text:files'
 
 const chosen = normalizeLang(language)
-const tables = (await textFiles[chosen]?.())?.default
+const file = await textFiles[chosen]?.().catch((error: unknown) => {
+  console.error(`The interface stays in English: ${error}`)
+})
+const tables = file?.default
 
-/** What a table of GenOffice's interface text says in the language of the page. */
 export const chosenText = (table: number) => tables && { [chosen]: tables[table] }

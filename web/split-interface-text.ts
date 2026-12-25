@@ -5,7 +5,6 @@ import type { ObjectExpression, ObjectProperty } from '@babel/types'
 import { runnerImport, type Plugin } from 'vite'
 import { LANGS, type Lang } from '../packages/i18n/src'
 
-/** `zh` defines GenOffice's keys, and a key without a translation is shown in `en`. */
 const ALWAYS_LOADED: Lang[] = ['zh', 'en']
 const LOADED_WHEN_CHOSEN = LANGS.filter((lang) => !ALWAYS_LOADED.includes(lang))
 
@@ -85,7 +84,6 @@ function splitText(files: string[], unused: Set<string>): Plugin {
   }
 }
 
-/** Puts the text of each language in a file of its own, and loads the one that is chosen. */
 export function splitInterfaceText(files: { page: string[]; worker: string[] }) {
   const unused = new Set([...files.page, ...files.worker])
   return {

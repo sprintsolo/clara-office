@@ -1,18 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { brotliDecompressSync } from 'node:zlib'
 import { expect, test } from 'vitest'
-import {
-  keepUnseen,
-  narrowChineseFaces,
-  seeSecondTime,
-  takeWideQuotes,
-} from '../chinese-fonts-on-demand'
+import { keepFirstAnswer, seeWhenAskedLater, splitChineseFaces } from '../chinese-fonts-on-demand'
 
 const DOCS = new URL('../../apps/docs/src/renderer/', import.meta.url)
-const css = readFileSync(new URL('fonts/fonts.css', DOCS), 'utf8')
-const narrow = (sheet: string) => narrowChineseFaces(sheet, '../parts')
+const css = ['fonts.generated.css', 'fonts.css']
+  .map((name) => readFileSync(new URL(`fonts/${name}`, DOCS), 'utf8'))
+  .join('\n')
+const PARTS = new URL('../apps/fonts/', import.meta.url)
 
-/** Every character that a WOFF2 file has a glyph for. */
 function charactersIn(file: URL): Set<number> {
   const woff = readFileSync(file)
   let at = 48
@@ -57,68 +53,63 @@ function charactersIn(file: URL): Set<number> {
 
 type Range = readonly [from: number, to: number]
 const facesOf = (sheet: string) =>
-  [...sheet.matchAll(/@font-face \{([^}]*font-family: 'Noto (?:Sans|Serif) CJK[^}]*)\}/g)]
-    .map(([, face]) => ({
-      family: /font-family: '(.*?)'/.exec(face!)![1]!,
-      file: /url\('(.*?)'\)/.exec(face!)![1]!,
-      ranges: [
-        ...(/unicode-range:([^;]*)/.exec(face!)?.[1] ?? 'U+0-10FFFF').matchAll(
-          /U\+([\dA-F]+)(?:-([\dA-F]+))?/gi,
-        ),
-      ].map(([, from, to]): Range => [parseInt(from!, 16), parseInt(to ?? from!, 16)]),
-    }))
-    .filter(({ file }) => /CJKsc|blank/.test(file))
-const covers = (ranges: Range[], character: number) =>
-  ranges.some(([from, to]) => from <= character && character <= to)
-const claimedBy = (ranges: Range[]) => {
+  [...sheet.matchAll(/@font-face \{([^}]*CJKsc-[^}]*)\}/g)].map(([, face]) => ({
+    family: /font-family: '(.*?)'/.exec(face!)![1]!,
+    file: /url\('.*\/(.*?)'\)/.exec(face!)![1]!,
+    ranges: [
+      ...(/unicode-range:([^;]*)/.exec(face!)?.[1] ?? 'U+0-10FFFF').matchAll(
+        /U\+([\dA-F]+)(?:-([\dA-F]+))?/gi,
+      ),
+    ].map(([, from, to]): Range => [parseInt(from!, 16), parseInt(to ?? from!, 16)]),
+  }))
+const charactersOf = (faces: { ranges: Range[] }[]) => {
   const claimed = new Set<number>()
-  for (const [from, to] of ranges)
+  for (const [from, to] of faces.flatMap(({ ranges }) => ranges))
     for (let character = from; character <= to; character++) claimed.add(character)
   return claimed
 }
+const missingFrom = (some: Set<number>, wanted: Set<number>) =>
+  [...wanted].filter((character) => !some.has(character))
 
-const SPACE = 0x20
 const before = facesOf(css)
-const after = facesOf(narrow(css))
-const chinese = after.filter(({ file }) => file.includes('CJKsc'))
+const after = facesOf(splitChineseFaces(css, '../parts'))
+const isPart = ({ file }: { file: string }) => file.includes('without-Han')
 
-test('a Chinese face gives up the space, and only characters that its file cannot draw', () => {
-  expect(chinese).toHaveLength(4)
-  for (const { family, file, ranges } of chinese) {
-    const drawn = charactersIn(new URL(`fonts/${file}`, DOCS))
-    expect(drawn).toContain('中'.codePointAt(0))
-    const claimed = before.find((face) => face.family === family)!.ranges
-    const lost = [...drawn].filter(
-      (character) => covers(claimed, character) && !covers(ranges, character),
-    )
-    expect(lost, family).toEqual(covers(claimed, SPACE) ? [SPACE] : [])
-  }
-})
-
-test('the blank face of the same family claims what the Chinese face gave up', () => {
+test('each family claims the characters that it claimed before, none of them twice', () => {
+  expect(before.length).toBeGreaterThanOrEqual(10)
   for (const { family, ranges } of before) {
-    const now = after.filter((face) => face.family === family).flatMap((face) => face.ranges)
-    const [claimed, claimedNow] = [claimedBy(ranges), claimedBy(now)]
+    const [was, is] = [before, after].map((faces) => faces.filter((face) => face.family === family))
+    const [claimed, claimedNow] = [charactersOf(was!), charactersOf(is!)]
     expect(claimedNow.size, family).toBe(claimed.size)
-    expect(
-      [...claimed].filter((character) => !claimedNow.has(character)),
-      family,
-    ).toEqual([])
+    expect(missingFrom(claimedNow, claimed), family).toEqual([])
+    const own = charactersOf([{ ranges }])
+    expect(is!.reduce((sum, face) => sum + charactersOf([face]).size, 0)).toBe(own.size)
   }
 })
 
-test('Korean text asks for no Chinese face, and Chinese characters, kana and ㈠ do', () => {
-  for (const { family, ranges } of chinese) {
-    for (const character of '가힣뷁ㄱㅎᄀ㈜㉠㎡㎏')
-      expect(covers(ranges, character.codePointAt(0)!), `${character} in ${family}`).toBe(false)
-    for (const character of '甲乙中かナㄅ㈠㈩、，')
-      expect(covers(ranges, character.codePointAt(0)!), `${character} in ${family}`).toBe(true)
+test('a small file draws everything that it is asked for and the big one could draw', () => {
+  for (const style of ['Sans', 'Serif']) {
+    const whole = charactersIn(new URL(`fonts/Noto${style}CJKsc-Regular-subset.woff2`, DOCS))
+    const part = charactersIn(new URL(`Noto${style}CJKsc-without-Han.woff2`, PARTS))
+    expect(whole).toContain('中'.codePointAt(0))
+    expect(missingFrom(whole, part)).toEqual([])
+
+    const [small, big] = [true, false].map((wanted) =>
+      charactersOf(after.filter((face) => face.file.includes(style) && isPart(face) === wanted)),
+    )
+    expect([...part].filter((character) => big!.has(character))).toEqual([])
+    const lost = [...small!].filter((character) =>
+      [...String.fromCodePoint(character).normalize('NFD')].some((base) => {
+        const drawn = base.codePointAt(0)!
+        return whole.has(drawn) && !part.has(drawn)
+      }),
+    )
+    expect(lost).toEqual([])
   }
 })
 
 test('the build stops when GenOffice no longer has what is changed', () => {
-  expect(() => narrow(css.replaceAll("'Noto Sans CJK GO'", "'Renamed'"))).toThrow('each Chinese')
-  expect(() => keepUnseen('')).toThrow('typeof document')
-  expect(() => seeSecondTime('')).toThrow('fontAvailableIn')
-  expect(() => takeWideQuotes('.doc-ea-quotes { color: red }')).toThrow('doc-ea-quotes')
+  expect(() => splitChineseFaces(css.replaceAll('NotoSerifCJKsc', 'Other'), '')).toThrow('Chinese')
+  expect(() => keepFirstAnswer('')).toThrow('typeof document')
+  expect(() => seeWhenAskedLater('')).toThrow('fontAvailableIn')
 })
