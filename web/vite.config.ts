@@ -54,6 +54,11 @@ const REPLACED_MODULES = [
     importer: 'apps/docs/src/renderer/file-actions.ts',
     stub: 'stub/docs-system-fonts.ts',
   },
+  {
+    id: './components/Ribbon',
+    importer: 'apps/docs/src/renderer/App.tsx',
+    stub: 'stub/docs-ribbon.tsx',
+  },
 ]
 
 /** Swaps what the desktop provides (Electron, Node) for ../runtime; the app sources stay as they are. */

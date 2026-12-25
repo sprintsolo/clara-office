@@ -1,20 +1,9 @@
 /** Takes the built-in AI out of GenOffice's tables, which the editor copies from while it loads. */
 import { appStrings } from '../../apps/docs/src/renderer/i18n/strings-app'
 import { SHORTCUTS, type ShortcutDef } from '../../apps/docs/src/renderer/shortcuts'
-import { COMMANDS, type CommandDef, type CommandId } from '../../apps/docs/src/shared/commands'
+import { COMMANDS, type CommandDef } from '../../apps/docs/src/shared/commands'
+import { AI_COMMANDS } from './docs-ai-commands'
 import './docs-without-ai.css'
-
-const AI_COMMANDS: CommandId[] = [
-  'toggle-ai',
-  'ai-preset',
-  'ai-proofread',
-  'name-with-ai',
-  'tools-thesaurus',
-  'tools-translate-selection',
-  'tools-translate-document',
-  'tools-translation-language',
-  'tools-hide-grammar',
-]
 
 for (const id of AI_COMMANDS) (COMMANDS[id] as CommandDef).planned = true
 
