@@ -5,6 +5,13 @@ import { sendMenuCommand, open } from './editor'
 const body = (page: Page) => page.locator('.ProseMirror.doc-page')
 const WORDS = '서부센터는 4월에 지게차'
 const paragraph = (page: Page) => body(page).locator('p', { hasText: WORDS })
+const textBeforeCaret = (page: Page) =>
+  paragraph(page).evaluate((element) => {
+    const range = document.createRange()
+    range.setStart(element, 0)
+    range.setEnd(getSelection()!.anchorNode!, getSelection()!.anchorOffset)
+    return range.toString()
+  })
 const cell = (page: Page) => body(page).locator('td', { hasText: '차도윤' })
 const button = (page: Page) => page.getByRole('button', { name: '메뉴', exact: true })
 const menus = (page: Page) => page.getByRole('menu')
@@ -321,14 +328,7 @@ test('Word: the menu works with the keyboard alone, and Escape returns to the do
   page,
 }) => {
   await openReport(page)
-  const textBeforeCaret = () =>
-    paragraph(page).evaluate((element) => {
-      const range = document.createRange()
-      range.setStart(element, 0)
-      range.setEnd(getSelection()!.anchorNode!, getSelection()!.anchorOffset)
-      return range.toString()
-    })
-  const before = await textBeforeCaret()
+  const before = await textBeforeCaret(page)
   const press = async (...keys: string[]) => {
     for (const key of keys) await page.keyboard.press(key)
   }
@@ -337,9 +337,9 @@ test('Word: the menu works with the keyboard alone, and Escape returns to the do
   await press('End', 'ArrowUp', 'ArrowUp', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'Escape')
   await expect(menus(page)).toHaveCount(0)
   await expect(body(page)).toBeFocused()
-  expect(await textBeforeCaret()).toBe(before)
+  expect(await textBeforeCaret(page)).toBe(before)
   await page.keyboard.type('가나')
-  await expect.poll(textBeforeCaret).toBe(`${before}가나`)
+  await expect.poll(() => textBeforeCaret(page)).toBe(`${before}가나`)
 
   await page.keyboard.press('F10')
   await expect(menus(page)).toHaveCount(1)
@@ -428,6 +428,7 @@ test('Word: Hangul that is still being composed stays whole when the menu opens'
   await page.keyboard.press('F10')
   await expect(menus(page)).toHaveCount(1)
   await page.keyboard.press('Escape')
+  await expect.poll(() => textBeforeCaret(page)).toMatch(/앞한$/)
   await page.keyboard.type('뒤')
   await expect(paragraph(page)).toContainText('앞한뒤')
 })
