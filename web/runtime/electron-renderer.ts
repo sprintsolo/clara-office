@@ -134,8 +134,13 @@ function installMediaScheme(scheme: string): void {
       if (requestedAddress.get(img) === url) src.set!.call(img, blob)
     })
   }
+  const addressOf = (element: Element, value: string | null) =>
+    requestedAddress.get(element) ?? addressByBlobUrl.get(value ?? '') ?? value
   Object.defineProperty(HTMLImageElement.prototype, 'src', {
     ...src,
+    get(this: HTMLImageElement) {
+      return addressOf(this, src.get!.call(this))
+    },
     set(this: HTMLImageElement, url: string) {
       if (typeof url === 'string' && url.startsWith(scheme)) return load(this, url)
       requestedAddress.delete(this)
@@ -151,8 +156,7 @@ function installMediaScheme(scheme: string): void {
   }
   Element.prototype.getAttribute = function (name: string) {
     const value = getAttribute.call(this, name)
-    if (name !== 'src') return value
-    return requestedAddress.get(this) ?? addressByBlobUrl.get(value ?? '') ?? value
+    return name === 'src' ? addressOf(this, value) : value
   }
   const variables = new Map<string, string>()
   const variableOf = (url: string): string => {
