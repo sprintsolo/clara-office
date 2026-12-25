@@ -113,11 +113,11 @@ const wordAi = withoutBuiltInAi({
   marks: {
     classes: ['ai-dock', 'ai-entry', 'qa-name-with-ai', 'spelling-check-grammar'],
     components: ['AiAskPopover'],
-    commands: ['tools-thesaurus'],
+    cmdValues: ['tools-thesaurus'],
     buttonIcons: ['ai-feature-icon'],
-    itemOptions: ['ai'],
+    trueOptions: ['ai'],
   },
-  wrappers: ['rb-split-wrap', 'ctx-item-wrap'],
+  buttonWrappers: ['rb-split-wrap', 'ctx-item-wrap'],
   separators: ['ribbon-sep', 'ctx-sep'],
   labels: ['ribbon-group-label'],
 })

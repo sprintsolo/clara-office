@@ -7,11 +7,11 @@ const editor = () =>
     marks: {
       classes: ['ai'],
       components: ['AiPanel'],
-      commands: ['ask-ai'],
+      cmdValues: ['ask-ai'],
       buttonIcons: ['ai-icon'],
-      itemOptions: ['ai'],
+      trueOptions: ['ai'],
     },
-    wrappers: ['split'],
+    buttonWrappers: ['split'],
     separators: ['sep'],
     labels: ['label'],
   })
@@ -66,9 +66,9 @@ test('a mark that is found nowhere is reported', () => {
   })
   expect([...unused]).toEqual([
     'components: AiPanel',
-    'commands: ask-ai',
+    'cmdValues: ask-ai',
     'buttonIcons: ai-icon',
-    'itemOptions: ai',
+    'trueOptions: ai',
   ])
 })
 

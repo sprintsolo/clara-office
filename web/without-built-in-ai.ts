@@ -1,4 +1,3 @@
-/** Takes GenOffice's built-in AI out of an editor's JSX while it is compiled, by the marks GenOffice puts on it. */
 import type { NodePath, PluginObj } from '@babel/core'
 import type { JSXElement, JSXFragment } from '@babel/types'
 
@@ -6,15 +5,11 @@ export interface BuiltInAi {
   marks: {
     classes: string[]
     components: string[]
-    /** values of a `cmd` attribute */
-    commands: string[]
-    /** icons of buttons that carry no mark themselves */
+    cmdValues: string[]
     buttonIcons: string[]
-    /** options set to `true` in a call that makes a menu item */
-    itemOptions: string[]
+    trueOptions: string[]
   }
-  /** elements that hold a button and then what it opens */
-  wrappers: string[]
+  buttonWrappers: string[]
   separators: string[]
   labels: string[]
 }
@@ -26,19 +21,18 @@ const isContent = (path: NodePath) =>
   !(path.isJSXText() && !path.node.value.trim()) &&
   !(path.isJSXExpressionContainer() && path.get('expression').isJSXEmptyExpression())
 
-/** What stands for the path among the children of an element: itself, or the `{condition && …}` around it. */
-function childOf(path: NodePath): NodePath {
+function enclosingChild(path: NodePath): NodePath {
   const parent = path.parentPath!
   if (parent.isJSXElement() || parent.isJSXFragment()) return path
   if (
     parent.isJSXExpressionContainer() ||
     (parent.isLogicalExpression({ operator: '&&' }) && path.key === 'right')
   )
-    return childOf(parent)
+    return enclosingChild(parent)
   throw path.buildCodeFrameError('The built-in AI cannot be taken out from here.')
 }
 
-export function withoutBuiltInAi({ marks, wrappers, separators, labels }: BuiltInAi) {
+export function withoutBuiltInAi({ marks, buttonWrappers, separators, labels }: BuiltInAi) {
   const unused = new Set(
     Object.entries(marks).flatMap(([kind, names]) => names.map((name) => `${kind}: ${name}`)),
   )
@@ -58,19 +52,19 @@ export function withoutBuiltInAi({ marks, wrappers, separators, labels }: BuiltI
 
         const idle = [...separators, ...labels]
         const take = (path: NodePath): void => {
-          const child = childOf(path)
+          const child = enclosingChild(path)
           const parent = child.parentPath as NodePath<JSXElement | JSXFragment>
           const siblings = parent.get('children').filter(isContent)
           const at = siblings.findIndex(({ node }) => node === child.node)
           const rest = siblings.toSpliced(at, 1)
           if (
-            (at === 0 && hasClass(parent, wrappers)) ||
+            (at === 0 && hasClass(parent, buttonWrappers)) ||
             (parent.isJSXFragment() ? !rest.length : rest.every((s) => hasClass(s, idle)))
           )
             return take(parent)
           child.remove()
-          // A fragment that opens with a separator sets off what follows it as well.
-          if (rest.every((s) => hasClass(s, separators))) return
+          const separatesWhatFollows = rest.every((s) => hasClass(s, separators))
+          if (separatesWhatFollows) return
           const [before, after] = [siblings[at - 1], siblings[at + 1]]
           const separates = (sibling?: NodePath) => !sibling || hasClass(sibling, separators)
           if (separates(before) && separates(after)) (after ?? before)!.remove()
@@ -86,7 +80,7 @@ export function withoutBuiltInAi({ marks, wrappers, separators, labels }: BuiltI
             const classes = words(path, 'className')
             look('classes', classes, path)
             look('components', [nameOf(path)], path)
-            look('commands', words(path, 'cmd'), path)
+            look('cmdValues', words(path, 'cmd'), path)
             const button = path.findParent((p) => p.isJSXElement() && nameOf(p) === 'button')
             if (button) look('buttonIcons', classes, button)
           },
@@ -94,7 +88,7 @@ export function withoutBuiltInAi({ marks, wrappers, separators, labels }: BuiltI
             const call = parentPath.parentPath
             const isOn = value.type === 'BooleanLiteral' && value.value
             if (isOn && key.type === 'Identifier' && call?.isCallExpression())
-              look('itemOptions', [key.name], call)
+              look('trueOptions', [key.name], call)
           },
         })
         for (const { mark, path } of found) {

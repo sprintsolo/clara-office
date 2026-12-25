@@ -28,12 +28,12 @@ shortcuts.splice(
 )
 
 /** The first statement of a message and the rest. Chinese may part them with a comma, Thai does with a space. */
-const statements = (message: string) =>
-  /^(.+?)(?:(?<=[.。।])\s*|,| (?=อธิบาย|CLI))(.+)$/.exec(message)!.slice(1)
+const statements = (message: string) => {
+  const [, first, rest] = /^(.+?)(?:(?<=[.。।])\s*|,| (?=อธิบาย|CLI))(.+)$/.exec(message)!
+  return { first: first!, rest: rest! }
+}
 
 for (const strings of Object.values(appStrings)) {
-  // "Blank document created. Describe what to generate in the AI pane on the left."
-  strings.appNewDocCreated = statements(strings.appNewDocCreated)[0]!
-  // "Hiding covers this app's AI. The CLI, MCP tools and headless export read the file directly, …"
-  strings.redactDialogScope = statements(strings.redactDialogScope)[1]!
+  strings.appNewDocCreated = statements(strings.appNewDocCreated).first
+  strings.redactDialogScope = statements(strings.redactDialogScope).rest
 }

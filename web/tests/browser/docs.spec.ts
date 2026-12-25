@@ -429,7 +429,6 @@ const BUILT_IN_AI = /AI|번역|동의어|문법 검사|Genspark/
 const HIDE_FROM_AI = '선택한 부분을 AI에서 숨기기'
 const SHOW_TO_AI = '선택 영역을 AI에 다시 표시'
 
-/** Reads what the page says and shows, and finds no built-in AI and no hole where it was. */
 async function expectNoBuiltInAi(page: Page, place: string) {
   const { said, holes } = await page.evaluate(() => {
     const shown = (element: Element) => element.getClientRects().length > 0
@@ -550,7 +549,6 @@ for (const platform of ['MacIntel', 'Win32'])
     expect(problems()).toEqual([])
   })
 
-/** What an agent outside the page gets when it asks GenOffice for the document. */
 const readAsAgent = (page: Page) =>
   wordWorker(page).evaluate(
     () =>
