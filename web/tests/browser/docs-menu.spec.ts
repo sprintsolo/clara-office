@@ -20,6 +20,7 @@ async function openReport(page: Page) {
     if (message.type() === 'error') problems.push(message.text())
   })
   await expect(page.locator('.status-page')).toContainText('/4', { timeout: 30_000 })
+  await lookWhenStill(page)
   await paragraph(page).click()
   return problems
 }
@@ -80,8 +81,10 @@ async function choose(page: Page, path: number[]) {
 
 const SITUATIONS: Record<string, (page: Page) => Promise<unknown>> = {
   'a caret in text': async () => {},
-  'a caret in the first row of a table': (page) =>
-    body(page).locator('table').first().locator('th, td').first().click(),
+  'a caret in the first row of a table': async (page) => {
+    await body(page).locator('table').first().locator('th, td').first().click()
+    await expect(page.locator('.ribbon-tab[data-tab=tableLayout]')).toBeVisible()
+  },
   'selected cells': async (page) => {
     await cell(page).click()
     await sendMenuCommand(page, 'table-select-row')
