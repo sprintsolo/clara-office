@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
+import { withoutBuiltInAi } from './without-built-in-ai'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, '..')
@@ -107,6 +108,29 @@ function desktop(side: 'main' | 'renderer'): Plugin {
   }
 }
 
+const WORD_PAGE = `${resolve(repo, 'apps/docs/src/renderer')}/`
+const wordAi = withoutBuiltInAi({
+  marks: {
+    classes: ['ai-dock', 'ai-entry', 'qa-name-with-ai', 'spelling-check-grammar'],
+    components: ['AiAskPopover'],
+    cmdValues: ['tools-thesaurus'],
+    buttonIcons: ['ai-feature-icon'],
+    trueOptions: ['ai'],
+  },
+  buttonWrappers: ['rb-split-wrap', 'ctx-item-wrap'],
+  separators: ['ribbon-sep', 'ctx-sep'],
+  labels: ['ribbon-group-label'],
+})
+const wordAiIsGone = (): Plugin => ({
+  name: 'word-ai-is-gone',
+  renderStart() {
+    if (wordAi.unused.size)
+      this.error(
+        `nothing in the Word editor carries these marks of its built-in AI: ${[...wordAi.unused].join(', ')}`,
+      )
+  },
+})
+
 const sources = new Set<string>()
 const listSources = (): Plugin => ({
   name: 'list-sources',
@@ -131,7 +155,16 @@ export default defineConfig({
   root: resolve(here, 'apps'),
   base: './',
   publicDir: false,
-  plugins: [desktop('renderer'), react(), listSources()],
+  plugins: [
+    desktop('renderer'),
+    react({
+      babel: (id: string) => ({
+        plugins: id.startsWith(WORD_PAGE) && /\.tsx$/.test(id) ? [wordAi.plugin] : [],
+      }),
+    }),
+    app === 'docs' && wordAiIsGone(),
+    listSources(),
+  ],
   worker: { format: 'es', plugins: () => [desktop('main'), listSources()] },
   define: { 'process.env.GENOFFICE_DEBUG_HOOKS': 'undefined' },
   build: {

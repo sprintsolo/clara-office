@@ -21,6 +21,16 @@ GenOffice's sources are not rewritten for this. At build time the bundler resolv
 
 The engine is the unmodified crate at `apps/sheets/native/xlsx-engine`. `web/engine` wraps its public `protocol::Engine` in three exported functions and compiles it for `wasm32-wasip1`. Its WASI file system is the same in-memory tree that `node:fs` uses, so a path means the same file to both.
 
+## Without the built-in AI
+
+GenOffice's editors have an assistant of their own, which needs a server and an account. The page does not have it. So far this is done for the Word editor.
+
+GenOffice marks what belongs to the assistant with class names, component names and options. `web/without-built-in-ai.ts` takes the marked elements out of the JSX while it is compiled, together with a group or a separator that would be left empty. The marks are listed in `web/vite.config.ts`, and the build fails when one of them is no longer found. The elements are removed and not hidden, because the assistant's panel is the largest single part of a long document's memory, and because GenOffice's own tests take the first visible ribbon button as the sign that the ribbon is ready.
+
+`web/apps/docs-without-ai.ts` takes the commands of the assistant out of GenOffice's tables before the editor reads them. A browser test walks through every ribbon tab, the right-click menus, the spelling dialog and the list of shortcuts, so a button that GenOffice adds there without a mark is noticed.
+
+What an external agent uses stays: the code that reads and changes the open document, and the command that hides a selection from AI.
+
 ## Why not a rewritten bridge
 
 The other way to do this is to write a browser backend that answers the preload API directly. It gives a smaller bundle and full control over every call. It also means writing the behaviour of the main process a second time, tens of thousands of lines of it, and following every upstream change by hand.
