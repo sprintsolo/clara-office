@@ -4,6 +4,7 @@
  */
 import { askFileName, pickFiles, showMessage, type Filter, type MessageOptions } from './dialog'
 import { connect, sendFile, type SavedFile } from './electron-renderer'
+import { language } from './language'
 
 const LABELS = {
   en: { title: 'Save as', save: 'Save', cancel: 'Cancel' },
@@ -27,7 +28,6 @@ export interface EditorPage {
 export async function startPage(page: EditorPage): Promise<void> {
   const query = new URLSearchParams(location.search)
   const source = query.get('file')
-  const language = query.get('lang') ?? navigator.language
   const labels = LABELS[language.startsWith('ko') ? 'ko' : 'en']
 
   let bytes: ArrayBuffer | null = null

@@ -41,6 +41,16 @@ On the desktop the operating system draws the application menu. GenOffice's main
 
 The button is there only in the Word editor so far.
 
+## What the Word page downloads
+
+On the desktop every part of the editor is a file on the disk. Here it is a download, so the build of the Word editor changes three things.
+
+- **One interface language.** GenOffice's tables hold the text of 23 languages, 3.4 MB in the page alone. `web/split-interface-text.ts` moves each language to a file of its own. The page and its worker load the chosen one, next to English, which is shown where a translation is missing, and Chinese, which defines the keys. The tables are listed in `web/vite.config.ts`. The language is fixed when the page loads. When its file does not arrive, the interface is in English.
+- **Chinese characters only for text that has them.** GenOffice falls back to two Chinese fonts of 2.1 and 2.8 MB for much more than Chinese: for signs such as ※ and 「」, for wide quotation marks, and, because their declarations claim every character, for Hangul that they do not contain. `web/chinese-fonts-on-demand.ts` splits each declaration in two. GenOffice's file is asked for Chinese characters only, and a copy without them, 130 or 180 KB, for the rest. The copy is made from the same font, so both draw what the whole font would. GenOffice also measures these fonts each time it opens a document, to see whether they are installed. The build puts the answer in the place of the measurement.
+- **No converter for Hancom documents.** It is 12 MB, and this port does not open those documents.
+
+The build stops when GenOffice no longer has what these steps change.
+
 ## Why not a rewritten bridge
 
 The other way to do this is to write a browser backend that answers the preload API directly. It gives a smaller bundle and full control over every call. It also means writing the behaviour of the main process a second time, tens of thousands of lines of it, and following every upstream change by hand.
