@@ -66,6 +66,16 @@ const REPLACED_MODULES = [
     importer: 'apps/docs/src/renderer/App.tsx',
     stub: 'stub/docs-ribbon.tsx',
   },
+  ...['App.tsx', 'save-actions.ts'].map((name) => ({
+    id: './edit-journal',
+    importer: `apps/sheets/src/renderer/${name}`,
+    stub: 'stub/sheets-edit-journal.ts',
+  })),
+  {
+    id: './formula-view',
+    importer: 'apps/sheets/src/renderer/App.tsx',
+    stub: 'stub/sheets-formula-view.ts',
+  },
 ]
 
 /** Swaps what the desktop provides (Electron, Node) for ../runtime; the app sources stay as they are. */
