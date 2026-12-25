@@ -14,8 +14,12 @@ const rounded = (sizes: { width: number; height: number }[]) =>
   sizes.map(({ width, height }) => ({ width: Math.round(width), height: Math.round(height) }))
 const dialog = (page: Page) => page.locator('.print-dialog')
 
-function changed(name: string, changes: Record<string, (xml: string) => string>) {
-  const files = unzipSync(sample(name))
+function changed(
+  name: string,
+  changes: Record<string, (xml: string) => string>,
+  added: Record<string, Buffer> = {},
+) {
+  const files = { ...unzipSync(sample(name)), ...added }
   for (const [part, change] of Object.entries(changes)) {
     const before = strFromU8(files[part]!)
     const after = change(before)
@@ -170,35 +174,51 @@ test('PowerPoint: slides, handouts and notes pages fill one sheet of paper each'
   expect(problems).toEqual([])
 })
 
-test('PowerPoint: Export PDF prints text that can be selected, in the fonts of the editor', async ({
+const drawPhoto = async (page: Page) => {
+  const address = await page.evaluate(() => {
+    const photo = Object.assign(document.createElement('canvas'), { width: 320, height: 180 })
+    photo.getContext('2d')!.fillRect(40, 40, 240, 100)
+    return photo.toDataURL('image/jpeg')
+  })
+  return Buffer.from(address.split(',')[1]!, 'base64')
+}
+
+test('PowerPoint: Export PDF prints text, links and photos as they are in the deck', async ({
   page,
 }) => {
+  const photo = await drawPhoto(page)
   const problems = await openDeck(
     page,
-    changed('plan.pptx', {
-      'ppt/slides/slide2.xml': (xml) =>
-        xml
-          .replace(
-            '<a:r><a:t>올해 할 일',
-            '<a:r><a:rPr lang="ko-KR"><a:hlinkClick r:id="rIdSlide" action="ppaction://hlinksldjump"/></a:rPr><a:t>올해 할 일',
-          )
-          .replace(
-            '<a:r><a:t>재고 관리를 새로 만든다',
-            '<a:r><a:rPr lang="en-US"><a:latin typeface="Calibri"/><a:hlinkClick r:id="rIdLink"/></a:rPr><a:t>Stock control',
-          ),
-      'ppt/slides/_rels/slide2.xml.rels': (xml) =>
-        xml.replace(
-          '</Relationships>',
-          '<Relationship Id="rIdSlide" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slide3.xml"/>' +
-            '<Relationship Id="rIdLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/" TargetMode="External"/></Relationships>',
-        ),
-    }),
+    changed(
+      'plan.pptx',
+      {
+        'ppt/slides/slide2.xml': (xml) =>
+          xml
+            .replace(
+              '<a:r><a:t>올해 할 일',
+              '<a:r><a:rPr lang="ko-KR"><a:hlinkClick r:id="rIdSlide" action="ppaction://hlinksldjump"/></a:rPr><a:t>올해 할 일',
+            )
+            .replace(
+              '<a:r><a:t>재고 관리를 새로 만든다',
+              '<a:r><a:rPr lang="en-US"><a:latin typeface="Calibri"/><a:hlinkClick r:id="rIdLink"/></a:rPr><a:t>Stock control',
+            ),
+        'ppt/slides/_rels/slide2.xml.rels': (xml) =>
+          xml
+            .replace(
+              '</Relationships>',
+              '<Relationship Id="rIdSlide" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slide3.xml"/>' +
+                '<Relationship Id="rIdLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/" TargetMode="External"/></Relationships>',
+            )
+            .replace(/\.\.\/media\/[^"]+/, '../media/photo.jpeg'),
+      },
+      { 'ppt/media/photo.jpeg': photo },
+    ),
   )
   await choose(page, '파일', '내보내기', 'PDF로 내보내기…')
   await page.waitForFunction(() => window.framePrinted, null, { timeout: 60_000 })
-  expect(await page.evaluate(() => window.framePrinted!.html)).toMatch(
-    /@font-face\{font-family:"Carlito/,
-  )
+  const html = await page.evaluate(() => window.framePrinted!.html)
+  expect(html).toMatch(/@font-face\{font-family:"Carlito/)
+  expect(html).toContain(photo.toString('base64'))
   const links = await page
     .locator('body > iframe')
     .contentFrame()

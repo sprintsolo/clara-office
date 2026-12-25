@@ -4,14 +4,6 @@ export const printAndWait = (view: Window): Promise<void> =>
     view.print()
   })
 
-/** Chromium leaves a picture inside an SVG out of the print when it was not decoded before. */
-async function decodePicturesOfVectorPages(pages: Document): Promise<void> {
-  for (const { href } of pages.querySelectorAll<SVGImageElement>('svg image'))
-    await Object.assign(new Image(), { src: href.baseVal })
-      .decode()
-      .catch(() => {})
-}
-
 /** The browser offers the title of the page, not of the frame, as the name of a PDF file. */
 async function printUnderName(view: Window, name: string): Promise<void> {
   const title = document.title
@@ -36,7 +28,6 @@ export async function printDocument(html: string, name: string): Promise<void> {
     const pages = frame.contentDocument!
     pages.documentElement.style.setProperty('print-color-adjust', 'exact')
     await pages.fonts.ready
-    await decodePicturesOfVectorPages(pages)
     await printUnderName(frame.contentWindow!, name)
   } finally {
     frame.remove()

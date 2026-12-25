@@ -155,6 +155,13 @@ function installMediaScheme(scheme: string): void {
       src.set!.call(this, url)
     },
   })
+  const currentSrc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'currentSrc')!
+  Object.defineProperty(HTMLImageElement.prototype, 'currentSrc', {
+    ...currentSrc,
+    get(this: HTMLImageElement) {
+      return addressOf(this, currentSrc.get!.call(this))
+    },
+  })
   Element.prototype.setAttribute = function (name: string, value: string) {
     if (name === 'src' && this instanceof HTMLImageElement) {
       if (String(value).startsWith(scheme)) return load(this, value)
