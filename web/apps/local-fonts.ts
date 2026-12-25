@@ -10,16 +10,27 @@ export interface LocalFont {
 const browser = window as { queryLocalFonts?: () => Promise<readonly LocalFont[]> }
 const query = browser.queryLocalFonts?.bind(window)
 
+let listed: Promise<readonly LocalFont[]> | undefined
+async function listOnce(): Promise<readonly LocalFont[]> {
+  try {
+    const fonts = await (listed ??= query!())
+    if (fonts.length === 0) listed = undefined
+    return fonts
+  } catch (refusal) {
+    listed = undefined
+    throw refusal
+  }
+}
+if (query) browser.queryLocalFonts = listOnce
+
 const permission = query
   ? navigator.permissions.query({ name: 'local-fonts' as PermissionName })
   : undefined
 
-let listed: Promise<Map<string, LocalFont[]>> | undefined
-async function listFonts(): Promise<Map<string, LocalFont[]>> {
-  const byFamily = new Map<string, LocalFont[]>()
-  for (const font of await query!())
-    byFamily.set(font.family, [...(byFamily.get(font.family) ?? []), font])
-  return byFamily
+function byFamily(fonts: readonly LocalFont[]): Map<string, LocalFont[]> {
+  const families = new Map<string, LocalFont[]>()
+  for (const font of fonts) families.set(font.family, [...(families.get(font.family) ?? []), font])
+  return families
 }
 
 const CACHE_KEY = 'clara-office:font-names'
@@ -49,7 +60,7 @@ export async function fontsNamedIfAllowed(
   names: readonly string[],
 ): Promise<Map<string, LocalFont[]>> {
   if (!(await mayReadFonts())) return new Map()
-  const fonts = await (listed ??= listFonts())
+  const fonts = byFamily(await listOnce())
   const found = new Map<string, LocalFont[]>()
   for (const name of names) {
     const spellings = Object.entries(CJK_FAMILY_ALIASES)
