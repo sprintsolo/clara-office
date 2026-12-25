@@ -13,6 +13,7 @@
     "runtime/stub/docs-keybindings.ts",
     "runtime/stub/docs-shortcuts.ts",
     "runtime/stub/docs-system-fonts.ts",
+    "runtime/stub/sheets-save-actions.ts",
     "tests/without-ai-text.test.ts"
   ]
 }

@@ -1,6 +1,6 @@
 import { LAZY_MEDIA_SCHEME } from '@genoffice/docx-engine/lazy-media'
 import { ipcRenderer } from '../runtime/electron-renderer'
-import { language } from '../runtime/language'
+import { workerName } from '../runtime/language'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { startPage } from '../runtime/page'
 import { copyPicture } from './docs-picture-copy'
@@ -17,7 +17,7 @@ runApplicationMenuFromUnusedKeys()
 void startPage({
   worker: new Worker(new URL('./docs.worker.ts', import.meta.url), {
     type: 'module',
-    name: language,
+    name: workerName,
   }),
   preload: () => import('../../apps/docs/src/preload/index'),
   renderer: () => import('./docs-renderer'),

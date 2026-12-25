@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import { chineseFontsOnDemand } from './chinese-fonts-on-demand'
+import { menuButton } from './menu-button'
 import { splitInterfaceText } from './split-interface-text'
 import { withoutBuiltInAi } from './without-built-in-ai'
 
@@ -62,9 +63,9 @@ const REPLACED_MODULES = [
     stub: 'stub/docs-system-fonts.ts',
   },
   {
-    id: './components/Ribbon',
-    importer: 'apps/docs/src/renderer/App.tsx',
-    stub: 'stub/docs-ribbon.tsx',
+    id: './save-actions',
+    importer: 'apps/sheets/src/renderer/App.tsx',
+    stub: 'stub/sheets-save-actions.ts',
   },
   {
     id: '../shortcuts',
@@ -190,6 +191,20 @@ const aiIsGone = (editor: Editor): Plugin => ({
   },
 })
 
+const ROW_OF_TABS = [
+  `${pageOf('docs')}components/Ribbon.tsx`,
+  `${pageOf('sheets')}ExcelShell.tsx`,
+  `${pageOf('slides')}components/Ribbon.tsx`,
+]
+const applicationMenuButton = menuButton(at('menu-button.tsx'))
+const menuButtonIsPlaced = (): Plugin => ({
+  name: 'menu-button-is-placed',
+  renderStart() {
+    if (!applicationMenuButton.isPlaced())
+      this.error('the ribbon has no quick action to put the menu button in front of')
+  },
+})
+
 const wordText = splitInterfaceText({
   page: [
     ...['app', 'ribbon', 'table', 'editor', 'ai', 'zotero'].map(
@@ -230,8 +245,15 @@ export default defineConfig({
   publicDir: false,
   plugins: [
     desktop('renderer'),
-    react({ babel: (id: string) => ({ plugins: aiRemoverFor(id) }) }),
-    app && aiIsGone(app),
+    react({
+      babel: (id: string) => ({
+        plugins: [
+          ...aiRemoverFor(id),
+          ...(ROW_OF_TABS.includes(id) ? [applicationMenuButton.plugin] : []),
+        ],
+      }),
+    }),
+    app && [aiIsGone(app), menuButtonIsPlaced()],
     app === 'docs' && [wordText.page(), chineseFontsOnDemand(pageOf('docs'))],
     listSources(),
   ],

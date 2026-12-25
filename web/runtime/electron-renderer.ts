@@ -16,9 +16,18 @@ class IpcRenderer extends EventEmitter {
   answerInPage(channel: string, answer: PageAnswer): void {
     this.pageAnswers.set(channel, answer)
   }
+  private readonly preparations = new Map<string, () => Promise<unknown>>()
+  /** Keeps back what the editor sends on a channel until `ready` has settled. */
+  holdUntil(channel: string, ready: () => Promise<unknown>): void {
+    this.preparations.set(channel, ready)
+  }
   invoke(channel: string, ...args: unknown[]): Promise<unknown> | undefined {
     const answer = this.pageAnswers.get(channel)
     if (answer) return answer(...(args as string[]))
+    const ready = this.preparations.get(channel)
+    return ready ? ready().then(() => this.ask(channel, args)) : this.ask(channel, args)
+  }
+  private ask(channel: string, args: unknown[]): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const id = ++nextId
       pending.set(id, {
@@ -38,7 +47,12 @@ class IpcRenderer extends EventEmitter {
   }
   send(channel: string, ...args: unknown[]): void {
     if (this.question?.replyChannel === channel) this.question.reply = args[0]
-    else send({ type: 'send', channel, args })
+    else {
+      const ready = this.preparations.get(channel)
+      const message = { type: 'send', channel, args } as const
+      if (ready) void ready().then(() => send(message))
+      else send(message)
+    }
   }
   /** A page cannot block on a worker; the callers treat no answer as "not claimed". */
   sendSync(channel: string, ...args: unknown[]): undefined {
@@ -204,7 +218,7 @@ export type PageHost = Record<Question, (options: unknown) => Promise<unknown>> 
 export function connect(
   target: Worker,
   host: PageHost,
-  file: { name: string; bytes: ArrayBuffer | null; language: string; onMac: boolean },
+  file: { name: string; bytes: ArrayBuffer | null; language: string },
   mediaScheme?: string,
 ): Promise<void> {
   worker = target

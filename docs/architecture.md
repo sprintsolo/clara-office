@@ -37,13 +37,21 @@ What an external agent uses stays: the code that reads and changes the open docu
 
 On the desktop the operating system draws the application menu. GenOffice's main process builds it, and rebuilds it when the document changes the name or the state of an entry. The worker runs the same code. The page asks the worker for the menu when it opens, draws it, and sends back the entry that was chosen, whose own handler then runs in the worker. Cut, Copy, Select All and Full Screen have no handler, because Electron leaves them to the focused window. The page carries them out itself.
 
-- **A page cannot do everything in the menu.** `web/apps/docs-menu.ts` lists the commands that are left out, such as those for windows, for the user's folders and for the built-in AI. An Electron role that the page does not know is left out as well, and so is a submenu with nothing in it. A browser test chooses every entry that is left and fails when one has no effect.
+- **A page cannot do everything in the menu.** The `web/apps/*-menu.ts` file of each editor lists the commands that are left out, such as those for windows, for the user's folders and for the built-in AI. An Electron role that the page does not know is left out as well, and so is a submenu with nothing in it. A browser test chooses every entry that is left and fails when one has no effect. What the three editors share is in `web/runtime/application-menu.ts`.
 - **The editor does not notice that the menu is open.** A native menu takes no focus. The page's menu needs the focus for the keyboard and for screen readers, so it keeps the focus events from the editor until the focus is back. Otherwise the editor would close a header that is being edited.
-- **The menu follows the computer.** The page tells the worker whether it runs on a Mac. The Word editor passes that on to GenOffice as the platform. The other two editors do not, because GenOffice's PowerPoint editor also takes the size of an inserted picture from it.
-- **The editor gets a key first.** Electron gives the menu only the keys that the page did not use. `web/runtime/menu-keys.ts` waits in the same way until every listener has seen the key, also when one of them stopped it, and then sends it to the worker if the menu has an entry for it. A key whose entry is greyed does nothing, in the browser either. Undo in a text field, such as the search box, stays with the browser.
+- **The menu follows the computer.** The page tells the worker whether it runs on a Mac, and GenOffice sees that as the platform. The worker has to know before it loads GenOffice, because the PowerPoint editor takes the size of an inserted picture from the platform while it loads. The name of the worker carries it. GenOffice then asks for the microphone and the emoji panel of a Mac as well. The browser asks for the microphone itself, and in place of the panel the editor shows its own dialog of symbols.
+- **The editor gets a key first.** Electron gives the menu only the keys that the page did not use. `web/runtime/menu-keys.ts` waits in the same way until every listener has seen the key, also when one of them stopped it, and then sends it to the worker if the menu has an entry for it. A key whose entry is greyed does nothing, in the browser either. Undo in a text field, such as the search box, stays with the browser, and so do Cut, Copy and Paste. A save key that is held down saves once.
 - **A browser keeps some keys.** Cmd or Ctrl with N, T or W, and the keys that change the tab, never reach a page. The menu, the list of shortcuts and Customize Keyboard do not show them.
 
-The button and the keys are there only in the Word editor so far.
+The build puts the button in front of the first quick action of the ribbon (`web/menu-button.ts`) and stops when GenOffice no longer has that row.
+
+## Saving and opening
+
+The worker hands every file that GenOffice writes into the user's folder to the page, and the page hands it to the browser as a download.
+
+- **One save is one file.** GenOffice saves a workbook in two steps when rows or sheets moved and there are names, tables, pivot tables or slicers to write as well. Both steps write the whole file, and only the second one holds everything. `web/runtime/stub/sheets-save-actions.ts` keeps the files back until GenOffice opens the result again, which it does after the last step that succeeded. When the second step fails, the first file arrives with GenOffice's own message.
+- **Opening asks first.** Excel and PowerPoint open a file over the present document without a question, because the desktop keeps a recovery copy. A page has none, so it asks what GenOffice asks when a tab is closed: save, do not save, or cancel. It asks after the file was picked, because a browser opens its file dialog only shortly after a click. PowerPoint's New Presentation opens a browser tab, as it opens a tab on the desktop.
+- **Text that is being typed counts.** The PowerPoint editor puts text into the deck when its field loses the focus. The page ends the typing before it opens another file, and asks before it closes with typed text.
 
 ## Printing
 
