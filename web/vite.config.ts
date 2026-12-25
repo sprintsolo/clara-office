@@ -3,6 +3,8 @@ import { createRequire } from 'node:module'
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
+import { chineseFontsOnDemand } from './chinese-fonts-on-demand'
+import { splitInterfaceText } from './split-interface-text'
 import { withoutBuiltInAi } from './without-built-in-ai'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -48,6 +50,11 @@ const REPLACED_MODULES = [
     id: './file-actions',
     importer: 'apps/docs/src/renderer/App.tsx',
     stub: 'stub/docs-file-actions.ts',
+  },
+  {
+    id: '../../../../packages/hwp2docx/src',
+    importer: 'apps/docs/src/main/docs-main.ts',
+    stub: 'stub/hwp2docx.ts',
   },
   {
     id: './system-fonts',
@@ -136,6 +143,21 @@ const wordAiIsGone = (): Plugin => ({
   },
 })
 
+const inRepo = (path: string) => resolve(repo, path)
+const wordText = splitInterfaceText({
+  page: [
+    ...['app', 'ribbon', 'table', 'editor', 'ai', 'zotero'].map(
+      (name) => `apps/docs/src/renderer/i18n/strings-${name}.ts`,
+    ),
+    'packages/ui/src/strings-image-viewer.ts',
+  ].map(inRepo),
+  worker: [
+    'apps/docs/src/main/docs-main.ts',
+    'packages/electron-utils/src/app-menu.ts',
+    'packages/electron-utils/src/context-menu.ts',
+  ].map(inRepo),
+})
+
 const sources = new Set<string>()
 const listSources = (): Plugin => ({
   name: 'list-sources',
@@ -167,10 +189,13 @@ export default defineConfig({
         plugins: id.startsWith(WORD_PAGE) && /\.tsx$/.test(id) ? [wordAi.plugin] : [],
       }),
     }),
-    app === 'docs' && wordAiIsGone(),
+    app === 'docs' && [wordAiIsGone(), wordText.page(), chineseFontsOnDemand(WORD_PAGE)],
     listSources(),
   ],
-  worker: { format: 'es', plugins: () => [desktop('main'), listSources()] },
+  worker: {
+    format: 'es',
+    plugins: () => [desktop('main'), app === 'docs' && wordText.worker(), listSources()],
+  },
   define: { 'process.env.GENOFFICE_DEBUG_HOOKS': 'undefined' },
   build: {
     outDir: resolve(here, 'dist'),
