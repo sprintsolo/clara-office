@@ -1,4 +1,3 @@
-/** Finds a font by a name that the browser does not know, in the fonts the user let the page read. */
 import { CJK_FAMILY_ALIASES } from '@genoffice/i18n'
 import { familyNamesIn } from './font-names'
 
@@ -23,26 +22,32 @@ async function listFonts(): Promise<Map<string, LocalFont[]>> {
   return byFamily
 }
 
-/** Reading every font of a Mac takes 2 s, so the names are kept until the fonts change. */
-const KEPT_NAMES = 'clara-office:font-names'
+const CACHE_KEY = 'clara-office:font-names'
 let read: Promise<Map<string, string>> | undefined
 async function readNames(fonts: Map<string, LocalFont[]>): Promise<Map<string, string>> {
   const families = [...fonts.keys()].join('\n')
-  const kept = JSON.parse(localStorage.getItem(KEPT_NAMES) ?? 'null')
+  const kept = JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null')
   if (kept?.families === families) return new Map(kept.names)
   const names = new Map<string, string>()
+  let isComplete = true
   for (const [family, [font]] of fonts) {
-    const file = await (await font!.blob()).arrayBuffer()
-    for (const name of familyNamesIn(file, family)) names.set(name.toLowerCase(), family)
+    try {
+      const file = await (await font!.blob()).arrayBuffer()
+      for (const name of familyNamesIn(file, family)) names.set(name.toLowerCase(), family)
+    } catch (error) {
+      isComplete = false
+      console.warn(`the names of ${family} cannot be read`, error)
+    }
   }
-  localStorage.setItem(KEPT_NAMES, JSON.stringify({ families, names: [...names] }))
+  if (isComplete) localStorage.setItem(CACHE_KEY, JSON.stringify({ families, names: [...names] }))
   return names
 }
 
 export const mayReadFonts = async () => (await permission)?.state === 'granted'
 
-/** The fonts behind the names, by name. It is empty, and asks the user nothing, when the page may not read fonts. */
-export async function fontsNamed(names: readonly string[]): Promise<Map<string, LocalFont[]>> {
+export async function fontsNamedIfAllowed(
+  names: readonly string[],
+): Promise<Map<string, LocalFont[]>> {
   if (!(await mayReadFonts())) return new Map()
   const fonts = await (listed ??= listFonts())
   const found = new Map<string, LocalFont[]>()
@@ -58,8 +63,7 @@ export async function fontsNamed(names: readonly string[]): Promise<Map<string, 
   return found
 }
 
-/** Calls back once when the user lets the page read fonts. */
-export async function whenAllowed(callback: () => void): Promise<void> {
+export async function onFontsAllowed(callback: () => void): Promise<void> {
   const status = await permission
   if (status && status.state !== 'granted')
     status.addEventListener('change', () => status.state === 'granted' && callback())

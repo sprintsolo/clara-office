@@ -1,13 +1,9 @@
-/**
- * GenOffice looks for fonts in the folders of the system and reads the files. A page can do neither, so each
- * installed font that GenOffice looks for has a file here with its name in it, and measures through a canvas.
- */
 import { parse as parseFile } from 'opentype.js'
 import { makeDirs } from '../runtime/fs-tree'
 import { placeFile } from '../runtime/node/fs'
 import {
   addMarker,
-  boxOf,
+  boxOfInstalled,
   fontOf,
   isMac,
   LARGEST,
@@ -16,11 +12,9 @@ import {
   unitsPerEmOf,
   type Box,
 } from './font-ruler'
-import { localFace, withoutWeight } from './local-face'
 
 const withoutSpaces = (name: string) => name.toLowerCase().replaceAll(' ', '')
 
-/** What GenOffice puts in the place of a missing font. */
 const STAND_INS = [
   'Apple SD Gothic Neo',
   'AppleGothic',
@@ -66,8 +60,8 @@ const STAND_INS = [
   'ヒラギノ角ゴシック',
 ]
 
-/** Fonts of macOS whose files GenOffice misses or cannot read. It measures and draws another font for them. */
-const NOT_FOUND_BY_GENOFFICE = new Set(
+/** GenOffice cannot find or read the files of these fonts, and draws another font for them. */
+const MACOS_FONTS_GENOFFICE_MISSES = new Set(
   [
     'Academy Engraved LET',
     'Apple Chancery',
@@ -127,29 +121,33 @@ const NOT_FOUND_BY_GENOFFICE = new Set(
   ].map(withoutSpaces),
 )
 
-/** GenOffice knows a file by its name, and none is called `ArialMT` or `Arial-BoldMT`. */
-const POSTSCRIPT_NAME = /\SMT$/
+/** With the Korean name before the weight, GenOffice takes Medium for `Apple SD Gothic Neo SemiBold`. */
+const namesInFileOf = (family: string) =>
+  family === 'Apple SD Gothic Neo' ? [family, 'Apple SD 산돌고딕 Neo'] : [family]
 
-const STYLES = [
-  { name: 'Regular', weight: 400, bold: false, italic: false },
-  { name: 'Bold', weight: 700, bold: true, italic: false },
-  { name: 'Italic', weight: 400, bold: false, italic: true },
-  { name: 'Bold Italic', weight: 700, bold: true, italic: true },
-]
-type Style = (typeof STYLES)[number]
+const MONOTYPE_POSTSCRIPT_NAME = /\SMT$/
+
+const WEIGHTS = { Regular: 400, Medium: 500, SemiBold: 600, Bold: 700, ExtraBold: 800 }
+const FACES = Object.entries(WEIGHTS).flatMap(([name, weight]) => [
+  { name, weight, italic: false },
+  { name: `${name} Italic`, weight, italic: true },
+])
+type Face = (typeof FACES)[number]
 type MeasuredFont = ReturnType<typeof measuredFont>
 
-/** The first bytes of a file, where a font says its format. */
-const MEASURED = 0x6d656173
+const SIGNATURE_OF_MEASURED_FONT = 0x6d656173
 /** Letters set apart are drawn without ligatures. GenOffice measures letter by letter and knows none. */
 const APART = 1
+/**
+ * GenOffice takes a font of another weight for a private one, and hands its file to the page. A page draws
+ * the regular and the bold face of a family.
+ */
+const DRAWN_BOLD = 600
 
-const { fonts } = self as unknown as { fonts: FontFaceSet }
 let canvas: OffscreenCanvasRenderingContext2D
 const measuredFonts: MeasuredFont[] = []
 const files = new Map<string, Uint8Array>()
-const isKnown = new Map<string, boolean>()
-const lookedFor = new Set<string>()
+const isInstalled = new Map<string, boolean>()
 
 export async function prepareFonts(): Promise<void> {
   canvas = new OffscreenCanvas(1, 1).getContext('2d')!
@@ -157,42 +155,35 @@ export async function prepareFonts(): Promise<void> {
   // Blink measures word by word otherwise, without the kerning next to a space.
   canvas.textRendering = 'geometricPrecision'
   canvas.letterSpacing = `${APART}px`
-  await addMarker(fonts)
-  for (const family of STAND_INS) addFilesOf(family)
+  await addMarker((self as unknown as { fonts: FontFaceSet }).fonts)
+  for (const family of STAND_INS) addFiles(family)
 }
 
-export interface NotFound {
-  family: string
-  /** `Noto Sans KR Medium` is one face of an installed family. A browser finds it only as a local font. */
-  isFaceOfInstalled: boolean
+/** GenOffice also tries a name without its weight, and with the endings of a variable font. */
+const namesTriedFor = (family: string) => {
+  const words = family.split(' ')
+  const shorter = [words.slice(0, -1), words.slice(0, -2)].map((some) => some.join(' '))
+  return [family, ...shorter, `${family} Variable`, `${family} VF`].filter(Boolean)
 }
 
-/** Looks for a font under every name GenOffice may try for it. Says whether there are new files to read. */
-export function lookFor(family: string, whenNotFound: (font: NotFound) => void): boolean {
-  if (lookedFor.has(family)) return false
-  lookedFor.add(family)
-  const base = withoutWeight(family)
-  const names = [family, base, `${family} Variable`, `${family} VF`]
-  const added = names.filter((name) => !isKnown.has(name) && addFilesOf(name)).length > 0
-  if (!isKnown.get(family))
-    whenNotFound({ family, isFaceOfInstalled: base !== family && isKnown.get(base)! })
-  return added
+export function addMissingFiles(family: string): { added: boolean; isInstalled: boolean } {
+  const isAdded = (name: string) => !isInstalled.has(name) && addFiles(name)
+  const added = namesTriedFor(family).filter(isAdded).length > 0
+  return { added, isInstalled: isInstalled.get(family)! }
 }
 
-/** Adds the font `family`, or adds it under another of its names. */
-export function addFilesOf(name: string, family = name): boolean {
-  const box = measureBox(family)
-  isKnown.set(name, box !== null)
+export function addFiles(name: string, installedAs = name): boolean {
+  const box = measureBox(installedAs)
+  isInstalled.set(name, box !== null)
   if (!box) return false
-  for (const style of STYLES) {
-    const id = measuredFonts.push(measuredFont(family, box, style)) - 1
-    files.set(`${name.replaceAll('/', ' ')} ${style.name}.ttf`, fileWithNames(id, family, style))
-  }
+  const firstId = measuredFonts.length
+  measuredFonts.push(...FACES.map((face) => measuredFont(installedAs, box, face)))
+  files.set(
+    `${name.replaceAll('/', ' ')}.ttc`,
+    collectionOfFaces(namesInFileOf(installedAs), firstId),
+  )
   return true
 }
-
-export const loadLocalFace = async (name: string): Promise<void> =>
-  void fonts.add(await localFace(name).load())
 
 export function putFilesInto(folder: string): string[] {
   makeDirs(folder)
@@ -202,9 +193,9 @@ export function putFilesInto(folder: string): string[] {
 
 function measureBox(family: string): Box | null {
   const isRenamed = RENAMED_BY_BLINK.includes(family.toLowerCase())
-  if (isMac ? NOT_FOUND_BY_GENOFFICE.has(withoutSpaces(family)) : isRenamed) return null
-  if (/^pingfang /i.test(family) || POSTSCRIPT_NAME.test(family)) return null
-  const box = boxOf(canvas, family)
+  if (isMac ? MACOS_FONTS_GENOFFICE_MISSES.has(withoutSpaces(family)) : isRenamed) return null
+  if (/^pingfang /i.test(family) || MONOTYPE_POSTSCRIPT_NAME.test(family)) return null
+  const box = boxOfInstalled(canvas, family)
   if (!box) return null
   const { descent } = box
   const ascent = isRenamed ? (box.ascent - 0.15 * descent) / 1.15 : box.ascent
@@ -213,9 +204,8 @@ function measureBox(family: string): Box | null {
   return { ascent: rounded(ascent), descent: rounded(descent) }
 }
 
-/** The part of an opentype.js font that GenOffice reads. */
-function measuredFont(family: string, { ascent, descent }: Box, style: Style) {
-  const font = fontOf(family, `${style.italic ? 'italic' : ''} ${style.bold ? 'bold' : ''}`)
+function measuredFont(family: string, { ascent, descent }: Box, { weight, italic }: Face) {
+  const font = fontOf(family, `${italic ? 'italic' : ''} ${weight}`)
   const widths = new Map<string, number>()
   const widthOf = (text: string): number => {
     const known = widths.get(text)
@@ -229,7 +219,10 @@ function measuredFont(family: string, { ascent, descent }: Box, style: Style) {
     unitsPerEm: 1,
     ascender: ascent,
     descender: -descent,
-    tables: { os2: { usWeightClass: style.weight }, post: { italicAngle: style.italic ? -12 : 0 } },
+    tables: {
+      os2: { usWeightClass: weight < DRAWN_BOLD ? 400 : 700 },
+      post: { italicAngle: italic ? -12 : 0 },
+    },
     charToGlyphIndex: (character: string) => (widthOf(character) < MARKER.advance ? 1 : 0),
     getAdvanceWidth(text: string, size: number, { kerning = true } = {}): number {
       let width = 0
@@ -245,35 +238,64 @@ function measuredFont(family: string, { ascent, descent }: Box, style: Style) {
   }
 }
 
-/** What GenOffice reads of a font file before it parses the font: the names and the weight. */
-function fileWithNames(id: number, family: string, style: Style): Uint8Array {
-  const [NAMES, NAME_RECORDS, STRINGS] = [44, 50, 74]
-  const names = [family, style.name]
-  const weight = STRINGS + 2 * names.join('').length
-  const file = new DataView(new ArrayBuffer(weight + 6))
+const [DIRECTORY, NAMES, NAME_RECORDS] = [12, 44, 50]
+const WEIGHT_AND_ID = 8
+const [FAMILY, SUBFAMILY] = [1, 2]
+
+function collectionOfFaces(families: string[], firstId: number): Uint8Array {
+  const recordsOf = (face: Face) => [
+    ...families.map((text) => ({ kind: FAMILY, text })),
+    { kind: SUBFAMILY, text: face.name },
+  ]
+  const strings = NAME_RECORDS + 12 * (families.length + 1)
+  const sizeOf = (face: Face) =>
+    recordsOf(face).reduce((sum, { text }) => sum + 2 * text.length, strings) + WEIGHT_AND_ID
+  const header = 12 + 4 * FACES.length
+  const file = new DataView(
+    new ArrayBuffer(FACES.reduce((sum, face) => sum + sizeOf(face), header)),
+  )
   const put = (at: number, ...values: number[]) =>
     values.forEach((value, i) => file.setUint16(at + 2 * i, value))
   const tag = (at: number, text: string) =>
     [...text].forEach((letter, i) => file.setUint8(at + i, letter.charCodeAt(0)))
-  file.setUint32(0, MEASURED)
-  put(4, 2, id)
-  tag(12, 'name')
-  file.setUint32(20, NAMES)
-  tag(28, 'OS/2')
-  file.setUint32(36, weight)
-  put(NAMES, 0, names.length, STRINGS - NAMES)
-  let at = 0
-  names.forEach((name, i) => {
-    put(NAME_RECORDS + 12 * i, 3, 1, 0x409, i + 1, 2 * name.length, at)
-    put(STRINGS + at, ...[...Array(name.length).keys()].map((k) => name.charCodeAt(k)))
-    at += 2 * name.length
+  tag(0, 'ttcf')
+  file.setUint32(8, FACES.length)
+  let start = header
+  FACES.forEach((face, index) => {
+    file.setUint32(12 + 4 * index, start)
+    const weight = start + sizeOf(face) - WEIGHT_AND_ID
+    file.setUint32(start, SIGNATURE_OF_MEASURED_FONT)
+    put(start + 4, 2)
+    const tables = [
+      ['name', start + NAMES, weight - start - NAMES],
+      ['OS/2', weight, WEIGHT_AND_ID],
+    ] as const
+    tables.forEach(([name, at, length], i) => {
+      const entry = start + DIRECTORY + 16 * i
+      tag(entry, name)
+      file.setUint32(entry + 8, at)
+      file.setUint32(entry + 12, length)
+    })
+    const records = recordsOf(face)
+    put(start + NAMES, 0, records.length, strings - NAMES)
+    let at = 0
+    for (const [i, { kind, text }] of records.entries()) {
+      put(start + NAME_RECORDS + 12 * i, 3, 1, 0x409, kind, 2 * text.length, at)
+      for (let k = 0; k < text.length; k++) put(start + strings + at + 2 * k, text.charCodeAt(k))
+      at += 2 * text.length
+    }
+    put(weight, 0, 0, face.weight, firstId + index)
+    start += sizeOf(face)
   })
-  put(weight, 0, 0, style.weight)
   return new Uint8Array(file.buffer)
 }
 
-/** Stands for opentype.js, which still parses the fonts that come with the editor or a presentation. */
+export const isMeasuredFont = (file: ArrayBuffer) =>
+  new DataView(file).getUint32(0) === SIGNATURE_OF_MEASURED_FONT
+
 export function parse(...args: Parameters<typeof parseFile>) {
+  if (!isMeasuredFont(args[0])) return parseFile(...args)
   const file = new DataView(args[0])
-  return file.getUint32(0) === MEASURED ? measuredFonts[file.getUint16(6)] : parseFile(...args)
+  const weightTable = file.getUint32(DIRECTORY + 16 + 8)
+  return measuredFonts[file.getUint16(weightTable + 6)]
 }

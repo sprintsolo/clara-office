@@ -24,7 +24,6 @@ const openKorean = async (page: Page) => {
   return problems
 }
 
-/** The lines of every box and cell, as the page draws them. */
 const linesOnPage = (page: Page) =>
   page.evaluate(async () => {
     const { slidesApi } = window as unknown as { slidesApi: SlidesApi }
@@ -37,7 +36,6 @@ const linesOnPage = (page: Page) =>
     )
   })
 
-/** Adds a letter to the end of every box and cell, the way the editor does when typing ends. */
 const addLetterEverywhere = (page: Page, letter: string) =>
   page.evaluate(async (added) => {
     const { slidesApi } = window as unknown as { slidesApi: SlidesApi }
@@ -67,7 +65,6 @@ const save = async (page: Page) => {
   return contents(download)
 }
 
-/** The changed text in boxes that have the size and the shrink value of the original. */
 function withSizesOf(original: Buffer, changed: Buffer): Uint8Array {
   const sizes = /<a:ext cx[^>]*>|<a:normAutofit[^>]*>/g
   const [before, after] = [unzipSync(original), unzipSync(changed)]

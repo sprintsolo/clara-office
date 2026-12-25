@@ -53,6 +53,7 @@ const REPLACED_MODULES = [
     importer: 'apps/slides/src/main/session-state.ts',
     stub: 'stub/slides-fonts.ts',
   },
+  { id: './fonts', importer: 'apps/slides/src/main/slides-main.ts', stub: 'stub/slides-fonts.ts' },
   {
     id: './cell-font-fallback',
     importer: 'apps/sheets/src/renderer/App.tsx',

@@ -1,4 +1,3 @@
-/** Measures fonts through a canvas, in a page or in a worker, without a permission. */
 import missingMarker from './missing-marker.otf?inline'
 
 /** The largest font Blink draws, in pixels of the screen, which zoom and a dense screen divide. */
@@ -33,7 +32,7 @@ export async function addMarker(fonts: FontFaceSet, Font = FontFace): Promise<vo
   fonts.add(await new Font(MARKER.family, `url(${missingMarker})`).load())
 }
 
-export type Canvas = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+type Canvas = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 export interface Box {
   ascent: number
   descent: number
@@ -43,9 +42,9 @@ export const fontOf = (family: string, style = '') =>
   `${style} ${LARGEST}px ${JSON.stringify(family)}, "${MARKER.family}"`
 
 const TIMES = 'Times New Roman'
+const HAS_OTHER_THAN_ASCII = /[^ -~]/
 
-/** Nothing when the browser does not find the font under this name. */
-export function boxOf(canvas: Canvas, family: string): Box | null {
+export function boxOfInstalled(canvas: Canvas, family: string): Box | null {
   const measure = (name: string) => {
     canvas.font = fontOf(name)
     return canvas.measureText('Wave')
@@ -54,7 +53,7 @@ export function boxOf(canvas: Canvas, family: string): Box | null {
   const ascent = fontBoundingBoxAscent / LARGEST
   if (ascent === MARKER.ascent) return null
   // On a Mac, Blink draws Times New Roman for `Apple SD 산돌고딕 Neo`, the Korean name of a font it has.
-  const mayBeTimes = isMac && family.toLowerCase() !== TIMES.toLowerCase()
+  const mayBeTimes = isMac && HAS_OTHER_THAN_ASCII.test(family)
   if (mayBeTimes && measure(TIMES).width === width) return null
   return { ascent, descent: fontBoundingBoxDescent / LARGEST }
 }

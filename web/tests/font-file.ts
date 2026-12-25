@@ -1,6 +1,5 @@
 const [WINDOWS, UNICODE, ENGLISH, FAMILY] = [3, 1, 0x409, 1]
 
-/** A font file with nothing but names. More than one font makes it a collection. */
 export function fontFile(fonts: string[][]): ArrayBuffer {
   const isCollection = fonts.length > 1
   const parts: Buffer[] = []

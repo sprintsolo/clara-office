@@ -2,7 +2,7 @@ import type { FaceVerticalMetrics } from '@genoffice/font-metrics'
 import wordFaces from '@genoffice/font-metrics/word-faces.json'
 import {
   addMarker,
-  boxOf,
+  boxOfInstalled,
   fontOf,
   isMac,
   LARGEST,
@@ -19,7 +19,6 @@ interface Face extends FaceTraits {
   hheaTotal: number
   ascent: number
   descent: number
-  /** The English name of a font that the table lists by another. */
   canonical?: string
 }
 const { system, faces } = wordFaces as unknown as Record<
@@ -96,7 +95,7 @@ function inUnits(face: Face): FaceVerticalMetrics {
 type Ruler = Awaited<ReturnType<typeof openRulerWithoutFontsOfThePage>>
 
 function lineBoxOf(family: string, { line, canvas }: Ruler) {
-  const box = boxOf(canvas, family)
+  const box = boxOfInstalled(canvas, family)
   if (!box) return null
 
   line.style.fontFamily = JSON.stringify(family)

@@ -18,11 +18,12 @@ type Browser = Window & {
 /** GenOffice does not find every font of a Mac. It finds these, and one of them is on every computer. */
 const USUAL = ['Georgia', 'Verdana', 'DejaVu Sans', 'Liberation Serif']
 
-/** Puts a Korean name into the file of a usual font, as the page reads it, and lists that font first. */
+const OTHER_FONTS = 5
+
 async function giveUsualFontKoreanName(page: Page) {
   const file = Buffer.from(fontFile([['Any', KOREAN]])).toString('base64')
   await page.addInitScript(
-    ([base64, usual]) => {
+    ([base64, usual, others]) => {
       const browser = window as unknown as Browser
       const query = browser.queryLocalFonts.bind(window)
       browser.timesAsked = 0
@@ -36,11 +37,11 @@ async function giveUsualFontKoreanName(page: Page) {
         const blob = async () => new Blob([bytes])
         return [
           { family, postscriptName, style, blob },
-          ...fonts.filter((font) => font.family !== family),
+          ...fonts.filter((font) => font.family !== family).slice(0, others),
         ]
       }
     },
-    [file, USUAL] as const,
+    [file, USUAL, OTHER_FONTS] as const,
   )
 }
 const timesAsked = (page: Page) => page.evaluate(() => (window as unknown as Browser).timesAsked)
