@@ -56,6 +56,7 @@ export function withoutBuiltInAi({ marks, wrappers, separators, labels }: BuiltI
         const hasClass = (path: NodePath, classes: string[]) =>
           path.isJSXElement() && words(path, 'className').some((word) => classes.includes(word))
 
+        const idle = [...separators, ...labels]
         const take = (path: NodePath): void => {
           const child = childOf(path)
           const parent = child.parentPath as NodePath<JSXElement | JSXFragment>
@@ -64,10 +65,12 @@ export function withoutBuiltInAi({ marks, wrappers, separators, labels }: BuiltI
           const rest = siblings.toSpliced(at, 1)
           if (
             (at === 0 && hasClass(parent, wrappers)) ||
-            rest.every((sibling) => hasClass(sibling, [...separators, ...labels]))
+            (parent.isJSXFragment() ? !rest.length : rest.every((s) => hasClass(s, idle)))
           )
             return take(parent)
           child.remove()
+          // A fragment that opens with a separator sets off what follows it as well.
+          if (rest.every((s) => hasClass(s, separators))) return
           const [before, after] = [siblings[at - 1], siblings[at + 1]]
           const separates = (sibling?: NodePath) => !sibling || hasClass(sibling, separators)
           if (separates(before) && separates(after)) (after ?? before)!.remove()

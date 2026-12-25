@@ -38,8 +38,12 @@ test('an emptied group goes with one separator, wherever it stands', () => {
     [first, last, ai],
   ])
     expect(compile(groups.join(SEPARATOR))).toBe(remaining)
-  expect(compile(`${first}{open && (<>${SEPARATOR}{item({ ai: true })}</>)}`)).toBe(
-    `<>${first}</>;`,
+})
+
+test('a separator in front of emptied menu entries stays for the entries that follow', () => {
+  const entries = `<div className="split">{item({ ai: true })}</div>{item({ ai: true })}`
+  expect(compile(`${NEIGHBOR}{open && <>${SEPARATOR}${entries}</>}${NEIGHBOR}`)).toBe(
+    `<>${NEIGHBOR}{open && <>${SEPARATOR}</>}${NEIGHBOR}</>;`,
   )
 })
 
