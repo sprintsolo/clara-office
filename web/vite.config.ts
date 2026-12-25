@@ -48,6 +48,11 @@ const REPLACED_MODULES = [
     importer: 'apps/docs/src/renderer/App.tsx',
     stub: 'stub/docs-file-actions.ts',
   },
+  {
+    id: './system-fonts',
+    importer: 'apps/docs/src/renderer/file-actions.ts',
+    stub: 'stub/docs-system-fonts.ts',
+  },
 ]
 
 /** Swaps what the desktop provides (Electron, Node) for ../runtime; the app sources stay as they are. */

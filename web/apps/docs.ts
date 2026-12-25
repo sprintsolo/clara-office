@@ -2,8 +2,12 @@ import { LAZY_MEDIA_SCHEME } from '@genoffice/docx-engine/lazy-media'
 import { ipcRenderer } from '../runtime/electron-renderer'
 import { startPage } from '../runtime/page'
 import { copyPicture } from './docs-picture-copy'
+import './docs-font-list'
 
 ipcRenderer.answerInPage('docs:copy-image-to-clipboard', copyPicture)
+ipcRenderer.answerInPage('docs:font-metrics', async (family) =>
+  (await import('./docs-font-metrics')).measureFont(family!),
+)
 
 void startPage({
   worker: new Worker(new URL('./docs.worker.ts', import.meta.url), {
