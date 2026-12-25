@@ -1,8 +1,3 @@
-/**
- * Loaded before the command (`node --require`), it gives the command the path rules of Windows on
- * another system: `path`, `url`, `os` and `process` answer as they do there, and the files of
- * C:\ and \\server\share are in the folder WINDOWS_DISK. Nothing else of Windows is imitated.
- */
 const Module = require('node:module')
 const { mkdirSync } = require('node:fs')
 const { pathToFileURL } = require('node:url')
@@ -15,7 +10,7 @@ const folder = process.env.WINDOWS_CWD
 process.cwd = () => folder
 Object.defineProperty(process, 'platform', { value: 'win32' })
 
-function real(path) {
+function toDisk(path) {
   if (typeof path !== 'string' || path.replaceAll('\\', '/').startsWith(`${disk}/`))
     return typeof path === 'string' ? path.replaceAll('\\', '/') : path
   const full = win32.resolve(path)
@@ -25,7 +20,7 @@ function real(path) {
     throw Object.assign(new Error(`EINVAL: invalid name, '${full}'`), { code: 'EINVAL' })
   return `${disk}/${inside.replaceAll('\\', '/')}`
 }
-function named(path) {
+function fromDisk(path) {
   if (typeof path !== 'string' || !path.startsWith(`${disk}/`)) return path
   const [first, ...rest] = path.slice(disk.length + 1).split('/')
   return [first.length === 1 ? `${first}:` : `\\\\${first}`, ...rest].join('\\')
@@ -38,11 +33,11 @@ const onDisk = (fs) =>
     Object.entries(fs).map(([name, value]) => {
       if (typeof value !== 'function' || /^[A-Z]/.test(name)) return [name, value]
       const call = (first, second, ...rest) => {
-        const answer = value(real(first), TWO_PATHS.test(name) ? real(second) : second, ...rest)
+        const answer = value(toDisk(first), TWO_PATHS.test(name) ? toDisk(second) : second, ...rest)
         if (!ANSWERS_A_PATH.test(name)) return answer
-        return answer instanceof Promise ? answer.then(named) : named(answer)
+        return answer instanceof Promise ? answer.then(fromDisk) : fromDisk(answer)
       }
-      if (value.native) call.native = (path) => named(value.native(real(path)))
+      if (value.native) call.native = (path) => fromDisk(value.native(toDisk(path)))
       return [name, call]
     }),
   )
@@ -59,12 +54,12 @@ const WINDOWS = {
   url: {
     ...url,
     fileURLToPath: (from) => url.fileURLToPath(from, { windows: true }),
-    pathToFileURL: (path) => url.pathToFileURL(named(path), { windows: true }),
+    pathToFileURL: (path) => url.pathToFileURL(fromDisk(path), { windows: true }),
   },
   os: { ...os, homedir: () => home, tmpdir: () => process.env.TEMP },
   child_process: {
     ...childProcess,
-    spawn: (command, args, options) => childProcess.spawn(command, args.map(real), options),
+    spawn: (command, args, options) => childProcess.spawn(command, args.map(toDisk), options),
   },
 }
 const load = Module._load
@@ -75,9 +70,9 @@ Module.registerHooks({
   resolve: (specifier, context, next) =>
     next(
       specifier.startsWith(`file:///${drive}/`)
-        ? pathToFileURL(real(url.fileURLToPath(specifier, { windows: true }))).href
+        ? pathToFileURL(toDisk(url.fileURLToPath(specifier, { windows: true }))).href
         : specifier,
       context,
     ),
 })
-mkdirSync(real(process.env.TEMP), { recursive: true })
+mkdirSync(toDisk(process.env.TEMP), { recursive: true })

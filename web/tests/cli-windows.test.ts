@@ -13,6 +13,8 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { putPackage } from './cli-package'
@@ -24,7 +26,6 @@ const DOCUMENTS = String.raw`C:\Users\홍 길동\문서 함`
 const SHARE = String.raw`\\server\공유 폴더\2026년`
 const imitation = fileURLToPath(new URL('as-on-windows.cjs', import.meta.url))
 
-/** Where the imitation keeps a file of C:\ or of \\server. */
 const onDisk = (path: string) =>
   join(disk, ...path.replace(/^\\\\/, '').replace(':', '').split('\\'))
 function put(path: string, content: string | Uint8Array): string {
@@ -51,23 +52,21 @@ interface Answer {
   output_path?: string
   detail: Record<string, unknown>
 }
+const COMMAND = ['--require', imitation, join(disk, PACKAGE, 'clara-office.cjs')]
+const environment = (cwd: string) => ({
+  PATH: process.env.PATH!,
+  NODE_OPTIONS: `--require ${JSON.stringify(imitation)}`,
+  WINDOWS_DISK: disk,
+  WINDOWS_CWD: cwd,
+  USERPROFILE: HOME,
+  TEMP: String.raw`C:\Users\홍 길동\AppData\Local\Temp`,
+})
 function run(args: string[], { cwd = DOCUMENTS, env = {} } = {}): Promise<Answer> {
   return new Promise((resolve, reject) =>
     execFile(
       process.execPath,
-      ['--require', imitation, join(disk, PACKAGE, 'clara-office.cjs'), ...args, '--json'],
-      {
-        env: {
-          PATH: process.env.PATH,
-          NODE_OPTIONS: `--require ${JSON.stringify(imitation)}`,
-          WINDOWS_DISK: disk,
-          WINDOWS_CWD: cwd,
-          USERPROFILE: HOME,
-          TEMP: String.raw`C:\Users\홍 길동\AppData\Local\Temp`,
-          ...env,
-        },
-        maxBuffer: 1 << 26,
-      },
+      [...COMMAND, ...args, '--json'],
+      { env: { ...environment(cwd), ...env }, maxBuffer: 1 << 26 },
       (_, stdout, stderr) => {
         try {
           resolve(JSON.parse(stdout) as Answer)
@@ -86,7 +85,7 @@ async function ok(...call: Parameters<typeof run>): Promise<Answer> {
 
 beforeAll(() => putPackage(join(disk, PACKAGE)), 120_000)
 beforeEach(() => {
-  for (const name of ['C/Users', 'C/Data', 'server'])
+  for (const name of ['C/Users', 'C/Data', 'D', 'server'])
     rmSync(join(disk, name), { recursive: true, force: true })
 })
 afterAll(() => rmSync(disk, { recursive: true }))
@@ -149,6 +148,32 @@ test.each([
   expect(files()).toHaveLength(2)
 })
 
+const XML_WORKBOOK = `<?xml version="1.0"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+<Worksheet ss:Name="Sheet1"><Table><Row><Cell><Data ss:Type="Number">21</Data></Cell></Row></Table></Worksheet></Workbook>`
+
+test.each([DOCUMENTS, SHARE])('converts an old workbook in %s', async (folder) => {
+  const old = put(`${folder}\\예전 표.xls`, XML_WORKBOOK)
+  await ok(['convert', old, '--to', 'xlsx'])
+  const { detail } = await ok(['sheet', 'read', `${folder}\\예전 표.xlsx`])
+  expect(detail.rows).toEqual([[21]])
+  const place = onDisk(folder).slice(disk.length + 1)
+  expect(files()).toEqual([`${place}/예전 표.xls`, `${place}/예전 표.xlsx`])
+})
+
+test('changes one cell and nothing else of a workbook', async () => {
+  const file = putSample('sales.xlsx', `${DOCUMENTS}\\sales.xlsx`)
+  const before = unzipSync(readFileSync(onDisk(file)))
+  const bold = [{ op: 'format_range', range: 'C2', format: { bold: true } }]
+  await ok(['sheet', 'apply', file, '--ops', putJson(`${DOCUMENTS}\\ops.json`, bold)])
+  const after = unzipSync(readFileSync(onDisk(file)))
+  expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort())
+  const changed = Object.keys(after).filter(
+    (name) => !Buffer.from(after[name]!).equals(before[name]!),
+  )
+  expect(changed.sort()).toEqual(['xl/styles.xml', 'xl/worksheets/sheet1.xml'])
+})
+
 test('keeps to the allowed folders', async () => {
   const env = { CLARA_OFFICE_ALLOWED_ROOTS: String.raw`${DOCUMENTS};\\server\공유 폴더` }
   const draft = put(`${DOCUMENTS}\\a.md`, 'Text')
@@ -170,7 +195,40 @@ test('keeps to the allowed folders', async () => {
   expect(files()).toEqual(before)
 })
 
-/** One cell takes its value from another workbook. */
+test('the tools keep to the allowed folders and start a deck in one', async () => {
+  const client = new Client({ name: 'test', version: '1' })
+  const env = { ...environment(DOCUMENTS), CLARA_OFFICE_ALLOWED_ROOTS: '.' }
+  const args = [...COMMAND, 'mcp']
+  await client.connect(new StdioClientTransport({ command: process.execPath, args, env }))
+  const refused = async (name: string, values: Record<string, unknown>) =>
+    (await client.callTool({ name, arguments: values })).isError === true
+  const style = {
+    colors: { background: '#FFFFFF', text: '#111111' },
+    fonts: { body: 'Arial' },
+    text: { title: { sizePt: 24 } },
+  }
+  const brief = 'The title in large type and the figure of 2,400 orders under it.'
+  const pages = [
+    { title: 'Orders doubled', type: 'cover', layout: 'cover_minimal', brief },
+    { title: 'What comes next', type: 'closing', layout: 'closing_cta', brief },
+  ]
+  const outline = { core_hook: 'Orders doubled in one year', pages }
+  const outcomes = [
+    await refused('create_docx', { markdown: '본문', out: `${DOCUMENTS}\\새 글.docx` }),
+    await refused('create_docx', { markdown: '본문', out: `${HOME}\\밖.docx` }),
+    await refused('deck_start', { dir: String.raw`발표 자료\1분기`, style, outline }),
+    await refused('deck_start', { dir: String.raw`D:\발표 자료`, style, outline }),
+  ]
+  await client.close()
+  expect(outcomes).toEqual([false, true, false, true])
+  const place = onDisk(DOCUMENTS).slice(disk.length + 1)
+  expect(files()).toEqual(
+    ['발표 자료/1분기/outline.json', '발표 자료/1분기/style.json', '새 글.docx'].map(
+      (name) => `${place}/${name}`,
+    ),
+  )
+})
+
 function workbookLinkedTo(target: string): Uint8Array {
   const sample = fileURLToPath(new URL('samples/sales.xlsx', import.meta.url))
   const parts = unzipSync(readFileSync(sample))
@@ -215,6 +273,10 @@ test.each([
   [DOCUMENTS, '원본.xlsx', String.raw`${DOCUMENTS}\원본.xlsx`],
   [DOCUMENTS, '../원본.xlsx', String.raw`${HOME}\원본.xlsx`],
   [SHARE, '../원본.xlsx', String.raw`\\server\공유 폴더\원본.xlsx`],
+  ['D:\\Docs', '/Data/source.xlsx', String.raw`D:\Data\source.xlsx`],
+  ['D:\\Docs', '../../../Data/source.xlsx', String.raw`D:\Data\source.xlsx`],
+  [SHARE, '/Data/source.xlsx', String.raw`\\server\공유 폴더\Data\source.xlsx`],
+  [SHARE, '../../../Data/source.xlsx', String.raw`\\server\공유 폴더\Data\source.xlsx`],
   [DOCUMENTS, 'file:///C:/Data/source.xlsx', String.raw`C:\Data\source.xlsx`],
   [DOCUMENTS, String.raw`file:///\\server\data\source.xlsx`, String.raw`\\server\data\source.xlsx`],
   [DOCUMENTS, 'file://server/data/source.xlsx', String.raw`\\server\data\source.xlsx`],
@@ -226,7 +288,7 @@ test.each([
   const book = put(`${folder}\\연결.xlsx`, workbookLinkedTo(target))
   const [link] = (await ok(['sheet', 'links', book])).detail.links as [Record<string, unknown>]
   expect(link).toMatchObject({ reachable: true })
-  expect(String(link.source).replaceAll('/', '\\')).toBe(source)
+  expect(link.source).toBe(source)
   await ok(['sheet', 'links', book, '--update'])
   const { rows } = (await ok(['sheet', 'read', book, '--range', 'A90:A90'])).detail
   expect(rows).toEqual([[42]])

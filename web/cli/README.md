@@ -55,6 +55,7 @@ The tools change files on the disk. They do not reach a document that is open in
 - `apply`, `sheet recalc`, `sheet links` and `slides replace` write into the file they were given unless `--out` names another one. `apply --dry-run` writes nothing.
 - A batch is applied as a whole or not at all, unless `--best-effort` or `--stop-on-error` says otherwise.
 - Another file that exists already is replaced only with `--force`. The tool `deck_build` rebuilds `deck.pptx` in the folder of its deck.
+- `sheet links` reads the workbooks that a workbook links to, also outside `CLARA_OFFICE_ALLOWED_ROOTS`.
 - If the workbook engine stops, a formula keeps the value it had and the answer says so in `warnings`.
 - Pictures are files; Word operations and slides also take `data:` URLs. A web address is not downloaded.
 

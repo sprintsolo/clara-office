@@ -12,7 +12,8 @@ process.once('uncaughtException', (error) => {
 })
 
 const ON_WINDOWS = process.platform === 'win32'
-const toHost = ON_WINDOWS ? toWindows : (path: string) => path
+let workbook = ''
+const toHost = ON_WINDOWS ? (path: string) => toWindows(path, workbook) : (path: string) => path
 const IN_MEMORY_TMPDIR = '/clara-office-engine-memory'
 const module = new WebAssembly.Module(readFileSync(join(__dirname, 'xlsx-engine.wasm')))
 const requests = new EngineRequests(() => {
@@ -26,15 +27,17 @@ const requests = new EngineRequests(() => {
   return instance.exports as unknown as EngineExports
 })
 
-const PATHS = ['path', 'targetPath']
 function handleOnWindows(line: string): string {
-  const request = JSON.parse(line) as Record<string, unknown>
-  for (const name of PATHS)
-    if (typeof request[name] === 'string') request[name] = toEngine(request[name])
+  const request = JSON.parse(line) as { command: string; path?: string; targetPath?: string }
+  if (request.path !== undefined) {
+    workbook = request.path
+    request.path = toEngine(request.path)
+  }
+  if (request.targetPath !== undefined) request.targetPath = toEngine(request.targetPath)
   const answer = requests.handle(JSON.stringify(request))
   if (request.command !== 'read_external_links') return answer
   return JSON.stringify(JSON.parse(answer), (key, value: unknown) =>
-    key === 'source' && typeof value === 'string' ? toWindows(value) : value,
+    key === 'source' && typeof value === 'string' ? toHost(value) : value,
   )
 }
 
