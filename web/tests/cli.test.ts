@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 import { bundleCli } from '../scripts/build-cli.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'clara-office-cli-'))
@@ -196,30 +196,34 @@ test('reports an engine that does not start', async () => {
   expect(read.answer.message).toContain('CompileError')
 })
 
-test('says our name and offers only commands that exist', async () => {
-  const { out: help } = await run(['help'])
-  const commands = [...help.matchAll(/^ {2}([a-z]+) {2}/gm)].map((found) => found[1]!)
-  expect(commands).toEqual([
-    ...['info', 'create', 'convert', 'docs', 'sheet', 'slides', 'merge', 'pdf', 'guide'],
-  ])
-  const topics = ['design', 'spec', 'deck', 'element', 'insert', 'slide', 'table', 'text']
-  const guides = [['docs'], ['sheets'], ['slides'], ...topics.map((topic) => ['slides', topic])]
-  const texts = await Promise.all([
-    ...commands.map((name) => run(['help', name])),
-    ...guides.map((guide) => run(['guide', ...guide])),
-  ])
-  const verbs: Record<string, string[]> = {
-    docs: ['read', 'apply', 'check', 'compare'],
-    sheet: ['read', 'apply', 'links', 'check', 'recalc'],
-    slides: ['read', 'apply', 'audit', 'check', 'replace'],
-  }
-  for (const { out } of [{ out: help }, ...texts]) {
-    expect(out).not.toMatch(/genoffice|genspark|uniwork/i)
-    expect(out).not.toMatch(/insert_web_image|generate_deck|set_slide_background|replace_image/)
-    for (const [, name, verb] of out.matchAll(/`clara-office ([a-z]+) ?([a-z]*)/g)) {
-      expect([...commands, 'help']).toContain(name)
-      if (verb && verbs[name!]) expect(verbs[name!]).toContain(verb)
-    }
+const COMMANDS = ['info', 'create', 'convert', 'docs', 'sheet', 'slides', 'merge', 'pdf', 'guide']
+const VERBS: Record<string, string[]> = {
+  docs: ['read', 'apply', 'check', 'compare'],
+  sheet: ['read', 'apply', 'links', 'check', 'recalc'],
+  slides: ['read', 'apply', 'audit', 'check', 'replace'],
+}
+const SLIDE_TOPICS = ['design', 'spec', 'deck', 'element', 'insert', 'slide', 'table', 'text']
+const DESKTOP_TOOLS =
+  /insert_web_image|generate_deck|regenerate_slide|set_slide_background|replace_image|read_slide|execute_slide_script|web_search/
+
+test('offers exactly these commands', async () => {
+  const { out } = await run(['help'])
+  expect([...out.matchAll(/^ {2}([a-z]+) {2}/gm)].map((found) => found[1])).toEqual(COMMANDS)
+})
+
+test.each([
+  ['help'],
+  ...COMMANDS.map((name) => ['help', name]),
+  ...['docs', 'sheets', 'slides'].map((kind) => ['guide', kind]),
+  ...SLIDE_TOPICS.map((topic) => ['guide', 'slides', topic]),
+])('says our name and names only commands that exist: %s %s %s', async (...args) => {
+  const { code, out } = await run(args.filter(Boolean))
+  expect(code).toBe(0)
+  expect(out).not.toMatch(/genoffice|genspark|uniwork/i)
+  expect(out).not.toMatch(DESKTOP_TOOLS)
+  for (const [, name, verb] of out.matchAll(/`clara-office ([a-z]+) ?([a-z]*)/g)) {
+    expect([...COMMANDS, 'help']).toContain(name)
+    if (verb && VERBS[name!]) expect(VERBS[name!]).toContain(verb)
   }
 })
 
@@ -240,33 +244,43 @@ test.each([
   expect(answer.message).not.toMatch(/genoffice/i)
 })
 
-test('makes no network request, also for a picture on the web', async () => {
-  writeFileSync(
-    at('watch.cjs'),
-    `const fs = require('node:fs')
-     const note = (what) => () => { fs.appendFileSync(${JSON.stringify(at('network.log'))}, what); throw new Error(what) }
-     require('node:net').Socket.prototype.connect = note('connect')
-     require('node:dns').lookup = note('lookup')
-     globalThis.fetch = note('fetch')`,
-  )
-  const env = { NODE_OPTIONS: `--require ${at('watch.cjs')}` }
+describe('a picture on the web is not downloaded', () => {
   const url = 'https://example.com/a.png'
-  writeFileSync(at('web.md'), `# Web\n\n![a](${url})\n`)
-  await ok(['create', '--type', 'docx', '--from', at('web.md'), '--out', at('web.docx')], { env })
-
-  const picture = json('picture.json', [{ op: 'insert_image', url }])
-  const docs = await run(['docs', 'apply', at('web.docx'), '--ops', picture, '--json'], { env })
-  expect(docs.code).toBe(1)
-  expect(docs.out).toContain('a web address is not downloaded')
-  const image = json('image.json', [{ op: 'add_image', path: url, anchorCell: 'A1' }])
-  const sheet = await run(
-    ['sheet', 'apply', sample('sales.xlsx'), '--ops', image, '--out', at('i.xlsx'), '--json'],
-    { env },
+  const env = { NODE_OPTIONS: `--require ${at('watch.cjs')}` }
+  beforeAll(() =>
+    writeFileSync(
+      at('watch.cjs'),
+      `const fs = require('node:fs')
+       const note = (what) => () => { fs.appendFileSync(${JSON.stringify(at('network.log'))}, what); throw new Error(what) }
+       require('node:net').Socket.prototype.connect = note('connect')
+       require('node:dns').lookup = note('lookup')
+       globalThis.fetch = note('fetch')`,
+    ),
   )
-  expect(sheet.code).toBe(1)
-  expect(sheet.answer.message).toContain('a web address is not downloaded')
-  expect(existsSync(at('i.xlsx'))).toBe(false)
-  expect(existsSync(at('network.log'))).toBe(false)
+  afterEach(() => expect(existsSync(at('network.log'))).toBe(false))
+
+  test('in a Markdown file', async () => {
+    writeFileSync(at('web.md'), `# Web\n\n![a](${url})\n`)
+    await ok(['create', '--type', 'docx', '--from', at('web.md'), '--out', at('web.docx')], { env })
+  })
+
+  test('in a change to a Word file', async () => {
+    const ops = json('picture.json', [{ op: 'insert_image', url }])
+    const file = ['docs', 'apply', at('web.docx'), '--ops', ops, '--out', at('i.docx')]
+    const { code, out } = await run([...file, '--json'], { env })
+    expect(code).toBe(1)
+    expect(out).toContain('a web address is not downloaded')
+    expect(existsSync(at('i.docx'))).toBe(false)
+  })
+
+  test('in a change to a workbook', async () => {
+    const ops = json('image.json', [{ op: 'add_image', path: url, anchorCell: 'A1' }])
+    const file = ['sheet', 'apply', sample('sales.xlsx'), '--ops', ops, '--out', at('i.xlsx')]
+    const { code, answer } = await run([...file, '--json'], { env })
+    expect(code).toBe(1)
+    expect(answer.message).toContain('a web address is not downloaded')
+    expect(existsSync(at('i.xlsx'))).toBe(false)
+  })
 })
 
 test('takes nothing from the folder it is installed in', async () => {

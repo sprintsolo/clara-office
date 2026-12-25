@@ -68,6 +68,19 @@ const EDITS = {
   'packages/pipelines/src/slides/page-spec.ts': [
     ['image url must be http(s), dropped', 'image url must be a file or a data: URL, dropped'],
   ],
+  'packages/pptx-ops/src/prompts/ops/deck.md': [
+    ['follow up with `execute_slide_script`', 'follow up with `setTransform`'],
+  ],
+  'packages/pptx-ops/src/prompts/ops/element.md': [
+    [
+      '(`read_slide` reports the exact factor for the\ncurrent deck)',
+      '(`genoffice slides read` reports the size of the\ncurrent deck)',
+    ],
+    ['`read_slide` or an `execute_slide_script` `els` entry', '`genoffice slides read`'],
+    ['the px-to-EMU factor from `read_slide`', '9525 EMU per px at 96 dpi'],
+    [/^- For several elements with relative math .*`execute_slide_script`.*\n/m, ''],
+  ],
+  'packages/pptx-ops/src/prompts/ops/text.md': [['`read_slide`', '`genoffice slides read`']],
   'packages/pptx-ops/src/prompts/ops/insert.md': [
     [
       'use `generate_deck`; `addElement`',
@@ -82,6 +95,7 @@ const EDITS = {
       'checked by apply_ops before the batch runs (not part of the op itself)',
       'not part of the op',
     ],
+    ['needs a web_search in this conversation', 'is for figures you looked up'],
     ['use the `edit_chart` tool, which', 'use `setChart`, which'],
   ],
   'packages/pptx-ops/src/prompts/ops/slide.md': [
@@ -188,7 +202,6 @@ const RENAME_ONLY = [
   'apps/docs/src/renderer/ai/ops.ts',
   'packages/docx-engine/src/compare.ts',
   'packages/docx-engine/src/doc-properties.ts',
-  'packages/pptx-ops/src/prompts/ops/text.md',
   'packages/xlsx-gateway/src/gateway/xlsx-redaction.ts',
 ]
 
