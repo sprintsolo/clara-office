@@ -83,7 +83,9 @@ function entryOf(item: MenuItem): MenuEntry | null {
   if (type === 'separator') return { type }
   if (submenu) {
     const entries = entriesOf(submenu)
-    return entries.length ? { type: 'submenu', label, entries } : null
+    return entries.length
+      ? { type: 'submenu', label, ...(enabled ? {} : { enabled: false }), entries }
+      : null
   }
   if (role !== undefined && !isPageRole(role)) return null
   return {

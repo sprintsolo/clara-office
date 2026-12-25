@@ -31,7 +31,7 @@ export type PageRole = 'cut' | 'copy' | 'selectAll' | 'togglefullscreen'
 export type MenuAction = { role: PageRole } | { id: number }
 export type MenuEntry =
   | { type: 'separator' }
-  | { type: 'submenu'; label: string; entries: MenuEntry[] }
+  | { type: 'submenu'; label: string; enabled?: boolean; entries: MenuEntry[] }
   | {
       type: 'command'
       label: string
