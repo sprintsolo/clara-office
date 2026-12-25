@@ -13,6 +13,7 @@ export interface Entry {
   name: string
   enabled: boolean
   checked: boolean
+  submenu?: boolean
 }
 export async function readMenu(page: Page): Promise<Entry[]> {
   await page.keyboard.press('F10')
@@ -37,12 +38,18 @@ export async function readMenu(page: Page): Promise<Entry[]> {
     const entries: Entry[] = []
     for (const [index, { label, opens, ...state }] of all.entries()) {
       const here = [...trail, label]
-      if (opens) {
+      if (opens && state.enabled) {
         await items.nth(index).press('ArrowRight')
         entries.push(...(await read([...path, index], here)))
         await page.keyboard.press('ArrowLeft')
         await expect(items.nth(index)).toBeFocused()
-      } else entries.push({ path: [...path, index], name: here.join(' ▸ '), ...state })
+      } else
+        entries.push({
+          path: [...path, index],
+          name: here.join(' ▸ '),
+          ...state,
+          ...(opens ? { submenu: true } : {}),
+        })
     }
     return entries
   }
@@ -131,6 +138,12 @@ async function chooseAndObserve(
   return { noticed: true, escapeRestoredThePage }
 }
 
+const partOf = (path: number[], parts: number): number => {
+  let hash = 0
+  for (const step of path) hash = (hash * 31 + step + 1) >>> 0
+  return hash % parts
+}
+
 export function everyEntryDoesSomething(
   editor: string,
   open: (page: Page) => Promise<string[]>,
@@ -152,31 +165,54 @@ export function everyEntryDoesSomething(
       })
       await context.addInitScript(() => localStorage.clear())
       const idle = new Map<string, string>()
+      const succeeded = new Set<string>()
+      const openedSubmenus = new Set<string>()
+      const closedSubmenus = new Map<string, string>()
       const rounds = [2_000, 10_000].flatMap((patience) =>
         Object.entries(situations).map((situation) => ({ patience, situation })),
       )
       for (const { patience, situation } of rounds) {
         const [name, prepare] = situation
         let opened: Opened | null = await openIn(context, open, prepare)
-        const entries = (await readMenu(opened.page)).filter((_, index) => index % parts === part)
+        const allEntries = await readMenu(opened.page)
+        for (const entry of allEntries) {
+          const key = String(entry.path)
+          if (entry.submenu) {
+            if (!openedSubmenus.has(key)) closedSubmenus.set(key, entry.name)
+            continue
+          }
+          for (let depth = 1; depth < entry.path.length; depth++) {
+            const prefix = String(entry.path.slice(0, depth))
+            openedSubmenus.add(prefix)
+            closedSubmenus.delete(prefix)
+          }
+        }
+        const entries = allEntries.filter(
+          (entry) => !entry.submenu && partOf(entry.path, parts) === part,
+        )
         const greyed = entries.filter((entry) => greyedInGenOfficeToo.includes(entry.name))
         expect(greyed.filter(({ enabled }) => enabled)).toEqual([])
-        if (idle.size === 0)
-          for (const entry of entries)
-            if (!greyed.includes(entry)) idle.set(String(entry.path), entry.name)
         for (const entry of entries) {
-          if (!entry.enabled || !idle.has(String(entry.path))) continue
+          const key = String(entry.path)
+          if (!greyed.includes(entry) && !succeeded.has(key)) idle.set(key, entry.name)
+        }
+        for (const entry of entries) {
+          const key = String(entry.path)
+          if (!entry.enabled || !idle.has(key)) continue
           opened ??= await openIn(context, open, prepare)
           const { noticed, escapeRestoredThePage } = await chooseAndObserve(opened, entry, patience)
-          if (noticed) idle.delete(String(entry.path))
+          if (noticed) {
+            idle.delete(key)
+            succeeded.add(key)
+          }
           expect.soft(opened.problems, `${entry.name} with ${name}`).toEqual([])
           if (escapeRestoredThePage) continue
           await opened.page.close()
           opened = null
         }
         await opened?.page.close()
-        if (idle.size === 0) return
+        if (idle.size === 0 && closedSubmenus.size === 0) return
       }
-      expect([...idle.values()]).toEqual([])
+      expect([...idle.values(), ...closedSubmenus.values()]).toEqual([])
     })
 }
