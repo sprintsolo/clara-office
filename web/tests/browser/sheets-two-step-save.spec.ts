@@ -2,7 +2,7 @@ import type { FUniver } from '@univerjs/core/facade'
 import type {} from '@univerjs/sheets/facade'
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { filesFrom, open, sample } from './editor'
+import { collectDownloads, open, sample } from './editor'
 
 declare global {
   interface Window {
@@ -77,6 +77,13 @@ async function addName(page: Page) {
   await expect(dialog.getByRole('cell', { name: '새이름' })).toBeVisible()
   await dialog.getByRole('button', { name: '닫기' }).click()
 }
+const failSecondStep = (page: Page) =>
+  page.evaluate(() => {
+    const save = window.desktopApi.saveWorkbookEdits
+    let step = 0
+    window.desktopApi.saveWorkbookEdits = (request) =>
+      ++step === 2 ? Promise.reject(new Error('no room')) : save(request)
+  })
 const saveOnce = (page: Page) => page.keyboard.press('ControlOrMeta+s')
 const versionsWritten = async (page: Page) =>
   Promise.all(
@@ -87,7 +94,7 @@ const versionsWritten = async (page: Page) =>
 
 test('Excel: a row in a workbook with names arrives in one file', async ({ page }) => {
   const problems = await openSales(page)
-  const files = filesFrom(page)
+  const files = collectDownloads(page)
   await insertRowAboveFifth(page)
   await saveOnce(page)
   await expect(page.getByText('저장했습니다.').first()).toBeVisible({ timeout: 30_000 })
@@ -102,7 +109,7 @@ test('Excel: rows, a table, a pivot table and a name arrive together in one file
   page,
 }) => {
   const problems = await openSales(page)
-  const files = filesFrom(page)
+  const files = collectDownloads(page)
   await select(page, '매출', 'A1:F20')
   await ribbon(page, '삽입', /^피벗 테이블/)
   const pivot = page.getByRole('dialog', { name: '피벗 테이블 만들기' })
@@ -138,16 +145,29 @@ test('Excel: when the second step fails, the first file arrives with GenOffice�
   page,
 }) => {
   await openSales(page)
-  const files = filesFrom(page)
+  const files = collectDownloads(page)
   await insertRowAboveFifth(page)
-  await page.evaluate(() => {
-    const save = window.desktopApi.saveWorkbookEdits
-    let step = 0
-    window.desktopApi.saveWorkbookEdits = (request) =>
-      ++step === 2 ? Promise.reject(new Error('no room')) : save(request)
-  })
+  await failSecondStep(page)
   await saveOnce(page)
   await expect(page.getByText(/no room/).first()).toBeVisible({ timeout: 30_000 })
   expect(files.map(({ name }) => name)).toEqual(['sales.xlsx'])
   expect(strFromU8(unzipSync(await files[0]!.bytes)[SHEET]!)).toContain('<c r="B38"')
+})
+
+test('Excel: Open keeps the workbook when the second step of its save fails', async ({ page }) => {
+  await openSales(page)
+  await insertRowAboveFifth(page)
+  await failSecondStep(page)
+  const chooser = page.waitForEvent('filechooser')
+  await page.keyboard.press('ControlOrMeta+o')
+  await (await chooser).setFiles({ name: 'next.xlsx', mimeType: '', buffer: sample('sales.xlsx') })
+  await page.getByRole('dialog').getByRole('button', { name: '저장', exact: true }).click()
+  await expect(page.getByText('통합 문서 선택을 취소했습니다').first()).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect(page.getByText(/no room/).first()).toBeVisible()
+  const lastRow = await page.evaluate(() =>
+    window.__genofficeDebug!.univerAPI.getActiveWorkbook()!.getActiveSheet().getLastRow(),
+  )
+  expect(lastRow).toBe(37)
 })

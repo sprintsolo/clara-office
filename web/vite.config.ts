@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import { chineseFontsOnDemand } from './chinese-fonts-on-demand'
-import { menuButton } from './menu-button'
+import { insertMenuButton } from './menu-button'
 import { splitInterfaceText } from './split-interface-text'
 import { withoutBuiltInAi } from './without-built-in-ai'
 
@@ -196,7 +196,7 @@ const ROW_OF_TABS = [
   `${pageOf('sheets')}ExcelShell.tsx`,
   `${pageOf('slides')}components/Ribbon.tsx`,
 ]
-const applicationMenuButton = menuButton(at('menu-button.tsx'))
+const applicationMenuButton = insertMenuButton(at('menu-button.tsx'))
 const menuButtonIsPlaced = (): Plugin => ({
   name: 'menu-button-is-placed',
   renderStart() {

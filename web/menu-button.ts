@@ -3,8 +3,7 @@ import type { JSXElement } from '@babel/types'
 
 const BUTTON = 'ApplicationMenuButton'
 
-/** Puts the button of the application menu in front of the first quick action of GenOffice's row of ribbon tabs. */
-export function menuButton(from: string) {
+export function insertMenuButton(from: string) {
   let placed = false
   const plugin = ({ types: t }: typeof import('@babel/core')): PluginObj => ({
     visitor: {

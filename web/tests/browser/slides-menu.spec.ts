@@ -26,6 +26,10 @@ async function selectAllObjects(page: Page) {
 
 const SITUATIONS: Situations = {
   'all objects of a slide': selectAllObjects,
+  'objects that are aligned to the slide': async (page) => {
+    await selectAllObjects(page)
+    await sendSlidesCommand(page, 'align-to-slide')
+  },
   'text that is being edited': async (page) => {
     await stage(page).dblclick({ position: TITLE })
     await expect(editor(page)).toBeVisible()
@@ -43,14 +47,27 @@ const SITUATIONS: Situations = {
     await sendSlidesCommand(page, 'undo')
     await expect(page.locator('.thumb')).toHaveCount(3)
   },
-  'objects that were a group': async (page) => {
+  'a group': async (page) => {
     await selectAllObjects(page)
+    await page.keyboard.press('Delete')
+    for (const _ of ['one', 'two']) {
+      await sendSlidesCommand(page, 'insert-wordart')
+      await lookWhenStill(page)
+    }
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('ControlOrMeta+a')
     await sendSlidesCommand(page, 'group')
     await lookWhenStill(page)
-    await sendSlidesCommand(page, 'ungroup')
+  },
+  'an animated title': async (page) => {
+    await selectTitle(page)
+    await page.getByRole('button', { name: '애니메이션', exact: true }).click()
+    await page.locator('.ribbon').getByRole('button', { name: '날아오기' }).first().click()
+    await lookWhenStill(page)
+    await selectTitle(page)
   },
 }
-everyEntryDoesSomething('PowerPoint', openPlan, SITUATIONS, 12)
+everyEntryDoesSomething('PowerPoint', openPlan, SITUATIONS, 12, ['정렬 ▸ 다시 그룹화'])
 
 const ABSENT = [
   ...['name-with-ai', 'spelling', 'translate', 'file-move', 'file-rename'],

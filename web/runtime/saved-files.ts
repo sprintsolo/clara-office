@@ -1,4 +1,3 @@
-/** Hands every saved file to the browser as a download. */
 import type { SavedFile } from './electron-renderer'
 
 function download({ name, bytes }: SavedFile): void {
@@ -14,7 +13,6 @@ export function handOver(file: SavedFile): void {
   else download(file)
 }
 
-/** Keeps the last version of each file until the returned function is called. */
 export function holdSavedFiles(): () => void {
   const files = new Map<string, SavedFile>()
   held = files

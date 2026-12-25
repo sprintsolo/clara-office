@@ -2,12 +2,12 @@ import { ipcRenderer } from '../runtime/electron-renderer'
 import { workerName } from '../runtime/language'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { startPage } from '../runtime/page'
-import { useClipboard } from './slides-clipboard'
+import { runClipboardOperation } from './slides-clipboard'
 import { finishTyping, isTextUnfinished } from './slides-typing'
 
-ipcRenderer.answerInPage('slides:native-clipboard', useClipboard)
+ipcRenderer.answerInPage('slides:native-clipboard', runClipboardOperation)
 for (const channel of ['slides:open', 'slides:open-path', 'slides:new-from-template'])
-  ipcRenderer.holdUntil(channel, finishTyping)
+  ipcRenderer.prepareBeforeSending(channel, finishTyping)
 runApplicationMenuFromUnusedKeys()
 
 void startPage({
@@ -18,5 +18,5 @@ void startPage({
   preload: () => import('../../apps/slides/src/preload/index'),
   renderer: () => import('./slides-renderer'),
   mediaScheme: 'genoffice-slide-media:',
-  unsavedEdits: isTextUnfinished,
+  editsUnknownToWorker: isTextUnfinished,
 })

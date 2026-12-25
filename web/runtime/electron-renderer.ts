@@ -17,8 +17,7 @@ class IpcRenderer extends EventEmitter {
     this.pageAnswers.set(channel, answer)
   }
   private readonly preparations = new Map<string, () => Promise<unknown>>()
-  /** Keeps back what the editor sends on a channel until `ready` has settled. */
-  holdUntil(channel: string, ready: () => Promise<unknown>): void {
+  prepareBeforeSending(channel: string, ready: () => Promise<unknown>): void {
     this.preparations.set(channel, ready)
   }
   invoke(channel: string, ...args: unknown[]): Promise<unknown> | undefined {
@@ -47,12 +46,7 @@ class IpcRenderer extends EventEmitter {
   }
   send(channel: string, ...args: unknown[]): void {
     if (this.question?.replyChannel === channel) this.question.reply = args[0]
-    else {
-      const ready = this.preparations.get(channel)
-      const message = { type: 'send', channel, args } as const
-      if (ready) void ready().then(() => send(message))
-      else send(message)
-    }
+    else send({ type: 'send', channel, args })
   }
   /** A page cannot block on a worker; the callers treat no answer as "not claimed". */
   sendSync(channel: string, ...args: unknown[]): undefined {

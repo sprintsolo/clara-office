@@ -1,6 +1,4 @@
 import * as original from '../../../apps/sheets/src/renderer/save-actions'
-import { IPC_CHANNELS } from '../../../apps/sheets/src/shared/ipc-channels'
-import { ipcRenderer } from '../electron-renderer'
 import { holdSavedFiles } from '../saved-files'
 
 export * from '../../../apps/sheets/src/renderer/save-actions'
@@ -11,7 +9,22 @@ const POLL_MS = 50
 
 /** Univer warns of a protected range when the next file is opened while it still loads the saved one. */
 let loadingSavedWorkbook: Promise<void> = Promise.resolve()
-ipcRenderer.holdUntil(IPC_CHANNELS.closeSaveResult, () => loadingSavedWorkbook)
+
+/** GenOffice reports a save whose second step failed as a success, because nothing is left to write. */
+let lastSaveFailed = false
+const { desktopApi } = window
+const { onCloseSaveRequest, reportCloseSaveResult } = desktopApi
+Object.assign(desktopApi, {
+  onCloseSaveRequest: (save) =>
+    onCloseSaveRequest(() => {
+      lastSaveFailed = false
+      save()
+    }),
+  async reportCloseSaveResult(isSaved) {
+    await loadingSavedWorkbook
+    reportCloseSaveResult(isSaved && !lastSaveFailed)
+  },
+} satisfies Partial<typeof desktopApi>)
 
 async function untilFullyLoaded(
   workbook: original.SaveContext['lazyWorkbookRef'],
@@ -44,7 +57,9 @@ export const handleSave: typeof original.handleSave = async (ctx, ...rest) => {
     return isOpen ?? true
   }
   try {
-    return await original.handleSave({ ...ctx, openLazyWorkbook }, ...rest)
+    const outcome = await original.handleSave({ ...ctx, openLazyWorkbook }, ...rest)
+    lastSaveFailed = !outcome.ok
+    return outcome
   } finally {
     handOverHeldFiles()
   }

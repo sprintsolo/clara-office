@@ -27,6 +27,7 @@ export async function open(
   name: string,
   bytes = sample(name),
   query = '',
+  language = 'ko',
 ) {
   const problems = watch(page)
   await page.route(
@@ -34,7 +35,7 @@ export async function open(
     (route) => route.fulfill({ body: bytes }),
   )
   const file = encodeURIComponent(`/samples/${name}${query}`)
-  await page.goto(`/${editor}.html?lang=ko&file=${file}`)
+  await page.goto(`/${editor}.html?lang=${language}&file=${file}`)
   return problems
 }
 
@@ -79,8 +80,7 @@ export async function compose(page: Page, syllables: [steps: string[], done: str
 
 export const contents = async (download: Download) => buffer(await download.createReadStream())
 
-/** Every file the page hands over from now on. */
-export function filesFrom(page: Page) {
+export function collectDownloads(page: Page) {
   const files: { name: string; bytes: Promise<Buffer> }[] = []
   page.on('download', (download) =>
     files.push({ name: download.suggestedFilename(), bytes: contents(download) }),

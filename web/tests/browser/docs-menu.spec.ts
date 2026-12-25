@@ -3,6 +3,7 @@ import { DOCS_MENU, type MenuNode } from '../../../apps/docs/src/shared/menu-lay
 import { open, pretendToBeOn, sendMenuCommand } from './editor'
 import {
   button,
+  choose,
   everyEntryDoesSomething,
   item,
   lookWhenStill,
@@ -121,6 +122,14 @@ for (const [platform, first, preferences, save] of [
     )
     expect(problems).toEqual([])
   })
+
+test('Word: Open offers the documents that a browser can open', async ({ page }) => {
+  await openReport(page)
+  const chooser = page.waitForEvent('filechooser')
+  await choose(page, '파일', '열기…')
+  const accepted = await (await chooser).element().getAttribute('accept')
+  expect(accepted).toBe('.docx,.odt,.ott,.doc,.dot')
+})
 
 test('Word: the menu speaks the language of the interface', async ({ page }) => {
   await page.goto('/docs.html?lang=de')

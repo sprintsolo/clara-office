@@ -64,7 +64,6 @@ export async function choose(page: Page, ...labels: string[]) {
   await expect(page.locator('.co-menu')).toHaveCount(0)
 }
 
-/** What a person sees: the page, what is drawn on its canvases, and the selection. */
 const look = (page: Page) =>
   page.evaluate(() => {
     const { anchorOffset, focusOffset } = getSelection()!
@@ -137,6 +136,7 @@ export function everyEntryDoesSomething(
   open: (page: Page) => Promise<string[]>,
   situations: Situations,
   parts: number,
+  greyedInGenOfficeToo: string[] = [],
 ) {
   for (let part = 0; part < parts; part++)
     test(`${editor}: every menu entry does something, part ${part + 1} of ${parts}`, async ({
@@ -153,7 +153,11 @@ export function everyEntryDoesSomething(
         const [name, prepare] = situation
         let opened: Opened | null = await openIn(context, open, prepare)
         const entries = (await readMenu(opened.page)).filter((_, index) => index % parts === part)
-        if (idle.size === 0) for (const { path, name } of entries) idle.set(String(path), name)
+        const greyed = entries.filter((entry) => greyedInGenOfficeToo.includes(entry.name))
+        expect(greyed.filter(({ enabled }) => enabled)).toEqual([])
+        if (idle.size === 0)
+          for (const entry of entries)
+            if (!greyed.includes(entry)) idle.set(String(entry.path), entry.name)
         for (const entry of entries) {
           if (!entry.enabled || !idle.has(String(entry.path))) continue
           opened ??= await openIn(context, open, prepare)

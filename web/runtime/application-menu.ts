@@ -1,5 +1,4 @@
-/** The menu that GenOffice builds for the desktop, without what a page cannot do. */
-import { appMenuLabels } from '@genoffice/electron-utils'
+import { appMenuLabels, type AppMenuLabels } from '@genoffice/electron-utils'
 import { getUiLang } from '@genoffice/i18n'
 import { ipcMain, post } from './electron-main'
 import {
@@ -37,17 +36,24 @@ export function leaveOut(
   for (const top of layout as { items: readonly LayoutNode[] }[]) top.items = rest(top.items)
 }
 
-function hideWhatTheShellDoes(menu: Menu): void {
-  const { about, checkUpdates, settings, minimize, closeWindow } = appMenuLabels(getUiLang())
-  const hidden = [about, checkUpdates, settings, minimize, closeWindow]
+const entriesOfTheShell: (keyof AppMenuLabels)[] = ['about', 'checkUpdates']
+/** For entries that the editor puts into the menu itself, outside a layout. */
+export const hideEntries = (...names: (keyof AppMenuLabels)[]): void =>
+  void entriesOfTheShell.push(...names)
+
+function hide(menu: Menu, labels: string[]): void {
   for (const item of menu.items) {
-    if (item.submenu) hideWhatTheShellDoes(item.submenu)
-    else if (hidden.includes(item.label)) item.visible = false
+    if (item.submenu) hide(item.submenu, labels)
+    else if (labels.includes(item.label)) item.visible = false
   }
 }
 
 onApplicationMenuSet((menu) => {
-  hideWhatTheShellDoes(menu)
+  const labels = appMenuLabels(getUiLang())
+  hide(
+    menu,
+    entriesOfTheShell.map((name) => labels[name]),
+  )
   post({
     type: 'event',
     channel: 'application-menu:accelerators',

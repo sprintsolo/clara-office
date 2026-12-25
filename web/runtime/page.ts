@@ -16,8 +16,7 @@ export interface EditorPage {
   preload(): Promise<unknown>
   renderer(): Promise<unknown>
   mediaScheme?: `${string}:`
-  /** Asked when the page closes, beside what the worker reported. */
-  unsavedEdits?(): boolean
+  editsUnknownToWorker?(): boolean
 }
 
 export async function startPage(page: EditorPage): Promise<void> {
@@ -38,7 +37,7 @@ export async function startPage(page: EditorPage): Promise<void> {
 
   let unsaved = false
   window.addEventListener('beforeunload', (event) => {
-    if (unsaved || page.unsavedEdits?.()) event.preventDefault()
+    if (unsaved || page.editsUnknownToWorker?.()) event.preventDefault()
   })
 
   const name = source

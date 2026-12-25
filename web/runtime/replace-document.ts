@@ -1,6 +1,7 @@
 /** GenOffice opens a file over the open document and keeps a recovery copy. A page has none, so it asks first. */
 import { dialog, wrapHandler, type WebContents } from './electron-main'
 
+const { showOpenDialog } = dialog
 const NOTHING_PICKED = { canceled: true, filePaths: [] }
 
 /**
@@ -15,15 +16,16 @@ export function askBeforeReplacing(
   wrapHandler(channel, (handler) => async (event, ...args) => {
     const { sender } = event as { sender: WebContents }
     if (namesFile(args)) return (await mayReplace(sender)) ? handler(event, ...args) : null
-    const { showOpenDialog } = dialog
-    dialog.showOpenDialog = async (...options) => {
+    const pickAndAsk: typeof showOpenDialog = async (...options) => {
+      dialog.showOpenDialog = showOpenDialog
       const picked = await showOpenDialog(...options)
       return picked.canceled || (await mayReplace(sender)) ? picked : NOTHING_PICKED
     }
+    dialog.showOpenDialog = pickAndAsk
     try {
       return await handler(event, ...args)
     } finally {
-      dialog.showOpenDialog = showOpenDialog
+      if (dialog.showOpenDialog === pickAndAsk) dialog.showOpenDialog = showOpenDialog
     }
   })
 }

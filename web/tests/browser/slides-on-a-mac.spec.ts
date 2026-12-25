@@ -73,7 +73,12 @@ for (const platform of ['MacIntel', 'Win32']) {
       .dblclick({ position: { x: 486, y: 300 } })
     await expect(page.locator('.slide-text-editor')).toBeVisible()
     await sendSlidesCommand(page, 'insert-symbol')
-    await expect(page.getByRole('dialog', { name: '기호' })).toBeVisible()
+    const symbol = page.getByRole('dialog', { name: '기호' }).locator('.symbol-cell').nth(3)
+    const character = (await symbol.textContent())!
+    const text = page.locator('.slide-text-editor')
+    await expect(text).not.toContainText(character)
+    await symbol.dblclick()
+    await expect(text).toContainText(character)
     expect(problems).toEqual([])
   })
 }

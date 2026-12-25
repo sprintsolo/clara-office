@@ -5,6 +5,7 @@ import {
   registerDocsIpc,
   registerProjectIpc,
 } from '../../apps/docs/src/main/docs-main'
+import { OPENABLE_DOC_EXTENSIONS } from '../../apps/docs/src/shared/open-file'
 import { SAVE_AS_EXPORT_FILTERS } from '../../apps/docs/src/shared/save-as-format'
 import { showDocsMenu } from './docs-menu'
 import { app, dialog, wrapHandler, type WebContents } from '../runtime/electron-main'
@@ -26,6 +27,9 @@ SAVE_AS_EXPORT_FILTERS.splice(
   SAVE_AS_EXPORT_FILTERS.length,
   ...SAVE_AS_EXPORT_FILTERS.filter(({ extensions }) => !extensions.includes('pdf')),
 )
+
+const openable = OPENABLE_DOC_EXTENSIONS as unknown as string[]
+openable.splice(0, openable.length, ...openable.filter((extension) => !/^hwpx?$/.test(extension)))
 
 configureDocsRuntime({ preloadPath: '', rendererFile: '' })
 registerProjectIpc()

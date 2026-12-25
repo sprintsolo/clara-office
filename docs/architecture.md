@@ -49,9 +49,9 @@ The build puts the button in front of the first quick action of the ribbon (`web
 
 The worker hands every file that GenOffice writes into the user's folder to the page, and the page hands it to the browser as a download.
 
-- **One save is one file.** GenOffice saves a workbook in two steps when rows or sheets moved and there are names, tables, pivot tables or slicers to write as well. Both steps write the whole file, and only the second one holds everything. `web/runtime/stub/sheets-save-actions.ts` keeps the files back until GenOffice opens the result again, which it does after the last step that succeeded. When the second step fails, the first file arrives with GenOffice's own message.
+- **One save is one file.** GenOffice saves a workbook in two steps when rows or sheets moved and there are names, tables, pivot tables or slicers to write as well. Both steps write the whole file, and only the second one holds everything. `web/runtime/stub/sheets-save-actions.ts` keeps the files back until GenOffice opens the result again, which it does after the last step that succeeded. When the second step fails, the first file arrives with GenOffice's own message, and the workbook stays open even if it was saved in order to open another file.
 - **Opening asks first.** Excel and PowerPoint open a file over the present document without a question, because the desktop keeps a recovery copy. A page has none, so it asks what GenOffice asks when a tab is closed: save, do not save, or cancel. It asks after the file was picked, because a browser opens its file dialog only shortly after a click. PowerPoint's New Presentation opens a browser tab, as it opens a tab on the desktop.
-- **Text that is being typed counts.** The PowerPoint editor puts text into the deck when its field loses the focus. The page ends the typing before it opens another file, and asks before it closes with typed text.
+- **Text that is being typed counts.** The PowerPoint editor puts text into the deck when its field loses the focus. The page ends the typing before it opens another file, and asks before it closes with typed text. The notes work the same way.
 
 ## Printing
 

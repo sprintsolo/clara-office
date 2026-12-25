@@ -1,4 +1,3 @@
-/** Electron's cut, copy and paste for the text that is being edited. */
 import { showMessage } from '../runtime/dialog'
 import { language, onMac } from '../runtime/language'
 
@@ -37,7 +36,7 @@ async function paste(formats: string[]): Promise<void> {
     document.execCommand('insertText', false, clipboardData.getData('text/plain'))
 }
 
-export async function useClipboard(operation?: string): Promise<void> {
+export async function runClipboardOperation(operation?: string): Promise<void> {
   if (operation === 'paste') await paste(['text/html', 'text/plain'])
   else if (operation === 'pasteAndMatchStyle') await paste(['text/plain'])
   else document.execCommand(operation!)

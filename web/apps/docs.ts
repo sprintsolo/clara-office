@@ -22,7 +22,7 @@ void startPage({
   preload: () => import('../../apps/docs/src/preload/index'),
   renderer: () => import('./docs-renderer'),
   mediaScheme: `${LAZY_MEDIA_SCHEME}:`,
-  unsavedEdits() {
+  editsUnknownToWorker() {
     const state = ipcRenderer.askSync('docs:close-check', 'docs:close-check-result')
     return (state as { dirty: boolean } | undefined)?.dirty ?? false
   },
