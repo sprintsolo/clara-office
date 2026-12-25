@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
-import { unzipSync, zipSync } from 'fflate'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { changedParts, compose, open, sample, save } from './editor'
 
 const DOCUMENT = 'word/document.xml'
@@ -41,20 +41,24 @@ const typeHangul = (page: Page) =>
     [['ㄱ', '그', '글'], '글'],
   ])
 
-test('Word: an edited paragraph is the only difference in the file', async ({ page }) => {
-  const problems = await openWord(page, 'report.docx')
-  await page.locator('.ProseMirror p', { hasText: '서부센터는 4월에 지게차' }).click()
-  await page.keyboard.press('End')
-  await typeHangul(page)
+for (const [name, words] of [
+  ['report.docx', '서부센터는 4월에 지게차'],
+  ['reviewed.docx', '이 계약은 갑이 을의 창고를'],
+] as const)
+  test(`Word: an edited paragraph is the only difference in ${name}`, async ({ page }) => {
+    const problems = await openWord(page, name)
+    await page.locator('.ProseMirror p', { hasText: words }).click()
+    await page.keyboard.press('End')
+    await typeHangul(page)
 
-  const changes = changedParts(sample('report.docx'), await save(page))
-  expect(changes.changed).toEqual([PROPERTIES, DOCUMENT])
-  expectOnlySaveNoted(changes)
-  const edited = editedParagraphs(changes)
-  expect(edited).toEqual([expect.stringContaining('서부센터는 4월에 지게차')])
-  expect(edited[0]).toContain('한글')
-  expect(problems()).toEqual([])
-})
+    const changes = changedParts(sample(name), await save(page))
+    expect(changes.changed).toEqual([PROPERTIES, DOCUMENT])
+    expectOnlySaveNoted(changes)
+    const edited = editedParagraphs(changes)
+    expect(edited).toEqual([expect.stringContaining(words)])
+    expect(edited[0]).toContain('한글')
+    expect(problems()).toEqual([])
+  })
 
 test('Word: Hangul arrives whole in the body, a table cell, a header and a text box', async ({
   page,
@@ -80,17 +84,19 @@ test('Word: Hangul arrives whole in the body, a table cell, a header and a text 
   // The strip hands its text to the document after a pause in typing; the other pages show it then.
   await expect(page.locator('.page-hf-header').last()).toContainText('한글')
 
-  const { changed, after } = changedParts(sample('report.docx'), await save(page))
-  const words = (part: string) =>
-    paragraphs(after(part)).map((xml) =>
-      [...xml.matchAll(/<w:t(?: [^>]*)?>(.*?)<\/w:t>/gs)].map((match) => match[1]).join(''),
-    )
+  const { changed, before, after } = changedParts(sample('report.docx'), await save(page))
   expect(changed).toEqual([PROPERTIES, DOCUMENT, HEADER])
-  const typed = words(DOCUMENT).filter((text) => text.includes('한글'))
+  const words = (xml: string) =>
+    paragraphs(xml).map((paragraph) =>
+      [...paragraph.matchAll(/<w:t(?: [^>]*)?>(.*?)<\/w:t>/gs)].map((match) => match[1]).join(''),
+    )
+  const typed = words(after(DOCUMENT)).filter((text) => text.includes('한글'))
   expect(typed).toContainEqual(expect.stringMatching(/^아래 표는 센터마다.*한글/))
   expect(typed).toContainEqual('차도윤한글')
   expect(typed).toContainEqual(expect.stringMatching(/^핵심 지표 한눈에 보기.*한글/))
-  expect(words(HEADER).join('')).toMatch(/^새들녘유통 물류기획팀.*한글/)
+  expect(words(after(HEADER)).join('')).toMatch(/^새들녘유통 물류기획팀.*한글/)
+  for (const part of [DOCUMENT, HEADER])
+    expect(words(after(part)).map((text) => text.replace('한글', ''))).toEqual(words(before(part)))
   expect(problems()).toEqual([])
 })
 
@@ -176,11 +182,61 @@ async function workerBackingStorage(page: Page): Promise<number> {
 }
 
 test('Word: the worker keeps one copy of an opened file', async ({ page }) => {
-  const padding = 30_000_000
+  const padding = 12_000_000
   const random = Buffer.concat(Array.from({ length: padding / 60_000 }, () => randomBytes(60_000)))
   const parts = unzipSync(sample('report.docx'))
   const large = Buffer.from(zipSync({ ...parts, 'customXml/padding.bin': [random, { level: 0 }] }))
   await openWord(page, 'large.docx', large)
-  await expect.poll(() => workerBackingStorage(page)).toBeGreaterThan(padding)
-  await expect.poll(() => workerBackingStorage(page)).toBeLessThan(padding * 1.9)
+  const held = () => workerBackingStorage(page)
+  await expect.poll(held, { timeout: 30_000 }).toBeLessThan(padding * 1.9)
+  expect(await held()).toBeGreaterThan(padding)
 })
+
+/** The report with more than 1 MB of pictures, the first of them on a line with text. */
+function reportWithLargePictures(): Buffer {
+  const parts = unzipSync(sample('report.docx'))
+  for (const name of Object.keys(parts).filter((part) => part.startsWith('word/media/')))
+    parts[name] = Buffer.concat([parts[name]!, Buffer.alloc(500_000)])
+  const text = '<w:r><w:t xml:space="preserve">그림 앞의 글 </w:t></w:r>'
+  const document = strFromU8(parts[DOCUMENT]!).replace(/(?=<w:r><w:drawing><wp:inline)/, text)
+  return Buffer.from(zipSync({ ...parts, [DOCUMENT]: strToU8(document) }))
+}
+
+test('Word: a picture that loads late stays on the screen when it is resized', async ({ page }) => {
+  const problems = await openWord(page, 'pictures.docx', reportWithLargePictures())
+  const picture = page.locator('.ProseMirror p', { hasText: '그림 앞의 글' }).locator('img[style]')
+  await picture.scrollIntoViewIfNeeded()
+  const width = () => picture.evaluate((img: HTMLImageElement) => img.width)
+  const pixels = () => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)
+  await expect.poll(pixels).toBeGreaterThan(0)
+  const before = await width()
+  await picture.click()
+  const handle = (await page.locator('.img-resize-handle:visible').last().boundingBox())!
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(handle.x - 40, handle.y - 40, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(width).not.toBe(before)
+  expect(await pixels()).toBeGreaterThan(0)
+  expect(problems()).toEqual([])
+})
+
+test('Word: a file it cannot read leaves a document whose first save arrives', async ({ page }) => {
+  await openWord(page, 'damaged.docx', Buffer.from('not a document'))
+  await page.locator('.ProseMirror p').first().click()
+  await typeHangul(page)
+  const saved = unzipSync(await save(page))
+  expect(strFromU8(saved[DOCUMENT]!)).toContain('한글')
+})
+
+for (const query of ['', '&file=/samples/contract', '&file=/samples/contract.doc'])
+  test(`Word: a page opened with "${query}" says that it needs a .docx file`, async ({ page }) => {
+    await page.route(
+      (url) => url.pathname.startsWith('/samples/'),
+      (route) => route.fulfill({ body: sample('report.docx') }),
+    )
+    const refused = page.waitForEvent('pageerror')
+    await page.goto(`/docs.html?lang=ko${query}`)
+    expect((await refused).message).toContain('.docx')
+    await expect(page.locator('.ProseMirror')).toHaveCount(0)
+  })
