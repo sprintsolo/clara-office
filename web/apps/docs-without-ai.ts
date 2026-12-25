@@ -2,6 +2,7 @@
 import { appStrings } from '../../apps/docs/src/renderer/i18n/strings-app'
 import { SHORTCUTS, type ShortcutDef } from '../../apps/docs/src/renderer/shortcuts'
 import { COMMANDS, type CommandDef, type CommandId } from '../../apps/docs/src/shared/commands'
+import './docs-without-ai.css'
 
 const AI_COMMANDS: CommandId[] = [
   'toggle-ai',

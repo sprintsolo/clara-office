@@ -1,0 +1,4 @@
+/* The box for the grammar check held the other end of this row. */
+.spelling-dialog .modal-actions > button:only-child {
+  margin-inline-start: auto;
+}
