@@ -64,7 +64,7 @@ The tools change files on the disk. They do not reach a document that is open in
 The tests of the command and of every tool run on macOS and on Linux x64. **Nobody has run it on Windows yet.** Paths such as `C:\Work\report.docx` and `\\server\share\report.docx` are tested only with an imitation of the path rules of Windows. Three things differ from the examples above:
 
 - Set up Claude Code with `.mcp.json`. The `claude mcp add` line is for a Unix shell.
-- Give the operations as a file, `--ops ops.json`. The `echo` line is for a Unix shell too, and Windows PowerShell 5.1 replaces Korean letters in what it pipes to a program with `?`.
+- Give the operations as a file, `--ops ops.json`. The `echo` line is for a Unix shell too, and Windows PowerShell 5.1 pipes text to a program [as ASCII](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_preference_variables?view=powershell-5.1) by default, which has no Korean letters.
 - Save that file, and Markdown, as UTF-8 without a byte order mark. With the mark, JSON is refused, and a heading in the first line of a Markdown file stays plain text.
 
 ## Settings
