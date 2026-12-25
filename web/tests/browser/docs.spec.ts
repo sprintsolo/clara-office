@@ -579,7 +579,8 @@ test('Word: words hidden from AI stay in the document and do not reach an agent'
   const hide = async () => {
     await chooseForParagraph(HIDE_FROM_AI)
     const dialog = page.getByRole('dialog', { name: HIDE_FROM_AI })
-    await expectNoBuiltInAi(page, 'the dialog that hides a selection')
+    await expect(dialog).not.toContainText('이 앱의 AI')
+    await expect(dialog).toContainText('CLI, MCP 도구')
     await dialog.getByRole('textbox').fill('센터 소식')
     await dialog.getByRole('button', { name: '숨기기' }).click()
     await expect(dialog).toHaveCount(0)
