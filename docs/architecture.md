@@ -27,7 +27,7 @@ GenOffice's editors have an assistant of their own, which needs a server and an 
 
 GenOffice marks what belongs to the assistant with class names, component names and options. `web/without-built-in-ai.ts` takes the marked elements out of the JSX while it is compiled, together with a group or a separator that would be left empty. The marks are listed in `web/vite.config.ts`, and the build fails when one of them is no longer found. The elements are removed and not hidden, because the assistant's panel is the largest single part of a long document's memory, and because GenOffice's own tests take the first visible ribbon button as the sign that the ribbon is ready.
 
-`web/apps/docs-without-ai.ts` takes the commands of the assistant out of GenOffice's tables before the editor reads them. A button that GenOffice adds without a mark is found by the browser test that walks through the ribbon, the menus and the dialogs.
+`web/apps/docs-without-ai.ts` takes the commands of the assistant out of GenOffice's tables before the editor reads them. A browser test walks through every ribbon tab, the right-click menus, the spelling dialog and the list of shortcuts, so a button that GenOffice adds there without a mark is noticed.
 
 What an external agent uses stays: the code that reads and changes the open document, and the command that hides a selection from AI.
 

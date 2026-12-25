@@ -7,5 +7,5 @@
     "paths": { "jszip-real": ["../node_modules/jszip/index.d.ts"] }
   },
   "include": ["runtime/**/*.ts", "vite.config.ts", "tests/**/*.ts"],
-  "exclude": ["runtime/stub/docs-file-actions.ts"]
+  "exclude": ["runtime/stub/docs-file-actions.ts", "tests/docs-without-ai.test.ts"]
 }
