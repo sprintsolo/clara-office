@@ -1,6 +1,6 @@
 /** Messages between the page (the renderer) and the worker (the main process). */
 export type ToWorker =
-  | { type: 'open'; name: string; bytes: ArrayBuffer | null; language: string; onMac: boolean }
+  | { type: 'open'; name: string; bytes: ArrayBuffer | null; language: string }
   | { type: 'invoke'; id: number; channel: string; args: unknown[] }
   | { type: 'send'; channel: string; args: unknown[] }
   | { type: 'file'; path: string; file: File }

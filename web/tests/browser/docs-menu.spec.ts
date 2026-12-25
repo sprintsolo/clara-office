@@ -1,6 +1,16 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { DOCS_MENU, type MenuNode } from '../../../apps/docs/src/shared/menu-layout'
-import { sendMenuCommand, open } from './editor'
+import { open, pretendToBeOn, sendMenuCommand } from './editor'
+import {
+  button,
+  choose,
+  everyEntryDoesSomething,
+  item,
+  lookWhenStill,
+  menus,
+  readMenu,
+  type Situations,
+} from './menu'
 
 const body = (page: Page) => page.locator('.ProseMirror.doc-page')
 const WORDS = '서부센터는 4월에 지게차'
@@ -13,14 +23,6 @@ const textBeforeCaret = (page: Page) =>
     return range.toString()
   })
 const cell = (page: Page) => body(page).locator('td', { hasText: '차도윤' })
-const button = (page: Page) => page.getByRole('button', { name: '메뉴', exact: true })
-const menus = (page: Page) => page.getByRole('menu')
-const item = (page: Page, name: string) =>
-  menus(page)
-    .last()
-    .getByRole('menuitem', { name, exact: true })
-    .or(menus(page).last().getByRole('menuitemcheckbox', { name, exact: true }))
-
 async function openReport(page: Page) {
   const problems = await open(page, 'docs', 'report.docx')
   page.on('console', (message) => {
@@ -31,62 +33,8 @@ async function openReport(page: Page) {
   await paragraph(page).click()
   return problems
 }
-const pretendToBeOn = (page: Page, platform: string) =>
-  page.addInitScript((value) => {
-    Object.defineProperty(navigator, 'platform', { get: () => value })
-  }, platform)
 
-interface Entry {
-  path: number[]
-  name: string
-  enabled: boolean
-  checked: boolean
-}
-async function readMenu(page: Page): Promise<Entry[]> {
-  await page.keyboard.press('F10')
-  const read = async (path: number[], trail: string[]): Promise<Entry[]> => {
-    const items = menus(page).nth(path.length).locator('button')
-    await expect(items.first()).toBeFocused()
-    const { shape, all } = await items.first().evaluate((first) => {
-      const rows = [...first.parentElement!.children]
-      return {
-        shape: rows.map((row) => (row.role === 'separator' ? '-' : 'x')).join(''),
-        all: rows
-          .filter((row) => row.role !== 'separator')
-          .map((row) => ({
-            label: row.firstElementChild!.textContent!,
-            opens: row.ariaHasPopup === 'menu',
-            enabled: row.ariaDisabled !== 'true',
-            checked: row.ariaChecked === 'true',
-          })),
-      }
-    })
-    expect(shape, `the separators in ${trail.join(' ▸ ') || 'the menu'}`).toMatch(/^x+(-x+)*$/)
-    const entries: Entry[] = []
-    for (const [index, { label, opens, ...state }] of all.entries()) {
-      const here = [...trail, label]
-      if (opens) {
-        await items.nth(index).press('ArrowRight')
-        entries.push(...(await read([...path, index], here)))
-        await page.keyboard.press('ArrowLeft')
-        await expect(items.nth(index)).toBeFocused()
-      } else entries.push({ path: [...path, index], name: here.join(' ▸ '), ...state })
-    }
-    return entries
-  }
-  const entries = await read([], [])
-  await page.keyboard.press('Escape')
-  await expect(menus(page)).toHaveCount(0)
-  return entries
-}
-async function choose(page: Page, path: number[]) {
-  await page.keyboard.press('F10')
-  for (const [depth, index] of path.entries())
-    await menus(page).nth(depth).locator('button').nth(index).press('Enter')
-  await expect(page.locator('.co-menu')).toHaveCount(0)
-}
-
-const SITUATIONS: Record<string, (page: Page) => Promise<unknown>> = {
+const SITUATIONS: Situations = {
   'a caret in text': async () => {},
   'a caret in the first row of a table': async (page) => {
     await body(page).locator('table').first().locator('th, td').first().click()
@@ -116,91 +64,10 @@ const SITUATIONS: Record<string, (page: Page) => Promise<unknown>> = {
   },
 }
 
-const look = (page: Page) =>
-  page.evaluate(() => {
-    const { anchorOffset, focusOffset } = getSelection()!
-    return JSON.stringify([
-      document.body.innerHTML,
-      String(getSelection()),
-      anchorOffset,
-      focusOffset,
-      document.fullscreenElement !== null,
-    ])
-  })
-async function lookWhenStill(page: Page): Promise<string> {
-  let last = ''
-  const isStill = async () => {
-    const before = last
-    last = await look(page)
-    return last === before
-  }
-  await expect.poll(isStill, { intervals: [200] }).toBe(true)
-  return last
-}
-
-async function openIn(context: BrowserContext, prepare: (page: Page) => Promise<unknown>) {
-  const page = await context.newPage()
-  const problems = await openReport(page)
-  let filesHanded = 0
-  page.on('download', () => filesHanded++)
-  page.on('filechooser', () => filesHanded++)
-  await page.evaluate(() => addEventListener('copy', () => document.body.append('copied')))
-  await prepare(page)
-  await lookWhenStill(page)
-  return { page, problems, filesHanded: () => filesHanded }
-}
-type Opened = Awaited<ReturnType<typeof openIn>>
-
-async function chooseAndObserve({ page, filesHanded }: Opened, { path, checked }: Entry) {
-  await page.keyboard.press('F10')
-  await expect(menus(page)).toHaveCount(1)
-  await page.keyboard.press('Escape')
-  const before = await lookWhenStill(page)
-  const handed = filesHanded()
-  await choose(page, path)
-  const changed = async () => filesHanded() > handed || (await look(page)) !== before
-  try {
-    await expect.poll(changed, { timeout: 10_000 }).toBe(true)
-  } catch {
-    const after = (await readMenu(page)).find((entry) => String(entry.path) === String(path))
-    return { noticed: after!.checked !== checked, escapeRestoredThePage: false }
-  }
-  await page.keyboard.press('Escape')
-  const escapeRestoredThePage = filesHanded() === handed && (await lookWhenStill(page)) === before
-  return { noticed: true, escapeRestoredThePage }
-}
-
-const PARTS = 12
-for (let part = 0; part < PARTS; part++)
-  test(`Word: every menu entry does something, part ${part + 1} of ${PARTS}`, async ({
-    context,
-  }) => {
-    test.setTimeout(240_000)
-    await context.grantPermissions(['clipboard-read', 'clipboard-write', 'local-fonts'])
-    await context.addInitScript(() => localStorage.clear())
-    const idle = new Map<string, string>()
-    for (const [situation, prepare] of Object.entries(SITUATIONS)) {
-      let opened: Opened | null = await openIn(context, prepare)
-      const entries = (await readMenu(opened.page)).filter((_, index) => index % PARTS === part)
-      if (idle.size === 0) for (const { path, name } of entries) idle.set(String(path), name)
-      for (const entry of entries) {
-        if (!entry.enabled || !idle.has(String(entry.path))) continue
-        opened ??= await openIn(context, prepare)
-        const { noticed, escapeRestoredThePage } = await chooseAndObserve(opened, entry)
-        if (noticed) idle.delete(String(entry.path))
-        expect.soft(opened.problems, `${entry.name} with ${situation}`).toEqual([])
-        if (escapeRestoredThePage) continue
-        await opened.page.close()
-        opened = null
-      }
-      await opened?.page.close()
-      if (idle.size === 0) return
-    }
-    expect([...idle.values()]).toEqual([])
-  })
+everyEntryDoesSomething('Word', openReport, SITUATIONS, 12)
 
 const ABSENT = [
-  ...['close', 'file-move', 'file-rename', 'name-with-ai', 'export-pdf', 'export-images'],
+  ...['close', 'file-move', 'file-rename', 'name-with-ai', 'export-images'],
   ...['paste', 'paste-match-style', 'edit-links', 'toggle-ai', 'ai-proofread'],
   ...['tools-hide-grammar', 'tools-thesaurus', 'tools-translate-selection'],
   ...['tools-translate-document', 'tools-translation-language'],
@@ -255,6 +122,14 @@ for (const [platform, first, preferences, save] of [
     )
     expect(problems).toEqual([])
   })
+
+test('Word: Open offers the documents that a browser can open', async ({ page }) => {
+  await openReport(page)
+  const chooser = page.waitForEvent('filechooser')
+  await choose(page, '파일', '열기…')
+  const accepted = await (await chooser).element().getAttribute('accept')
+  expect(accepted).toBe('.docx,.odt,.ott,.doc,.dot')
+})
 
 test('Word: the menu speaks the language of the interface', async ({ page }) => {
   await page.goto('/docs.html?lang=de')
@@ -493,13 +368,3 @@ test('Word: a screen reader hears a menu, its entries and their states', async (
     'true',
   )
 })
-
-for (const [editor, file] of [
-  ['sheets', 'sales.xlsx'],
-  ['slides', 'plan.pptx'],
-] as const)
-  test(`the ${editor} page has no menu button`, async ({ page }) => {
-    await open(page, editor, file)
-    await expect(page.locator('.ribbon-tabs')).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator('[data-application-menu]')).toHaveCount(0)
-  })

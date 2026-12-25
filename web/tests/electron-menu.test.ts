@@ -1,5 +1,11 @@
 import { expect, test, vi } from 'vitest'
-import { chooseFromApplicationMenu, Menu, offerApplicationMenu } from '../runtime/electron-menu'
+import {
+  acceleratorsOfApplicationMenu,
+  chooseFromApplicationMenu,
+  Menu,
+  offerApplicationMenu,
+  pressInApplicationMenu,
+} from '../runtime/electron-menu'
 
 const separator = { type: 'separator' } as const
 const labels = () =>
@@ -31,6 +37,33 @@ test('a choice runs the entry that was shown, also when the menu was rebuilt sin
   ])
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Undo Bold', click: rebuilt }]))
   chooseFromApplicationMenu(0)
-  expect(shown).toHaveBeenCalledOnce()
+  expect(shown).toHaveBeenCalledExactlyOnceWith(expect.anything(), undefined, {
+    triggeredByAccelerator: false,
+  })
   expect(rebuilt).not.toHaveBeenCalled()
+})
+
+test('a key runs the first live entry that has it, and leaves copying to the browser', () => {
+  const [greyed, live, second, hidden] = [vi.fn(), vi.fn(), vi.fn(), vi.fn()]
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      { label: 'Hidden', accelerator: 'F6', visible: false, click: hidden },
+      { role: 'copy', label: 'Copy', accelerator: 'CmdOrCtrl+C' },
+      {
+        label: 'File',
+        submenu: [
+          { label: 'Greyed', accelerator: 'CmdOrCtrl+P', enabled: false, click: greyed },
+          { label: 'Print', accelerator: 'CmdOrCtrl+P', click: live },
+          { label: 'Print again', accelerator: 'CmdOrCtrl+P', click: second },
+        ],
+      },
+    ]),
+  )
+  expect(new Set(acceleratorsOfApplicationMenu())).toEqual(new Set(['CmdOrCtrl+P']))
+  pressInApplicationMenu('CmdOrCtrl+P')
+  pressInApplicationMenu('F6')
+  expect([greyed, live, second, hidden].map((click) => click.mock.calls.length)).toEqual([
+    0, 1, 0, 0,
+  ])
+  expect(live).toHaveBeenCalledWith(expect.anything(), undefined, { triggeredByAccelerator: true })
 })

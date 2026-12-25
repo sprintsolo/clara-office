@@ -27,6 +27,7 @@ export async function open(
   name: string,
   bytes = sample(name),
   query = '',
+  language = 'ko',
 ) {
   const problems = watch(page)
   await page.route(
@@ -34,8 +35,27 @@ export async function open(
     (route) => route.fulfill({ body: bytes }),
   )
   const file = encodeURIComponent(`/samples/${name}${query}`)
-  await page.goto(`/${editor}.html?lang=ko&file=${file}`)
+  await page.goto(`/${editor}.html?lang=${language}&file=${file}`)
   return problems
+}
+
+export const pretendToBeOn = (page: Page, platform: string) =>
+  page.addInitScript((value) => {
+    Object.defineProperty(navigator, 'platform', { get: () => value })
+  }, platform)
+
+const MODIFIER = { Alt: 1, Control: 2, Meta: 4, Shift: 8 }
+export async function press(
+  page: Page,
+  held: (keyof typeof MODIFIER)[],
+  key: string,
+  code: string,
+) {
+  const keyboard = await page.context().newCDPSession(page)
+  const modifiers = held.reduce((sum, name) => sum + MODIFIER[name], 0)
+  for (const type of ['rawKeyDown', 'keyUp'] as const)
+    await keyboard.send('Input.dispatchKeyEvent', { type, modifiers, key, code })
+  await keyboard.detach()
 }
 
 /** Types Hangul the way an input method does: compose, then commit. */
@@ -60,6 +80,14 @@ export async function compose(page: Page, syllables: [steps: string[], done: str
 
 export const contents = async (download: Download) => buffer(await download.createReadStream())
 
+export function collectDownloads(page: Page) {
+  const files: { name: string; bytes: Promise<Buffer> }[] = []
+  page.on('download', (download) =>
+    files.push({ name: download.suggestedFilename(), bytes: contents(download) }),
+  )
+  return files
+}
+
 export async function save(page: Page): Promise<Buffer> {
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -79,11 +107,17 @@ export function changedParts(before: Buffer, after: Buffer) {
   }
 }
 
-export const wordWorker = (page: Page) =>
-  page.workers().find((worker) => worker.url().includes('/docs.worker'))!
+const workerOf = (page: Page, editor: string) =>
+  page.workers().find((worker) => worker.url().includes(`/${editor}.worker`))!
 export const sendMenuCommand = (page: Page, ...command: [id: string, payload?: string]) =>
-  wordWorker(page).evaluate(
+  workerOf(page, 'docs').evaluate(
     (args) => postMessage({ type: 'event', channel: 'menu:command', args }),
+    command,
+  )
+
+export const sendSlidesCommand = (page: Page, ...command: [id: string, payload?: string]) =>
+  workerOf(page, 'slides').evaluate(
+    (args) => postMessage({ type: 'event', channel: 'slides:menu', args }),
     command,
   )
 
@@ -129,8 +163,7 @@ export async function confirmHiding(page: Page, placeholder: string) {
 }
 
 export function askAsAgent(page: Page, editor: string, command: string, payload?: object) {
-  const worker = page.workers().find((each) => each.url().includes(`/${editor}.worker`))!
-  return worker.evaluate(
+  return workerOf(page, editor).evaluate(
     ([editor, question]) =>
       new Promise<unknown>((resolve, reject) => {
         addEventListener('message', function answered({ data }) {

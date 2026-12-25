@@ -1,20 +1,14 @@
 /**
- * The standalone page around an editor: opens `?file=<same-origin url>`, or a new document where the editor can, and
- * hands every saved file to the browser as a download.
+ * The standalone page around an editor: opens `?file=<same-origin url>`, or a new document where the editor can.
  */
 import { askFileName, pickFiles, showMessage, type Filter, type MessageOptions } from './dialog'
-import { connect, sendFile, type SavedFile } from './electron-renderer'
+import { connect, sendFile } from './electron-renderer'
 import { language } from './language'
+import { handOver } from './saved-files'
 
 const LABELS = {
   en: { title: 'Save as', save: 'Save', cancel: 'Cancel' },
   ko: { title: '다른 이름으로 저장', save: '저장', cancel: '취소' },
-}
-
-function download({ name, bytes }: SavedFile): void {
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart]))
-  Object.assign(document.createElement('a'), { href: url, download: name }).click()
-  setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
 export interface EditorPage {
@@ -22,7 +16,7 @@ export interface EditorPage {
   preload(): Promise<unknown>
   renderer(): Promise<unknown>
   mediaScheme?: `${string}:`
-  unsavedEdits: 'reported by the worker' | (() => boolean)
+  editsUnknownToWorker?(): boolean
 }
 
 export async function startPage(page: EditorPage): Promise<void> {
@@ -43,8 +37,7 @@ export async function startPage(page: EditorPage): Promise<void> {
 
   let unsaved = false
   window.addEventListener('beforeunload', (event) => {
-    if (typeof page.unsavedEdits === 'function' ? page.unsavedEdits() : unsaved)
-      event.preventDefault()
+    if (unsaved || page.editsUnknownToWorker?.()) event.preventDefault()
   })
 
   const name = source
@@ -53,7 +46,7 @@ export async function startPage(page: EditorPage): Promise<void> {
   await connect(
     page.worker,
     {
-      saved: download,
+      saved: handOver,
       unsaved(value) {
         unsaved = value
       },
@@ -83,7 +76,7 @@ export async function startPage(page: EditorPage): Promise<void> {
         window.open((options as { url: string }).url, '_blank', 'noopener,noreferrer')
       },
     },
-    { name, bytes, language, onMac: /mac/i.test(navigator.platform) },
+    { name, bytes, language },
     page.mediaScheme,
   )
   await page.preload()

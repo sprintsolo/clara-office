@@ -6,6 +6,7 @@ const local = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 export default defineConfig({
   test: {
     include: ['tests/*.test.ts'],
+    globalSetup: 'tests/cli-package-setup.ts',
     /** The time that GenOffice gives its command line tests. A busy machine takes ten times as long as an idle one. */
     testTimeout: 60_000,
   },

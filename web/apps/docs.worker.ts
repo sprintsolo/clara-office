@@ -5,8 +5,10 @@ import {
   registerDocsIpc,
   registerProjectIpc,
 } from '../../apps/docs/src/main/docs-main'
+import { OPENABLE_DOC_EXTENSIONS } from '../../apps/docs/src/shared/open-file'
+import { SAVE_AS_EXPORT_FILTERS } from '../../apps/docs/src/shared/save-as-format'
 import { showDocsMenu } from './docs-menu'
-import { app, dialog, mapHandlerAnswer, type WebContents } from '../runtime/electron-main'
+import { app, dialog, wrapHandler, type WebContents } from '../runtime/electron-main'
 import { serve, WORK } from '../runtime/host'
 import { placeFile } from '../runtime/node/fs'
 
@@ -20,12 +22,22 @@ placeFile(`${settings}/app-settings.json`, JSON.stringify({ defaultSaveDir: WORK
 
 app.getSystemLocale = () => navigator.language
 
+SAVE_AS_EXPORT_FILTERS.splice(
+  0,
+  SAVE_AS_EXPORT_FILTERS.length,
+  ...SAVE_AS_EXPORT_FILTERS.filter(({ extensions }) => !extensions.includes('pdf')),
+)
+
+const openable = OPENABLE_DOC_EXTENSIONS as unknown as string[]
+openable.splice(0, openable.length, ...openable.filter((extension) => !/^hwpx?$/.test(extension)))
+
 configureDocsRuntime({ preloadPath: '', rendererFile: '' })
 registerProjectIpc()
 registerDocsIpc()
 
 /** GenOffice drops the error. A cancelled dialog has none. */
-mapHandlerAnswer<{ ok: boolean; error?: string }>('docs:save-image-as', (result) => {
+wrapHandler('docs:save-image-as', (save) => async (...args) => {
+  const result = (await save(...args)) as { ok: boolean; error?: string }
   if (result.error)
     dialog.showErrorBox(
       app.language.startsWith('ko')
@@ -36,11 +48,11 @@ mapHandlerAnswer<{ ok: boolean; error?: string }>('docs:save-image-as', (result)
   return result
 })
 serve({
-  async open(path, onMac) {
+  async open(path) {
     if (path && !/\.docx$/i.test(path))
       throw new Error('the Word page opens only files whose address ends in .docx')
     const { webContents } = createDocsView(path ?? undefined)
-    showDocsMenu(webContents, onMac)
+    showDocsMenu(webContents)
     return webContents as unknown as WebContents
   },
 })

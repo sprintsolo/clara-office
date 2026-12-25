@@ -23,7 +23,7 @@ clara-office slides audit deck.pptx
 claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office mcp
 ```
 
-Or put this into `.mcp.json` in that folder. Other MCP clients take the same entry; write the path of the folder in place of `${PWD}` if the client does not fill it in:
+Or put this into `.mcp.json` in that folder. Other MCP clients take the same entry with the path of the folder in place of `${CLAUDE_PROJECT_DIR:-.}`, which stands for the folder that Claude Code was started in:
 
 ```json
 {
@@ -32,7 +32,7 @@ Or put this into `.mcp.json` in that folder. Other MCP clients take the same ent
       "type": "stdio",
       "command": "clara-office",
       "args": ["mcp"],
-      "env": { "CLARA_OFFICE_ALLOWED_ROOTS": "${PWD}" }
+      "env": { "CLARA_OFFICE_ALLOWED_ROOTS": "${CLAUDE_PROJECT_DIR:-.}" }
     }
   }
 }
@@ -55,15 +55,24 @@ The tools change files on the disk. They do not reach a document that is open in
 - `apply`, `sheet recalc`, `sheet links` and `slides replace` write into the file they were given unless `--out` names another one. `apply --dry-run` writes nothing.
 - A batch is applied as a whole or not at all, unless `--best-effort` or `--stop-on-error` says otherwise.
 - Another file that exists already is replaced only with `--force`. The tool `deck_build` rebuilds `deck.pptx` in the folder of its deck.
+- `sheet links` reads the workbooks that a workbook links to, also outside `CLARA_OFFICE_ALLOWED_ROOTS`.
 - If the workbook engine stops, a formula keeps the value it had and the answer says so in `warnings`.
 - Pictures are files; Word operations and slides also take `data:` URLs. A web address is not downloaded.
 
+## On Windows
+
+The tests of the command and of every tool run on macOS and on Linux x64. **Nobody has run it on Windows yet.** Paths such as `C:\Work\report.docx` and `\\server\share\report.docx` are tested only with an imitation of the path rules of Windows. Three things differ from the examples above:
+
+- Set up Claude Code with `.mcp.json`. The `claude mcp add` line is for a Unix shell.
+- Give the operations as a file, `--ops ops.json`. The `echo` line is for a Unix shell too, and Windows PowerShell 5.1 pipes text to a program [as ASCII](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_preference_variables?view=powershell-5.1) by default, which has no Korean letters.
+- Save that file, and Markdown, as UTF-8 without a byte order mark. With the mark, JSON is refused, and a heading in the first line of a Markdown file stays plain text.
+
 ## Settings
 
-| Variable                     | Meaning                                                                              |
-| ---------------------------- | ------------------------------------------------------------------------------------ |
-| `CLARA_OFFICE_ALLOWED_ROOTS` | Folders the command may read and write, separated as in `PATH`. Unset: every folder. |
-| `CLARA_OFFICE_AUDIT_LOG`     | Where each call is recorded, or `off`. Default: `~/.clara-office/cli-audit.jsonl`.   |
+| Variable                     | Meaning                                                                                                   |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `CLARA_OFFICE_ALLOWED_ROOTS` | Folders the command may read and write, separated as in `PATH`: `:`, on Windows `;`. Unset: every folder. |
+| `CLARA_OFFICE_AUDIT_LOG`     | Where each call is recorded, or `off`. Default: `~/.clara-office/cli-audit.jsonl`.                        |
 
 ## Not included
 
