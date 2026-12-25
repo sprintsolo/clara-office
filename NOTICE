@@ -133,3 +133,11 @@ Part 4, Transitional) XML Schema files for PresentationML and DrawingML, as
 distributed in the python-docx repository (ref/xsd), with one marked local
 amendment (see tools/ooxml-validate/README.md). They are used only by tests
 and development tooling and are not shipped in the application.
+
+web/tests/compare/schemas contains the WordprocessingML files of the same
+standard from the same place (python-docx, commit
+e45454602b53e8e572b179ccf1c91093ec9f4ed7, ref/xsd), unmodified: wml.xsd,
+dml-wordprocessingDrawing.xsd, shared-math.xsd and
+shared-customXmlSchemaProperties.xsd. docx.xsd and xml.xsd beside them are
+clara-office's own. They are used only by the comparison command and are not
+shipped.
