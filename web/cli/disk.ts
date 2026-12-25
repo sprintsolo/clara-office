@@ -114,6 +114,9 @@ class DiskFile extends Fd {
 }
 
 export class Disk extends Fd {
+  constructor(private readonly toHost: (path: string) => string) {
+    super()
+  }
   override fd_prestat_get() {
     return { ret: 0, prestat: wasi.Prestat.dir('/') }
   }
@@ -122,7 +125,7 @@ export class Disk extends Fd {
   }
   override path_filestat_get(_flags: number, path: string) {
     try {
-      return { ret: 0, filestat: filestat(statSync(`/${path}`, { bigint: true })) }
+      return { ret: 0, filestat: filestat(statSync(this.toHost(`/${path}`), { bigint: true })) }
     } catch (error) {
       return { ret: errno(error), filestat: null }
     }
@@ -141,7 +144,7 @@ export class Disk extends Fd {
         (has(wasi.OFLAGS_CREAT) ? constants.O_CREAT : 0) |
         (has(wasi.OFLAGS_EXCL) ? constants.O_EXCL : 0) |
         (has(wasi.OFLAGS_TRUNC) ? constants.O_TRUNC : 0)
-      return { ret: 0, fd_obj: new DiskFile(openSync(`/${path}`, flags, 0o666)) }
+      return { ret: 0, fd_obj: new DiskFile(openSync(this.toHost(`/${path}`), flags, 0o666)) }
     } catch (error) {
       return { ret: errno(error), fd_obj: null }
     }

@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
-import { bundleCli } from '../scripts/build-cli.mjs'
+import { ON_WINDOWS, placesOf, putPackage } from './cli-package'
 
 const dir = mkdtempSync(join(tmpdir(), 'clara-office-cli-'))
 const bundle = join(dir, 'package')
@@ -39,7 +39,7 @@ function run(args: string[], { input = '', env = {}, from = bundle } = {}): Prom
       [join(from, 'clara-office.cjs'), ...args],
       {
         cwd: dir,
-        env: { PATH: process.env.PATH, HOME: dir, TMPDIR: tmpdir(), ...env },
+        env: { PATH: process.env.PATH, ...placesOf(dir, tmpdir()), ...env },
         maxBuffer: 1 << 26,
       },
       (error, stdout, stderr) =>
@@ -72,7 +72,7 @@ function changedParts(before: string, after: string): string[] {
     .sort()
 }
 
-beforeAll(() => bundleCli(bundle), 120_000)
+beforeAll(() => putPackage(bundle), 120_000)
 afterAll(() => rmSync(dir, { recursive: true }))
 
 test('creates a Word file', async () => {
@@ -169,7 +169,7 @@ test('creates a presentation', async () => {
 test('reads and exports a sheet of many rows and leaves nothing behind', async () => {
   const rows = Array.from({ length: 5000 }, (_, row) => [`row ${row + 1}`, row + 1])
   const temporary = mkdtempSync(at('tmp-'))
-  const env = { TMPDIR: temporary }
+  const env = placesOf(dir, temporary)
   const table = json('many.json', rows)
   await ok(['create', '--type', 'xlsx', '--from', table, '--out', at('many.xlsx')], { env })
   const read = await ok(['sheet', 'read', at('many.xlsx'), '--range', 'A4999:B5000'], { env })
@@ -320,7 +320,7 @@ test('takes nothing from the folder it is installed in', async () => {
   await ok(['docs', 'read', at('a.docx')])
 })
 
-test('runs through a link, as npm installs it', async () => {
+test.skipIf(ON_WINDOWS)('runs through a link, as npm installs it', async () => {
   symlinkSync(join(bundle, 'clara-office.cjs'), at('clara-office'))
   const version = await new Promise((resolve) =>
     execFile(at('clara-office'), ['--version'], (_, stdout) => resolve(stdout)),

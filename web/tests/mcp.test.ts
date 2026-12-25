@@ -21,7 +21,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import { bundleCli } from '../scripts/build-cli.mjs'
+import { ON_WINDOWS, placesOf, putPackage } from './cli-package'
 
 const TOOLS = [
   'convert',
@@ -104,7 +104,7 @@ function contents(folder: string): Record<string, string> {
   return Object.fromEntries(
     entries.map((entry) => {
       const path = join(entry.parentPath, entry.name)
-      const name = path.slice(folder.length + 1)
+      const name = path.slice(folder.length + 1).replaceAll('\\', '/')
       return entry.isDirectory() ? [`${name}/`, ''] : [name, readFileSync(path).toString('base64')]
     }),
   )
@@ -128,7 +128,7 @@ async function connect(env: Record<string, string> = {}): Promise<Client> {
       command: process.execPath,
       args: [join(bundle, 'clara-office.cjs'), 'mcp'],
       cwd: work,
-      env: { HOME: home, TMPDIR: temporary, ...env },
+      env: { ...placesOf(home, temporary), ...env },
     }),
   )
   return client
@@ -217,7 +217,7 @@ const page = (words: string, echo: Arguments = {}) => ({
 
 beforeAll(async () => {
   for (const folder of [home, temporary, work]) mkdirSync(folder)
-  await bundleCli(bundle)
+  await putPackage(bundle)
 }, 120_000)
 beforeAll(async () => {
   client = await connect()
@@ -605,7 +605,7 @@ describe('the end of the server', () => {
     const scratch = mkdtempSync(join(root, 'scratch-'))
     const child = spawn(process.execPath, [join(bundle, 'clara-office.cjs'), 'mcp'], {
       cwd: work,
-      env: { PATH: process.env.PATH, HOME: home, TMPDIR: scratch },
+      env: { PATH: process.env.PATH, ...placesOf(home, scratch) },
       stdio: 'pipe',
     })
     child.stderr.resume()
@@ -634,7 +634,7 @@ describe('the end of the server', () => {
     expect(readdirSync(scratch)).toEqual([])
   })
 
-  test('finishes the change it is making when it is told to stop', async () => {
+  test.skipIf(ON_WINDOWS)('finishes the change it is making when it is told to stop', async () => {
     const { child, scratch, closed } = start()
     const cells = Array.from({ length: 3000 }, (_, row) => [row, `=A${row + 1}*2`])
     const call = { name: 'create_xlsx', arguments: { data: cells, out: at('stopped.xlsx') } }
@@ -658,13 +658,16 @@ describe('the end of the server', () => {
     expect(readdirSync(scratch)).toEqual([])
   })
 
-  test.each(['SIGTERM', 'SIGINT'] as const)('leaves nothing behind after %s', async (signal) => {
-    const { child, scratch, closed } = start()
-    child.stdin.write(hello)
-    await once(child.stdout, 'data')
-    expect(readdirSync(scratch)).toHaveLength(1)
-    child.kill(signal)
-    expect(await closed).toEqual([null, signal])
-    expect(readdirSync(scratch)).toEqual([])
-  })
+  test.skipIf(ON_WINDOWS).each(['SIGTERM', 'SIGINT'] as const)(
+    'leaves nothing behind after %s',
+    async (signal) => {
+      const { child, scratch, closed } = start()
+      child.stdin.write(hello)
+      await once(child.stdout, 'data')
+      expect(readdirSync(scratch)).toHaveLength(1)
+      child.kill(signal)
+      expect(await closed).toEqual([null, signal])
+      expect(readdirSync(scratch)).toEqual([])
+    },
+  )
 })
