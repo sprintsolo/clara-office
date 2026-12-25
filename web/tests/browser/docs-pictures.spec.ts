@@ -10,25 +10,28 @@ const pictureParts = (parts: Parts) =>
     .filter((name) => name.startsWith('word/media/'))
     .sort()
 
-/** The report with 1.8 MB of pictures: the first on a line with text, the second also filling a text box. */
-function largePictures(): Buffer {
+const PADDING = 500_000
+const putTextBeforeFirstPicture = (document: string) =>
+  document.replace(
+    /(?=<w:r><w:drawing><wp:inline)/,
+    '<w:r><w:t xml:space="preserve">그림 앞의 글 </w:t></w:r>',
+  )
+const fillTextBoxWithSecondPicture = (document: string) =>
+  document.replace(
+    '<a:solidFill><a:srgbClr val="FFF8E1"/></a:solidFill>',
+    '<a:blipFill><a:blip r:embed="rIdImage2"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>',
+  )
+function reportWithLargePictures() {
   const parts = unzipSync(sample('report.docx'))
   for (const name of pictureParts(parts))
-    parts[name] = Buffer.concat([parts[name]!, Buffer.alloc(500_000)])
-  const document = strFromU8(parts[DOCUMENT]!)
-    .replace(
-      /(?=<w:r><w:drawing><wp:inline)/,
-      '<w:r><w:t xml:space="preserve">그림 앞의 글 </w:t></w:r>',
-    )
-    .replace(
-      '<a:solidFill><a:srgbClr val="FFF8E1"/></a:solidFill>',
-      '<a:blipFill><a:blip r:embed="rIdImage2"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>',
-    )
+    parts[name] = Buffer.concat([parts[name]!, Buffer.alloc(PADDING)])
+  const document = fillTextBoxWithSecondPicture(
+    putTextBeforeFirstPicture(strFromU8(parts[DOCUMENT]!)),
+  )
   return Buffer.from(zipSync({ ...parts, [DOCUMENT]: strToU8(document) }))
 }
 
-/** The pictures the document shows in reading order, each as the original part with the same bytes. */
-function picturesIn(file: Buffer, original: Buffer): (string | undefined)[] {
+function originalPartsInReadingOrder(file: Buffer, original: Buffer): (string | undefined)[] {
   const [parts, originals] = [unzipSync(file), unzipSync(original)]
   const targets = new Map(
     [...strFromU8(parts[RELATIONSHIPS]!).matchAll(/<Relationship\b[^>]*>/g)].map(([tag]) => [
@@ -37,20 +40,22 @@ function picturesIn(file: Buffer, original: Buffer): (string | undefined)[] {
     ]),
   )
   const embeds = strFromU8(parts[DOCUMENT]!).matchAll(/<pic:pic[ >].*?r:embed="([^"]*)"/gs)
-  return [...embeds].map(([, id]) => {
-    const bytes = Buffer.from(parts[`word/${targets.get(id)}`] ?? [])
-    return pictureParts(originals).find((name) => bytes.equals(originals[name]!))
-  })
+  const partWithSameBytes = (bytes: Buffer) =>
+    pictureParts(originals).find((name) => bytes.equals(originals[name]!))
+  return [...embeds].map(([, id]) =>
+    partWithSameBytes(Buffer.from(parts[`word/${targets.get(id)}`] ?? [])),
+  )
 }
 
-async function openWord(page: Page, bytes: Buffer) {
-  const problems = await open(page, 'docs', 'pictures.docx', bytes)
+async function openWord(page: Page, bytes: ReturnType<typeof sample>) {
+  const mistakes: string[] = []
   page.on('console', (message) => {
-    if (message.type() === 'error') problems.push(message.text())
+    if (message.type() === 'error') mistakes.push(message.text())
   })
+  const problems = await open(page, 'docs', 'pictures.docx', bytes)
   await expect(page.getByText('서부센터는 4월에 지게차')).toBeVisible({ timeout: 30_000 })
   await expectDrawn(page, 3)
-  return problems
+  return () => [...problems, ...mistakes]
 }
 
 const pictures = (page: Page) => page.locator('.ProseMirror img:not(.ProseMirror-separator)')
@@ -72,7 +77,7 @@ async function pasteAtEnd(page: Page) {
 }
 
 test('Word: a copied passage arrives with its large pictures', async ({ page }) => {
-  const file = largePictures()
+  const file = reportWithLargePictures()
   const problems = await openWord(page, file)
   await page.locator('.ProseMirror > p').first().click()
   await press(page, 'a')
@@ -81,8 +86,15 @@ test('Word: a copied passage arrives with its large pictures', async ({ page }) 
   await expectDrawn(page, 6)
 
   const [first, second, third] = pictureParts(unzipSync(file))
-  expect(picturesIn(await save(page), file)).toEqual([first, second, third, first, second, third])
-  expect(problems).toEqual([])
+  expect(originalPartsInReadingOrder(await save(page), file)).toEqual([
+    first,
+    second,
+    third,
+    first,
+    second,
+    third,
+  ])
+  expect(problems()).toEqual([])
 })
 
 for (const [where, index] of [
@@ -90,7 +102,7 @@ for (const [where, index] of [
   ['in a paragraph of its own', 1],
 ] as const)
   test(`Word: a large picture ${where} moves when it is cut and pasted`, async ({ page }) => {
-    const file = largePictures()
+    const file = reportWithLargePictures()
     const problems = await openWord(page, file)
     await pictures(page).nth(index).click()
     await press(page, 'x')
@@ -103,13 +115,24 @@ for (const [where, index] of [
     await expectDrawn(page, 2)
     const all = pictureParts(unzipSync(file))
     const rest = all.filter((_, at) => at !== index)
-    expect(picturesIn(await save(page), file)).toEqual(rest)
+    expect(originalPartsInReadingOrder(await save(page), file)).toEqual(rest)
 
     await pasteAtEnd(page)
     await expectDrawn(page, 3)
-    expect(picturesIn(await save(page), file)).toEqual([...rest, all[index]])
-    expect(problems).toEqual([])
+    expect(originalPartsInReadingOrder(await save(page), file)).toEqual([...rest, all[index]])
+    expect(problems()).toEqual([])
   })
+
+test('Word: a large picture that is cut and pasted at once stays', async ({ page }) => {
+  const file = reportWithLargePictures()
+  await openWord(page, file)
+  await pictures(page).nth(1).click()
+  await press(page, 'x')
+  await press(page, 'v')
+  await expectDrawn(page, 3)
+  const saved = originalPartsInReadingOrder(await save(page), file)
+  expect(saved.sort()).toEqual(pictureParts(unzipSync(file)))
+})
 
 async function choosePictureSaveAs(page: Page, picture: Locator) {
   await picture.click()
@@ -119,7 +142,7 @@ async function choosePictureSaveAs(page: Page, picture: Locator) {
 
 for (const [size, file] of [
   ['small', sample('report.docx')],
-  ['large', largePictures()],
+  ['large', reportWithLargePictures()],
 ] as const)
   test(`Word: a ${size} picture is saved as a file`, async ({ page }) => {
     await openWord(page, file)
@@ -135,7 +158,7 @@ for (const [size, file] of [
   })
 
 test('Word: a picture that cannot be read says that it was not saved', async ({ page }) => {
-  const file = largePictures()
+  const file = reportWithLargePictures()
   const name = Buffer.from('word/media/image2.png')
   const packed = file.indexOf(name) + name.length
   file.fill(0xff, packed, packed + 64)
@@ -146,10 +169,12 @@ test('Word: a picture that cannot be read says that it was not saved', async ({ 
 })
 
 test('Word: a large picture that fills a text box is drawn', async ({ page }) => {
-  const problems = await openWord(page, largePictures())
-  const box = page.locator('.doc-textbox')
-  await expect
-    .poll(() => box.evaluate((el) => getComputedStyle(el).backgroundImage))
-    .not.toBe('none')
-  expect(problems).toEqual([])
+  const problems = await openWord(page, reportWithLargePictures())
+  const widthOfFill = () =>
+    page.locator('.doc-textbox').evaluate(async (box) => {
+      const address = /url\("(blob:.*?)"\)/.exec(getComputedStyle(box).backgroundImage)?.[1]
+      return address ? (await createImageBitmap(await (await fetch(address)).blob())).width : 0
+    })
+  await expect.poll(widthOfFill).toBeGreaterThan(1)
+  expect(problems()).toEqual([])
 })

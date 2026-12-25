@@ -5,14 +5,7 @@ import {
   registerDocsIpc,
   registerProjectIpc,
 } from '../../apps/docs/src/main/docs-main'
-import {
-  afterHandler,
-  app,
-  clipboard,
-  copyHtml,
-  dialog,
-  type WebContents,
-} from '../runtime/electron-main'
+import { app, dialog, mapHandlerAnswer, type WebContents } from '../runtime/electron-main'
 import { serve, WORK } from '../runtime/host'
 import { placeFile } from '../runtime/node/fs'
 
@@ -29,13 +22,8 @@ configureDocsRuntime({ preloadPath: '', rendererFile: '' })
 registerProjectIpc()
 registerDocsIpc()
 
-/** GenOffice cuts the picture once this answers yes. */
-afterHandler<boolean>(
-  'docs:copy-image-to-clipboard',
-  (written) => written && copyHtml(clipboard.readHTML()),
-)
 /** GenOffice drops the error. A cancelled dialog has none. */
-afterHandler<{ ok: boolean; error?: string }>('docs:save-image-as', (result) => {
+mapHandlerAnswer<{ ok: boolean; error?: string }>('docs:save-image-as', (result) => {
   if (result.error)
     dialog.showErrorBox(
       app.language.startsWith('ko')

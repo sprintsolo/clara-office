@@ -8,7 +8,7 @@ export type ToWorker =
   | { type: 'answer'; id: number; value: unknown }
 
 /** What only a window can do for the main process. */
-export type Question = 'message' | 'open' | 'save' | 'external' | 'copy'
+export type Question = 'message' | 'open' | 'save' | 'external'
 
 export type ToPage =
   | { type: 'ready' }

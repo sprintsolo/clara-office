@@ -9,15 +9,23 @@ let nextId = 0
 const send = (message: ToWorker, transfer: Transferable[] = []): void =>
   worker.postMessage(message, transfer)
 
+type PageAnswer = (...args: string[]) => Promise<unknown> | undefined
+
 class IpcRenderer extends EventEmitter {
-  invoke(channel: string, ...args: unknown[]): Promise<unknown> {
+  private readonly pageAnswers = new Map<string, PageAnswer>()
+  answerInPage(channel: string, answer: PageAnswer): void {
+    this.pageAnswers.set(channel, answer)
+  }
+  invoke(channel: string, ...args: unknown[]): Promise<unknown> | undefined {
+    const answer = this.pageAnswers.get(channel)
+    if (answer) return answer(...(args as string[]))
     return new Promise((resolve, reject) => {
       const id = ++nextId
       pending.set(id, {
         resolve,
         reject: (e) => reject(new Error(`Error invoking remote method '${channel}': ${e.message}`)),
       })
-      send({ type: 'invoke', id, channel, args: args.map(withMediaAddresses) })
+      send({ type: 'invoke', id, channel, args: args.map(blobUrlsToMediaAddresses) })
     })
   }
   private question: { replyChannel: string; reply?: unknown } | null = null
@@ -85,12 +93,11 @@ export const clipboard = null,
   nativeImage = null
 
 const mediaUrls = new Map<string, Promise<string>>()
-const loadedMedia = new Map<string, string>()
-const mediaAddresses = new Map<string, string>()
-/** Only this page can read its blob addresses, so the worker gets the ones they stand for. */
-const withMediaAddresses = (arg: unknown): unknown =>
+export const loadedMedia = new Map<string, string>()
+const addressByBlobUrl = new Map<string, string>()
+const blobUrlsToMediaAddresses = (arg: unknown): unknown =>
   typeof arg === 'string'
-    ? arg.replace(/blob:[^\s"'&)]+/g, (blob) => mediaAddresses.get(blob) ?? blob)
+    ? arg.replace(/blob:[^\s"'&)]+/g, (blob) => addressByBlobUrl.get(blob) ?? blob)
     : arg
 const readMedia = (url: string) =>
   new Promise<{ body: Uint8Array | null; mime: string }>((resolve) => {
@@ -98,14 +105,14 @@ const readMedia = (url: string) =>
     mediaPending.set(id, resolve)
     send({ type: 'media', id, url })
   })
-const blobUrl = (url: string): Promise<string> => {
+export const blobUrl = (url: string): Promise<string> => {
   let found = mediaUrls.get(url)
   if (!found) {
     found = readMedia(url).then(({ body, mime }) => {
       if (!body) return 'data:,'
       const blob = URL.createObjectURL(new Blob([body as BlobPart], { type: mime }))
       loadedMedia.set(url, blob)
-      mediaAddresses.set(blob, url)
+      addressByBlobUrl.set(blob, url)
       return blob
     })
     mediaUrls.set(url, found)
@@ -116,37 +123,36 @@ const blobUrl = (url: string): Promise<string> => {
 function installMediaScheme(scheme: string): void {
   const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!
   const { getAttribute, setAttribute } = Element.prototype
-  const addresses = new WeakMap<Element, string>()
+  const requestedAddress = new WeakMap<Element, string>()
   const load = (img: HTMLImageElement, url: string) => {
     // A document without a window loads nothing. The clipboard's HTML is written in one.
     if (!img.ownerDocument.defaultView) return setAttribute.call(img, 'src', url)
-    addresses.set(img, url)
+    requestedAddress.set(img, url)
     const loaded = loadedMedia.get(url)
     if (loaded) return src.set!.call(img, loaded)
     void blobUrl(url).then((blob) => {
-      if (addresses.get(img) === url) src.set!.call(img, blob)
+      if (requestedAddress.get(img) === url) src.set!.call(img, blob)
     })
   }
   Object.defineProperty(HTMLImageElement.prototype, 'src', {
     ...src,
     set(this: HTMLImageElement, url: string) {
       if (typeof url === 'string' && url.startsWith(scheme)) return load(this, url)
-      addresses.delete(this)
+      requestedAddress.delete(this)
       src.set!.call(this, url)
     },
   })
   Element.prototype.setAttribute = function (name: string, value: string) {
     if (name === 'src' && this instanceof HTMLImageElement) {
       if (String(value).startsWith(scheme)) return load(this, value)
-      addresses.delete(this)
+      requestedAddress.delete(this)
     }
     setAttribute.call(this, name, name === 'style' ? withMediaVariables(value) : value)
   }
   Element.prototype.getAttribute = function (name: string) {
     const value = getAttribute.call(this, name)
     if (name !== 'src') return value
-    // A copy of an element has the blob address and is not in `addresses`.
-    return addresses.get(this) ?? mediaAddresses.get(value ?? '') ?? value
+    return requestedAddress.get(this) ?? addressByBlobUrl.get(value ?? '') ?? value
   }
   const variables = new Map<string, string>()
   const variableOf = (url: string): string => {

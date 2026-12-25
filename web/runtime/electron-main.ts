@@ -33,11 +33,10 @@ class IpcMain extends EventEmitter {
   }
 }
 export const ipcMain = new IpcMain()
-/** Replaces what an existing handler answers with what `next` makes of it. */
-export function afterHandler<T>(channel: string, next: (answer: T) => unknown): void {
+export function mapHandlerAnswer<T>(channel: string, toAnswer: (answer: T) => unknown): void {
   const handler = handlers.get(channel)
   if (!handler) throw new Error(`No handler registered for '${channel}'`)
-  handlers.set(channel, async (...args) => next((await handler(...args)) as T))
+  handlers.set(channel, async (...args) => toAnswer((await handler(...args)) as T))
 }
 export async function invoke(
   sender: WebContents,
@@ -179,8 +178,6 @@ export const Menu = {
   getApplicationMenu: () => null,
 }
 export { clipboard }
-/** Puts HTML on the browser's clipboard, which a worker cannot reach. Answers whether it is there. */
-export const copyHtml = (html: string) => ask<boolean>('copy', { html })
 export const nativeImage = createNativeImage((path) => readFileSync(path) as Uint8Array)
 type SchemeHandler = (request: Request | { url: string }) => Response | Promise<Response>
 const schemes = new Map<string, SchemeHandler>()
