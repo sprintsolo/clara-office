@@ -1,3 +1,5 @@
+import { sheetsExceptions } from './sheets-exceptions'
+
 export type Reason =
   | 'a browser cannot do it'
   | 'it tests the built-in AI'
@@ -700,4 +702,5 @@ export const exceptions: ExceptionGroup[] = [
       'docs-word-mac-keys.spec.ts › the chords Word for Mac uses differently do what Word does',
     ],
   },
+  ...sheetsExceptions,
 ]

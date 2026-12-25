@@ -31,7 +31,10 @@ process.env.CLARA_OFFICE_ORIGIN = origin
 
 export default defineConfig({
   testDir: e2e,
-  testMatch: /\/docs-[^/]*\.spec\.ts$/,
+  projects: [
+    { name: 'docs', testMatch: /\/docs-[^/]*\.spec\.ts$/ },
+    { name: 'sheets', testMatch: /\/sheets-[^/]*\.spec\.ts$/ },
+  ],
   outputDir: resolve(web, '../test-results/upstream'),
   globalSetup: resolve(here, 'browser.ts'),
   reporter: [[resolve(here, 'reporter.ts')]],

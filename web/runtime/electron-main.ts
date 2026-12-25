@@ -130,10 +130,11 @@ class App extends EventEmitter {
   readonly isPackaged = true
   readonly commandLine = { appendSwitch() {}, hasSwitch: () => false, getSwitchValue: () => '' }
   language = 'en'
+  systemLocale = 'en'
   getName = () => this.name
   getVersion = () => '0.0.0'
   getLocale = () => this.language
-  getSystemLocale = () => this.language
+  getSystemLocale = () => this.systemLocale
   getPreferredSystemLanguages = () => [this.language]
   getAppPath = () => '/app'
   getPath = (name: string) =>
