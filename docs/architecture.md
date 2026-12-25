@@ -31,6 +31,16 @@ GenOffice marks what belongs to the assistant with class names, component names 
 
 What an external agent uses stays: the code that reads and changes the open document, and the command that hides a selection from AI.
 
+## The application menu
+
+On the desktop the operating system draws the application menu. GenOffice's main process builds it, and rebuilds it when the document changes the name or the state of an entry. The worker runs the same code. The page asks the worker for the menu when it opens, draws it, and sends back the entry that was chosen, whose own handler then runs in the worker. Cut, Copy, Select All and Full Screen have no handler, because Electron leaves them to the focused window. The page carries them out itself.
+
+- **A page cannot do everything in the menu.** `web/apps/docs-menu.ts` lists the commands that are left out, such as those for windows, for the user's folders and for the built-in AI. An Electron role that the page does not know is left out as well, and so is a submenu with nothing in it. A browser test chooses every entry that is left and fails when one has no effect.
+- **The editor does not notice that the menu is open.** A native menu takes no focus. The page's menu needs the focus for the keyboard and for screen readers, so it keeps the focus events from the editor until the focus is back. Otherwise the editor would close a header that is being edited.
+- **The menu follows the computer.** The page tells the worker whether it runs on a Mac. The Word editor passes that on to GenOffice as the platform. The other two editors do not, because GenOffice's PowerPoint editor also takes the size of an inserted picture from it.
+
+The button is there only in the Word editor so far.
+
 ## Why not a rewritten bridge
 
 The other way to do this is to write a browser backend that answers the preload API directly. It gives a smaller bundle and full control over every call. It also means writing the behaviour of the main process a second time, tens of thousands of lines of it, and following every upstream change by hand.
