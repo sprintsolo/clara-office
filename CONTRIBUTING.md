@@ -70,6 +70,39 @@ npm run build -w @genoffice/shell
 npx playwright test -c e2e/playwright.config.ts docs-truths
 ```
 
+### The page beside the desktop application
+
+One command opens the same Word document in GenOffice's desktop application and in the built page, and reports what differs. Use it as evidence for a change that touches what a document looks like, what is saved, or how fast it is.
+
+It runs on a Mac and needs the desktop application, built from the GenOffice commit in `web/upstream.json`. Build it once, next to this repository:
+
+```bash
+git worktree add --detach ../genoffice "$(node -p "require('./web/upstream.json').base")"
+(cd ../genoffice && npm ci && npm run build -w @genoffice/docs)   # downloads Electron too
+```
+
+Then, after `npm run build` in `web`:
+
+```bash
+export GENOFFICE_DESKTOP="$(cd ../genoffice && pwd)"
+export BROWSER_CHANNEL=chrome
+cd web
+npm run compare -- report.docx         # one or more documents
+npm run compare                        # every Word document in this repository
+npm run compare -- --speed             # speed and memory of three samples, with the limits
+npm run compare -- --speed --long-use  # also how memory grows while typing and saving
+```
+
+It stops when one of the two builds is older than its sources.
+
+**What differs.** The command compares the number of pages, where each page starts, and every line. A line counts when it breaks elsewhere or lies more than half a pixel away. It pictures each page with what sticks out beside it and compares the pixels. Then it types the same words into both, saves, and compares the two files part by part, and it names the problems that the ISO schema for Word documents finds in the saved file and did not find in the original. It prints the first few of many. All of them, the pictures of each page, what differs between the pictures, and both saved files are in `web/test-results/compare`.
+
+Chromium draws a few letters a quarter of a pixel further on in some runs, also when the desktop application is compared with itself. A page is the same when no more than that differs: at most 1,000 pixels in 12 small squares, none by more than a quarter of black.
+
+`web/tests/compare/known.ts` lists the differences we know, with the reason. The command fails on a difference that is not on the list, and on one that is on the list and is gone. The list was made with Chrome 159; another version may draw some of them otherwise. When a difference is new, run the document again first. The desktop application itself lays out `e2e/assets/cover-photo-with-textboxes.docx` otherwise in about one of eight runs on a busy computer.
+
+**Speed.** Both windows have the same size and scale, and each side is measured three times, in turn. Leave the computer alone while it runs: a run fails when another application comes to the front. Close what you can, because every other program makes the numbers worse. The table gives the median with the lowest and the highest value. A value past its limit fails, and so does one that is worse than the desktop's in every run. When the runs of the two sides overlap, the table says `within the spread`. For key presses and pauses, 8 ms are no difference, because the browser's clock for them is no finer. The limits are those of [#6](https://github.com/sprintsolo/clara-office/issues/6). They apply to documents of up to 5 pages and of 100 or more.
+
 ## Pull requests
 
 - Branch from `main`, keep the change small, and explain why it is needed.
