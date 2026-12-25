@@ -1,0 +1,77 @@
+import { transformSync } from '@babel/core'
+import { expect, test } from 'vitest'
+import { withoutBuiltInAi } from '../without-built-in-ai'
+
+const editor = () =>
+  withoutBuiltInAi({
+    marks: {
+      classes: ['ai'],
+      components: ['AiPanel'],
+      cmdValues: ['ask-ai'],
+      buttonIcons: ['ai-icon'],
+      trueOptions: ['ai'],
+    },
+    buttonWrappers: ['split'],
+    separators: ['sep'],
+    labels: ['label'],
+  })
+function compile(jsx: string, { plugin } = editor()) {
+  const parserOpts = { plugins: ['jsx' as const] }
+  const { code } = transformSync(`<>${jsx}</>`, {
+    configFile: false,
+    parserOpts,
+    plugins: [plugin],
+  })!
+  return code!.replace(/\s*\n\s*/g, '')
+}
+const group = (content: string) =>
+  `<div className="group"><div>${content}</div><p className="label">Name</p></div>`
+const SEPARATOR = `<hr className="sep" />`
+const NEIGHBOR = `<button className="again">Neighbor</button>`
+
+test('an emptied group goes with one separator, wherever it stands', () => {
+  const [ai, first, last] = [group(`<b className="ai" />`), group('1'), group('2')]
+  const remaining = `<>${first}${SEPARATOR}${last}</>;`
+  for (const groups of [
+    [ai, first, last],
+    [first, ai, last],
+    [first, last, ai],
+  ])
+    expect(compile(groups.join(SEPARATOR))).toBe(remaining)
+})
+
+test('a separator in front of emptied menu entries stays for the entries that follow', () => {
+  const entries = `<div className="split">{item({ ai: true })}</div>{item({ ai: true })}`
+  expect(compile(`${NEIGHBOR}{open && <>${SEPARATOR}${entries}</>}${NEIGHBOR}`)).toBe(
+    `<>${NEIGHBOR}{open && <>${SEPARATOR}</>}${NEIGHBOR}</>;`,
+  )
+})
+
+test('what a button opens goes with it, and its neighbors stay', () => {
+  const button = `<button><i className="ai-icon" /></button>`
+  const opened = `{open && <ul><AiPanel /><li /></ul>}`
+  expect(compile(group(`<div className="split">${button}${opened}</div>${NEIGHBOR}`))).toBe(
+    `<>${group(NEIGHBOR)}</>;`,
+  )
+  const split = (list: string) =>
+    `<div className="split">${NEIGHBOR}{open && <ul>${list}</ul>}</div>`
+  expect(compile(split('<Command cmd="ask-ai" /><li />'))).toBe(`<>${split('<li />')}</>;`)
+})
+
+test('a mark that is found nowhere is reported', () => {
+  const { plugin, unused } = editor()
+  compile(`${NEIGHBOR}<div className={\`ai\${open ? '' : ' closed'}\`} />{item({ ai: false })}`, {
+    plugin,
+    unused,
+  })
+  expect([...unused]).toEqual([
+    'components: AiPanel',
+    'cmdValues: ask-ai',
+    'buttonIcons: ai-icon',
+    'trueOptions: ai',
+  ])
+})
+
+test('a mark that nothing can be left out for stops the build', () => {
+  expect(() => compile(`{open ? <AiPanel /> : null}`)).toThrow('cannot be taken out')
+})

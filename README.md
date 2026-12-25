@@ -71,7 +71,7 @@ npm run preview
 
 - PDF, Markdown and HTML editing, and Hancom (`.hwp`) documents. GenOffice has these; this port does not cover them.
 - Real-time co-editing.
-- GenOffice's built-in AI, account sign-in, usage statistics, updater and font downloads. They cannot work here, because the page and its worker reach no other site. The AI panel is still visible and will be removed.
+- GenOffice's built-in AI, account sign-in, usage statistics, updater and font downloads. They cannot work here, because the page and its worker reach no other site. Excel and PowerPoint still show the AI panel and its buttons; they will be removed.
 
 ## Relationship to GenOffice
 
