@@ -75,31 +75,44 @@ function changedParts(before: string, after: string): string[] {
 beforeAll(() => bundleCli(bundle), 120_000)
 afterAll(() => rmSync(dir, { recursive: true }))
 
-test('creates, reads, changes and checks a Word file', async () => {
+test('creates a Word file', async () => {
   writeFileSync(
     at('a.md'),
     '# Report\n\nFirst **draft** of the text.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n',
   )
   await ok(['create', '--type', 'docx', '--from', at('a.md'), '--out', at('a.docx')])
+})
+
+test('changes one word of a Word file', async () => {
   const op = { op: 'findReplace', find: 'draft', replace: 'version' }
   await ok(['docs', 'apply', at('a.docx'), '--ops', json('a.json', [op]), '--out', at('b.docx')])
-  expect((await ok(['docs', 'read', at('b.docx')])).out).toContain('First version of the text.')
-  expect((await ok(['docs', 'check', at('b.docx')])).answer.detail).toBeDefined()
   expect(changedParts(at('a.docx'), at('b.docx'))).toEqual([
     'docProps/core.xml',
     'word/document.xml',
   ])
 })
 
-test('creates, reads, changes, recalculates and checks a workbook', async () => {
+test('reads and checks a Word file', async () => {
+  expect((await ok(['docs', 'read', at('b.docx')])).out).toContain('First version of the text.')
+  expect((await ok(['docs', 'check', at('b.docx')])).answer.detail).toBeDefined()
+})
+
+test('creates a workbook', async () => {
   const table = json('t.json', [
     ['a', 1],
     ['b', 2],
     ['sum', '=SUM(B1:B2)'],
   ])
   await ok(['create', '--type', 'xlsx', '--from', table, '--out', at('t.xlsx')])
+})
+
+test('changes one cell of a workbook', async () => {
   const cells = json('cells.json', [{ cell: 'B1', value: 5 }])
   await ok(['sheet', 'apply', at('t.xlsx'), '--cells', cells, '--out', at('u.xlsx')])
+  expect(changedParts(at('t.xlsx'), at('u.xlsx'))).toEqual(['xl/worksheets/sheet1.xml'])
+})
+
+test('reads a workbook with its recalculated results and checks it', async () => {
   const read = await ok(['sheet', 'read', at('u.xlsx')])
   expect(read.answer.detail!.rows).toEqual([
     ['a', 5],
@@ -107,7 +120,6 @@ test('creates, reads, changes, recalculates and checks a workbook', async () => 
     ['sum', 7],
   ])
   await ok(['sheet', 'check', at('u.xlsx')])
-  expect(changedParts(at('t.xlsx'), at('u.xlsx'))).toEqual(['xl/worksheets/sheet1.xml'])
 })
 
 test('one cell of an existing workbook changes its sheet and the results that use it', async () => {
@@ -120,7 +132,7 @@ test('one cell of an existing workbook changes its sheet and the results that us
   expect(withoutResults(at('sales.xlsx'))).toBe(withoutResults(sample('sales.xlsx')))
 })
 
-test('creates, reads, changes and checks a presentation', async () => {
+test('changes the text of one box of a presentation', async () => {
   const op = {
     op: 'setText',
     target: { slide: 0, el: 'e_2' },
@@ -128,10 +140,15 @@ test('creates, reads, changes and checks a presentation', async () => {
   }
   const ops = json('s.json', [op])
   await ok(['slides', 'apply', sample('plan.pptx'), '--ops', ops, '--out', at('plan.pptx')])
+  expect(changedParts(sample('plan.pptx'), at('plan.pptx'))).toEqual(['ppt/slides/slide1.xml'])
+})
+
+test('reads and checks a presentation', async () => {
   expect((await ok(['slides', 'read', at('plan.pptx')])).out).toContain('Changed')
   await ok(['slides', 'audit', at('plan.pptx')])
-  expect(changedParts(sample('plan.pptx'), at('plan.pptx'))).toEqual(['ppt/slides/slide1.xml'])
+})
 
+test('creates a presentation', async () => {
   const page = {
     background: '#FFFFFF',
     elements: [
