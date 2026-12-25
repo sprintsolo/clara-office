@@ -272,7 +272,7 @@ test('Word: a new document is unsaved until it is saved, and then it is a file',
 
   const expectToOpenWith = async (file: Buffer, paragraphs: string[]) => {
     const reopened = await context.newPage()
-    await open(reopened, 'docs', 'saved.docx', file)
+    await open(reopened, 'docs', 'saved.docx', Buffer.from(file))
     await expect(body(reopened).locator('p')).toHaveText(paragraphs, { timeout: 30_000 })
   }
 
