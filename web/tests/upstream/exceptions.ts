@@ -340,14 +340,6 @@ export const exceptions: ExceptionGroup[] = [
     ],
   },
   {
-    reason: '#10 will fix it',
-    because: 'a large picture has another address in the page than on the desktop',
-    fails: ["toEqual(['genoffice-docx-media', 'genoffice-docx-media'])"],
-    tests: [
-      'docs-reduce-file-size.spec.ts › a large picture served from the file on disk is resampled too',
-    ],
-  },
-  {
     reason: '#12 will fix it',
     because: "the page misses Word's measurement and the desktop application meets it",
     fails: [
@@ -565,6 +557,7 @@ export const exceptions: ExceptionGroup[] = [
       'docs-point-forward-undo.spec.ts › between the halves of a paragraph split by Enter the break is saved at once, as before',
       'docs-protect-sections-kinsoku-spell.spec.ts › Protect Document > Sections… keeps the unchecked section editable under forms protection',
       'docs-protect-sections-kinsoku-spell.spec.ts › Typography > Kinsoku > Custom replaces the line-start and line-end lists for its language',
+      'docs-reduce-file-size.spec.ts › a large picture served from the file on disk is resampled too',
       'docs-reduce-file-size.spec.ts › pictures in the body, in a line of text and in the header are resampled to the size they are shown at',
       'docs-reduce-file-size.spec.ts › the cropped areas of the selected picture are deleted, then of every picture, and the page looks the same',
       'docs-relative-size-text-fill.spec.ts › Auto Crop trims a picture in a line of text, and a BMP is scaled from the size its header states',
