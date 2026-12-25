@@ -1,0 +1,218 @@
+import type { Page } from '@playwright/test'
+import { goToFirstParagraph, settle, type EditorWindow } from './layout.ts'
+import { WINDOW, type Opened, type Side } from './sides.ts'
+
+const LETTERS = 'typing forty letters into a real document'
+const BETWEEN_KEYS = 70
+const WHEEL = { by: 900, every: 33 }
+const LONG_USE = { letters: 2000, saves: 20 }
+export const LINE = { megabitsPerSecond: 50 }
+
+export const MEASURES = {
+  firstParagraph: { what: 'First paragraph', unit: 'ms' },
+  allPages: { what: 'All pages laid out', unit: 'ms' },
+  key: { what: 'Key press to screen, 95th percentile', unit: 'ms' },
+  scrollUntouched: { what: 'Longest pause while scrolling: nothing typed', unit: 'ms' },
+  scrollTyped: { what: 'Longest pause while scrolling: right after typing', unit: 'ms' },
+  scrollLaidOut: { what: 'Longest pause while scrolling: pages laid out again', unit: 'ms' },
+  save: { what: 'Saving', unit: 'ms' },
+  memory: { what: 'Memory', unit: 'MB' },
+  growth: { what: 'Growth in memory after long use', unit: '%' },
+  growthCollected: { what: 'The same after a garbage collection', unit: '%' },
+  firstParagraphOverLine: {
+    what: `First paragraph over ${LINE.megabitsPerSecond} Mbps`,
+    unit: 'ms',
+  },
+  download: { what: 'First download', unit: 'MB' },
+} as const
+export type Measure = keyof typeof MEASURES
+export type Measured = Partial<Record<Measure | 'pages', number>>
+
+declare global {
+  interface Window {
+    compareFrames?: number[]
+    compareKeys?: number[]
+    compareHidden?: boolean
+    compareSettled?: number
+  }
+}
+
+/** Marks the frame that shows the first text of the document. */
+function markFirstParagraph() {
+  const look = () => {
+    const paragraphs = document.querySelectorAll(
+      '.editor-scroll:not(.start-screen-host) .ProseMirror p',
+    )
+    if ([...paragraphs].slice(0, 20).some((paragraph) => paragraph.textContent!.trim()))
+      requestAnimationFrame(() => performance.mark('first paragraph'))
+    else requestAnimationFrame(look)
+  }
+  requestAnimationFrame(look)
+}
+
+const watchPage = (page: Page) =>
+  page.evaluate(() => {
+    window.compareHidden = document.visibilityState !== 'visible'
+    document.addEventListener('visibilitychange', () => (window.compareHidden = true))
+    const look = () => {
+      const shown = performance.getEntriesByName('first paragraph').length
+      if (shown && (window as EditorWindow).__aidocs?.pagesSettled())
+        window.compareSettled = performance.now()
+      else requestAnimationFrame(look)
+    }
+    look()
+  })
+
+const percentile = (values: number[], share: number) => {
+  const sorted = [...values].sort((a, b) => a - b)
+  return sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))]!
+}
+
+/** A window that is covered, has another size or skips frames would measure something else. */
+async function checkConditions(page: Page, frames: number[]): Promise<void> {
+  const seen = await page.evaluate(() => ({
+    width: innerWidth,
+    height: innerHeight,
+    scale: devicePixelRatio,
+    hidden: window.compareHidden,
+  }))
+  if (seen.hidden) throw new Error('the window was covered while it was measured')
+  if (seen.width !== WINDOW.width || seen.height !== WINDOW.height)
+    throw new Error(`the window shows ${seen.width} x ${seen.height}`)
+  const usual = percentile(frames, 0.5)
+  if (usual > 18) throw new Error(`a frame usually took ${usual.toFixed(1)} ms`)
+}
+
+async function type(page: Page): Promise<number> {
+  await page.evaluate(() => {
+    window.compareKeys = []
+    new PerformanceObserver((list) => {
+      for (const { name, duration } of list.getEntries())
+        if (name === 'keydown') window.compareKeys!.push(duration)
+    }).observe({ type: 'event', durationThreshold: 16 } as PerformanceObserverInit)
+  })
+  for (const letter of LETTERS) {
+    await page.keyboard.press(letter === ' ' ? 'Space' : letter)
+    await page.waitForTimeout(BETWEEN_KEYS)
+  }
+  const slow = await page.evaluate(() => window.compareKeys!)
+  const quick = Array<number>(Math.max(0, LETTERS.length - slow.length)).fill(16)
+  return percentile([...slow, ...quick], 0.95)
+}
+
+/** Scrolls from where it stands to the end and returns how long each frame took. */
+async function scrollToEnd(page: Page): Promise<number[]> {
+  await page.mouse.move(WINDOW.width * 0.7, WINDOW.height * 0.6)
+  const turns = await page.evaluate((by) => {
+    const { scrollHeight, scrollTop, clientHeight } = document.querySelector('.editor-scroll')!
+    window.compareFrames = []
+    let last = performance.now()
+    const count = (now: number) => {
+      window.compareFrames?.push(now - last)
+      last = now
+      if (window.compareFrames) requestAnimationFrame(count)
+    }
+    requestAnimationFrame(count)
+    return Math.max(10, Math.ceil((scrollHeight - scrollTop - clientHeight) / by))
+  }, WHEEL.by)
+  for (let turn = 0; turn < turns; turn++) {
+    await page.mouse.wheel(0, WHEEL.by)
+    await page.waitForTimeout(WHEEL.every)
+  }
+  return page.evaluate(() => {
+    const frames = window.compareFrames!.slice(2)
+    window.compareFrames = undefined
+    const { scrollHeight, scrollTop, clientHeight } = document.querySelector('.editor-scroll')!
+    if (scrollHeight - scrollTop - clientHeight > 200) throw new Error('the end was not reached')
+    return frames
+  })
+}
+
+const scrollToStart = (page: Page) =>
+  page.evaluate(() => void (document.querySelector('.editor-scroll')!.scrollTop = 0))
+
+async function useForLong({ page, save, megabytes }: Opened): Promise<Measured> {
+  const collect = async () => {
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('HeapProfiler.collectGarbage')
+    await page.waitForTimeout(1500)
+    return megabytes()
+  }
+  const start = await megabytes()
+  const startCollected = await collect()
+  await goToFirstParagraph(page)
+  const letters = LETTERS.replaceAll(' ', '').repeat(LONG_USE.letters)
+  const each = LONG_USE.letters / LONG_USE.saves
+  for (let turn = 0; turn < LONG_USE.saves; turn++) {
+    await page.keyboard.type(`${letters.slice(turn * each, (turn + 1) * each - 1)} `)
+    await save()
+  }
+  await page.waitForTimeout(1500)
+  const growth = ((await megabytes()) / start - 1) * 100
+  return { growth, growthCollected: ((await collect()) / startCollected - 1) * 100 }
+}
+
+export async function measure(side: Side, file: string): Promise<Measured> {
+  const opened = await side.open(file, { before: markFirstParagraph })
+  const { page } = opened
+  try {
+    await watchPage(page)
+    const outcome = await settle(page)
+    if (!outcome.opened) throw new Error(outcome.shows)
+    const { pages, firstParagraph, allPages } = await page.evaluate(() => ({
+      pages: (window as EditorWindow).__pageDebug!.pageCuts.length,
+      firstParagraph: performance.getEntriesByName('first paragraph')[0]!.startTime,
+      allPages: window.compareSettled!,
+    }))
+
+    const untouched = await scrollToEnd(page)
+    await scrollToStart(page)
+    await goToFirstParagraph(page)
+    await page.waitForTimeout(1000)
+    const key = await type(page)
+    const typed = await scrollToEnd(page)
+    await settle(page)
+    await scrollToStart(page)
+    await page.waitForTimeout(500)
+    const laidOut = await scrollToEnd(page)
+    await checkConditions(page, untouched)
+
+    const start = performance.now()
+    await opened.save()
+    const save = performance.now() - start
+    await page.waitForTimeout(1500)
+    return {
+      pages,
+      firstParagraph,
+      allPages,
+      key,
+      scrollUntouched: Math.max(...untouched),
+      scrollTyped: Math.max(...typed),
+      scrollLaidOut: Math.max(...laidOut),
+      save,
+      memory: await opened.megabytes(),
+      ...(await useForLong(opened)),
+    }
+  } finally {
+    await opened.close()
+  }
+}
+
+/** Only a browser downloads the editor. */
+export async function measureOverLine(side: Side, file: string): Promise<Measured> {
+  const { page, bytesReceived, close } = await side.open(file, {
+    before: markFirstParagraph,
+    line: LINE,
+  })
+  try {
+    await settle(page)
+    return {
+      firstParagraphOverLine: await page.evaluate(
+        () => performance.getEntriesByName('first paragraph')[0]!.startTime,
+      ),
+      download: bytesReceived() / 1e6,
+    }
+  } finally {
+    await close()
+  }
+}

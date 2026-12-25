@@ -487,6 +487,18 @@ def make_long():
     save("long.docx", "물류센터 업무 편람", "윤가온", "".join(body), footer=page_footer(120), pictures=pictures)
 
 
+def make_long_text():
+    body = [para("물류센터 근무 수칙", style="Title")]
+    for chapter in range(1, 114):
+        topic, place = TOPICS[chapter % len(TOPICS)], PLACES[chapter % len(PLACES)]
+        body.append(heading(f"제{chapter}조 ({topic})"))
+        for number in range(1, 7):
+            picked = [SENTENCES[(chapter * 5 + number * 3 + k) % len(SENTENCES)] for k in range(5)]
+            body.append(para(f"{number}. " + " ".join(picked).format(place=place, topic=topic)))
+    save("long-text.docx", "물류센터 근무 수칙", "윤가온", "".join(body), footer=page_footer(113))
+
+
 make_report()
 make_reviewed()
 make_long()
+make_long_text()
