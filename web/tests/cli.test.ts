@@ -3,6 +3,8 @@ import {
   cpSync,
   existsSync,
   mkdtempSync,
+  mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -12,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 import { bundleCli } from '../scripts/build-cli.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'clara-office-cli-'))
@@ -73,31 +75,44 @@ function changedParts(before: string, after: string): string[] {
 beforeAll(() => bundleCli(bundle), 120_000)
 afterAll(() => rmSync(dir, { recursive: true }))
 
-test('creates, reads, changes and checks a Word file', async () => {
+test('creates a Word file', async () => {
   writeFileSync(
     at('a.md'),
     '# Report\n\nFirst **draft** of the text.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n',
   )
   await ok(['create', '--type', 'docx', '--from', at('a.md'), '--out', at('a.docx')])
+})
+
+test('changes one word of a Word file', async () => {
   const op = { op: 'findReplace', find: 'draft', replace: 'version' }
   await ok(['docs', 'apply', at('a.docx'), '--ops', json('a.json', [op]), '--out', at('b.docx')])
-  expect((await ok(['docs', 'read', at('b.docx')])).out).toContain('First version of the text.')
-  expect((await ok(['docs', 'check', at('b.docx')])).answer.detail).toBeDefined()
   expect(changedParts(at('a.docx'), at('b.docx'))).toEqual([
     'docProps/core.xml',
     'word/document.xml',
   ])
 })
 
-test('creates, reads, changes, recalculates and checks a workbook', async () => {
+test('reads and checks a Word file', async () => {
+  expect((await ok(['docs', 'read', at('b.docx')])).out).toContain('First version of the text.')
+  expect((await ok(['docs', 'check', at('b.docx')])).answer.detail).toBeDefined()
+})
+
+test('creates a workbook', async () => {
   const table = json('t.json', [
     ['a', 1],
     ['b', 2],
     ['sum', '=SUM(B1:B2)'],
   ])
   await ok(['create', '--type', 'xlsx', '--from', table, '--out', at('t.xlsx')])
+})
+
+test('changes one cell of a workbook', async () => {
   const cells = json('cells.json', [{ cell: 'B1', value: 5 }])
   await ok(['sheet', 'apply', at('t.xlsx'), '--cells', cells, '--out', at('u.xlsx')])
+  expect(changedParts(at('t.xlsx'), at('u.xlsx'))).toEqual(['xl/worksheets/sheet1.xml'])
+})
+
+test('reads a workbook with its recalculated results and checks it', async () => {
   const read = await ok(['sheet', 'read', at('u.xlsx')])
   expect(read.answer.detail!.rows).toEqual([
     ['a', 5],
@@ -105,7 +120,6 @@ test('creates, reads, changes, recalculates and checks a workbook', async () => 
     ['sum', 7],
   ])
   await ok(['sheet', 'check', at('u.xlsx')])
-  expect(changedParts(at('t.xlsx'), at('u.xlsx'))).toEqual(['xl/worksheets/sheet1.xml'])
 })
 
 test('one cell of an existing workbook changes its sheet and the results that use it', async () => {
@@ -118,7 +132,7 @@ test('one cell of an existing workbook changes its sheet and the results that us
   expect(withoutResults(at('sales.xlsx'))).toBe(withoutResults(sample('sales.xlsx')))
 })
 
-test('creates, reads, changes and checks a presentation', async () => {
+test('changes the text of one box of a presentation', async () => {
   const op = {
     op: 'setText',
     target: { slide: 0, el: 'e_2' },
@@ -126,10 +140,15 @@ test('creates, reads, changes and checks a presentation', async () => {
   }
   const ops = json('s.json', [op])
   await ok(['slides', 'apply', sample('plan.pptx'), '--ops', ops, '--out', at('plan.pptx')])
+  expect(changedParts(sample('plan.pptx'), at('plan.pptx'))).toEqual(['ppt/slides/slide1.xml'])
+})
+
+test('reads and checks a presentation', async () => {
   expect((await ok(['slides', 'read', at('plan.pptx')])).out).toContain('Changed')
   await ok(['slides', 'audit', at('plan.pptx')])
-  expect(changedParts(sample('plan.pptx'), at('plan.pptx'))).toEqual(['ppt/slides/slide1.xml'])
+})
 
+test('creates a presentation', async () => {
   const page = {
     background: '#FFFFFF',
     elements: [
@@ -145,6 +164,19 @@ test('creates, reads, changes and checks a presentation', async () => {
   }
   await ok(['create', '--type', 'pptx', '--spec', json('p.json', page), '--out', at('new.pptx')])
   expect((await ok(['slides', 'read', at('new.pptx')])).out).toContain('Hi')
+})
+
+test('reads and exports a sheet of many rows and leaves nothing behind', async () => {
+  const rows = Array.from({ length: 5000 }, (_, row) => [`row ${row + 1}`, row + 1])
+  const temporary = mkdtempSync(at('tmp-'))
+  const env = { TMPDIR: temporary }
+  const table = json('many.json', rows)
+  await ok(['create', '--type', 'xlsx', '--from', table, '--out', at('many.xlsx')], { env })
+  const read = await ok(['sheet', 'read', at('many.xlsx'), '--range', 'A4999:B5000'], { env })
+  expect(read.answer.detail!.rows).toEqual(rows.slice(-2))
+  await ok(['convert', at('many.xlsx'), '--to', 'csv'], { env })
+  expect(readFileSync(at('many.csv'), 'utf8').trim().split(/\r?\n/)).toHaveLength(5000)
+  expect(readdirSync(temporary)).toEqual([])
 })
 
 /** A style list without names: IronCalc panics on it. */
@@ -181,28 +213,34 @@ test('reports an engine that does not start', async () => {
   expect(read.answer.message).toContain('CompileError')
 })
 
-test('says our name and offers only commands that exist', async () => {
-  const { out: help } = await run(['help'])
-  const commands = [...help.matchAll(/^ {2}([a-z]+) {2}/gm)].map((found) => found[1]!)
-  expect(commands).toEqual([
-    ...['info', 'create', 'convert', 'docs', 'sheet', 'slides', 'merge', 'pdf', 'guide'],
-  ])
-  const guides = [['docs'], ['sheets'], ['slides'], ['slides', 'design'], ['slides', 'spec']]
-  const texts = await Promise.all([
-    ...commands.map((name) => run(['help', name])),
-    ...guides.map((guide) => run(['guide', ...guide])),
-  ])
-  const verbs: Record<string, string[]> = {
-    docs: ['read', 'apply', 'check', 'compare'],
-    sheet: ['read', 'apply', 'links', 'check', 'recalc'],
-    slides: ['read', 'apply', 'audit', 'check', 'replace'],
-  }
-  for (const { out } of [{ out: help }, ...texts]) {
-    expect(out).not.toMatch(/genoffice|genspark|uniwork/i)
-    for (const [, name, verb] of out.matchAll(/`clara-office ([a-z]+) ?([a-z]*)/g)) {
-      expect([...commands, 'help']).toContain(name)
-      if (verb && verbs[name!]) expect(verbs[name!]).toContain(verb)
-    }
+const COMMANDS = ['info', 'create', 'convert', 'docs', 'sheet', 'slides', 'merge', 'pdf', 'guide']
+const VERBS: Record<string, string[]> = {
+  docs: ['read', 'apply', 'check', 'compare'],
+  sheet: ['read', 'apply', 'links', 'check', 'recalc'],
+  slides: ['read', 'apply', 'audit', 'check', 'replace'],
+}
+const SLIDE_TOPICS = ['design', 'spec', 'deck', 'element', 'insert', 'slide', 'table', 'text']
+const DESKTOP_TOOLS =
+  /insert_web_image|generate_deck|regenerate_slide|set_slide_background|replace_image|read_slide|execute_slide_script|web_search/
+
+test('offers exactly these commands', async () => {
+  const { out } = await run(['help'])
+  expect([...out.matchAll(/^ {2}([a-z]+) {2}/gm)].map((found) => found[1])).toEqual(COMMANDS)
+})
+
+test.each([
+  ['help'],
+  ...COMMANDS.map((name) => ['help', name]),
+  ...['docs', 'sheets', 'slides'].map((kind) => ['guide', kind]),
+  ...SLIDE_TOPICS.map((topic) => ['guide', 'slides', topic]),
+])('says our name and names only commands that exist: %s %s %s', async (...args) => {
+  const { code, out } = await run(args.filter(Boolean))
+  expect(code).toBe(0)
+  expect(out).not.toMatch(/genoffice|genspark|uniwork/i)
+  expect(out).not.toMatch(DESKTOP_TOOLS)
+  for (const [, name, verb] of out.matchAll(/`clara-office ([a-z]+) ?([a-z]*)/g)) {
+    expect([...COMMANDS, 'help']).toContain(name)
+    if (verb && VERBS[name!]) expect(VERBS[name!]).toContain(verb)
   }
 })
 
@@ -214,6 +252,8 @@ test.each([
   ['create', '--type', 'pdf', '--from', 'a.md', '--out', 'a.pdf'],
   ['convert', 'a.docx', '--to', 'pdf'],
   ['convert', 'a.hwp', '--to', 'docx'],
+  ['convert', 'without-extension', '--to', 'docx'],
+  ['info', 'a.whiteboard'],
   ['create', '--type', 'pptx', '--spec', 'p.json', '--out', 'x.pptx', '--render'],
 ])('refuses what needs the desktop application or the web: %s %s %s', async (...args) => {
   const { code, answer } = await run([...args.filter(Boolean), '--json'])
@@ -221,32 +261,51 @@ test.each([
   expect(answer.message).not.toMatch(/genoffice/i)
 })
 
-test('makes no network request, also for a picture on the web', async () => {
-  writeFileSync(
-    at('watch.cjs'),
-    `const fs = require('node:fs')
-     const note = (what) => () => { fs.appendFileSync(${JSON.stringify(at('network.log'))}, what); throw new Error(what) }
-     require('node:net').Socket.prototype.connect = note('connect')
-     require('node:dns').lookup = note('lookup')
-     globalThis.fetch = note('fetch')`,
-  )
-  const env = { NODE_OPTIONS: `--require ${at('watch.cjs')}` }
+describe('a picture on the web is not downloaded', () => {
   const url = 'https://example.com/a.png'
-  writeFileSync(at('web.md'), `# Web\n\n![a](${url})\n`)
-  await ok(['create', '--type', 'docx', '--from', at('web.md'), '--out', at('web.docx')], { env })
-
-  const picture = json('picture.json', [{ op: 'insert_image', url }])
-  const docs = await run(['docs', 'apply', at('web.docx'), '--ops', picture, '--json'], { env })
-  expect(docs.code).toBe(1)
-  expect(docs.out).toContain('a web address is not downloaded')
-  const image = json('image.json', [{ op: 'add_image', source: url, cell: 'A1' }])
-  const sheet = await run(
-    ['sheet', 'apply', sample('sales.xlsx'), '--ops', image, '--out', at('i.xlsx'), '--json'],
-    { env },
+  const env = { NODE_OPTIONS: `--require ${at('watch.cjs')}` }
+  beforeAll(() =>
+    writeFileSync(
+      at('watch.cjs'),
+      `const fs = require('node:fs')
+       const note = (what) => () => { fs.appendFileSync(${JSON.stringify(at('network.log'))}, what); throw new Error(what) }
+       require('node:net').Socket.prototype.connect = note('connect')
+       require('node:dns').lookup = note('lookup')
+       globalThis.fetch = note('fetch')`,
+    ),
   )
-  expect(sheet.code).toBe(1)
-  expect(existsSync(at('i.xlsx'))).toBe(false)
-  expect(existsSync(at('network.log'))).toBe(false)
+  afterEach(() => expect(existsSync(at('network.log'))).toBe(false))
+
+  test('in a Markdown file', async () => {
+    writeFileSync(at('web.md'), `# Web\n\n![a](${url})\n`)
+    await ok(['create', '--type', 'docx', '--from', at('web.md'), '--out', at('web.docx')], { env })
+  })
+
+  test('in a change to a Word file', async () => {
+    const ops = json('picture.json', [{ op: 'insert_image', url }])
+    const file = ['docs', 'apply', at('web.docx'), '--ops', ops, '--out', at('i.docx')]
+    const { code, out } = await run([...file, '--json'], { env })
+    expect(code).toBe(1)
+    expect(out).toContain('a web address is not downloaded')
+    expect(existsSync(at('i.docx'))).toBe(false)
+  })
+
+  test('in a change to a workbook', async () => {
+    const ops = json('image.json', [{ op: 'add_image', path: url, anchorCell: 'A1' }])
+    const file = ['sheet', 'apply', sample('sales.xlsx'), '--ops', ops, '--out', at('i.xlsx')]
+    const { code, answer } = await run([...file, '--json'], { env })
+    expect(code).toBe(1)
+    expect(answer.message).toContain('a web address is not downloaded')
+    expect(existsSync(at('i.xlsx'))).toBe(false)
+  })
+})
+
+test('takes nothing from the folder it is installed in', async () => {
+  for (const name of ['canvas', 'jsdom', 'mermaid']) {
+    mkdirSync(at(`node_modules/${name}`), { recursive: true })
+    writeFileSync(at(`node_modules/${name}/index.js`), 'process.exit(9)')
+  }
+  await ok(['docs', 'read', at('a.docx')])
 })
 
 test('runs through a link, as npm installs it', async () => {

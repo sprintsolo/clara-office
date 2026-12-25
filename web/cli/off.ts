@@ -1,4 +1,3 @@
-/** What GenOffice's command line imports for its application, the network and Hancom documents. */
 const off = (name: string) => (): never => {
   throw new Error(`${name} is not part of clara-office`)
 }

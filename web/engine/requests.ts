@@ -1,4 +1,3 @@
-/** Calls the workbook engine (./src/lib.rs) one request line at a time. */
 export interface EngineExports {
   memory: WebAssembly.Memory
   engine_alloc(length: number): number
@@ -29,7 +28,6 @@ export class EngineRequests {
   constructor(private readonly start: () => EngineExports) {
     this.sessionEngine = start()
   }
-  /** Throws when the instance that holds the open workbooks is gone. */
   handle(line: string): string {
     const request = JSON.parse(line) as { command: string; requestId: string; sessionId?: string }
     if (request.command === 'close') this.fileEngine = null

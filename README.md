@@ -58,7 +58,7 @@ npm run build
 npm run preview
 ```
 
-`web/dist` then holds the static files, `web/cli/dist` the command line, and the preview serves the editors at `http://localhost:5180/docs.html`, `/sheets.html` and `/slides.html`. `?file=` opens a file from the same site, and the Word page needs it.
+`web/dist` then holds the static files, `web/cli/dist` the command line, and the preview serves the pages at `http://localhost:5180/docs.html`, `/sheets.html` and `/slides.html`. `?file=` opens a file from the same site, and the Word page needs it.
 
 ## Not included
 

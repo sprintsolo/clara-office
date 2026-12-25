@@ -1,7 +1,3 @@
-/**
- * What GenOffice's command line says, in our name and without what is left out here.
- * Only text changes: string literals of the command's sources, and its guides.
- */
 import ts from 'typescript'
 
 const NAMES = [
@@ -16,11 +12,10 @@ const rename = (text) => NAMES.reduce((out, [from, to]) => out.replace(from, to)
 const EDITOR_OPEN = ['while GenOffice has the file open', 'while another editor has the file open']
 const NO_DOWNLOAD = 'a web address is not downloaded, give the path of a file'
 
-/** GenOffice file → [what it says, what it says here]. A new version that no longer says it fails the build. */
 const EDITS = {
   'packages/cli/src/cli.ts': [
     ['GenOffice command line', 'reads, changes and checks Word, Excel and PowerPoint files'],
-    [', 4 app not available', ''],
+    [', 4 app not available', ', 4 workbook engine missing'],
   ],
   'packages/cli/src/gui.ts': [
     ['GenOffice has this file open', 'another editor has this file open'],
@@ -33,7 +28,14 @@ const EDITS = {
     EDITOR_OPEN,
     ['(the in-app propose_operations vocabulary; `genoffice', '(see `genoffice'],
   ],
+  'packages/cli/src/dom.ts': [
+    ['run from a checkout with node_modules installed', 'install clara-office again'],
+  ],
   'packages/cli/src/commands/create.ts': [
+    [
+      '--render and --audit preview a built deck; they go with --type pptx',
+      '--audit checks a built deck; it goes with --type pptx',
+    ],
     ['genoffice slides render <file> --out <dir> for PNGs; ', ''],
   ],
   'packages/cli/src/formats/font-menu.ts': [
@@ -43,6 +45,7 @@ const EDITS = {
     ],
   ],
   'packages/cli/src/formats/xlsx-catalog.ts': [
+    ['a local file (absolute or relative) or an https URL', 'a local file (absolute or relative)'],
     ['needs the app', 'needs the GenOffice app'],
     ['accepted by the app, refused headless', 'refused here'],
   ],
@@ -62,8 +65,55 @@ const EDITS = {
     [/local path, data: URL or http\(s\) URL of/g, 'local path or data: URL of'],
     [/image not found or not downloadable/g, `image not found (${NO_DOWNLOAD})`],
   ],
-  'packages/docx-engine/src/compare.ts': [],
-  'packages/pptx-ops/src/prompts/ops/text.md': [],
+  'packages/pipelines/src/slides/page-spec.ts': [
+    ['image url must be http(s), dropped', 'image url must be a file or a data: URL, dropped'],
+  ],
+  'packages/pptx-ops/src/prompts/ops/deck.md': [
+    ['follow up with `execute_slide_script`', 'follow up with `setTransform`'],
+  ],
+  'packages/pptx-ops/src/prompts/ops/element.md': [
+    [
+      '(`read_slide` reports the exact factor for the\ncurrent deck)',
+      '(`genoffice slides read` reports the size of the\ncurrent deck)',
+    ],
+    ['`read_slide` or an `execute_slide_script` `els` entry', '`genoffice slides read`'],
+    ['the px-to-EMU factor from `read_slide`', '9525 EMU per px at 96 dpi'],
+    [/^- For several elements with relative math .*`execute_slide_script`.*\n/m, ''],
+  ],
+  'packages/pptx-ops/src/prompts/ops/text.md': [['`read_slide`', '`genoffice slides read`']],
+  'packages/pptx-ops/src/prompts/ops/insert.md': [
+    [
+      'use `generate_deck`; `addElement`',
+      'use `genoffice create --type pptx --spec`; `addElement`',
+    ],
+    ['the px-to-EMU factor from `read_slide`', '9525 EMU per px at 96 dpi'],
+    [' — use insert_web_image instead`', ' — bytes also takes the path of a file`'],
+    [/ The model inserts images through\n`insert_web_image` .*?\./, ''],
+    [' — use replace_image instead`', ' — bytes also takes the path of a file`'],
+    [' The model uses `replace_image` with a URL.', ''],
+    [
+      'checked by apply_ops before the batch runs (not part of the op itself)',
+      'not part of the op',
+    ],
+    ['needs a web_search in this conversation', 'is for figures you looked up'],
+    ['use the `edit_chart` tool, which', 'use `setChart`, which'],
+  ],
+  'packages/pptx-ops/src/prompts/ops/slide.md': [
+    ['(use generate_deck/regenerate_slide)', '(use slides replace)'],
+    [
+      'image kind needs a bytes source (use set_slide_background)',
+      'image kind takes source:{bytes:"<path of a file>"}',
+    ],
+    [
+      'Bytes or media-part payload; not usable from `apply_ops`',
+      '`{ "bytes": "<path of a file or data URL>" }`',
+    ],
+  ],
+  'packages/pptx-ops/src/prompts/ops/table.md': [
+    [/live in the\n`edit_chart` tool\./, 'are\nunder `setChart`.'],
+    [' — use the edit_chart tool instead (a chart', ' (a chart'],
+    [/ The `edit_chart` tool exposes\nthis with a validated schema\./, ''],
+  ],
   'packages/pipelines/src/slides/guides/parts/outline-guide.md': [
     ['a ready image URL from the reference material, or English', 'English'],
   ],
@@ -88,7 +138,7 @@ const EDITS = {
       /^## 0\. [\s\S]*?(?=^## 1\.)/m,
       `## 0. Material and fonts
 
-This command searches nothing on the web and makes no pictures. Work from the material and the picture files you have, and compose with typography, color and shapes where there is no photo. A page is measured in the fonts of this machine; a name the machine does not have under that spelling (a weight in the name, another name for a family, a family nobody installed) is settled onto one it has before anything is measured, and \`slides check\` and \`create\` say which in \`detail.fonts.replaced\`: write the \`used\` family into \`style.json\` when it is not the one you meant.
+This command searches nothing on the web and makes no pictures. Work from the material and the picture files you have, and compose with typography, color and shapes where there is no photo. A page is measured in the fonts of this machine; a name the machine does not have under that spelling (a weight in the name, another name for a family, a family nobody installed) is settled onto one it has before anything is measured, and \`slides check\` and \`create\` say which in \`detail.fonts.replaced\`: write the \`used\` family into \`style.json\` when it is not the one you meant. A machine without any common font family reports none, and widths are estimates there.
 
 `,
     ],
@@ -128,7 +178,6 @@ const edit = (path, text) => {
   return out
 }
 
-/** Literal pieces of a source file, without module names, as [start, end]. */
 function literals(path, source) {
   const found = []
   const visit = (node) => {
@@ -140,7 +189,6 @@ function literals(path, source) {
       ts.isTemplateMiddleOrTemplateTail(node)
     )
       found.push([node.getStart(file), node.end])
-    // Environment variables are read by property name, and messages quote them.
     if (ts.isIdentifier(node) && node.text.startsWith('GENOFFICE_'))
       found.push([node.getStart(file), node.end])
     ts.forEachChild(node, visit)
@@ -150,7 +198,15 @@ function literals(path, source) {
   return found
 }
 
-export const isText = (path) => path in EDITS || path.startsWith('packages/cli/src/')
+const RENAME_ONLY = [
+  'apps/docs/src/renderer/ai/ops.ts',
+  'packages/docx-engine/src/compare.ts',
+  'packages/docx-engine/src/doc-properties.ts',
+  'packages/xlsx-gateway/src/gateway/xlsx-redaction.ts',
+]
+
+export const isText = (path) =>
+  path in EDITS || RENAME_ONLY.includes(path) || path.startsWith('packages/cli/src/')
 
 export function ourText(path, source) {
   if (path.endsWith('.md')) return rename(edit(path, source))

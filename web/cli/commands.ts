@@ -1,4 +1,3 @@
-/** GenOffice's commands, cut down to what runs on a file with neither the desktop application nor a network. */
 import { flagString, type ParsedArgs } from '../../packages/cli/src/args'
 import { convertCommand } from '../../packages/cli/src/commands/convert'
 import { createCommand } from '../../packages/cli/src/commands/create'
@@ -13,8 +12,7 @@ import { extension } from '../../packages/cli/src/fs'
 import { CommandRegistry, type CommandDef } from '../../packages/cli/src/registry'
 import { CliError, EXIT } from '../../packages/cli/src/result'
 
-/** The conversions of GenOffice's `convert` that need no renderer, without Hancom documents. */
-export const ROUTES: Readonly<Record<string, readonly string[]>> = {
+const ROUTES: Readonly<Record<string, readonly string[]>> = {
   docx: ['md'],
   doc: ['docx'],
   dot: ['docx'],
@@ -55,11 +53,8 @@ function refuse(what: string, supported: unknown, given: boolean): never {
 interface Offer {
   summary?: string
   usage?: string
-  /** Options that belong to what is left out; the command line then refuses them as unknown. */
   without?: readonly string[]
-  /** New descriptions of options that stay. */
   options?: Readonly<Record<string, string>>
-  /** Refuses what is left out before GenOffice's command sees it. */
   check?: (args: ParsedArgs) => void
 }
 
@@ -84,13 +79,25 @@ function offer(def: CommandDef, change: Offer): CommandDef {
   }
 }
 
+const info = offer(infoCommand, {
+  check(args) {
+    const type = extension(args.positionals[0] ?? '')
+    if (type === 'whiteboard')
+      throw new CliError(EXIT.usage, `unsupported file type: .${type}`, undefined, {
+        reason: 'unsupported',
+      })
+  },
+})
+
 const convert = offer(convertCommand, {
   summary: 'Convert a document to another format.',
   options: { to: `target format: ${describeRoutes()}` },
   check(args) {
-    const from = extension(args.positionals[0] ?? '')
+    const [file] = args.positionals
     const to = flagString(args, 'to')?.toLowerCase()
-    if (from && to && !ROUTES[from]?.includes(to))
+    if (!file || !to) return
+    const from = extension(file)
+    if (!ROUTES[from]?.includes(to))
       refuse(`cannot convert .${from} to .${to}`, describeRoutes(), true)
   },
 })
@@ -139,7 +146,7 @@ const guide = offer(guideCommand, {
 })
 
 export const registry = new CommandRegistry()
-  .register(infoCommand)
+  .register(info)
   .register(create)
   .register(convert)
   .register(offer(docsCommand, { summary: 'Read, edit, check or compare .docx files.' }))
