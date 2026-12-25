@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { COPIED, entriesFor } from './copied.mjs'
 import { addedLines, problemsIn } from './public-text.mjs'
 import { changelogSection, notes, releaseVersion } from './release.mjs'
 import { matches, violations } from './upstream.mjs'
@@ -86,4 +89,61 @@ test('release notes name GenOffice, link it, and give its version', () => {
   assert.match(text, /^- New\./)
   assert.match(text, /\[GenOffice\]\(https:\/\/github\.com\/genspark-ai\/genoffice\)/)
   assert.match(text, /GenOffice v9\.9\.9 at commit \[`aaaaaaaaa`\]/)
+})
+
+const decoder = {
+  name: 'decoder',
+  license: 'MPL-2.0',
+  files: ['packages/a/src/vendor/decoder/*', 'packages/b/src/decoder.ts'],
+}
+const sources = {
+  NOTICE: 'packages/a/src/marks.tsx draws icons from another project',
+  'packages/a/src/own.ts': '// reads the page\nexport {}',
+  'packages/a/src/vendor/decoder/index.ts': 'export {}',
+  'packages/a/src/marks.tsx': 'export {}',
+  'packages/a/src/ported.ts': 'export {}\n// Ported from another project',
+  'packages/a/src/words.txt': 'a list',
+  'packages/a/src/other/code.ts': 'export {}',
+}
+const tree = {
+  read: (path) => sources[path],
+  list: (folder) => (folder === 'packages/a/src/other' ? ['LICENSE', 'code.ts'] : []),
+}
+
+test('a build of our own code needs no entry, and an entry is listed for the files that are in it', () => {
+  assert.deepEqual(entriesFor(['packages/a/src/own.ts'], tree, [decoder]), [])
+  const built = ['packages/a/src/own.ts', 'packages/a/src/vendor/decoder/index.ts']
+  assert.deepEqual(entriesFor(built, tree, [decoder]), [
+    { ...decoder, files: ['packages/a/src/vendor/decoder/*'] },
+  ])
+})
+
+test('a package brings its own license, except for what is compiled into it', () => {
+  assert.deepEqual(entriesFor(['node_modules/b/index.js'], tree, []), [])
+  assert.throws(() => entriesFor(['node_modules/b/b.wasm'], tree, []), /b\.wasm: is data/)
+})
+
+test('a build with copied work that has no entry stops and names the file', () => {
+  for (const [file, why] of [
+    ['packages/a/src/vendor/decoder/index.ts', /folder for copied code/],
+    ['packages/a/src/marks.tsx', /named in NOTICE/],
+    ['packages/a/src/ported.ts', /line 2: .*Ported from another project/],
+    ['packages/a/src/words.txt', /is data/],
+    ['packages/a/src/other/code.ts', /license file next to it/],
+  ])
+    assert.throws(
+      () => entriesFor(['packages/a/src/own.ts', file], tree, []),
+      (error) => error.message.includes(file) && why.test(error.message),
+      file,
+    )
+})
+
+test('every entry names its license, its source and a license text that exists', () => {
+  for (const { name, license, url, note, text } of COPIED) {
+    assert.ok(license && /^https:/.test(url), name)
+    assert.ok(
+      text ? existsSync(fileURLToPath(new URL(`../../${text}`, import.meta.url))) : note,
+      name,
+    )
+  }
 })

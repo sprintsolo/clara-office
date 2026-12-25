@@ -1,6 +1,6 @@
 import { existsSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { basename, dirname, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 
@@ -41,6 +41,15 @@ const OFF = [
   'undici',
 ]
 
+const REPLACED_MODULES = [
+  { id: './font-scan', importer: 'apps/slides/src/main/fonts.ts', stub: 'stub/font-scan.ts' },
+  {
+    id: './file-actions',
+    importer: 'apps/docs/src/renderer/App.tsx',
+    stub: 'stub/docs-file-actions.ts',
+  },
+]
+
 /** Swaps what the desktop provides (Electron, Node) for ../runtime; the app sources stay as they are. */
 function desktop(side: 'main' | 'renderer'): Plugin {
   return {
@@ -50,6 +59,10 @@ function desktop(side: 'main' | 'renderer'): Plugin {
       if (id === 'electron') return at(`electron-${side}.ts`)
       if (id === 'jszip-real') return resolve(repo, 'node_modules/jszip/dist/jszip.min.js')
       if (OFF.includes(id)) return at('stub/off.ts')
+      const replaced = REPLACED_MODULES.find(
+        (r) => r.id === id && importer === resolve(repo, r.importer),
+      )
+      if (replaced) return at(replaced.stub)
       if (side === 'main') {
         const node = id.replace(/^node:/, '')
         if (node === 'buffer' || node === 'events')
@@ -57,8 +70,6 @@ function desktop(side: 'main' | 'renderer'): Plugin {
         if (NODE[node]) return at(NODE[node])
         if (NODE_MISC.includes(node)) return at('node/misc.ts')
         if (id === 'jszip') return at('stub/jszip.ts')
-        if (id === './font-scan' && importer?.endsWith('/apps/slides/src/main/fonts.ts'))
-          return at('stub/font-scan.ts')
       } else if (id === 'events') return resolve(here, 'node_modules/events/events.js')
       if (id.endsWith('?asset') && importer) {
         const bare = id.slice(0, -'?asset'.length)
@@ -75,21 +86,41 @@ function desktop(side: 'main' | 'renderer'): Plugin {
       const file = id.slice('\0asset:'.length)
       return `import url from ${JSON.stringify(`${file}?url`)}\nimport { asset } from ${JSON.stringify(at('asset.ts'))}\nexport default await asset(${JSON.stringify(basename(file))}, url)`
     },
+    async renderStart() {
+      for (const { id, importer, stub } of REPLACED_MODULES) {
+        const from = resolve(repo, importer)
+        if (!existsSync(from)) this.error(`${stub} is not used: ${importer} is gone`)
+        const imported = this.getModuleInfo(from)?.importedIds
+        if (!imported) continue
+        if (!imported.includes(at(stub)))
+          this.error(`${stub} is not used: ${importer} no longer imports ${id}`)
+        const original = await this.resolve(id, from)
+        const exported = this.getModuleInfo(original!.id)?.exports
+        const gone =
+          exported &&
+          this.getModuleInfo(at(stub))!.exports!.filter(
+            (name) => name !== '*' && !exported.includes(name),
+          )
+        if (gone?.length) this.error(`${stub} replaces what ${id} no longer exports: ${gone}`)
+      }
+    },
   }
 }
 
-const PACKAGE_FOLDER = /^(?:\0(?:\w+:)?)?(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//
-const packages = new Set<string>()
-/** Lists the npm packages of the page and its worker for scripts/notices.mjs. */
-const listPackages = (): Plugin => ({
-  name: 'list-packages',
-  generateBundle() {
+const sources = new Set<string>()
+const listSources = (): Plugin => ({
+  name: 'list-sources',
+  generateBundle(_, bundle) {
     for (const id of this.getModuleIds()) {
-      const directory = PACKAGE_FOLDER.exec(id)?.[1]
-      if (directory) packages.add(directory)
+      if (!this.getModuleInfo(id)?.isIncluded) continue
+      const file = id.replace(/^\0(?:\w+:)?/, '').replace(/\?.*$/, '')
+      sources.add(isAbsolute(file) ? file : require.resolve('vite/package.json'))
     }
-    if (process.env.WEB_PACKAGE_LIST)
-      writeFileSync(process.env.WEB_PACKAGE_LIST, JSON.stringify([...packages]))
+    for (const output of Object.values(bundle))
+      if (output.type === 'asset')
+        for (const name of output.originalFileNames) sources.add(resolve(here, 'apps', name))
+    if (process.env.WEB_SOURCE_LIST)
+      writeFileSync(process.env.WEB_SOURCE_LIST, JSON.stringify([...sources]))
   },
 })
 
@@ -100,8 +131,8 @@ export default defineConfig({
   root: resolve(here, 'apps'),
   base: './',
   publicDir: false,
-  plugins: [desktop('renderer'), react(), listPackages()],
-  worker: { format: 'es', plugins: () => [desktop('main'), listPackages()] },
+  plugins: [desktop('renderer'), react(), listSources()],
+  worker: { format: 'es', plugins: () => [desktop('main'), listSources()] },
   define: { 'process.env.GENOFFICE_DEBUG_HOOKS': 'undefined' },
   build: {
     outDir: resolve(here, 'dist'),

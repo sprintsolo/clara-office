@@ -1,8 +1,9 @@
 /** Puts the licenses of everything a web build ships next to it. */
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ENGINE, entriesFor, LICENSE_FILE, RUST_LIBRARY } from './copied.mjs'
 import { TARGET, TOOLCHAIN } from './engine-target.mjs'
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -16,23 +17,32 @@ const VERIFIED = { '@univerjs/telemetry': 'Apache-2.0' }
 const line = (mark) => mark.repeat(72)
 const heading = (title) => `\n${line('=')}\n${title}\n${line('=')}\n`
 
-const LICENSE_FILE = /^(licen[cs]e|copying|notice|unlicense)([.-].*)?$/i
-const licenseText = (directory) =>
-  readdirSync(directory, { withFileTypes: true })
-    .filter((file) => file.isFile() && LICENSE_FILE.test(file.name))
-    .map((file) => readFileSync(join(directory, file.name), 'utf8').trim())
-    .filter((text, index, all) => text && all.indexOf(text) === index)
-    .join('\n\n')
+const README_LICENSE = /^#+ licen[cs]e\b[\s\S]*?(?=^#+ |$(?![\s\S]))/im
+
+function licenseText(directory) {
+  const files = readdirSync(directory, { withFileTypes: true }).filter((file) => file.isFile())
+  const text = ({ name }) => readFileSync(join(directory, name), 'utf8').trim()
+  const texts = files.filter(({ name }) => LICENSE_FILE.test(name)).map(text)
+  if (texts.length) return [...new Set(texts)].filter(Boolean).join('\n\n')
+  const readme = files.find(({ name }) => /^readme\b/i.test(name))
+  return (readme && README_LICENSE.exec(text(readme))?.[0].trim()) ?? ''
+}
 
 /** Components that share a text are listed together above it. */
 function entries(components) {
   const groups = new Map()
   for (const component of components) {
-    const text = component.text || `No license file is published. See ${component.url}`
+    const text = component.text || 'The package publishes no license text.'
     groups.set(text, [...(groups.get(text) ?? []), component])
   }
   return [...groups].map(([text, group]) => {
-    const names = group.map(({ name, version, license }) => `${name} ${version} (${license})`)
+    const names = group.map(({ name, version, license, url, details = [] }) =>
+      [
+        [name, version, `(${license})`].filter(Boolean).join(' '),
+        `Source: ${url}`,
+        ...details,
+      ].join('\n  '),
+    )
     return `\n${line('-')}\n${names.join('\n')}\n${line('-')}\n${text}\n`
   })
 }
@@ -45,20 +55,33 @@ function checked(component) {
   return component
 }
 
+const PACKAGE_FOLDER = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//
+
+function sourceUrl(repository) {
+  const url = repository?.url ?? repository
+  if (!url) return
+  if (/^(?:github:)?[\w.-]+\/[\w.-]+$/.test(url))
+    return `https://github.com/${url.replace('github:', '')}`
+  return url
+    .replace(/^git\+/, '')
+    .replace(/^(?:git|ssh):\/\/(?:git@)?/, 'https://')
+    .replace(/\.git$/, '')
+}
+
 function npmPackage(directory) {
-  const { name, version, license, repository, homepage } = JSON.parse(
+  const { name, version, license, repository } = JSON.parse(
     readFileSync(join(directory, 'package.json'), 'utf8'),
   )
   return checked({
     name,
     version,
     license: license ?? VERIFIED[name] ?? 'unknown',
-    url: homepage ?? repository?.url ?? `https://www.npmjs.com/package/${name}`,
+    url: sourceUrl(repository) ?? `https://www.npmjs.com/package/${name}`,
     text: licenseText(directory),
   })
 }
 
-function crates() {
+function engineParts() {
   const { packages, resolve: graph } = JSON.parse(
     execFileSync(
       'cargo',
@@ -82,8 +105,9 @@ function crates() {
       if (kinds.some(({ kind }) => kind === null)) visit(pkg)
   }
   visit(graph.root)
-  return packages
-    .filter(({ id, source }) => linked.has(id) && source)
+  const parts = packages.filter(({ id }) => linked.has(id))
+  const crates = parts
+    .filter(({ source }) => source)
     .map(({ name, version, license, repository, manifest_path: manifest }) =>
       checked({
         name,
@@ -93,40 +117,67 @@ function crates() {
         text: licenseText(dirname(manifest)),
       }),
     )
+  const sources = parts
+    .filter(({ source }) => !source)
+    .flatMap(({ manifest_path: manifest }) => {
+      const folder = join(dirname(manifest), 'src')
+      return readdirSync(folder, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => join(entry.parentPath, entry.name))
+    })
+  return { crates, sources }
 }
 
-/** The font and icon sections come from GenOffice's own notices, which it keeps up to date. */
-function assetNotices() {
-  execFileSync(process.execPath, [join(repo, 'tools/gen-third-party-notices.mjs')], {
-    stdio: ['ignore', 'ignore', 'inherit'],
-  })
-  const notices = readFileSync(join(repo, 'apps/shell/build/THIRD-PARTY-NOTICES.txt'), 'utf8')
-  const sections = notices.split(/\n={72}\n(?=\d+\. .+\n={72}\n)/)
-  return ['Bundled fonts', 'Icon sets drawn inline in the source'].map((title) => {
-    const found = sections.find((section) => section.split('\n', 1)[0].endsWith(`. ${title}`))
-    if (!found) throw new Error(`GenOffice's notices have no "${title}" section`)
-    return { title, body: found.slice(found.indexOf(line('=')) + 73) }
-  })
+function rustLibraryNotices() {
+  const root = execFileSync('rustc', ['--print', 'sysroot'], {
+    encoding: 'utf8',
+    env: { ...process.env, RUSTUP_TOOLCHAIN: TOOLCHAIN },
+  }).trim()
+  return join(root, 'share/doc/rust/COPYRIGHT-library.html')
+}
+
+const REPOSITORY = 'https://github.com/sprintsolo/clara-office'
+const read = (path) => readFileSync(join(repo, path), 'utf8')
+const list = (path) => readdirSync(join(repo, path))
+
+function copiedComponent({ files, note, text, ...entry }) {
+  const here = files.filter((file) => !file.startsWith('node_modules/') && file !== ENGINE)
+  return {
+    ...entry,
+    details: [text && note, here.length && `In clara-office: ${here.join(', ')}`].filter(Boolean),
+    text: text ? read(text).trim() : note,
+  }
 }
 
 const byName = (a, b) => a.name.localeCompare(b.name)
 
-export function writeNotices(directories, out) {
-  if (!directories.length) throw new Error('the build listed no npm package')
-  const packages = directories.map(npmPackage).sort(byName)
-  const engine = crates().sort(byName)
+export function writeNotices(absoluteSources, out) {
+  const slashed = [...new Set(absoluteSources.map((file) => file.replaceAll('\\', '/')))]
+  const directories = new Set(slashed.map((file) => PACKAGE_FOLDER.exec(file)?.[1]).filter(Boolean))
+  if (!directories.size) throw new Error('the build listed no npm package')
+  const { crates, sources } = engineParts()
+  const inRepo = [...slashed, ...sources].map((file) => relative(repo, file).replaceAll('\\', '/'))
+  const copied = entriesFor([...inRepo, ENGINE], { read, list })
+  const packages = [...directories].map(npmPackage).sort(byName)
+  const engine = crates.sort(byName)
+  const { version } = JSON.parse(read('web/package.json'))
+  const { base } = JSON.parse(read('web/upstream.json'))
   writeFileSync(
     join(out, 'THIRD-PARTY-NOTICES.txt'),
     [
-      'clara-office: third-party notices\n\nWhat this web build contains besides clara-office and GenOffice. NOTICE covers those two.\n',
+      'clara-office: third-party notices\n\nWhat this build contains besides clara-office and GenOffice. NOTICE covers those two.\n',
+      heading(`Copied code, data and fonts (${copied.length})`),
+      `\nThe files named here are in ${REPOSITORY}, version ${version}.\nGenOffice, where they come from, has them at https://github.com/genspark-ai/genoffice/tree/${base}.\nFor a license that asks for the source code, such as the MPL-2.0, that is where it is.\n`,
+      ...entries(copied.map(copiedComponent)),
       heading(`npm packages (${packages.length})`),
       ...entries(packages),
       heading(`Rust crates in the Excel engine (${engine.length})`),
       ...entries(engine),
-      ...assetNotices().flatMap(({ title, body }) => [heading(title), body]),
     ].join(''),
   )
-  for (const file of ['LICENSE', 'NOTICE', 'MODIFICATIONS.md'])
+  copyFileSync(rustLibraryNotices(), join(out, RUST_LIBRARY))
+  const licenses = list('.').filter((name) => name.startsWith('LICENSE'))
+  for (const file of [...licenses, 'NOTICE', 'MODIFICATIONS.md'])
     copyFileSync(join(repo, file), join(out, file))
-  return { packages, engine }
+  return { packages, engine, copied }
 }

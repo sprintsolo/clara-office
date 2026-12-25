@@ -21,9 +21,21 @@ GenOffice is a desktop application: a window that draws the editor, and a main p
 
 Files are saved the way GenOffice saves them. A change to one paragraph, one cell or one slide rewrites the parts of the file that hold it and its style; the other parts are copied byte for byte. Word documents also record the time and count of the save, as GenOffice does on the desktop.
 
+## Command line
+
+`clara-office` reads, changes and checks `.docx`, `.xlsx` and `.pptx` files without a browser, with the same code as the editors. It needs Node.js 22.12 or later and nothing else, and it makes no network request. It is the command line of GenOffice without the parts that need its desktop application or the web.
+
+```bash
+clara-office docs read report.docx --json
+clara-office sheet apply budget.xlsx --cells cells.json --out budget-2.xlsx
+clara-office help
+```
+
+There is no published package yet. `npm run build:cli` makes it in `web/cli/dist`, and `npm install --global ./cli/dist` puts the command on your path. [web/cli/README.md](web/cli/README.md) describes it.
+
 ## Not working yet
 
-- Starting a new Word document. The Word page opens an existing file, whose address has to end in `.docx`.
+- Word files in other formats. The Word page opens only files whose address ends in `.docx`.
 - Commands of the Word editor that GenOffice offers only in its application menu.
 - Copying a passage of a Word document whose pictures are larger than 1 MB together. The pictures are lost.
 - Printing and PDF export, password-protected files, the presenter window, and keyboard shortcuts that GenOffice takes from its application menu.
@@ -31,7 +43,7 @@ Files are saved the way GenOffice saves them. A change to one paragraph, one cel
 - Compressing or converting pictures inside a presentation.
 - Korean text in PowerPoint is spaced too widely.
 - AutoSave hands you a new download each time it saves. It is off by default.
-- Recovery copies are lost when the tab closes. The page asks before it closes with unsaved changes.
+- Recovery copies are lost when the tab closes, and the Word editor makes none. The page asks before it closes with unsaved changes.
 
 ## Build
 
@@ -46,7 +58,7 @@ npm run build
 npm run preview
 ```
 
-`web/dist` then holds the static files, and the preview serves them at `http://localhost:5180/docs.html`, `/sheets.html` and `/slides.html`. `?file=` opens a file from the same site, and the Word page needs it.
+`web/dist` then holds the static files, `web/cli/dist` the command line, and the preview serves the pages at `http://localhost:5180/docs.html`, `/sheets.html` and `/slides.html`. `?file=` opens a file from the same site; without it, the page starts a new document.
 
 ## Not included
 

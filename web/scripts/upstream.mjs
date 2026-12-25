@@ -30,7 +30,7 @@ export function matches(path, pattern) {
   const dir = pattern.slice(0, -1)
   return path.startsWith(dir) && !path.slice(dir.length).includes('/')
 }
-const inAny = (path, patterns) => patterns.some((pattern) => matches(path, pattern))
+export const inAny = (path, patterns) => patterns.some((pattern) => matches(path, pattern))
 
 /** @param changes [status, path] pairs against the base, status A, M or D */
 export function violations(changes, config, read) {

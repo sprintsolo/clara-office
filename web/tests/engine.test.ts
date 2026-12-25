@@ -68,6 +68,27 @@ test('opens a workbook, reads cells, and leaves nothing behind when it closes', 
   expect(readdirSync('/tmp')).toEqual([])
 })
 
+test('closing a sheet of many rows removes all of its temporary files', async () => {
+  const parts = unzipSync(sales)
+  const rows = Array.from(
+    { length: 5000 },
+    (_, row) => `<row r="${row + 1}"><c r="A${row + 1}"><v>${row}</v></c></row>`,
+  )
+  parts['xl/worksheets/sheet1.xml'] = strToU8(
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      `<sheetData>${rows.join('')}</sheetData></worksheet>`,
+  )
+  placeFile('/work/many.xlsx', zipSync(parts))
+  const request = client()
+  const { result } = await request('open', { path: '/work/many.xlsx', locale: 'ko' })
+  const { sessionId, sheets } = result
+  const range = { startRow: 4999, endRow: 4999, startColumn: 0, endColumn: 0 }
+  const read = await request('read_range', { sessionId, sheetId: sheets[0]!.id, range })
+  expect(read.result.cells.map((c) => c.value)).toEqual([4999])
+  expect(await request('close', { sessionId })).toMatchObject({ ok: true })
+  expect(readdirSync('/tmp')).toEqual([])
+})
+
 test('writes an archive in which only the replaced part differs', async () => {
   placeFile('/work/sales.xlsx', sales)
   placeFile('/work/part.xml', '<a/>')

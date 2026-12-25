@@ -7,8 +7,8 @@ licensed under the Apache License, Version 2.0. It is an independent project
 and is not affiliated with or endorsed by Genspark or Mainfunc, Inc.
 MODIFICATIONS.md states what was changed.
 
-A web build carries the notices of the packages, fonts and icons it contains in
-THIRD-PARTY-NOTICES.txt, which web/scripts/notices.mjs generates.
+A build carries the notices of the packages, copied code, fonts and icons it
+contains in THIRD-PARTY-NOTICES.txt, which web/scripts/notices.mjs generates.
 
 The notice that ships with GenOffice follows, unchanged.
 

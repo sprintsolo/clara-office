@@ -21,9 +21,21 @@ GenOffice는 데스크톱 앱입니다. 편집기를 그리는 창과, 파일을
 
 저장 방식은 GenOffice와 같습니다. 문단 하나나 셀 하나, 슬라이드 하나를 고치면 그것과 그 서식이 든 부분만 다시 쓰고, 나머지 부분은 바이트까지 그대로 복사합니다. 워드 문서에는 데스크톱의 GenOffice처럼 저장한 시각과 횟수도 적습니다.
 
+## 명령줄
+
+`clara-office` 명령은 브라우저 없이 `.docx` · `.xlsx` · `.pptx` 파일을 읽고, 고치고, 검사합니다. 편집기와 같은 코드를 씁니다. Node.js 22.12 이상만 있으면 되고, 네트워크 요청을 하지 않습니다. GenOffice의 명령줄에서 데스크톱 앱이나 웹이 필요한 부분을 뺀 것입니다.
+
+```bash
+clara-office docs read report.docx --json
+clara-office sheet apply budget.xlsx --cells cells.json --out budget-2.xlsx
+clara-office help
+```
+
+아직 배포한 패키지는 없습니다. `npm run build:cli` 가 `web/cli/dist` 에 만들고, `npm install --global ./cli/dist` 로 명령을 설치합니다. 자세한 것은 [web/cli/README.md](web/cli/README.md)(영어)에 있습니다.
+
 ## 아직 안 되는 것
 
-- 워드에서 새 문서 만들기. 워드 페이지는 이미 있는 파일을 열며, 주소가 `.docx` 로 끝나야 합니다.
+- 워드에서 다른 형식의 파일 열기. 워드 페이지는 주소가 `.docx` 로 끝나는 파일만 엽니다.
 - 워드에서 GenOffice가 앱 메뉴에만 두는 명령.
 - 그림이 모두 합쳐 1MB를 넘는 워드 문서에서 그림이 든 부분을 복사하기. 그림이 사라집니다.
 - 인쇄와 PDF 내보내기, 암호가 걸린 파일, 발표자 창, GenOffice가 앱 메뉴에서 받는 단축키.
@@ -31,7 +43,7 @@ GenOffice는 데스크톱 앱입니다. 편집기를 그리는 창과, 파일을
 - 프레젠테이션 안의 그림을 압축하거나 변환하기.
 - 파워포인트에서 한글 글자 사이가 너무 넓게 보입니다.
 - 자동 저장을 켜면 저장할 때마다 파일이 새로 내려받아집니다. 처음에는 꺼져 있습니다.
-- 복구용 사본은 탭을 닫으면 사라집니다. 저장하지 않은 수정이 있으면 닫기 전에 물어봅니다.
+- 복구용 사본은 탭을 닫으면 사라지고, 워드는 사본을 만들지 않습니다. 저장하지 않은 수정이 있으면 닫기 전에 물어봅니다.
 
 ## 빌드
 
@@ -46,7 +58,7 @@ npm run build
 npm run preview
 ```
 
-`web/dist` 에 정적 파일이 생기고, 미리보기는 `http://localhost:5180/docs.html`, `/sheets.html`, `/slides.html` 에서 뜹니다. `?file=` 로 같은 사이트의 파일을 열며, 워드 페이지에는 꼭 있어야 합니다.
+`web/dist` 에 정적 파일이, `web/cli/dist` 에 명령줄이 생기고, 미리보기는 `http://localhost:5180/docs.html`, `/sheets.html`, `/slides.html` 에서 뜹니다. `?file=` 로 같은 사이트의 파일을 열며, 없으면 새 문서로 시작합니다.
 
 ## 넣지 않은 것
 
