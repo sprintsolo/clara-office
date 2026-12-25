@@ -12,7 +12,8 @@ Based on GenOffice v0.15.259 and the commits after it, up to `048c683e`.
 - GenOffice's application menu in the three editors, behind a button in front of the save button. F10 opens it too. Entries that a browser cannot carry out are left out.
 - The keyboard shortcuts of that menu, also while the keyboard is set to Korean, except the few that a browser keeps for its own windows and tabs.
 - A question about unsaved edits before Excel or PowerPoint opens another file over the document.
-- Printing from the Word editor. Each page of the document becomes one sheet of its own paper size.
+- Printing from the three editors. Each page of a document or a sheet, each slide, handout and notes page becomes one sheet of its own paper size. The print dialog of the browser can save a PDF.
+- Export of slides as pictures. Several pictures arrive in one zip file.
 - A command line that creates, reads, changes and checks Word, Excel and PowerPoint files with Node.js alone.
 - An MCP server, `clara-office mcp`, with which Claude Code and other agents work on those files.
 - Third-party notices, generated with each build. They cover the npm packages, the Rust crates and standard library, the fonts, and the code and data that GenOffice copied into its sources.

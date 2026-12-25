@@ -61,6 +61,12 @@ A browser lays a page out again to print it, and rounds the height of a line to 
 
 The dialog of the browser asks for the printer, the copies and the sides, so GenOffice's own fields for them are hidden. A browser does not tell a page whether the user printed or cancelled, and the dialog closes in both cases. The page cannot write a PDF file, so Convert to PDF opens the print dialog too. The browser's own Print entry does not go through these sheets.
 
+The Excel and PowerPoint editors lay their pages out as an HTML document of its own, which GenOffice prints from a hidden window. `web/runtime/print.ts` prints the same document from a hidden frame. GenOffice's code writes the document in each case, with the paper size of every page in it. Export PDF prints straight away. For PowerPoint it uses the document that GenOffice makes for a PDF file, in which text can be selected and links work. The Print dialog of PowerPoint prints the slides as pictures, as on the desktop. The browser suggests the title of the page as the name of the PDF, so the page carries the name of the document while its dialog is open.
+
+GenOffice reads the addresses of its fonts out of a style sheet, to put the fonts into that document, and fetches them from the page. The build therefore puts style sheets next to the pages, where an address means the same to both.
+
+GenOffice writes the pictures of slides to a folder, one file for each. Chrome lets a page start one download and holds the others back until the user agrees, so `web/apps/slides-export.ts` puts several pictures into one zip file.
+
 ## What the Word page downloads
 
 On the desktop every part of the editor is a file on the disk. Here it is a download, so the build of the Word editor changes three things.

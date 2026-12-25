@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { PDFDocument } from 'pdf-lib'
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { open, sample, sendMenuCommand } from './editor'
+import { read } from './printed'
 
 const paper = (width: number, height: number) => `<w:pgSz w:w="${width}" w:h="${height}"/>`
 const PORTRAIT = paper(11906, 16838)
@@ -46,18 +46,6 @@ async function print(page: Page, button: Awaited<ReturnType<typeof openPrintDial
   await expect(printDialog(page)).toHaveCount(0)
   await page.evaluate(() => Reflect.deleteProperty(window, 'printing'))
   return bytes
-}
-
-async function read(bytes: Buffer) {
-  const sizes = (await PDFDocument.load(bytes)).getPages().map((each) => each.getSize())
-  const { promise } = getDocument({ data: new Uint8Array(bytes) })
-  const pdf = await promise
-  const texts: string[] = []
-  for (let number = 1; number <= pdf.numPages; number++) {
-    const { items } = await (await pdf.getPage(number)).getTextContent()
-    texts.push(items.map((item) => ('str' in item ? item.str : '')).join(''))
-  }
-  return { sizes, texts }
 }
 
 const editorPages = async (page: Page) =>

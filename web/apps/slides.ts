@@ -2,7 +2,9 @@ import { ipcRenderer } from '../runtime/electron-renderer'
 import { workerName } from '../runtime/language'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { startPage } from '../runtime/page'
+import '../runtime/print-dialog.css'
 import { runClipboardOperation } from './slides-clipboard'
+import './slides-print'
 import { finishTyping, isTextUnfinished } from './slides-typing'
 
 ipcRenderer.answerInPage('slides:native-clipboard', runClipboardOperation)

@@ -7,6 +7,7 @@ import {
 import { serve } from '../runtime/host'
 import { askBeforeReplacing } from '../runtime/replace-document'
 import type { WebContents } from '../runtime/electron-main'
+import { handOverPicturesAsOneFile } from './slides-export'
 import { showSlidesMenu } from './slides-menu'
 
 const mayReplace = (view: WebContents) =>
@@ -18,6 +19,7 @@ serve({
     askBeforeReplacing('slides:open', mayReplace)
     askBeforeReplacing('slides:open-path', mayReplace, () => true)
     askBeforeReplacing('slides:new-from-template', mayReplace, ([, name]) => name !== undefined)
+    handOverPicturesAsOneFile()
     showSlidesMenu()
     return webContents as unknown as WebContents
   },

@@ -63,6 +63,16 @@ const REPLACED_MODULES = [
     stub: 'stub/docs-system-fonts.ts',
   },
   {
+    id: './page-layout-actions',
+    importer: 'apps/sheets/src/renderer/App.tsx',
+    stub: 'stub/sheets-page-layout-actions.ts',
+  },
+  {
+    id: './file-actions',
+    importer: 'apps/slides/src/renderer/App.tsx',
+    stub: 'stub/slides-file-actions.ts',
+  },
+  {
     id: './save-actions',
     importer: 'apps/sheets/src/renderer/App.tsx',
     stub: 'stub/sheets-save-actions.ts',
@@ -270,6 +280,13 @@ export default defineConfig({
     assetsInlineLimit: (file) => file.endsWith('/GenOfficePUABlank.woff2'),
     rollupOptions: {
       input: app && { [app]: resolve(here, `apps/${app}.html`) },
+      output: {
+        // GenOffice reads the addresses of fonts out of a style sheet and fetches them from the page.
+        assetFileNames: ({ names }) =>
+          names.some((name) => name.endsWith('.css'))
+            ? '[name]-[hash][extname]'
+            : 'assets/[name]-[hash][extname]',
+      },
     },
   },
 })
