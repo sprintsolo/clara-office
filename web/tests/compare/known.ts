@@ -15,7 +15,7 @@ export const known: KnownDifferences[] = [
       'the newer Chromium draws it otherwise: the same page in the Chromium of the desktop application shows no difference',
     documents: {
       // The wavy line under a changed format goes on without a break from one word to the next.
-      'web/tests/samples/reviewed.docx': ['pictures: page 1 0.107%'],
+      'web/tests/samples/reviewed.docx': ['pictures: page 1 0.069%'],
       // It takes a heavier weight of the installed font for SimHei.
       [truth('apple-sd-gothic-factor')]: ['pictures: page 5 0.674%'],
     },

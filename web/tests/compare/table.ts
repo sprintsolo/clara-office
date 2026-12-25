@@ -4,6 +4,7 @@ export interface Measurements {
   document: string
   desktop: Measured[]
   browser: Measured[]
+  failures: string[]
 }
 
 /** "Speed and size" of https://github.com/sprintsolo/clara-office/issues/6 */
@@ -35,7 +36,7 @@ const median = (values: number[]) => {
   return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2
 }
 
-export type Verdict = 'holds' | 'over the limit' | 'worse than the desktop' | 'within the spread'
+type Verdict = 'holds' | 'over the limit' | 'worse than the desktop' | 'within the spread'
 
 export function verdict(browser: number[], desktop: number[], limit = Infinity, step = 0): Verdict {
   if (median(browser) > limit) return 'over the limit'
@@ -45,36 +46,69 @@ export function verdict(browser: number[], desktop: number[], limit = Infinity, 
     : 'within the spread'
 }
 
-export function table(all: Measurements[]): { text: string; holds: boolean } {
+/** The same document in windows of the same scale, or the numbers say nothing about each other. */
+function conditionsDiffer({ desktop, browser }: Measurements): string[] {
+  return (['pages', 'scale'] as const).flatMap((what) => {
+    const seen = new Set([...desktop, ...browser].map((values) => values[what]))
+    return seen.size > 1 ? [`the runs differ in ${what}: ${[...seen].join(', ')}`] : []
+  })
+}
+
+interface Row extends Description {
+  limit?: number
+  here: number[]
+  there: number[]
+  result?: Verdict | 'not measured' | 'measured with --long-use'
+}
+
+function rowsOf({ desktop, browser }: Measurements, longUse: boolean): Row[] {
+  const pages = browser[0]?.pages ?? 0
+  const limits = pages >= 100 ? LIMITS.long : pages <= 5 ? LIMITS.short : {}
+  return Object.entries<Description>(MEASURES).flatMap(([name, description]): Row[] => {
+    const measure = name as Measure
+    const of = (side: Measured[]) => side.flatMap((values) => values[measure] ?? [])
+    const row = { ...description, limit: limits[measure], here: of(browser), there: of(desktop) }
+    if (row.here.length) {
+      const result = verdict(row.here, row.there, row.limit, row.step)
+      return [row.explains ? row : { ...row, result }]
+    }
+    if (!row.limit) return []
+    const left = measure === 'growth' && !longUse
+    return [{ ...row, result: left ? 'measured with --long-use' : 'not measured' }]
+  })
+}
+
+function shown(values: number[], unit: Description['unit']): string {
+  if (!values.length) return ''
+  const digits = unit === 'ms' ? 0 : 1
+  const [middle, low, high] = [median(values), Math.min(...values), Math.max(...values)]
+  return `${middle.toFixed(digits)} (${low.toFixed(digits)} to ${high.toFixed(digits)})`
+}
+
+const FAILS: Row['result'][] = ['over the limit', 'worse than the desktop', 'not measured']
+
+export function table(all: Measurements[], longUse: boolean): { text: string; holds: boolean } {
   let holds = true
   const lines: string[] = []
-  for (const { document, desktop, browser } of all) {
-    const pages = Math.max(...browser.map((values) => values.pages ?? 0))
-    const limits = pages >= 100 ? LIMITS.long : pages <= 5 ? LIMITS.short : {}
+  for (const measurements of all) {
+    const { document, desktop, browser } = measurements
+    const problems = [...measurements.failures, ...conditionsDiffer(measurements)]
+    const rows = rowsOf(measurements, longUse)
+    if (problems.length || !rows.length || rows.some(({ result }) => FAILS.includes(result)))
+      holds = false
     lines.push(
-      `${document}, ${pages} pages, ${browser.length} times each: median (lowest to highest)`,
+      `${document}, ${browser[0]?.pages ?? 0} pages, desktop ${desktop.length} and browser ` +
+        `${browser.length} times: median (lowest to highest)`,
+      ...problems.map((problem) => `FAILED: ${problem}`),
       '',
       '| What | Limit | Browser | Desktop | |',
       '| --- | ---: | ---: | ---: | --- |',
+      ...rows.map(
+        ({ what, unit, limit, here, there, result }) =>
+          `| ${what}, ${unit} | ${limit ?? ''} | ${shown(here, unit)} | ${shown(there, unit)} | ${result ?? ''} |`,
+      ),
+      '',
     )
-    for (const [measure, { what, unit, step }] of Object.entries<Description>(MEASURES)) {
-      const of = (side: Measured[]) => side.flatMap((values) => values[measure as Measure] ?? [])
-      const [here, there] = [of(browser), of(desktop)]
-      if (!here.length) continue
-      const digits = unit === 'MB' && measure === 'download' ? 2 : unit === '%' ? 1 : 0
-      const shown = (values: number[]) => {
-        if (!values.length) return ''
-        const [middle, low, high] = [median(values), Math.min(...values), Math.max(...values)]
-        return `${middle.toFixed(digits)} (${low.toFixed(digits)} to ${high.toFixed(digits)})`
-      }
-      const limit = limits[measure as Measure]
-      const result = verdict(here, there, limit, step)
-      if (result === 'over the limit' || result === 'worse than the desktop') holds = false
-      lines.push(
-        `| ${what}, ${unit} | ${limit ?? ''} | ${shown(here)} | ${shown(there)} | ${result} |`,
-      )
-    }
-    lines.push('')
   }
   return { text: lines.join('\n'), holds }
 }

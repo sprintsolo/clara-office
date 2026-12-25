@@ -15,12 +15,12 @@ const TYPES: Record<string, string> = {
 const ALREADY_COMPRESSED = new Set(['.woff2', '.png', '.jpg', '.docx', '.gz'])
 const CHUNK = 16 * 1024
 
-/** One line that all requests share, as they share a household's connection. */
-export interface Line {
+/** All requests share it, as they share a household's. */
+export interface Connection {
   megabitsPerSecond: number
 }
 
-export interface Served {
+interface Served {
   origin: string
   document: string
   bytesSent(): number
@@ -35,11 +35,11 @@ function gzipped(path: string): Buffer {
   return known
 }
 
-/** Serves the built pages and one document. Over a `line` it compresses as a public server does. */
-export async function serve(dist: string, file: string, line?: Line): Promise<Served> {
+/** Serves the built pages and one document. Over a `connection` it compresses as a public server does. */
+export async function serve(dist: string, file: string, connection?: Connection): Promise<Served> {
   const document = `/documents/${encodeURIComponent(basename(file))}`
   let sent = 0
-  let lineIsFreeAt = 0
+  let freeAt = 0
   const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url!, 'http://localhost')
     const path = pathname === document ? file : join(dist, decodeURIComponent(pathname))
@@ -47,7 +47,7 @@ export async function serve(dist: string, file: string, line?: Line): Promise<Se
       response.writeHead(404).end()
       return
     }
-    const compress = line && !ALREADY_COMPRESSED.has(extname(path))
+    const compress = connection && !ALREADY_COMPRESSED.has(extname(path))
     const body = compress ? gzipped(path) : readFileSync(path)
     sent += body.length
     response.writeHead(200, {
@@ -55,16 +55,15 @@ export async function serve(dist: string, file: string, line?: Line): Promise<Se
       'Content-Length': body.length,
       ...(compress ? { 'Content-Encoding': 'gzip' } : {}),
     })
-    if (!line) {
+    if (!connection) {
       response.end(body)
       return
     }
     for (let at = 0; at < body.length; at += CHUNK) {
       const chunk = body.subarray(at, at + CHUNK)
       const now = performance.now()
-      lineIsFreeAt =
-        Math.max(lineIsFreeAt, now) + (chunk.length * 8) / (line.megabitsPerSecond * 1000)
-      if (lineIsFreeAt > now + 1) await sleep(lineIsFreeAt - now)
+      freeAt = Math.max(freeAt, now) + (chunk.length * 8) / (connection.megabitsPerSecond * 1000)
+      if (freeAt > now + 1) await sleep(freeAt - now)
       response.write(chunk)
     }
     response.end()

@@ -4,20 +4,19 @@ import type { Page } from '@playwright/test'
 import { PNG } from 'pngjs'
 import type { Sheet } from './layout.ts'
 
-/** Leaves room for the ribbon, a side panel and the comments, so that both sides show the page at 100%. */
-const CANVAS = { width: 1800, height: 1400 }
-const AROUND_THE_PAPER = { width: 1000, height: 300 }
+/**
+ * Wide enough for a side panel, and for tables and comments beside the page on both of its sides.
+ * GenOffice fits the page to a new width by itself, so the width never changes.
+ */
+const CANVAS = { width: 3600, height: 1400 }
+const ABOVE_AND_BELOW_THE_PAPER = 300
 
 export async function enlargeCanvas(page: Page, sheets: Sheet[] = []): Promise<void> {
-  const size = (side: 'width' | 'height') =>
-    Math.max(
-      CANVAS[side],
-      ...sheets.map((sheet) => Math.ceil(sheet[side]) + AROUND_THE_PAPER[side]),
-    )
+  const tallest = Math.ceil(Math.max(0, ...sheets.map(({ height }) => height)))
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Emulation.setDeviceMetricsOverride', {
-    width: size('width'),
-    height: size('height'),
+    width: CANVAS.width,
+    height: Math.max(CANVAS.height, tallest + ABOVE_AND_BELOW_THE_PAPER),
     deviceScaleFactor: 1,
     mobile: false,
   })
@@ -39,6 +38,14 @@ export async function picturesOf(page: Page, sheets: Sheet[]): Promise<Buffer[]>
       await new Promise((painted) =>
         requestAnimationFrame(() => requestAnimationFrame(() => painted(0))),
       )
+      const frame = scroller.getBoundingClientRect()
+      const corner = { x: paper().left + left, y: paper().top + top }
+      if (
+        corner.x < frame.left ||
+        corner.x + width > frame.right ||
+        corner.y + height > frame.bottom
+      )
+        throw new Error('a page does not fit on the canvas')
       return {
         x: Math.round(paper().left + left),
         y: Math.round(paper().top + top),
@@ -55,23 +62,25 @@ export async function picturesOf(page: Page, sheets: Sheet[]): Promise<Buffer[]>
 /** Of 255. The photographs of the two sides differ by one or two steps after decoding. */
 const SAME_COLOR = 2
 /**
- * The desktop application draws one or two letters of a page a quarter of a pixel further on some
- * runs, compared with itself. That changes up to a thousand pixels by at most a quarter of black.
+ * On some runs Chromium draws a few letters of a page a quarter of a pixel further on, in the
+ * desktop application compared with itself too. They change by at most a quarter of black, and
+ * a letter lies in up to four squares.
  */
-const REDRAWN_LETTER = { step: 85, share: 0.0003 }
+const REDRAWN_LETTERS = { step: 64, pixels: 600, square: 32, squares: 12 }
 
 export interface PictureDifference {
   /** Of all pixels of the page. */
   share: number
   /** Whether it is more than the desktop application differs from itself. */
-  counts: boolean
+  isReal: boolean
   picture?: PNG
 }
 
 export function pictureDifference(a: PNG, b: PNG): PictureDifference {
-  if (a.width !== b.width || a.height !== b.height) return { share: 1, counts: true }
+  if (a.width !== b.width || a.height !== b.height) return { share: 1, isReal: true }
   const picture = new PNG({ width: a.width, height: a.height })
   let different = 0
+  const squares = new Set<number>()
   let furthest = 0
   for (let at = 0; at < a.data.length; at += 4) {
     const step = Math.max(
@@ -85,12 +94,19 @@ export function pictureDifference(a: PNG, b: PNG): PictureDifference {
     picture.data[at + 3] = 255
     if (step <= SAME_COLOR) continue
     different++
+    const x = (at / 4) % a.width
+    const y = Math.floor(at / 4 / a.width)
+    squares.add(
+      Math.floor(y / REDRAWN_LETTERS.square) * a.width + Math.floor(x / REDRAWN_LETTERS.square),
+    )
     furthest = Math.max(furthest, step)
   }
-  const share = different / (a.width * a.height)
   return {
-    share,
-    counts: furthest > REDRAWN_LETTER.step || share > REDRAWN_LETTER.share,
+    share: different / (a.width * a.height),
+    isReal:
+      furthest > REDRAWN_LETTERS.step ||
+      different > REDRAWN_LETTERS.pixels ||
+      squares.size > REDRAWN_LETTERS.squares,
     picture,
   }
 }
@@ -105,7 +121,7 @@ export function comparePictures(
   const name = `page-${String(page).padStart(3, '0')}`
   if (desktop) writeFileSync(join(folder, `${name}-desktop.png`), desktop)
   if (browser) writeFileSync(join(folder, `${name}-browser.png`), browser)
-  if (!desktop || !browser) return { share: 1, counts: true }
+  if (!desktop || !browser) return { share: 1, isReal: true }
   const difference = pictureDifference(PNG.sync.read(desktop), PNG.sync.read(browser))
   if (difference.picture)
     writeFileSync(join(folder, `${name}-difference.png`), PNG.sync.write(difference.picture))

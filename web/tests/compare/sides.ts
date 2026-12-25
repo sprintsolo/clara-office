@@ -1,18 +1,11 @@
 import { execFileSync } from 'node:child_process'
-import {
-  copyFileSync,
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
+import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { _electron, chromium, type Page } from '@playwright/test'
-import { serve, type Line } from './server.ts'
+import { serve, type Connection } from './server.ts'
 
 export const repository = resolve(import.meta.dirname, '../../..')
 
@@ -25,23 +18,32 @@ const START = join(import.meta.dirname, 'desktop-start.cjs')
 const LANGUAGE = 'ko'
 const SAVE_DEADLINE = 60_000
 
+/** As the operating system counts them. */
+interface Megabytes {
+  /** The tab, or the window and the main process, which does for it what a worker does in the tab. */
+  document: number
+  /** With the processes for drawing, for the network and for the application itself. */
+  everything: number
+}
+
 export interface Opened {
   page: Page
+  /** Of the application, not of the page. */
+  processId: number
   version: string
   /** Presses the shortcut and waits until the whole file is on the disk. */
   save(): Promise<Buffer>
-  /** What the operating system counts for the processes that hold the document. */
-  megabytes(): Promise<number>
+  megabytes(): Promise<Megabytes>
   /** Collects the garbage of the page and of the code behind it. */
   collectGarbage(): Promise<void>
   bytesReceived(): number
   close(): Promise<void>
 }
 
-export interface Conditions {
+interface Conditions {
   /** Runs before the page's own code. It shares the document with that code, not its variables. */
   before?: () => void
-  line?: Line
+  connection?: Connection
 }
 
 export interface Side {
@@ -62,25 +64,44 @@ function megabytesOf(pids: number[]): number {
   }, 0)
 }
 
-/** A desktop application of another version would be compared with an editor it is not. */
-export function checkCommit(checkout: string): void {
-  const git = (...args: string[]) =>
-    execFileSync('git', ['-C', checkout, ...args], { encoding: 'utf8' }).trim()
-  const { base } = JSON.parse(readFileSync(join(repository, 'web/upstream.json'), 'utf8'))
-  if (git('rev-parse', 'HEAD') !== base)
-    throw new Error(
-      `${checkout} is not at ${base}, the GenOffice commit this repository is based on`,
+const git = (checkout: string, ...args: string[]) =>
+  execFileSync('git', ['-C', checkout, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 }).trim()
+
+function checkBuild(checkout: string, built: string, sources: string[]): void {
+  const builtAt = statSync(join(checkout, built), { throwIfNoEntry: false })?.mtimeMs
+  if (!builtAt)
+    throw new Error(`${join(checkout, built)} is missing; CONTRIBUTING.md says how to build`)
+  const newer = git(checkout, 'ls-files', '--', ...sources)
+    .split('\n')
+    .find(
+      (file) => (statSync(join(checkout, file), { throwIfNoEntry: false })?.mtimeMs ?? 0) > builtAt,
     )
-  const changed = git('status', '--porcelain', 'apps', 'packages')
-  if (changed) throw new Error(`${checkout} has changes:\n${changed}`)
+  if (newer) throw new Error(`${newer} is newer than ${join(checkout, built)}; build again`)
+}
+
+/** Both have to be built from what the sources say now, and the desktop from the same GenOffice. */
+export function checkBuilds(genoffice: string): void {
+  const { base } = JSON.parse(readFileSync(join(repository, 'web/upstream.json'), 'utf8'))
+  if (git(genoffice, 'rev-parse', 'HEAD') !== base)
+    throw new Error(
+      `${genoffice} is not at ${base}, the GenOffice commit this repository is based on`,
+    )
+  const changed = git(genoffice, 'status', '--porcelain', 'apps', 'packages')
+  if (changed) throw new Error(`${genoffice} has changes:\n${changed}`)
+  checkBuild(genoffice, 'apps/docs/out/main/index.js', ['apps/docs/src', 'packages/*/src'])
+  checkBuild(repository, 'web/dist/docs.html', [
+    'apps/docs/src',
+    'packages/*/src',
+    'web/apps',
+    'web/runtime',
+    ':(glob)web/*.ts',
+  ])
 }
 
 export const desktop = (checkout: string): Side => ({
   name: 'desktop',
   async open(file, { before } = {}) {
     const main = join(checkout, 'apps/docs')
-    if (!existsSync(join(main, 'out/main/index.js')))
-      throw new Error(`${main} is not built; CONTRIBUTING.md says how`)
     const folder = mkdtempSync(join(tmpdir(), 'compare-desktop-'))
     const copy = join(folder, basename(file))
     copyFileSync(file, copy)
@@ -102,14 +123,17 @@ export const desktop = (checkout: string): Side => ({
       },
     })
     const close = async () => {
+      const exited = once(app.process(), 'exit')
       app.process().kill('SIGKILL')
-      await sleep(200)
+      await exited
       rmSync(folder, { recursive: true, force: true, maxRetries: 5 })
     }
     try {
       const page = await app.firstWindow()
+      const main = app.process().pid!
       return {
         page,
+        processId: main,
         version: await page.evaluate(
           () => `Electron, Chromium ${/Chrome\/(\S+)/.exec(navigator.userAgent)![1]}`,
         ),
@@ -124,11 +148,15 @@ export const desktop = (checkout: string): Side => ({
           return readFileSync(copy)
         },
         async megabytes() {
-          const main = app.process().pid!
-          const renderers = execFileSync('pgrep', ['-P', String(main), '-f', 'type=renderer'], {
-            encoding: 'utf8',
-          })
-          return megabytesOf([main, ...renderers.trim().split('\n').map(Number)])
+          const children = (...filter: string[]) =>
+            execFileSync('pgrep', ['-P', String(main), ...filter], { encoding: 'utf8' })
+              .trim()
+              .split('\n')
+              .map(Number)
+          return {
+            document: megabytesOf([main, ...children('-f', 'type=renderer')]),
+            everything: megabytesOf([main, ...children()]),
+          }
         },
         async collectGarbage() {
           await page.evaluate(() => globalThis.gc!())
@@ -146,18 +174,12 @@ export const desktop = (checkout: string): Side => ({
 
 export const browser = (dist: string): Side => ({
   name: 'browser',
-  async open(file, { before, line } = {}) {
-    if (!existsSync(join(dist, 'docs.html'))) throw new Error(`${dist} is not built`)
-    const server = await serve(dist, file, line)
+  async open(file, { before, connection } = {}) {
+    const server = await serve(dist, file, connection)
     const chrome = await chromium.launch({
       channel: process.env.BROWSER_CHANNEL,
       headless: false,
       args: [`--window-size=${WINDOW.width},${WINDOW.height + 100}`, COLLECT_ON_REQUEST],
-      // With these a covered window counts as visible.
-      ignoreDefaultArgs: [
-        '--disable-backgrounding-occluded-windows',
-        '--disable-renderer-backgrounding',
-      ],
     })
     const close = async () => {
       await chrome.close()
@@ -167,11 +189,13 @@ export const browser = (dist: string): Side => ({
       const context = await chrome.newContext({ viewport: null, acceptDownloads: true })
       const page = await context.newPage()
       const system = await chrome.newBrowserCDPSession()
+      const processes = async () => (await system.send('SystemInfo.getProcessInfo')).processInfo
       await fitWindow(page)
       if (before) await page.addInitScript(before)
       await page.goto(`${server.origin}/docs.html?lang=${LANGUAGE}&file=${server.document}`)
       return {
         page,
+        processId: (await processes()).find(({ type }) => type === 'browser')!.id,
         version: `Chromium ${chrome.version()}`,
         async save() {
           const [download] = await Promise.all([
@@ -181,9 +205,12 @@ export const browser = (dist: string): Side => ({
           return readFileSync(await download.path())
         },
         async megabytes() {
-          const { processInfo } = await system.send('SystemInfo.getProcessInfo')
-          const tabs = processInfo.filter(({ type }) => type === 'renderer')
-          return Math.max(...tabs.map(({ id }) => megabytesOf([id])))
+          const all = await processes()
+          const tabs = all.filter(({ type }) => type === 'renderer')
+          return {
+            document: Math.max(...tabs.map(({ id }) => megabytesOf([id]))),
+            everything: megabytesOf(all.map(({ id }) => id)),
+          }
         },
         async collectGarbage() {
           await page.evaluate(() => globalThis.gc!())

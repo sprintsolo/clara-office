@@ -3,19 +3,16 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { loadavg } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { compareDocument } from './document.ts'
+import { compareDocument, type Report } from './document.ts'
 import { judge, type Judged } from './known.ts'
-import { browser, checkCommit, desktop, repository, type Side } from './sides.ts'
-import { measure, measureOverLine, type Measured } from './speed.ts'
+import { browser, checkBuilds, desktop, repository, type Side } from './sides.ts'
+import { measure, measureDownload } from './speed.ts'
 import { table, type Measurements } from './table.ts'
 
-const USAGE = `npm run compare -- [file.docx ...]            pages, lines, pictures and the saved file
-npm run compare -- --speed [file.docx ...]    speed and memory
-Without a file: every Word document in this repository, or the three samples for --speed.
-  --long-use      with --speed: also how memory grows; two minutes more for each run
-  --rounds <n>    how often each side is measured (3)
-  --workers <n>   how many documents are compared at once (2)`
+const AT_ONCE = 3
+const ROUNDS = 3
 
+type Sides = [desktop: Side, browser: Side]
 const results = join(repository, 'web/test-results/compare')
 const samples = ['reviewed', 'long-text', 'long'].map((name) =>
   join(repository, `web/tests/samples/${name}.docx`),
@@ -28,7 +25,19 @@ const everyDocument = () =>
     .filter(Boolean)
     .map((file) => join(repository, file))
 
-async function compareAll(files: string[], sides: [Side, Side], workers: number): Promise<boolean> {
+function factsOf({ shows, pages, lines, ...report }: Report): string[] {
+  if (shows.every((what) => what !== 'the document'))
+    return [`no page to compare, both show a dialog: ${shows[1]}`]
+  const share = Math.max(...report.shareOfDifferentPixels) * 100
+  const changed = report.partsChangedBySaving.map((parts) => parts.join(', ') || 'nothing')
+  return [
+    `desktop and browser: ${pages.join(' and ')} pages, ${lines.join(' and ')} lines, ` +
+      `at most ${share.toFixed(4)}% of a page's pixels differ`,
+    `saving changed ${changed.join(' and ')}`,
+  ]
+}
+
+async function compareAll(files: string[], sides: Sides): Promise<boolean> {
   const all = new Map<string, Judged>()
   const waiting = [...files]
   const work = async () => {
@@ -36,63 +45,53 @@ async function compareAll(files: string[], sides: [Side, Side], workers: number)
       const name = named(file)
       const folder = join(results, name.replaceAll('/', '--'))
       const report = await compareDocument(file, sides, folder).catch((error: Error) => error)
-      if (report instanceof Error) {
-        const problems = [`not compared: ${report.message}`]
-        all.set(name, { explained: [], problems })
-        console.log(`\n${name}\n  ${problems[0]}`)
-        continue
-      }
-      const { shows, pages, lines, pictures, changed } = report
-      const judged = judge(name, report.differences)
+      const failed = report instanceof Error
+      const judged = failed
+        ? { explained: [], problems: [`not compared: ${report.message}`] }
+        : judge(name, report.differences)
       all.set(name, judged)
-      const facts = pages[1]
-        ? [
-            `desktop and browser: ${pages.join(' and ')} pages, ${lines.join(' and ')} lines, ` +
-              `at most ${(Math.max(...pictures) * 100).toFixed(4)}% of a page's pixels differ`,
-            `saving changed ${changed.map((parts) => parts.join(', ') || 'nothing').join(' and ')}`,
-          ]
-        : [`shows ${shows[1]}`]
-      const known = judged.explained.map(
-        ({ difference, reason }) => `known: ${difference} (${reason})`,
-      )
-      const none = known.length + judged.problems.length ? [] : ['no difference']
-      console.log([`\n${name}`, ...facts, ...known, ...judged.problems, ...none].join('\n  '))
+      const { explained, problems } = judged
+      const known = explained.map(({ difference, reason }) => `known: ${difference} (${reason})`)
+      const none = explained.length + problems.length ? [] : ['no difference']
+      const facts = failed ? [] : factsOf(report)
+      console.log([`\n${name}`, ...facts, ...known, ...problems, ...none].join('\n  '))
     }
   }
-  await Promise.all(Array.from({ length: workers }, work))
+  await Promise.all(Array.from({ length: AT_ONCE }, work))
   writeFileSync(join(results, 'differences.json'), JSON.stringify(Object.fromEntries(all), null, 1))
   const count = (which: keyof Judged) =>
     [...all.values()].filter((judged) => judged[which].length).length
   console.log(
-    `\n${files.length} documents, ${count('explained')} with a known difference, ` +
+    `\n${all.size} documents, ${count('explained')} with a known difference, ` +
       `${count('problems')} with another\nPictures and saved files: ${named(results)}`,
   )
   return !count('problems')
 }
 
-async function measureAll(
-  files: string[],
-  sides: [Side, Side],
-  rounds: number,
-  longUse: boolean,
-): Promise<boolean> {
-  const measured: Measurements[] = files.map((file) => ({
+async function measureAll(files: string[], sides: Sides, longUse: boolean): Promise<boolean> {
+  const all: Measurements[] = files.map((file) => ({
     document: named(file),
     desktop: [],
     browser: [],
+    failures: [],
   }))
-  for (let round = 0; round < rounds; round++)
-    for (const [index, file] of files.entries()) {
+  for (let round = 0; round < ROUNDS; round++)
+    for (const [index, file] of files.entries())
       for (const side of round % 2 ? sides.toReversed() : sides) {
-        const values: Measured = await measure(side, file, longUse)
-        if (side.name === 'browser') Object.assign(values, await measureOverLine(side, file))
-        measured[index]![side.name].push(values)
-        const load = loadavg()[0]!.toFixed(1)
-        console.log(`${named(file)} ${side.name} ${JSON.stringify(values)} load ${load}`)
+        const { document, failures, ...measured } = all[index]!
+        try {
+          const values = await measure(side, file, longUse)
+          if (side.name === 'browser') Object.assign(values, await measureDownload(side, file))
+          measured[side.name].push(values)
+          const load = loadavg()[0]!.toFixed(1)
+          console.log(`${document} ${side.name} ${JSON.stringify(values)} load ${load}`)
+        } catch (error) {
+          failures.push(`${side.name}, round ${round + 1}: ${(error as Error).message}`)
+          console.log(`${document} ${failures.at(-1)}`)
+        }
+        writeFileSync(join(results, 'speed.json'), JSON.stringify(all, null, 1))
       }
-    }
-  writeFileSync(join(results, 'speed.json'), JSON.stringify(measured, null, 1))
-  const { text, holds } = table(measured)
+  const { text, holds } = table(all, longUse)
   console.log(`\n${text}`)
   return holds
 }
@@ -102,27 +101,16 @@ const { values, positionals } = parseArgs({
   options: {
     speed: { type: 'boolean', default: false },
     'long-use': { type: 'boolean', default: false },
-    rounds: { type: 'string', default: '3' },
-    workers: { type: 'string', default: '2' },
-    help: { type: 'boolean', default: false },
   },
 })
-if (values.help) {
-  console.log(USAGE)
-  process.exit()
-}
-const checkout = process.env.GENOFFICE_DESKTOP
+const typedIn = process.env.INIT_CWD ?? process.cwd()
+const checkout = process.env.GENOFFICE_DESKTOP && resolve(typedIn, process.env.GENOFFICE_DESKTOP)
 if (!checkout) throw new Error('GENOFFICE_DESKTOP must name a built GenOffice; see CONTRIBUTING.md')
-checkCommit(resolve(checkout))
-const sides: [Side, Side] = [desktop(resolve(checkout)), browser(join(repository, 'web/dist'))]
-const files = positionals.map((file) => resolve(process.env.INIT_CWD ?? '.', file))
+checkBuilds(checkout)
+const sides: Sides = [desktop(checkout), browser(join(repository, 'web/dist'))]
+const files = positionals.map((file) => resolve(typedIn, file))
 mkdirSync(results, { recursive: true })
 const holds = values.speed
-  ? await measureAll(
-      files.length ? files : samples,
-      sides,
-      Number(values.rounds),
-      values['long-use'],
-    )
-  : await compareAll(files.length ? files : everyDocument(), sides, Number(values.workers))
+  ? await measureAll(files.length ? files : samples, sides, values['long-use'])
+  : await compareAll(files.length ? files : everyDocument(), sides)
 process.exitCode = holds ? 0 : 1

@@ -7,7 +7,7 @@ import { judge } from './compare/known'
 import type { Layout, Line } from './compare/layout'
 import { pictureDifference } from './compare/pictures'
 import { problemsAddedBySaving } from './compare/schema'
-import { verdict } from './compare/table'
+import { table, verdict } from './compare/table'
 
 const line = (text: string, changes: Partial<Line> = {}): Line => ({
   text,
@@ -38,7 +38,7 @@ describe('the layouts of the two sides', () => {
 
   it('differ when a line moved', () => {
     const moved = [text[0]!, { ...text[1]!, top: 121, bottom: 141 }]
-    expect(layoutDifferences(layout(text), layout(moved))).toEqual([
+    expect(layoutDifferences(layout(text), layout(moved))).toMatchObject([
       { kind: 'line positions', what: '1 of 2 lines, up to 1.00 px: page 1 "three" top +1.00 px' },
     ])
   })
@@ -87,10 +87,13 @@ describe('two pictures of a page', () => {
     return picture
   }
   const differs = (...paint: Parameters<typeof page>[0]) =>
-    pictureDifference(page([]), page(paint)).counts
+    pictureDifference(page([]), page(paint)).isReal
 
   it('are the same when a letter is drawn a quarter of a pixel further', () => {
     expect(differs({ width: 14, height: 16, gray: 191 })).toBe(false)
+  })
+  it('differ by a thin gray line', () => {
+    expect(differs({ width: 515, height: 1, gray: 191 })).toBe(true)
   })
   it('differ by a full stop', () => {
     expect(differs({ width: 4, height: 4, gray: 0 })).toBe(true)
@@ -99,7 +102,7 @@ describe('two pictures of a page', () => {
     expect(differs({ width: 80, height: 30, gray: 245 })).toBe(true)
   })
   it('differ when the paper has another size', () => {
-    expect(pictureDifference(page([]), new PNG({ width: 1586, height: 2112 })).counts).toBe(true)
+    expect(pictureDifference(page([]), new PNG({ width: 1586, height: 2112 })).isReal).toBe(true)
   })
 })
 
@@ -183,5 +186,31 @@ describe('a measurement', () => {
   it('holds under the limit and no worse than the desktop', () => {
     expect(verdict([40, 41, 42], [40, 45, 50], 100)).toBe('holds')
     expect(verdict([40], [], 100)).toBe('holds')
+  })
+})
+
+describe('the table', () => {
+  const run = {
+    pages: 1,
+    scale: 2,
+    key: 40,
+    memory: 200,
+    firstParagraphOverLine: 1000,
+    download: 5,
+  }
+  const measured = (browser: object[], desktop: object[] = [run], failures: string[] = []) =>
+    table([{ document: 'a.docx', browser, desktop, failures }], false)
+
+  it('holds when every limit does', () => {
+    expect(measured([run]).holds).toBe(true)
+  })
+  it('fails when the two windows had another scale or another number of pages', () => {
+    expect(measured([run], [{ ...run, scale: 1 }]).text).toContain('the runs differ in scale: 1, 2')
+    expect(measured([run], [{ ...run, pages: 150 }]).holds).toBe(false)
+  })
+  it('fails when a run failed, and when a limit was not measured', () => {
+    expect(measured([run], [run], ['browser, round 1: covered']).holds).toBe(false)
+    expect(measured([{ ...run, key: undefined }]).holds).toBe(false)
+    expect(measured([], []).holds).toBe(false)
   })
 })

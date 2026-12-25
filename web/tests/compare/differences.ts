@@ -1,25 +1,25 @@
 import { strFromU8, unzipSync } from 'fflate'
 import { TOLERANCE, type Layout, type Line } from './layout.ts'
 
-export const KINDS = [
-  'opening',
-  'page count',
-  'page breaks',
-  'line breaks',
-  'line positions',
-  'pictures',
-  'saved file',
-  'schema',
-  'speed',
-] as const
-export type Kind = (typeof KINDS)[number]
+export type Kind =
+  | 'opening'
+  | 'page count'
+  | 'page breaks'
+  | 'line breaks'
+  | 'line positions'
+  | 'pictures'
+  | 'saved file'
+  | 'schema'
 
 export interface Difference {
   kind: Kind
   what: string
+  /** Every one, where `what` names only the first of them. */
+  all?: string[]
 }
 
 const MOST_NAMED = 3
+const EDGES = ['left', 'top', 'right', 'bottom'] as const
 const quoted = (text = '') => JSON.stringify(text.length > 40 ? `${text.slice(0, 40)}…` : text)
 const quotedEnd = (text = '') => JSON.stringify(text.length > 24 ? `…${text.slice(-24)}` : text)
 const pixels = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)} px`
@@ -41,7 +41,7 @@ const keyOf = (lines: Line[]) => {
 export function layoutDifferences(desktop: Layout, browser: Layout): Difference[] {
   const found: Difference[] = []
   const add = (kind: Kind, all: string[], what = '') => {
-    if (all.length) found.push({ kind, what: what + summary(all) })
+    if (all.length) found.push({ kind, what: what + summary(all), all })
   }
   if (desktop.pages.length !== browser.pages.length)
     add('page count', [`${desktop.pages.length} on the desktop, ${browser.pages.length} here`])
@@ -76,11 +76,11 @@ export function layoutDifferences(desktop: Layout, browser: Layout): Difference[
       moves.push(`${quoted(line.text)} is on page ${line.page + 1}, here on ${other.page + 1}`)
       continue
     }
-    const by = (['left', 'top', 'right', 'bottom'] as const).map((edge) => other[edge] - line[edge])
+    const by = EDGES.map((edge) => other[edge] - line[edge])
     const most = by.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a))
     if (Math.abs(most) <= TOLERANCE) continue
     furthest = Math.max(furthest, Math.abs(most))
-    const edge = (['left', 'top', 'right', 'bottom'] as const)[by.indexOf(most)]
+    const edge = EDGES[by.indexOf(most)]
     moves.push(`page ${line.page + 1} ${quoted(line.text)} ${edge} ${pixels(most)}`)
   }
   for (const [key, line] of here)
@@ -94,7 +94,7 @@ export function layoutDifferences(desktop: Layout, browser: Layout): Difference[
   return found
 }
 
-export interface ChangedPart {
+interface ChangedPart {
   part: string
   /** Where the two first differ, with the text around it. */
   at: string

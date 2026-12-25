@@ -3,6 +3,8 @@ import type { Page } from '@playwright/test'
 /** GenOffice's own tests allow this much. */
 export const TOLERANCE = 0.5
 const UNCHANGED_FOR = 2000
+/** GenOffice lays a document out this seldom while the rest of it still arrives. */
+const LONGEST_BETWEEN_PASSES = 15_000
 const DEADLINE = 90_000
 
 /** In CSS pixels at 100%, from the corner of the page the line is on. */
@@ -28,7 +30,10 @@ export interface Sheet {
 export interface Layout {
   /** Where the flow of the text is cut, in pixels from its start, gaps between pages left out. */
   pages: { start: number; end: number }[]
-  /** The papers on the canvas. Fewer than the pages where a page turn is drawn inside a table row. */
+  /**
+   * What there is to picture: each paper with what sticks out beside it. Pages are one sheet where
+   * a table row or a floating table runs over the turn, because the canvas has no gap there.
+   */
   sheets: Sheet[]
   lines: Line[]
 }
@@ -57,6 +62,7 @@ export interface EditorWindow {
     colMode: string
     blocks: { top: number; height: number }[]
   }
+  __genofficeControl?(request: { cmd: 'view'; view: { zoom: number } }): void
   __aidocs?: { pagesSettled(): boolean; edited(): boolean; editor: Editor }
 }
 interface Editor {
@@ -86,15 +92,19 @@ export async function settle(page: Page): Promise<Outcome> {
       const dialog = document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]')
       if (dialog) return `asks ${dialog.innerText}`
       const opened = document.querySelector('.editor-scroll:not(.start-screen-host)')
-      const settled = debug?.colMode === 'uniform' || app?.pagesSettled()
+      const inColumns = debug?.colMode === 'uniform'
+      const settled = inColumns || app?.pagesSettled()
       if (!opened || !debug || !settled || document.fonts.status !== 'loaded') return ''
       const blocks = debug.blocks.map(({ top, height }) => `${top.toFixed(2)} ${height.toFixed(2)}`)
-      return `laid out ${debug.pageCutSig} ${blocks}`
+      return `${inColumns ? 'in columns' : 'laid out'} ${debug.pageCutSig} ${blocks}`
     })
     if (now !== last) {
       last = now
       since = Date.now()
-    } else if (now && Date.now() - since > UNCHANGED_FOR)
+    } else if (
+      now &&
+      Date.now() - since > (now.startsWith('in columns') ? LONGEST_BETWEEN_PASSES : UNCHANGED_FOR)
+    )
       return now.startsWith('asks ')
         ? { opened: false, shows: now.slice('asks '.length).replace(/\s+/g, ' ') }
         : { opened: true }
@@ -103,20 +113,35 @@ export async function settle(page: Page): Promise<Outcome> {
   throw new Error(last ? 'the pages kept moving' : 'the document did not open')
 }
 
+/** GenOffice fits some documents to the window when it opens them. */
+export async function showAt100Percent(page: Page): Promise<void> {
+  const shown = () =>
+    page.evaluate(() => getComputedStyle(document.querySelector('.doc-zoom')!).zoom)
+  if ((await shown()) === '1') return
+  await page.evaluate(() =>
+    (window as EditorWindow).__genofficeControl!({ cmd: 'view', view: { zoom: 100 } }),
+  )
+  await settle(page)
+  if ((await shown()) !== '1')
+    throw new Error(`the page is shown at ${await shown()} times its size`)
+}
+
 export const readLayout = (page: Page): Promise<Layout> =>
   page.evaluate(() => {
     const cuts = (window as EditorWindow).__pageDebug!.pageCuts
     const editor = document.querySelector<HTMLElement>('.ProseMirror.doc-page')!
     const wrap = editor.closest<HTMLElement>('.page-wrap')!
-    const zoom = parseFloat(getComputedStyle(wrap.closest('.doc-zoom')!).zoom) || 1
     const paper = editor.getBoundingClientRect()
     const canvas = wrap.getBoundingClientRect()
     const marginTop = parseFloat(getComputedStyle(editor).paddingTop)
 
     const sheets: Sheet[] = []
-    let open = { left: 0, width: paper.width / zoom, top: 0 }
+    let open = { left: 0, width: paper.width, top: 0 }
+    let joined = false
     cuts.forEach(({ gap, start, gapOffsetPx }, index) => {
-      if (!gap || index === 0 || gap.kind === 'cut' || gap.floatGap) return
+      if (!gap || index === 0) return
+      joined = gap.kind === 'cut' || !!gap.floatGap
+      if (joined) return
       const gapTop =
         marginTop +
         (gap.flowTopPx === undefined
@@ -127,16 +152,16 @@ export const readLayout = (page: Page): Promise<Layout> =>
       open = { left, width, top: gapTop + gap.heightPx - gap.marginTopPx }
     })
     const height = parseFloat(getComputedStyle(wrap).getPropertyValue('--page-h'))
-    const rest = canvas.bottom / zoom - paper.top / zoom - open.top
-    sheets.push({ ...open, height: Math.min(height || rest, rest) })
+    const rest = canvas.bottom - paper.top - open.top
+    sheets.push({ ...open, height: joined ? rest : Math.min(height || rest, rest) })
 
     const paragraphs = new Map<Element, number>()
     const lines: Line[] = []
     const add = (text: string, rect: DOMRect, block: Element) => {
-      const left = (rect.left - paper.left) / zoom
-      const top = (rect.top - paper.top) / zoom
-      const right = left + rect.width / zoom
-      const bottom = top + rect.height / zoom
+      const left = rect.left - paper.left
+      const top = rect.top - paper.top
+      const right = left + rect.width
+      const bottom = top + rect.height
       const previous = lines.at(-1)
       const paragraph = paragraphs.get(block) ?? paragraphs.set(block, paragraphs.size).size - 1
       const shared = previous && Math.min(bottom, previous.bottom) - Math.max(top, previous.top)
@@ -203,6 +228,12 @@ export const readLayout = (page: Page): Promise<Layout> =>
       line.top -= top
       line.bottom -= top
     }
+    sheets.forEach((sheet, page) => {
+      const beside = lines.filter((line) => line.page === page)
+      const left = Math.min(0, ...beside.map((line) => line.left))
+      sheet.width = Math.max(sheet.width, ...beside.map((line) => line.right)) - left
+      sheet.left += left
+    })
     return {
       pages: cuts.map(({ start, end }) => ({ start, end })),
       sheets: sheets.map((sheet) => ({ ...sheet })),

@@ -1,11 +1,11 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { readFileSync } from 'node:fs'
 import { differentParts, layoutDifferences, type Difference } from './differences.ts'
 import {
   goToFirstParagraph,
   readLayout,
   settle,
+  showAt100Percent,
   type EditorWindow,
   type Layout,
   type Outcome,
@@ -16,6 +16,7 @@ import type { Side } from './sides.ts'
 
 const TYPED = ' compared 비교'
 const MOMENT_OF_SAVING = new Date('2026-01-02T03:04:05Z')
+const LONGEST_VISIT = 10 * 60_000
 
 interface Visit {
   version: string
@@ -27,10 +28,12 @@ interface Visit {
 
 async function visit(side: Side, file: string): Promise<Visit> {
   const { page, version, save, close } = await side.open(file)
+  const giveUp = setTimeout(() => void close(), LONGEST_VISIT)
   try {
     await enlargeCanvas(page)
     const outcome = await settle(page)
     if (!outcome.opened) return { version, outcome, pictures: [] }
+    await showAt100Percent(page)
     const layout = await readLayout(page)
     const pictures = await picturesOf(page, layout.sheets)
     if (await goToFirstParagraph(page)) await page.keyboard.type(TYPED)
@@ -39,21 +42,43 @@ async function visit(side: Side, file: string): Promise<Visit> {
     await page.clock.setFixedTime(MOMENT_OF_SAVING)
     return { version, outcome, layout, pictures, saved: await save() }
   } finally {
+    clearTimeout(giveUp)
     await close()
   }
 }
 
 export interface Report {
   versions: string[]
-  /** What each side shows: the document, or the text of a dialog in its place. */
+  /** The document, or the text of the dialog in its place. */
   shows: string[]
   pages: number[]
   lines: number[]
-  /** The share of different pixels on each page. */
-  pictures: number[]
-  /** The parts of the file that the edit and the saving changed, on each side. */
-  changed: string[][]
+  shareOfDifferentPixels: number[]
+  partsChangedBySaving: string[][]
   differences: Difference[]
+}
+
+function savedFileDifferences(
+  original: Buffer,
+  desktop: Buffer | undefined,
+  browser: Buffer | undefined,
+): Difference[] {
+  if (!desktop && !browser)
+    return [{ kind: 'saved file', what: 'not compared: neither side lets the text be typed' }]
+  if (!desktop || !browser)
+    return [
+      { kind: 'saved file', what: `only the ${desktop ? 'desktop' : 'browser'} lets it be typed` },
+    ]
+  return [
+    ...differentParts(desktop, browser).map(({ part, at }) => ({
+      kind: 'saved file' as const,
+      what: `${part} ${at}`,
+    })),
+    ...problemsAddedBySaving(original, browser).map(({ part, message }) => ({
+      kind: 'schema' as const,
+      what: `${part} ${message}`,
+    })),
+  ]
 }
 
 export async function compareDocument(
@@ -63,53 +88,43 @@ export async function compareDocument(
 ): Promise<Report> {
   rmSync(folder, { recursive: true, force: true })
   mkdirSync(folder, { recursive: true })
-  const [desktop, browser] = await Promise.all(sides.map((side) => visit(side, file)))
+  const both = await Promise.all([visit(sides[0], file), visit(sides[1], file)])
+  const [desktop, browser] = both
+  const original = readFileSync(file)
   const differences: Difference[] = []
-  const both = [desktop!, browser!]
+
   const shows = both.map(({ outcome }) => (outcome.opened ? 'the document' : outcome.shows))
   if (shows[0] !== shows[1])
     differences.push({ kind: 'opening', what: `${shows[0]}, here ${shows[1]}` })
-  if (desktop!.layout && browser!.layout)
-    differences.push(...layoutDifferences(desktop!.layout, browser!.layout))
+  if (desktop.layout && browser.layout)
+    differences.push(...layoutDifferences(desktop.layout, browser.layout))
 
-  const count = Math.max(...both.map(({ pictures }) => pictures.length))
+  const count = Math.max(desktop.pictures.length, browser.pictures.length)
   const pictures = Array.from({ length: count }, (_, index) =>
-    comparePictures(desktop!.pictures[index], browser!.pictures[index], folder, index + 1),
+    comparePictures(desktop.pictures[index], browser.pictures[index], folder, index + 1),
   )
-  const different = pictures.flatMap(({ counts, share }, index) =>
-    counts ? [`page ${index + 1} ${(share * 100).toFixed(3)}%`] : [],
+  const different = pictures.flatMap(({ isReal, share }, index) =>
+    isReal ? [`page ${index + 1} ${(share * 100).toFixed(3)}%`] : [],
   )
   if (different.length) differences.push({ kind: 'pictures', what: different.join(', ') })
 
-  const original = readFileSync(file)
-  for (const [index, name] of ['desktop', 'browser'].entries())
-    if (both[index]!.saved) writeFileSync(join(folder, `saved-${name}.docx`), both[index]!.saved!)
-  if (desktop!.saved && browser!.saved) {
-    for (const { part, at } of differentParts(desktop!.saved, browser!.saved))
-      differences.push({ kind: 'saved file', what: `${part} ${at}` })
-  } else if (desktop!.saved || browser!.saved)
-    differences.push({
-      kind: 'saved file',
-      what: `only the ${desktop!.saved ? 'desktop' : 'browser'} let the text be typed`,
-    })
-  if (browser!.saved)
-    for (const { part, message } of problemsAddedBySaving(original, browser!.saved))
-      differences.push({ kind: 'schema', what: `${part} ${message}` })
+  if (desktop.saved) writeFileSync(join(folder, 'saved-desktop.docx'), desktop.saved)
+  if (browser.saved) writeFileSync(join(folder, 'saved-browser.docx'), browser.saved)
+  if (desktop.layout && browser.layout)
+    differences.push(...savedFileDifferences(original, desktop.saved, browser.saved))
 
   const report: Report = {
     versions: both.map(({ version }) => version),
     shows,
     pages: both.map(({ layout }) => layout?.pages.length ?? 0),
     lines: both.map(({ layout }) => layout?.lines.length ?? 0),
-    pictures: pictures.map(({ share }) => share),
-    changed: both.map(({ saved }) =>
+    shareOfDifferentPixels: pictures.map(({ share }) => share),
+    partsChangedBySaving: both.map(({ saved }) =>
       saved ? differentParts(original, saved).map(({ part }) => part) : [],
     ),
     differences,
   }
-  writeFileSync(
-    join(folder, 'report.json'),
-    JSON.stringify({ ...report, layouts: both.map(({ layout }) => layout) }, null, 1),
-  )
+  const layouts = both.map(({ layout }) => layout)
+  writeFileSync(join(folder, 'report.json'), JSON.stringify({ ...report, layouts }, null, 1))
   return report
 }
