@@ -213,7 +213,18 @@ test('reports an engine that does not start', async () => {
   expect(read.answer.message).toContain('CompileError')
 })
 
-const COMMANDS = ['info', 'create', 'convert', 'docs', 'sheet', 'slides', 'merge', 'pdf', 'guide']
+const COMMANDS = [
+  'info',
+  'create',
+  'convert',
+  'docs',
+  'sheet',
+  'slides',
+  'merge',
+  'pdf',
+  'guide',
+  'mcp',
+]
 const VERBS: Record<string, string[]> = {
   docs: ['read', 'apply', 'check', 'compare'],
   sheet: ['read', 'apply', 'links', 'check', 'recalc'],
@@ -245,7 +256,8 @@ test.each([
 })
 
 test.each([
-  ['mcp'],
+  ['mcp', 'install', 'claude'],
+  ['mcp', '--http', '8080'],
   ['open', 'a.docx'],
   ['slides', 'render', 'a.pptx'],
   ['slides', 'images', 'outline.json'],

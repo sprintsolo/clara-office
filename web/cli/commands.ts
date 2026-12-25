@@ -145,6 +145,24 @@ const guide = offer(guideCommand, {
   },
 })
 
+const mcp: CommandDef = {
+  name: 'mcp',
+  summary:
+    'Serve these commands as Model Context Protocol tools on standard input and output, for a program such as Claude Code to start.',
+  usage: 'mcp',
+  quiet: true,
+  async run(args, ctx) {
+    if (args.positionals.length > 0)
+      throw new CliError(EXIT.usage, 'mcp takes no arguments', undefined, {
+        reason: 'invalid_argument',
+        suggestion: 'have the client start `clara-office mcp`; it serves until its input ends',
+      })
+    const { serve } = await import('./mcp')
+    await serve(ctx)
+    return { summary: 'the client left' }
+  },
+}
+
 export const registry = new CommandRegistry()
   .register(info)
   .register(create)
@@ -155,3 +173,4 @@ export const registry = new CommandRegistry()
   .register(mergeCommand)
   .register(offer(pdfCommand, { summary: 'Read the text of a PDF page by page.' }))
   .register(guide)
+  .register(mcp)

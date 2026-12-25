@@ -13,6 +13,18 @@ const EDITOR_OPEN = ['while GenOffice has the file open', 'while another editor 
 const NO_DOWNLOAD = 'a web address is not downloaded, give the path of a file'
 
 const EDITS = {
+  'apps/docs/src/renderer/ai/ops.ts': [
+    [' (only the selected characters when the target is a partial selection)', ''],
+    ['(as shown by read_blocks spans)', '(as the spans in the html of docs read show)'],
+    ['(whole blocks, even for a partial selection)', '(whole blocks)'],
+    ['(blockIndexes / scope:"selection" / nodeType)', '(blockIndexes / nodeType)'],
+  ],
+  'apps/docs/src/renderer/ai/protocol.ts': [
+    [/^ *"- <sel>…<\/sel> appears only in the context .*\n/m, ''],
+    ['in read_blocks output is picture', 'in the html of docs read is picture'],
+    ['appears only in read_blocks output', 'appears only in the html of docs read'],
+    ['with the apply_ops formatting commands', 'with the formatting ops'],
+  ],
   'packages/cli/src/cli.ts': [
     ['GenOffice command line', 'reads, changes and checks Word, Excel and PowerPoint files'],
     [', 4 app not available', ', 4 workbook engine missing'],
@@ -65,11 +77,92 @@ const EDITS = {
     [/local path, data: URL or http\(s\) URL of/g, 'local path or data: URL of'],
     [/image not found or not downloadable/g, `image not found (${NO_DOWNLOAD})`],
   ],
+  'packages/cli/src/mcp/server.ts': [
+    [
+      /GenOffice: create, read, convert, edit and render .*?for a few seconds\./,
+      'GenOffice: create, read, change and check Word, Excel and PowerPoint files on this machine, convert documents between formats, and read the text of a PDF. No tool shows what a page looks like: slides_audit finds text that does not fit, overlaps and elements off the slide, slides_check finds the same in a page spec, and docs_check and sheet_check find broken references and formulas.',
+    ],
+    [
+      'Only search, image and media send data off the machine, to the provider configured in GenOffice.',
+      'Nothing is sent off the machine and a web address is not downloaded: a picture is a file or a data: URL.',
+    ],
+    ['with ops or a spec, then slides_render.', 'with ops or a spec, then slides_audit.'],
+    [
+      'guide("slides", "spec") and call capabilities first, then deck_start (deck style + outline), deck_images for the photos it plans, deck_page',
+      'guide("slides", "spec") first, then deck_start (deck style + outline), deck_page',
+    ],
+    [
+      'then slides_render to look and slides_audit for geometry, deck_replace',
+      'then slides_audit for geometry, deck_replace',
+    ],
+    [
+      'A file open in a GenOffice tab is not written unless force is set. Do not call open unless the user asks to see the file.',
+      'A file another editor has open is not written unless force is set.',
+    ],
+    [/^ {2}\{\n {4}uri: 'genoffice:\/\/guide\/whiteboard',\n(?: {4}.*\n)+ {2}\},\n/m, ''],
+  ],
+  'packages/cli/src/mcp/tools.ts': [
+    ['A file open in a GenOffice tab is refused', 'A file another editor has open is refused'],
+    [
+      '(docx, xlsx, pptx, pdf, md, html, csv, whiteboard)',
+      '(docx, xlsx, pptx, pdf, md, html, csv)',
+    ],
+    [
+      / with the GenOffice engines \(pdf, docx, .*?for 1-6 s\./,
+      '; the `to` description lists the routes.',
+    ],
+    ['images by relative path', 'images by absolute path, or relative to the file given as from'],
+    ['the spec directly, then slides_render to look.', 'the spec directly.'],
+    [
+      'Set render=true to get the slide PNGs back in the same call and audit=true for the geometry findings; otherwise run slides_render and slides_audit after.',
+      'Set audit=true to get the geometry findings in the same call; otherwise run slides_audit after.',
+    ],
+    [
+      'slides_audit for overflow and slides_render to look.',
+      'slides_audit for overflow and overlaps.',
+    ],
+    [
+      'Uninstalled fonts are estimated; check slides_render.',
+      'Text in a font this machine does not have is measured by estimate.',
+    ],
+    ['locally with pdfium, no app process', 'locally with pdfium'],
+    [
+      'come back with empty text (convert to docx runs OCR).',
+      'come back with empty text: the text in a picture is not read.',
+    ],
+    [
+      'guide("sheets"), guide("slides") or guide("whiteboard") list',
+      'guide("sheets") or guide("slides") list',
+    ],
+    ['slides | docs | sheets | whiteboard', 'slides | docs | sheets'],
+  ],
+  'packages/cli/src/mcp/deck.ts': [
+    [
+      ', guide("slides", "spec") and capabilities (fonts for the style).',
+      ' and guide("slides", "spec").',
+    ],
+    [/^ *const caps = await runJson\(\['capabilities'\], ctx\)\n/m, ''],
+    [/^ *capabilities: caps\..*\n/m, ''],
+    [
+      'find the photos the outline plans with deck_images, then ',
+      'choose a picture file for each photo the outline plans, then ',
+    ],
+    [
+      'Then look at the result with slides_render and slides_audit; fix',
+      'Then check the result with slides_audit; fix',
+    ],
+    [
+      'slides_render ${out} to look at every page, slides_audit for geometry;',
+      'slides_audit ${out} for text that does not fit and overlaps;',
+    ],
+    ['slides_render ${pptx} with slide ${index}', 'slides_audit ${pptx} with slide ${index}'],
+  ],
   'packages/pipelines/src/slides/page-spec.ts': [
     ['image url must be http(s), dropped', 'image url must be a file or a data: URL, dropped'],
   ],
   'packages/pptx-ops/src/prompts/ops/deck.md': [
     ['follow up with `execute_slide_script`', 'follow up with `setTransform`'],
+    ['is kept by the app, not the', 'is kept by the editor, not the'],
   ],
   'packages/pptx-ops/src/prompts/ops/element.md': [
     [
@@ -96,6 +189,8 @@ const EDITS = {
       'not part of the op',
     ],
     ['needs a web_search in this conversation', 'is for figures you looked up'],
+    ['(user, deck, or a search in this conversation)', '(user, deck, or one you looked up)'],
+    ['filled in the app)', 'filled in the editor)'],
     ['use the `edit_chart` tool, which', 'use `setChart`, which'],
   ],
   'packages/pptx-ops/src/prompts/ops/slide.md': [
@@ -107,6 +202,11 @@ const EDITS = {
     [
       'Bytes or media-part payload; not usable from `apply_ops`',
       '`{ "bytes": "<path of a file or data URL>" }`',
+    ],
+    ['the deck; the generation tools call it.', 'the deck.'],
+    [
+      '`kind:"image"` from the model: use the picture tools; the op needs bytes.',
+      '`kind:"image"` without `source`: the op needs the picture.',
     ],
   ],
   'packages/pptx-ops/src/prompts/ops/table.md': [
@@ -199,7 +299,6 @@ function literals(path, source) {
 }
 
 const RENAME_ONLY = [
-  'apps/docs/src/renderer/ai/ops.ts',
   'packages/docx-engine/src/compare.ts',
   'packages/docx-engine/src/doc-properties.ts',
   'packages/xlsx-gateway/src/gateway/xlsx-redaction.ts',
