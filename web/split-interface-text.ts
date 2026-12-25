@@ -42,13 +42,15 @@ async function readTable(file: string) {
     if (ALWAYS_LOADED.includes(lang)) kept.push(code.slice(start!, end!))
     else text[lang] = (property.get('value') as NodePath).evaluate().value
   }
-  if (LOADED_WHEN_CHOSEN.some((lang) => !text[lang])) {
+  const missing = () => LOADED_WHEN_CHOSEN.filter((lang) => !text[lang])
+  if (missing().length) {
     const { id } = table.findParent((p) => p.isVariableDeclarator())!.node as {
       id: { name: string }
     }
     const { module } = await runnerImport<Record<string, Text>>(file, { configFile: false })
     Object.assign(text, module[id.name])
   }
+  if (missing().length) throw new Error(`the text in ${file} cannot be read for: ${missing()}`)
   const { start, end } = table.node
   return {
     text,
