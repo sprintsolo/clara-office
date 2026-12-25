@@ -56,6 +56,11 @@ const REPLACED_MODULES = [
     importer: 'apps/docs/src/main/docs-main.ts',
     stub: 'stub/hwp2docx.ts',
   },
+  {
+    id: './system-fonts',
+    importer: 'apps/docs/src/renderer/file-actions.ts',
+    stub: 'stub/docs-system-fonts.ts',
+  },
 ]
 
 /** Swaps what the desktop provides (Electron, Node) for ../runtime; the app sources stay as they are. */
