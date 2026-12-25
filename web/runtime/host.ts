@@ -62,6 +62,11 @@ function handOverDraft(channel: string, result: unknown): void {
   if (channel.endsWith(':save') && ok && path && !isWork(path)) handOver(path)
 }
 
+const writesNotHandedOver = new Set<string>()
+export const doNotHandOverNextWrite = (path: string): void => void writesNotHandedOver.add(path)
+
+export const unreadFiles = new Map<string, File>()
+
 export function serve({ open, hasUnsavedEdits }: Editor): void {
   let sender: WebContents | null = null
   let unsaved = false
@@ -71,6 +76,7 @@ export function serve({ open, hasUnsavedEdits }: Editor): void {
     post({ type: 'unsaved', unsaved })
   }
   onFileWritten((path) => {
+    if (writesNotHandedOver.delete(path)) return
     if (sender && isWork(path) && !path.endsWith('.tmp')) handOver(path)
   })
   const onMessage = async (message: ToWorker): Promise<void> => {
@@ -96,7 +102,9 @@ export function serve({ open, hasUnsavedEdits }: Editor): void {
         return void ipcMain.emit(message.channel, eventFrom(sender!), ...message.args)
       case 'file':
         makeDirs(message.path.slice(0, message.path.lastIndexOf('/')))
-        return placeFile(message.path, new FileReaderSync().readAsArrayBuffer(message.file))
+        unreadFiles.set(message.path, message.file)
+        placeFile(message.path, new FileReaderSync().readAsArrayBuffer(message.file))
+        return void unreadFiles.delete(message.path)
       case 'media': {
         const media = await readScheme(message.url)
         return post({
