@@ -70,6 +70,38 @@ npm run build -w @genoffice/shell
 npx playwright test -c e2e/playwright.config.ts docs-truths
 ```
 
+### The page beside the desktop application
+
+One command opens the same Word document in GenOffice's desktop application and in the built page, and reports what differs. Use it as evidence for a change that touches what a document looks like, what is saved, or how fast it is.
+
+It runs on a Mac and needs the desktop application built from the GenOffice commit in `web/upstream.json`. Build it once, next to this repository:
+
+```bash
+git worktree add --detach ../genoffice "$(node -p "require('./web/upstream.json').base")"
+cd ../genoffice
+npm ci                                 # downloads Electron too
+npm run build -w @genoffice/docs
+```
+
+Then, with the page built by `npm run build`:
+
+```bash
+export GENOFFICE_DESKTOP=<path of ../genoffice>
+cd web
+npm run compare -- report.docx         # one or more documents
+npm run compare                        # every Word document in this repository, about 20 minutes
+npm run compare -- --speed             # speed and memory, with the limits
+npm run compare -- --speed --long-use  # also how memory grows while typing and saving
+```
+
+Set `BROWSER_CHANNEL=chrome` to use the Chrome you have.
+
+For a document it reports the number of pages, where each page starts, every line that breaks elsewhere or moved by more than half a pixel, and the share of each page's pixels that differ. Then it types the same words into both, saves, and compares the two files part by part. It also names the problems that the ISO schema for Word documents finds in the saved file and did not find before. The pictures of each page, what differs between them, and both saved files are in `web/test-results/compare`.
+
+`web/tests/compare/known.ts` lists the differences we know, with the reason or the issue that will fix them. The command fails on a difference that is not on the list, and on one that is on the list and is gone.
+
+For speed, both windows have the same size and scale, and they are measured in turn. Leave the computer alone while it runs: it stops when a window was covered. Every other program makes the numbers worse, so close what you can. Each value is the median with the lowest and the highest. A value past its limit fails, and so does one that is worse in every run than the desktop's in any.
+
 ## Pull requests
 
 - Branch from `main`, keep the change small, and explain why it is needed.

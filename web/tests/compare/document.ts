@@ -16,8 +16,6 @@ import type { Side } from './sides.ts'
 
 const TYPED = ' compared 비교'
 const MOMENT_OF_SAVING = new Date('2026-01-02T03:04:05Z')
-/** The share of a page's pixels that may differ. */
-const PICTURE_TOLERANCE = 0
 
 interface Visit {
   version: string
@@ -78,8 +76,8 @@ export async function compareDocument(
   const pictures = Array.from({ length: count }, (_, index) =>
     comparePictures(desktop!.pictures[index], browser!.pictures[index], folder, index + 1),
   )
-  const different = pictures.flatMap((share, index) =>
-    share > PICTURE_TOLERANCE ? [`page ${index + 1} ${(share * 100).toFixed(3)}%`] : [],
+  const different = pictures.flatMap(({ counts, share }, index) =>
+    counts ? [`page ${index + 1} ${(share * 100).toFixed(3)}%`] : [],
   )
   if (different.length) differences.push({ kind: 'pictures', what: different.join(', ') })
 
@@ -103,7 +101,7 @@ export async function compareDocument(
     shows,
     pages: both.map(({ layout }) => layout?.pages.length ?? 0),
     lines: both.map(({ layout }) => layout?.lines.length ?? 0),
-    pictures,
+    pictures: pictures.map(({ share }) => share),
     changed: both.map(({ saved }) =>
       saved ? differentParts(original, saved).map(({ part }) => part) : [],
     ),

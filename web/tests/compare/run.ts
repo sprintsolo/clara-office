@@ -4,8 +4,8 @@ import { loadavg } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { compareDocument } from './document.ts'
-import type { Difference } from './differences.ts'
-import { browser, desktop, repository, type Side } from './sides.ts'
+import { judge, type Judged } from './known.ts'
+import { browser, checkCommit, desktop, repository, type Side } from './sides.ts'
 import { measure, measureOverLine, type Measured } from './speed.ts'
 import { table, type Measurements } from './table.ts'
 
@@ -29,7 +29,7 @@ const everyDocument = () =>
     .map((file) => join(repository, file))
 
 async function compareAll(files: string[], sides: [Side, Side], workers: number): Promise<boolean> {
-  const found = new Map<string, Difference[]>()
+  const all = new Map<string, Judged>()
   const waiting = [...files]
   const work = async () => {
     for (let file = waiting.shift(); file; file = waiting.shift()) {
@@ -37,32 +37,37 @@ async function compareAll(files: string[], sides: [Side, Side], workers: number)
       const folder = join(results, name.replaceAll('/', '--'))
       const report = await compareDocument(file, sides, folder).catch((error: Error) => error)
       if (report instanceof Error) {
-        found.set(name, [{ kind: 'opening', what: `not compared: ${report.message}` }])
-        console.log(`\n${name}\n  not compared: ${report.message}`)
+        const problems = [`not compared: ${report.message}`]
+        all.set(name, { explained: [], problems })
+        console.log(`\n${name}\n  ${problems[0]}`)
         continue
       }
-      found.set(name, report.differences)
-      const { shows, pages, lines, changed, differences } = report
-      console.log(`\n${name}`)
-      if (pages[1])
-        console.log(
-          `  desktop and browser: ${pages.join(' and ')} pages, ${lines.join(' and ')} lines\n` +
-            `  saving changed ${changed.map((parts) => parts.join(', ') || 'nothing').join(' and ')}`,
-        )
-      else console.log(`  shows ${shows[1]}`)
-      for (const { kind, what } of differences) console.log(`  ${kind}: ${what}`)
-      if (!differences.length) console.log('  no difference')
+      const { shows, pages, lines, pictures, changed } = report
+      const judged = judge(name, report.differences)
+      all.set(name, judged)
+      const facts = pages[1]
+        ? [
+            `desktop and browser: ${pages.join(' and ')} pages, ${lines.join(' and ')} lines, ` +
+              `at most ${(Math.max(...pictures) * 100).toFixed(4)}% of a page's pixels differ`,
+            `saving changed ${changed.map((parts) => parts.join(', ') || 'nothing').join(' and ')}`,
+          ]
+        : [`shows ${shows[1]}`]
+      const known = judged.explained.map(
+        ({ difference, reason }) => `known: ${difference} (${reason})`,
+      )
+      const none = known.length + judged.problems.length ? [] : ['no difference']
+      console.log([`\n${name}`, ...facts, ...known, ...judged.problems, ...none].join('\n  '))
     }
   }
   await Promise.all(Array.from({ length: workers }, work))
-  writeFileSync(
-    join(results, 'differences.json'),
-    JSON.stringify(Object.fromEntries(found), null, 1),
+  writeFileSync(join(results, 'differences.json'), JSON.stringify(Object.fromEntries(all), null, 1))
+  const count = (which: keyof Judged) =>
+    [...all.values()].filter((judged) => judged[which].length).length
+  console.log(
+    `\n${files.length} documents, ${count('explained')} with a known difference, ` +
+      `${count('problems')} with another\nPictures and saved files: ${named(results)}`,
   )
-  const different = [...found.values()].filter((differences) => differences.length)
-  console.log(`\n${files.length} documents, ${different.length} with a difference`)
-  console.log(`Pictures and saved files: ${named(results)}`)
-  return !different.length
+  return !count('problems')
 }
 
 async function measureAll(
@@ -108,6 +113,7 @@ if (values.help) {
 }
 const checkout = process.env.GENOFFICE_DESKTOP
 if (!checkout) throw new Error('GENOFFICE_DESKTOP must name a built GenOffice; see CONTRIBUTING.md')
+checkCommit(resolve(checkout))
 const sides: [Side, Side] = [desktop(resolve(checkout)), browser(join(repository, 'web/dist'))]
 const files = positionals.map((file) => resolve(process.env.INIT_CWD ?? '.', file))
 mkdirSync(results, { recursive: true })

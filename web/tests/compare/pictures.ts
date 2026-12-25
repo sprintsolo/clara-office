@@ -1,7 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import pixelmatch from 'pixelmatch'
 import { PNG } from 'pngjs'
 import type { Sheet } from './layout.ts'
 
@@ -24,7 +23,7 @@ export async function enlargeCanvas(page: Page, sheets: Sheet[] = []): Promise<v
   })
 }
 
-/** The picture of every paper, one CSS pixel to one pixel. */
+/** The picture of every paper, in the pixels of the screen. */
 export async function picturesOf(page: Page, sheets: Sheet[]): Promise<Buffer[]> {
   await enlargeCanvas(page, sheets)
   const cdp = await page.context().newCDPSession(page)
@@ -53,21 +52,62 @@ export async function picturesOf(page: Page, sheets: Sheet[]): Promise<Buffer[]>
   return pictures
 }
 
-/** Writes both pictures and their difference, and returns the share of pixels that differ. */
+/** Of 255. The photographs of the two sides differ by one or two steps after decoding. */
+const SAME_COLOR = 2
+/**
+ * The desktop application draws one or two letters of a page a quarter of a pixel further on some
+ * runs, compared with itself. That changes up to a thousand pixels by at most a quarter of black.
+ */
+const REDRAWN_LETTER = { step: 85, share: 0.0003 }
+
+export interface PictureDifference {
+  /** Of all pixels of the page. */
+  share: number
+  /** Whether it is more than the desktop application differs from itself. */
+  counts: boolean
+  picture?: PNG
+}
+
+export function pictureDifference(a: PNG, b: PNG): PictureDifference {
+  if (a.width !== b.width || a.height !== b.height) return { share: 1, counts: true }
+  const picture = new PNG({ width: a.width, height: a.height })
+  let different = 0
+  let furthest = 0
+  for (let at = 0; at < a.data.length; at += 4) {
+    const step = Math.max(
+      Math.abs(a.data[at]! - b.data[at]!),
+      Math.abs(a.data[at + 1]! - b.data[at + 1]!),
+      Math.abs(a.data[at + 2]! - b.data[at + 2]!),
+    )
+    const faded = 200 + ((a.data[at]! + a.data[at + 1]! + a.data[at + 2]!) / 3) * 0.2
+    picture.data.fill(step > SAME_COLOR ? 0 : faded, at, at + 3)
+    if (step > SAME_COLOR) picture.data[at] = 255
+    picture.data[at + 3] = 255
+    if (step <= SAME_COLOR) continue
+    different++
+    furthest = Math.max(furthest, step)
+  }
+  const share = different / (a.width * a.height)
+  return {
+    share,
+    counts: furthest > REDRAWN_LETTER.step || share > REDRAWN_LETTER.share,
+    picture,
+  }
+}
+
+/** Writes both pictures and what differs between them. */
 export function comparePictures(
   desktop: Buffer | undefined,
   browser: Buffer | undefined,
   folder: string,
   page: number,
-): number {
+): PictureDifference {
   const name = `page-${String(page).padStart(3, '0')}`
   if (desktop) writeFileSync(join(folder, `${name}-desktop.png`), desktop)
   if (browser) writeFileSync(join(folder, `${name}-browser.png`), browser)
-  if (!desktop || !browser) return 1
-  const [a, b] = [PNG.sync.read(desktop), PNG.sync.read(browser)]
-  if (a.width !== b.width || a.height !== b.height) return 1
-  const difference = new PNG({ width: a.width, height: a.height })
-  const count = pixelmatch(a.data, b.data, difference.data, a.width, a.height, { includeAA: true })
-  writeFileSync(join(folder, `${name}-difference.png`), PNG.sync.write(difference))
-  return count / (a.width * a.height)
+  if (!desktop || !browser) return { share: 1, counts: true }
+  const difference = pictureDifference(PNG.sync.read(desktop), PNG.sync.read(browser))
+  if (difference.picture)
+    writeFileSync(join(folder, `${name}-difference.png`), PNG.sync.write(difference.picture))
+  return difference
 }

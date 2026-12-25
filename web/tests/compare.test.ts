@@ -1,8 +1,11 @@
 import { strToU8, unzipSync, zipSync } from 'fflate'
+import { PNG } from 'pngjs'
 import { describe, expect, it } from 'vitest'
 import { sample } from './browser/editor'
 import { differentParts, layoutDifferences } from './compare/differences'
+import { judge } from './compare/known'
 import type { Layout, Line } from './compare/layout'
+import { pictureDifference } from './compare/pictures'
 import { problemsAddedBySaving } from './compare/schema'
 import { verdict } from './compare/table'
 
@@ -73,6 +76,33 @@ describe('the layouts of the two sides', () => {
   })
 })
 
+describe('two pictures of a page', () => {
+  const page = (paint: { width: number; height: number; gray: number }[]) => {
+    const picture = new PNG({ width: 1586, height: 2244 })
+    picture.data.fill(255)
+    for (const { width, height, gray } of paint)
+      for (let y = 300; y < 300 + height; y++)
+        for (let x = 300; x < 300 + width; x++)
+          picture.data.fill(gray, (y * picture.width + x) * 4, (y * picture.width + x) * 4 + 3)
+    return picture
+  }
+  const differs = (...paint: Parameters<typeof page>[0]) =>
+    pictureDifference(page([]), page(paint)).counts
+
+  it('are the same when a letter is drawn a quarter of a pixel further', () => {
+    expect(differs({ width: 14, height: 16, gray: 191 })).toBe(false)
+  })
+  it('differ by a full stop', () => {
+    expect(differs({ width: 4, height: 4, gray: 0 })).toBe(true)
+  })
+  it('differ by a light shade behind one word', () => {
+    expect(differs({ width: 80, height: 30, gray: 245 })).toBe(true)
+  })
+  it('differ when the paper has another size', () => {
+    expect(pictureDifference(page([]), new PNG({ width: 1586, height: 2112 })).counts).toBe(true)
+  })
+})
+
 describe('two saved files', () => {
   const original = sample('report.docx')
   const withPart = (name: string, change: (xml: string) => string) => {
@@ -112,6 +142,27 @@ describe('two saved files', () => {
   it('show a part that is no longer XML', () => {
     const cut = withPart('word/styles.xml', (xml) => xml.slice(0, -20))
     expect(problemsAddedBySaving(original, cut)[0]!.part).toBe('word/styles.xml')
+  })
+})
+
+describe('the list of known differences', () => {
+  const list = [{ reason: 'the fonts', documents: { 'a.docx': ['pictures: page 1 0.1%'] } }]
+  const picture = (what: string) => ({ kind: 'pictures' as const, what })
+
+  it('explains what is on it', () => {
+    expect(judge('a.docx', [picture('page 1 0.1%')], list)).toEqual({
+      explained: [{ difference: 'pictures: page 1 0.1%', reason: 'the fonts' }],
+      problems: [],
+    })
+  })
+  it('hides neither a larger difference nor one in another document', () => {
+    expect(judge('a.docx', [picture('page 1 0.4%')], list).problems).toHaveLength(2)
+    expect(judge('b.docx', [picture('page 1 0.1%')], list).problems).toHaveLength(1)
+  })
+  it('says when a difference is gone', () => {
+    expect(judge('a.docx', [], list).problems).toEqual([
+      'gone, but on the list of known differences: pictures: page 1 0.1%',
+    ])
   })
 })
 

@@ -14,6 +14,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { _electron, chromium, type Page } from '@playwright/test'
 import { serve, type Line } from './server.ts'
 
+export const repository = resolve(import.meta.dirname, '../../..')
+
 /** The size of what both windows show, in CSS pixels. It fits the screen of a small notebook. */
 export const WINDOW = { width: 1280, height: 720 }
 const OFFLINE = ['--proxy-server=127.0.0.1:9']
@@ -57,6 +59,19 @@ function megabytesOf(pids: number[]): number {
   }, 0)
 }
 
+/** A desktop application of another version would be compared with an editor it is not. */
+export function checkCommit(checkout: string): void {
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', checkout, ...args], { encoding: 'utf8' }).trim()
+  const { base } = JSON.parse(readFileSync(join(repository, 'web/upstream.json'), 'utf8'))
+  if (git('rev-parse', 'HEAD') !== base)
+    throw new Error(
+      `${checkout} is not at ${base}, the GenOffice commit this repository is based on`,
+    )
+  const changed = git('status', '--porcelain', 'apps', 'packages')
+  if (changed) throw new Error(`${checkout} has changes:\n${changed}`)
+}
+
 export const desktop = (checkout: string): Side => ({
   name: 'desktop',
   async open(file, { before } = {}) {
@@ -92,7 +107,9 @@ export const desktop = (checkout: string): Side => ({
       const page = await app.firstWindow()
       return {
         page,
-        version: await app.evaluate(() => `Electron, Chromium ${process.versions.chrome}`),
+        version: await page.evaluate(
+          () => `Electron, Chromium ${/Chrome\/(\S+)/.exec(navigator.userAgent)![1]}`,
+        ),
         async save() {
           const { mtimeMs } = statSync(copy)
           await page.keyboard.press('ControlOrMeta+s')
@@ -104,14 +121,11 @@ export const desktop = (checkout: string): Side => ({
           return readFileSync(copy)
         },
         async megabytes() {
-          const processes = await app.evaluate(({ app }) =>
-            app.getAppMetrics().map(({ pid, type }) => ({ pid, type })),
-          )
-          return megabytesOf(
-            processes
-              .filter(({ type }) => type === 'Tab' || type === 'Browser')
-              .map(({ pid }) => pid),
-          )
+          const main = app.process().pid!
+          const renderers = execFileSync('pgrep', ['-P', String(main), '-f', 'type=renderer'], {
+            encoding: 'utf8',
+          })
+          return megabytesOf([main, ...renderers.trim().split('\n').map(Number)])
         },
         bytesReceived: () => 0,
         close,
@@ -190,5 +204,3 @@ async function fitWindow(page: Page): Promise<void> {
     WINDOW,
   )
 }
-
-export const repository = resolve(import.meta.dirname, '../../..')

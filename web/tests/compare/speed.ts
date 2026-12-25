@@ -56,7 +56,8 @@ const watchPage = (page: Page) =>
     document.addEventListener('visibilitychange', () => (window.compareHidden = true))
     const look = () => {
       const shown = performance.getEntriesByName('first paragraph').length
-      if (shown && (window as EditorWindow).__aidocs?.pagesSettled())
+      const { __pageDebug: debug, __aidocs: app } = window as EditorWindow
+      if (shown && (debug?.colMode === 'uniform' || app?.pagesSettled()))
         window.compareSettled = performance.now()
       else requestAnimationFrame(look)
     }

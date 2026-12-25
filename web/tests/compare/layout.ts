@@ -53,6 +53,8 @@ export interface EditorWindow {
   __pageDebug?: {
     pageCuts: PageCut[]
     pageCutSig: string
+    /** `uniform` when one set of columns runs through the document. `pagesSettled` is then never true. */
+    colMode: string
     blocks: { top: number; height: number }[]
   }
   __aidocs?: { pagesSettled(): boolean; edited(): boolean; editor: Editor }
@@ -84,7 +86,8 @@ export async function settle(page: Page): Promise<Outcome> {
       const dialog = document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]')
       if (dialog) return `asks ${dialog.innerText}`
       const opened = document.querySelector('.editor-scroll:not(.start-screen-host)')
-      if (!opened || !debug || !app?.pagesSettled() || document.fonts.status !== 'loaded') return ''
+      const settled = debug?.colMode === 'uniform' || app?.pagesSettled()
+      if (!opened || !debug || !settled || document.fonts.status !== 'loaded') return ''
       const blocks = debug.blocks.map(({ top, height }) => `${top.toFixed(2)} ${height.toFixed(2)}`)
       return `laid out ${debug.pageCutSig} ${blocks}`
     })
