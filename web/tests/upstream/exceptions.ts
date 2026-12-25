@@ -77,8 +77,8 @@ export const exceptions: ExceptionGroup[] = [
   {
     reason: 'a browser cannot do it',
     because:
-      'only the Zotero tab is missing; Zotero is reached over a TCP connection to a program on the computer',
-    fails: ['- Expected  - 45\n+ Received  +  0'],
+      'only the built-in AI and the Zotero tab are missing; Zotero is reached over a TCP connection to a program on the computer',
+    fails: ['- Expected  - 92\n+ Received  +  0'],
     tests: [
       'docs-ribbon-structure.spec.ts › docs ribbon structure › every ribbon tab matches its baseline',
     ],
@@ -125,7 +125,7 @@ export const exceptions: ExceptionGroup[] = [
   {
     reason: 'it tests the built-in AI',
     because: 'the built-in assistant makes the change',
-    fails: ['await expect.poll(landscape).toBe(true)'],
+    fails: ["waiting for locator('.ai-dock .ai-rail')"],
     tests: [
       'docs-page-level-undo.spec.ts › page setup and a watermark made by the AI tools are undo steps in order with typing',
     ],
@@ -133,7 +133,7 @@ export const exceptions: ExceptionGroup[] = [
   {
     reason: 'it tests the built-in AI',
     because: 'the model behind the built-in AI names the synonyms',
-    fails: ["await expect(sub.locator('.ctx-label')).toHaveText("],
+    fails: ['Test timeout of 120000ms exceeded.'],
     tests: [
       'docs-synonyms-submenu.spec.ts › Synonyms opens a submenu of candidates and a pick replaces the word',
     ],

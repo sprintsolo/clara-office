@@ -15,7 +15,7 @@ void startPage({
     name: 'docs-main',
   }),
   preload: () => import('../../apps/docs/src/preload/index'),
-  renderer: () => import('../../apps/docs/src/renderer/main'),
+  renderer: () => import('./docs-renderer'),
   mediaScheme: `${LAZY_MEDIA_SCHEME}:`,
   unsavedEdits() {
     const state = ipcRenderer.askSync('docs:close-check', 'docs:close-check-result')
