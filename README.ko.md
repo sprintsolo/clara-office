@@ -13,7 +13,8 @@ GenOffice의 워드 · 엑셀 · 파워포인트 편집기를 정적 파일만�
 | 브라우저에서 열기    | 됨      | 됨      | 됨         |
 | 한 곳 고쳐 저장      | 됨      | 됨      | 됨         |
 | 다른 앱에 붙이는 API | 시작 전 | 시작 전 | 시작 전    |
-| 에이전트로 조종      | 시작 전 | 시작 전 | 시작 전    |
+| 에이전트가 파일 고침 | 됨      | 됨      | 됨         |
+| 열린 페이지를 조종   | 시작 전 | 시작 전 | 시작 전    |
 
 ## 동작 방식
 
@@ -32,6 +33,12 @@ clara-office help
 ```
 
 아직 배포한 패키지는 없습니다. `npm run build:cli` 가 `web/cli/dist` 에 만들고, `npm install --global ./cli/dist` 로 명령을 설치합니다. 자세한 것은 [web/cli/README.md](web/cli/README.md)(영어)에 있습니다.
+
+에이전트도 쓸 수 있습니다. `clara-office mcp` 는 Claude Code 같은 MCP 클라이언트에 이 컴퓨터의 파일을 읽고 고치는 도구 23개를 줍니다:
+
+```bash
+claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office mcp
+```
 
 ## 아직 안 되는 것
 
