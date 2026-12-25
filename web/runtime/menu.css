@@ -1,0 +1,65 @@
+.co-menu {
+  position: fixed;
+  z-index: 100000;
+  box-sizing: border-box;
+  min-width: 200px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  padding: 5px;
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font:
+    13px/1.4 system-ui,
+    sans-serif;
+  box-shadow: var(--shadow-menu);
+  user-select: none;
+}
+.co-menu [role='separator'] {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--border);
+}
+.co-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 4px 10px 4px 4px;
+  border: none;
+  border-radius: 4px;
+  outline-offset: -2px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+}
+.co-menu button::before {
+  content: '';
+  flex: none;
+  width: 20px;
+  text-align: center;
+}
+.co-menu button[aria-checked='true']::before {
+  content: '✓' / '';
+}
+.co-menu button:focus,
+.co-menu button[aria-expanded='true'] {
+  background: var(--bg-hover-strong);
+}
+.co-menu button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.co-menu button[aria-disabled='true'] {
+  color: var(--text-tertiary);
+}
+.co-menu button > :last-child:not(:first-child) {
+  margin-inline-start: auto;
+  padding-inline-start: 28px;
+  color: var(--text-dim);
+}
+.co-menu button[aria-disabled='true'] > :last-child:not(:first-child) {
+  color: inherit;
+}

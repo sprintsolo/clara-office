@@ -341,7 +341,7 @@ export const exceptions: ExceptionGroup[] = [
   },
   {
     reason: '#16 will fix it',
-    because: 'it uses the application menu, which the page does not have',
+    because: 'it uses the application menu through Electron, which the page does not give a test',
     fails: ['the page gives a test no electron.Menu'],
     tests: [
       'docs-adjust-right-indent.spec.ts › a Word 2013 document keeps its line ends whatever the box says, and saves the box',
@@ -622,7 +622,7 @@ export const exceptions: ExceptionGroup[] = [
   },
   {
     reason: '#23 will fix it',
-    because: 'it uses the application menu, which the page does not have',
+    because: 'it uses the application menu through Electron, which the page does not give a test',
     fails: ['the page gives a test no electron.Menu'],
     tests: [
       'docs-arrange-object-tabs.spec.ts › Position takes a picture out of its line of text to the preset place, on the page, in the file and after reopening',

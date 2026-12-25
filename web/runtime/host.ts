@@ -25,7 +25,7 @@ export const WORK = '/work'
 
 export interface Editor {
   /** Shows a document, or a new one, in an editor tab. */
-  open(path: string | null): Promise<WebContents>
+  open(path: string | null, onMac: boolean): Promise<WebContents>
   hasUnsavedEdits?(webContentsId: number): boolean
 }
 
@@ -64,7 +64,7 @@ export function serve({ open, hasUnsavedEdits }: Editor): void {
         setUiLang(normalizeLang(message.language))
         const path = message.bytes ? `${WORK}/${message.name}` : null
         if (path && message.bytes) placeFile(path, message.bytes)
-        sender = await open(path)
+        sender = await open(path, message.onMac)
         return post({ type: 'opened' })
       }
       case 'invoke':
