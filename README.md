@@ -23,7 +23,7 @@ Files are saved the way GenOffice saves them. A change to one paragraph, one cel
 
 ## Not working yet
 
-- Starting a new Word document. The Word page opens an existing file, whose address has to end in `.docx`.
+- Word files in other formats. The Word page opens only files whose address ends in `.docx`.
 - Commands of the Word editor that GenOffice offers only in its application menu.
 - Copying a passage of a Word document whose pictures are larger than 1 MB together. The pictures are lost.
 - Printing and PDF export, password-protected files, the presenter window, and keyboard shortcuts that GenOffice takes from its application menu.
@@ -31,7 +31,7 @@ Files are saved the way GenOffice saves them. A change to one paragraph, one cel
 - Compressing or converting pictures inside a presentation.
 - Korean text in PowerPoint is spaced too widely.
 - AutoSave hands you a new download each time it saves. It is off by default.
-- Recovery copies are lost when the tab closes. The page asks before it closes with unsaved changes.
+- Recovery copies are lost when the tab closes, and the Word editor makes none. The page asks before it closes with unsaved changes.
 
 ## Build
 
@@ -46,7 +46,7 @@ npm run build
 npm run preview
 ```
 
-`web/dist` then holds the static files, and the preview serves them at `http://localhost:5180/docs.html`, `/sheets.html` and `/slides.html`. `?file=` opens a file from the same site, and the Word page needs it.
+`web/dist` then holds the static files, and the preview serves them at `http://localhost:5180/docs.html`, `/sheets.html` and `/slides.html`. `?file=` opens a file from the same site; without it, the page starts a new document.
 
 ## Not included
 

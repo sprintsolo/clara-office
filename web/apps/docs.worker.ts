@@ -15,16 +15,19 @@ const settings = app.getPath('userData')
  * memory that ends with the tab, so a file in the folder's place keeps the copy from being made.
  */
 placeFile(`${settings}/originals`, '')
-/** A file GenOffice cannot read leaves a blank document, which it saves in this folder unasked. */
+/** GenOffice saves a new document in this folder without asking for a name. */
 placeFile(`${settings}/app-settings.json`, JSON.stringify({ defaultSaveDir: WORK }))
+
+/** The paper of a new document follows the computer, not the language of the interface. */
+app.getSystemLocale = () => navigator.language
 
 configureDocsRuntime({ preloadPath: '', rendererFile: '' })
 registerProjectIpc()
 registerDocsIpc()
 serve({
   async open(path) {
-    if (!path || !/\.docx$/i.test(path))
-      throw new Error('the Word page needs ?file= with an address that ends in .docx')
-    return createDocsView(path).webContents as unknown as WebContents
+    if (path && !/\.docx$/i.test(path))
+      throw new Error('the Word page opens only files whose address ends in .docx')
+    return createDocsView(path ?? undefined).webContents as unknown as WebContents
   },
 })
