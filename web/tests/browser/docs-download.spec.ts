@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { open, sample } from './editor'
+import { open, sample, sendMenuCommand } from './editor'
 
 const DOCUMENT = 'word/document.xml'
 const CHINESE_FONT = /Noto(Sans|Serif)CJKsc-Regular-subset/
@@ -45,12 +45,6 @@ async function openReport(page: Page, bytes: ReturnType<typeof reportWith>) {
   return problems
 }
 
-const chooseInMenu = (page: Page, command: string) =>
-  page
-    .workers()
-    .find((worker) => worker.url().includes('docs.worker'))!
-    .evaluate((id) => postMessage({ type: 'event', channel: 'menu:command', args: [id] }), command)
-
 test('Word: Korean text downloads its own language and no Chinese font', async ({ page }) => {
   const { chineseFonts, fontsWithoutChinese, languages } = downloads(page)
   const text = '“갑”은 ㈜서부, 면적은 33㎡, ㉠ ① ※ ★ 「표」 뷁'
@@ -67,7 +61,7 @@ test('Word: the stand-in for a missing Korean font is named without downloading 
 }) => {
   const { chineseFonts } = downloads(page)
   await openReport(page, sample('report.docx'))
-  await chooseInMenu(page, 'format-font-substitution')
+  await sendMenuCommand(page, 'format-font-substitution')
   const standIn = page.locator('.font-substitution-dialog tr[data-font="맑은 고딕"] option').first()
   await expect(standIn).toContainText('Noto Sans CJK GO')
   expect(chineseFonts()).toEqual([])
@@ -100,7 +94,7 @@ test('Word: the editor opens in English when the file of the language does not a
   await expect(page.locator('.ribbon-tab[data-tab=home]')).toHaveText('Home')
   await page.locator('.ProseMirror p').first().click()
   await page.keyboard.type('a')
-  await chooseInMenu(page, 'new')
+  await sendMenuCommand(page, 'new')
   await expect(page.locator('.co-dialog')).toContainText(textOfMain('en', 'closeUnsavedMsg'))
 })
 
@@ -121,13 +115,13 @@ for (const lang of LANGUAGES)
     ] as const)
       await expect(page.locator(`.ribbon-tab[data-tab=${tab}]`)).toHaveText(label)
 
-    await chooseInMenu(page, 'word-count')
+    await sendMenuCommand(page, 'word-count')
     const dialog = page.getByRole('dialog', { name: textOf(app, 'appWordCountTitle'), exact: true })
     await expect(dialog).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
 
-    await chooseInMenu(page, 'new')
+    await sendMenuCommand(page, 'new')
     await expect(page.locator('.co-dialog')).toContainText(textOfMain(lang, 'closeUnsavedMsg'))
     expect([...languages()]).toEqual(lang === 'en' || lang === 'zh' ? [] : [lang])
   })
