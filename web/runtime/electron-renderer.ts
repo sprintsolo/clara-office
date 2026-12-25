@@ -9,15 +9,23 @@ let nextId = 0
 const send = (message: ToWorker, transfer: Transferable[] = []): void =>
   worker.postMessage(message, transfer)
 
+type PageAnswer = (...args: string[]) => Promise<unknown> | undefined
+
 class IpcRenderer extends EventEmitter {
-  invoke(channel: string, ...args: unknown[]): Promise<unknown> {
+  private readonly pageAnswers = new Map<string, PageAnswer>()
+  answerInPage(channel: string, answer: PageAnswer): void {
+    this.pageAnswers.set(channel, answer)
+  }
+  invoke(channel: string, ...args: unknown[]): Promise<unknown> | undefined {
+    const answer = this.pageAnswers.get(channel)
+    if (answer) return answer(...(args as string[]))
     return new Promise((resolve, reject) => {
       const id = ++nextId
       pending.set(id, {
         resolve,
         reject: (e) => reject(new Error(`Error invoking remote method '${channel}': ${e.message}`)),
       })
-      send({ type: 'invoke', id, channel, args })
+      send({ type: 'invoke', id, channel, args: args.map(blobUrlsToMediaAddresses) })
     })
   }
   private question: { replyChannel: string; reply?: unknown } | null = null
@@ -85,51 +93,93 @@ export const clipboard = null,
   nativeImage = null
 
 const mediaUrls = new Map<string, Promise<string>>()
+export const loadedMedia = new Map<string, string>()
+const addressByBlobUrl = new Map<string, string>()
+const blobUrlsToMediaAddresses = (arg: unknown): unknown =>
+  typeof arg === 'string'
+    ? arg.replace(/blob:[^\s"'&)]+/g, (blob) => addressByBlobUrl.get(blob) ?? blob)
+    : arg
 const readMedia = (url: string) =>
   new Promise<{ body: Uint8Array | null; mime: string }>((resolve) => {
     const id = ++nextId
     mediaPending.set(id, resolve)
     send({ type: 'media', id, url })
   })
-const blobUrl = (url: string): Promise<string> => {
+export const blobUrl = (url: string): Promise<string> => {
   let found = mediaUrls.get(url)
   if (!found) {
-    found = readMedia(url).then(({ body, mime }) =>
-      body ? URL.createObjectURL(new Blob([body as BlobPart], { type: mime })) : 'data:,',
-    )
+    found = readMedia(url).then(({ body, mime }) => {
+      if (!body) return 'data:,'
+      const blob = URL.createObjectURL(new Blob([body as BlobPart], { type: mime }))
+      loadedMedia.set(url, blob)
+      addressByBlobUrl.set(blob, url)
+      return blob
+    })
     mediaUrls.set(url, found)
   }
   return found
 }
-/** Serves `<img>` and `fetch` of an address scheme, which only Electron can register. */
+/** Serves `<img>`, CSS and `fetch` of an address scheme, which only Electron can register. */
 function installMediaScheme(scheme: string): void {
   const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!
   const { getAttribute, setAttribute } = Element.prototype
-  const addresses = new WeakMap<Element, string>()
+  const requestedAddress = new WeakMap<Element, string>()
   const load = (img: HTMLImageElement, url: string) => {
-    addresses.set(img, url)
+    // A document without a window loads nothing. The clipboard's HTML is written in one.
+    if (!img.ownerDocument.defaultView) return setAttribute.call(img, 'src', url)
+    requestedAddress.set(img, url)
+    const loaded = loadedMedia.get(url)
+    if (loaded) return src.set!.call(img, loaded)
     void blobUrl(url).then((blob) => {
-      if (addresses.get(img) === url) src.set!.call(img, blob)
+      if (requestedAddress.get(img) === url) src.set!.call(img, blob)
     })
   }
+  const addressOf = (element: Element, value: string | null) =>
+    requestedAddress.get(element) ?? addressByBlobUrl.get(value ?? '') ?? value
   Object.defineProperty(HTMLImageElement.prototype, 'src', {
     ...src,
+    get(this: HTMLImageElement) {
+      return addressOf(this, src.get!.call(this))
+    },
     set(this: HTMLImageElement, url: string) {
       if (typeof url === 'string' && url.startsWith(scheme)) return load(this, url)
-      addresses.delete(this)
+      requestedAddress.delete(this)
       src.set!.call(this, url)
     },
   })
   Element.prototype.setAttribute = function (name: string, value: string) {
     if (name === 'src' && this instanceof HTMLImageElement) {
       if (String(value).startsWith(scheme)) return load(this, value)
-      addresses.delete(this)
+      requestedAddress.delete(this)
     }
-    setAttribute.call(this, name, value)
+    setAttribute.call(this, name, name === 'style' ? withMediaVariables(value) : value)
   }
   Element.prototype.getAttribute = function (name: string) {
-    return (name === 'src' ? addresses.get(this) : undefined) ?? getAttribute.call(this, name)
+    const value = getAttribute.call(this, name)
+    return name === 'src' ? addressOf(this, value) : value
   }
+  const variables = new Map<string, string>()
+  const variableOf = (url: string): string => {
+    let name = variables.get(url)
+    if (!name) {
+      name = `--media-${variables.size}`
+      variables.set(url, name)
+      void blobUrl(url).then((blob) =>
+        document.documentElement.style.setProperty(name!, `url("${blob}")`),
+      )
+    }
+    return `var(${name}, none)`
+  }
+  const inCss = new RegExp(`url\\("(${scheme}[^"]*)"\\)`, 'g')
+  const withMediaVariables = (css: string): string =>
+    String(css).replace(inCss, (_, url: string) => variableOf(url))
+  const cssText = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, 'cssText')!
+  Object.defineProperty(CSSStyleDeclaration.prototype, 'cssText', {
+    ...cssText,
+    set(this: CSSStyleDeclaration, css: string) {
+      cssText.set!.call(this, withMediaVariables(css))
+    },
+  })
   const original = window.fetch
   window.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url

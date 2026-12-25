@@ -5,7 +5,7 @@ import {
   registerDocsIpc,
   registerProjectIpc,
 } from '../../apps/docs/src/main/docs-main'
-import { app, type WebContents } from '../runtime/electron-main'
+import { app, dialog, mapHandlerAnswer, type WebContents } from '../runtime/electron-main'
 import { serve, WORK } from '../runtime/host'
 import { placeFile } from '../runtime/node/fs'
 
@@ -22,6 +22,18 @@ app.getSystemLocale = () => navigator.language
 configureDocsRuntime({ preloadPath: '', rendererFile: '' })
 registerProjectIpc()
 registerDocsIpc()
+
+/** GenOffice drops the error. A cancelled dialog has none. */
+mapHandlerAnswer<{ ok: boolean; error?: string }>('docs:save-image-as', (result) => {
+  if (result.error)
+    dialog.showErrorBox(
+      app.language.startsWith('ko')
+        ? '그림을 저장하지 못했습니다'
+        : 'The picture could not be saved',
+      result.error,
+    )
+  return result
+})
 serve({
   async open(path) {
     if (path && !/\.docx$/i.test(path))
