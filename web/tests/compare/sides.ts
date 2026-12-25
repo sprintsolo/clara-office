@@ -115,9 +115,12 @@ export const desktop = (checkout: string): Side => ({
       },
     })
     const close = async () => {
-      const exited = once(app.process(), 'exit')
-      app.process().kill('SIGKILL')
-      await exited
+      const electron = app.process()
+      if (electron.signalCode === null && electron.exitCode === null) {
+        const exited = once(electron, 'exit')
+        electron.kill('SIGKILL')
+        await exited
+      }
       rmSync(folder, { recursive: true, force: true, maxRetries: 5 })
     }
     try {
