@@ -65,7 +65,7 @@ export async function serve(dist: string, file: string, connection?: Connection)
       response.write(chunk)
     }
     response.end()
-  }).listen(0)
+  }).listen(0, 'localhost')
   await new Promise((ready) => server.once('listening', ready))
   return {
     origin: `http://localhost:${(server.address() as AddressInfo).port}`,
