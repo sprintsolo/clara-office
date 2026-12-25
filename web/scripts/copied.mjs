@@ -80,6 +80,13 @@ export const COPIED = [
     text: 'web/licenses/harfbuzz.txt',
   },
   {
+    name: 'The libraries inside rhwp',
+    license: 'a license for each library',
+    url: 'https://github.com/edwardkim/rhwp',
+    files: ['node_modules/@rhwp/core/*'],
+    text: 'tools/notices/rhwp-core.txt',
+  },
+  {
     name: 'The libraries inside PDFium',
     license: 'a license for each library',
     url: 'https://pdfium.googlesource.com/pdfium/',
