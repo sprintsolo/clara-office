@@ -153,10 +153,12 @@ test('Word: the page asks before it closes with unsaved edits, and not after a s
   expect(asked).toEqual(['beforeunload'])
 })
 
-async function workerBackingStorage(page: Page): Promise<number> {
+async function mainProcessBackingStorage(page: Page): Promise<number> {
   const cdp = await page.context().newCDPSession(page)
   const attached = new Promise<string>((resolve) =>
-    cdp.on('Target.attachedToTarget', ({ sessionId }) => resolve(sessionId)),
+    cdp.on('Target.attachedToTarget', ({ sessionId, targetInfo }) => {
+      if (targetInfo.url.includes('/docs.worker')) resolve(sessionId)
+    }),
   )
   await cdp.send('Target.setAutoAttach', {
     autoAttach: true,
@@ -187,8 +189,9 @@ test('Word: the worker keeps one copy of an opened file', async ({ page }) => {
   const parts = unzipSync(sample('report.docx'))
   const large = Buffer.from(zipSync({ ...parts, 'customXml/padding.bin': [random, { level: 0 }] }))
   await openWord(page, 'large.docx', large)
-  const held = () => workerBackingStorage(page)
-  await expect.poll(held, { timeout: 30_000 }).toBeLessThan(padding * 1.9)
+  await expect(page.getByText('서부센터는 4월에 지게차')).toBeVisible()
+  const held = () => mainProcessBackingStorage(page)
+  await expect.poll(held).toBeLessThan(padding * 1.9)
   expect(await held()).toBeGreaterThan(padding)
 })
 
