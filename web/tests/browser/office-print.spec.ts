@@ -56,6 +56,9 @@ async function openWorkbook(page: Page, bytes = sample('sales.xlsx')) {
   await expect(page.getByText('통합 문서를 모두 로드했습니다').first()).toBeVisible({
     timeout: 30_000,
   })
+  await page
+    .locator('canvas[id^=univer-sheet-main-canvas]')
+    .click({ position: { x: 110, y: 97 }, timeout: 30_000 })
   return problems
 }
 async function openPrintDialog(page: Page) {
