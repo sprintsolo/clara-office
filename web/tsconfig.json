@@ -14,6 +14,7 @@
     "runtime/stub/docs-shortcuts.ts",
     "runtime/stub/docs-system-fonts.ts",
     "runtime/stub/sheets-cell-fonts.ts",
+    "runtime/stub/sheets-save-actions.ts",
     "runtime/stub/slides-fonts.ts",
     "tests/without-ai-text.test.ts"
   ]

@@ -72,7 +72,7 @@ function changedParts(before: string, after: string): string[] {
     .sort()
 }
 
-beforeAll(() => putPackage(bundle), 120_000)
+beforeAll(() => putPackage(bundle))
 afterAll(() => rmSync(dir, { recursive: true }))
 
 test('creates a Word file', async () => {

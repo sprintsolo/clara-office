@@ -215,10 +215,10 @@ const page = (words: string, echo: Arguments = {}) => ({
   ],
 })
 
-beforeAll(async () => {
+beforeAll(() => {
   for (const folder of [home, temporary, work]) mkdirSync(folder)
-  await putPackage(bundle)
-}, 120_000)
+  putPackage(bundle)
+})
 beforeAll(async () => {
   client = await connect()
 })

@@ -16,9 +16,17 @@ class IpcRenderer extends EventEmitter {
   answerInPage(channel: string, answer: PageAnswer): void {
     this.pageAnswers.set(channel, answer)
   }
+  private readonly preparations = new Map<string, () => Promise<unknown>>()
+  prepareBeforeSending(channel: string, ready: () => Promise<unknown>): void {
+    this.preparations.set(channel, ready)
+  }
   invoke(channel: string, ...args: unknown[]): Promise<unknown> | undefined {
     const answer = this.pageAnswers.get(channel)
     if (answer) return answer(...(args as string[]))
+    const ready = this.preparations.get(channel)
+    return ready ? ready().then(() => this.ask(channel, args)) : this.ask(channel, args)
+  }
+  private ask(channel: string, args: unknown[]): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const id = ++nextId
       pending.set(id, {
@@ -204,7 +212,7 @@ export type PageHost = Record<Question, (options: unknown) => Promise<unknown>> 
 export function connect(
   target: Worker,
   host: PageHost,
-  file: { name: string; bytes: ArrayBuffer | null; language: string; onMac: boolean },
+  file: { name: string; bytes: ArrayBuffer | null; language: string },
   mediaScheme?: string,
 ): Promise<void> {
   worker = target
