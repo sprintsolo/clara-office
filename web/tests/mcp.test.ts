@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -460,6 +461,14 @@ describe('a refused change says why and leaves the disk as it was', () => {
     },
   )
 
+  test('deck_page: a deck in a folder whose link leads nowhere now', async () => {
+    symlinkSync(join(root, 'not-mounted'), at('unmounted'))
+    const { failed } = await send(client, 'deck_page', { dir: at('unmounted/q3'), index: 0 })
+    expect(failed).toBe(true)
+    expect(readlinkSync(at('unmounted'))).toBe(join(root, 'not-mounted'))
+    rmSync(at('unmounted'))
+  })
+
   test('deck_replace: a page that the built deck does not have', async () => {
     const dir = at('short')
     await send(client, 'deck_start', { dir, style: STYLE, outline: OUTLINE })
@@ -592,13 +601,16 @@ describe('the end of the server', () => {
   const create = (id: number, out: string) =>
     request(id, 'tools/call', { name: 'create_docx', arguments: { markdown: 'Text', out } })
 
+  const isJson = (name: string | Buffer) => String(name).endsWith('.json')
+
   function start() {
     const scratch = mkdtempSync(join(root, 'scratch-'))
     const child = spawn(process.execPath, [join(bundle, 'clara-office.cjs'), 'mcp'], {
       cwd: work,
       env: { PATH: process.env.PATH, HOME: home, TMPDIR: scratch },
-      stdio: ['pipe', 'pipe', 'inherit'],
+      stdio: 'pipe',
     })
+    child.stderr.resume()
     return { child, scratch, closed: once(child, 'close') }
   }
 
@@ -621,6 +633,30 @@ describe('the end of the server', () => {
     child.stdin.end(hello + create(2, at('unread.docx')))
     expect(await closed).toEqual([0, null])
     expect(existsSync(at('unread.docx'))).toBe(true)
+    expect(readdirSync(scratch)).toEqual([])
+  })
+
+  test('finishes the change it is making when it is told to stop', async () => {
+    const { child, scratch, closed } = start()
+    const cells = Array.from({ length: 3000 }, (_, row) => [row, `=A${row + 1}*2`])
+    const call = { name: 'create_xlsx', arguments: { data: cells, out: at('stopped.xlsx') } }
+    child.stdin.write(hello + request(2, 'tools/call', call))
+    const inlineFiles = () => readdirSync(scratch, { recursive: true }).filter(isJson)
+    await vi.waitFor(() => expect(inlineFiles()).toHaveLength(1), { timeout: 30_000, interval: 5 })
+    child.kill('SIGTERM')
+    expect(await closed).toEqual([null, 'SIGTERM'])
+    expect(readdirSync(scratch)).toEqual([])
+    expect(await rows(at('stopped.xlsx'), 'A3000:B3000')).toEqual([[2999, 5998]])
+  })
+
+  test('keeps serving when nobody reads its diagnostics', async () => {
+    const { child, scratch, closed } = start()
+    child.stderr.destroy()
+    const output = text(child.stdout)
+    child.stdin.end(`${hello}not a message\n${create(2, at('quiet.docx'))}`)
+    expect(await closed).toEqual([0, null])
+    expect((await output).trimEnd().split('\n')).toHaveLength(2)
+    expect(existsSync(at('quiet.docx'))).toBe(true)
     expect(readdirSync(scratch)).toEqual([])
   })
 

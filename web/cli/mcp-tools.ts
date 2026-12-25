@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { assertAllowed } from '../../packages/cli/src/fs'
@@ -59,8 +59,10 @@ const deckFiles = (dir: string) => [
     .map((name) => join(dir, 'pages', name)),
 ]
 
+const isPresent = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined
+
 function firstMissing(path: string): string | undefined {
-  if (existsSync(path)) return undefined
+  if (isPresent(path)) return undefined
   return firstMissing(dirname(path)) ?? path
 }
 
@@ -119,10 +121,14 @@ const undoneWhenRefused = (tool: deck.DeckTool): deck.DeckTool => ({
 export const DECK_TOOLS = pick(deck.DECK_TOOLS, STAGED_DECK_TOOLS).map(undoneWhenRefused)
 
 let lastTurn: Promise<unknown> = Promise.resolve()
+let stopping = false
 
 function oneAtATime<Args extends unknown[], Result>(call: (...args: Args) => Promise<Result>) {
   return (...args: Args): Promise<Result> => {
-    const turn = lastTurn.then(() => call(...args))
+    const turn = lastTurn.then(() => {
+      if (stopping) throw new Error('nothing was done: the server is stopping')
+      return call(...args)
+    })
     lastTurn = turn.catch(() => undefined)
     return turn
   }
@@ -131,6 +137,10 @@ function oneAtATime<Args extends unknown[], Result>(call: (...args: Args) => Pro
 export const runWithInline = oneAtATime(run.runWithInline)
 export const runDeckTool = oneAtATime(deck.runDeckTool)
 export const runJson = oneAtATime(run.runJson)
+
+export function startNoMoreCalls(): void {
+  stopping = true
+}
 
 export async function callsFinished(): Promise<void> {
   let seen: unknown
