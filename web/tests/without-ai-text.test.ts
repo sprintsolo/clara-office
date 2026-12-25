@@ -21,3 +21,7 @@ test.each(Object.entries({ docs, sheets, slides }))(
       expect(redactDialogScope).toMatch(/^.{0,15}(CLI|命令).*MCP/)
   },
 )
+
+test('no language of a workbook that is ready speaks of an assistant', () => {
+  for (const { appReadyInitial } of Object.values(sheets)) expect(appReadyInitial).not.toMatch(AI)
+})

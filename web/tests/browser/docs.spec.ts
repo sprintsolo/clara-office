@@ -8,8 +8,8 @@ import {
   changedParts,
   compose,
   contents,
-  expectNothingAbout,
-  nameHidden,
+  expectNoTraceOf,
+  confirmHiding,
   open,
   openNew,
   sample,
@@ -439,7 +439,7 @@ for (const query of ['&file=/samples/contract', '&file=/samples/contract.doc'])
   })
 
 const expectNoBuiltInAi = (page: Page, place: string) =>
-  expectNothingAbout(/AI|번역|동의어|문법 검사|Genspark/, page, place)
+  expectNoTraceOf(/AI|번역|동의어|문법 검사|Genspark/, page, place)
 
 async function openContextMenu(page: Page, at: Locator) {
   await at.click({ button: 'right' })
@@ -549,7 +549,7 @@ test('Word: words hidden from AI stay in the document and do not reach an agent'
   }
   const hide = async () => {
     await chooseForParagraph(HIDE_FROM_AI)
-    await nameHidden(page, '센터 소식')
+    await confirmHiding(page, '센터 소식')
     await expect(paragraph).toBeVisible()
   }
 

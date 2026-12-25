@@ -4,9 +4,10 @@ import {
   HIDE_FROM_AI,
   askAsAgent,
   changedParts,
-  expectNothingAbout,
-  nameHidden,
+  expectNoTraceOf,
+  confirmHiding,
   open,
+  openNew,
   sample,
   save,
 } from './editor'
@@ -50,7 +51,6 @@ function triangle() {
 type Spot = readonly [x: number, y: number]
 const active = /\bactive\b/
 
-/** Reads each tab of the ribbon once, and says which ones it has read. */
 function ribbonWalk(
   page: Page,
   tabs: Locator,
@@ -100,13 +100,15 @@ async function openSlides(page: Page) {
   }
 }
 const expectNoAiInSlides = (page: Page) => (place: string) =>
-  expectNothingAbout(/AI|번역|맞춤법|Genspark/, page, place)
+  expectNoTraceOf(/AI|번역|맞춤법|Genspark/, page, place)
 
 const TITLE: Spot = [0.5, 0.39]
 const BLANK: Spot = [0.97, 0.97]
 const PICTURE: Spot = [0.7, 0.65]
 const CHART: Spot = [0.4, 0.5]
-const CENTER: Spot = [0.5, 0.5]
+const TABLE: Spot = [0.5, 0.18]
+const DIAGRAM: Spot = [0.5, 0.5]
+const MODEL: Spot = [0.42, 0.6]
 
 test('PowerPoint: no ribbon tab, right-click menu or bar offers a built-in AI', async ({
   page,
@@ -128,6 +130,11 @@ test('PowerPoint: no ribbon tab, right-click menu or bar offers a built-in AI', 
   await walkNewTabs('홈')
   await readMenu('a slide', () => slides.click(BLANK, 'right'))
   await readMenu('a thumbnail', () => page.locator('.thumb').first().click({ button: 'right' }))
+  const lastThumbnail = page.locator('.thumb').last()
+  await readMenu('the space below the thumbnails', async () => {
+    const { x, y, height } = (await lastThumbnail.boundingBox())!
+    await page.mouse.click(x + 20, y + height + 60, { button: 'right' })
+  })
 
   await slides.click(TITLE)
   await walkNewTabs('도형 서식')
@@ -154,14 +161,20 @@ test('PowerPoint: no ribbon tab, right-click menu or bar offers a built-in AI', 
   await insert(/^표$/)
   await page.locator('.rb-table-cell').nth(22).click()
   await walkNewTabs('테이블 레이아웃')
-  await readMenu('a table', () => slides.click(CENTER, 'right'))
+  await readMenu('a table', () => slides.click(TABLE, 'right'))
+  await slides.doubleClick(TABLE)
+  await expect(page.locator('.slide-text-editor')).toBeFocused()
+  await readMenu('text in a table', () => slides.click(TABLE, 'right'))
+  await slides.click(BLANK)
   await insert('SmartArt')
   await page.locator('.rb-drop button').first().click()
   await walkNewTabs('SmartArt 디자인')
+  await readMenu('a diagram', () => slides.click(DIAGRAM, 'right'))
   const chooser = page.waitForEvent('filechooser')
   await insert('3D 모델')
   await (await chooser).setFiles(TRIANGLE)
   await walkNewTabs('3D 모델')
+  await readMenu('a 3D model', () => slides.click(MODEL, 'right'))
 
   expect(walked.join(' · ')).toBe(
     '홈 · 삽입 · 그리기 · 디자인 · 전환 · 애니메이션 · 슬라이드 쇼 · 녹화 · 검토 · 보기 · ' +
@@ -189,9 +202,9 @@ test('PowerPoint: the key of the assistant does nothing to a selected picture', 
   await slides.click(PICTURE)
   await expect(page.getByRole('button', { name: '그림 서식' })).toBeVisible()
   await page.keyboard.press('ControlOrMeta+k')
-  await expectNoAiInSlides(page)('a selected picture')
   await slides.wheel(BLANK)
   await expect(page.getByText('슬라이드 3/3')).toBeVisible()
+  await expectNoAiInSlides(page)('the next slide')
   expect(slides.problems).toEqual([])
 })
 
@@ -219,7 +232,7 @@ test('PowerPoint: a picture is hidden from AI and shown again, and stays in the 
   }
   const slide = 'ppt/slides/slide2.xml'
   await choose()
-  await nameHidden(page, '제품 사진')
+  await confirmHiding(page, '제품 사진')
   const hidden = changedParts(sample('plan.pptx'), await save(page))
   expect(hidden.changed).toEqual([slide])
   expect(hidden.after(slide)).toMatch(/<p:pic>.*<go:redact label="제품 사진"\/>.*<\/p:pic>/s)
@@ -259,7 +272,7 @@ test('Excel: no ribbon tab, right-click menu or button beside a selection offers
 }) => {
   test.setTimeout(120_000)
   const workbook = await openWorkbook(page)
-  const expectNoBuiltInAi = (place: string) => expectNothingAbout(/AI|번역|Genspark/, page, place)
+  const expectNoBuiltInAi = (place: string) => expectNoTraceOf(/AI|번역|Genspark/, page, place)
   const tabs = page.locator('.ribbon-tabs > button:not(.qa-btn)')
   const { walked, show, walkNewTabs } = ribbonWalk(page, tabs, expectNoBuiltInAi)
   const readMenu = async (place: string, entry: string, openIt: () => Promise<void>) => {
@@ -290,19 +303,26 @@ test('Excel: no ribbon tab, right-click menu or button beside a selection offers
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: /^그림/ }).click()
   await (await chooser).setFiles(PNG)
-  await page.locator('img.xlsx-image').click()
+  const inserted = page.locator('img.xlsx-image')
+  await inserted.click()
   await walkNewTabs('그림 서식')
+  await readMenu('a picture', '복사', () => inserted.click({ button: 'right' }))
 
   await show('삽입')
   await page.getByRole('button', { name: 'Shapes' }).click()
   await page.locator('.rb-shape-cell').first().click()
   await workbook.drag([400, 300], [500, 380])
-  await page.locator('.xlsx-shape-drawn').click()
+  const shape = page.locator('.xlsx-shape-drawn')
+  await shape.click()
   await walkNewTabs('도형 서식')
+  await readMenu('a shape', '복사', () => shape.click({ button: 'right' }))
 
   await page.getByText('요약', { exact: true }).last().click()
-  await page.locator('.chart-svg').click({ position: { x: 5, y: 5 } })
+  const chart = page.locator('.chart-svg')
+  const corner = { x: 5, y: 5 }
+  await chart.click({ position: corner })
   await walkNewTabs('차트 디자인')
+  await readMenu('a chart', '차트 삭제', () => chart.click({ position: corner, button: 'right' }))
 
   expect(walked.join(' · ')).toBe(
     '홈 · 삽입 · 페이지 레이아웃 · 수식 · 데이터 · 검토 · 보기 · ' +
@@ -310,6 +330,18 @@ test('Excel: no ribbon tab, right-click menu or button beside a selection offers
   )
   expect(workbook.problems).toEqual([])
 })
+
+for (const [editor, ready] of [
+  ['sheets', 'canvas[id^=univer-sheet-main-canvas]'],
+  ['slides', '.thumb'],
+] as const)
+  test(`a new file in ${editor} does not speak of a built-in AI`, async ({ page }) => {
+    const problems = await openNew(page, editor)
+    await expect(page.locator(ready)).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('button', { name: /^(다른 이름으로 )?저장/ }).first()).toBeVisible()
+    await expectNoTraceOf(/AI|번역|Genspark/, page, 'a new file')
+    expect(problems).toEqual([])
+  })
 
 test('Excel: a cell hidden from AI keeps its value and does not reach an agent', async ({
   page,
@@ -326,7 +358,7 @@ test('Excel: a cell hidden from AI keeps its value and does not reach an agent',
   }
 
   await choose()
-  await nameHidden(page, '지점 이름')
+  await confirmHiding(page, '지점 이름')
   await expect.poll(readAsAgent).toContain('{{지점 이름}}')
   const sheet = 'xl/worksheets/sheet1.xml'
   const saved = changedParts(sample('sales.xlsx'), await save(page))

@@ -82,8 +82,7 @@ export function changedParts(before: Buffer, after: Buffer) {
 export const HIDE_FROM_AI = '선택한 부분을 AI에서 숨기기'
 export const SHOW_TO_AI = '선택 영역을 AI에 다시 표시'
 
-/** Reads what is on the screen, and looks for groups and separators that something was taken out of. */
-export async function expectNothingAbout(words: RegExp, page: Page, place: string) {
+export async function expectNoTraceOf(words: RegExp, page: Page, place: string) {
   const { said, holes } = await page.evaluate(() => {
     const shown = (element: Element) => element.getClientRects().length > 0
     const all = (selector: string) =>
@@ -112,7 +111,7 @@ export async function expectNothingAbout(words: RegExp, page: Page, place: strin
   expect.soft({ about, holes }, place).toEqual({ about: [], holes: [] })
 }
 
-export async function nameHidden(page: Page, placeholder: string) {
+export async function confirmHiding(page: Page, placeholder: string) {
   const dialog = page.getByRole('dialog', { name: HIDE_FROM_AI })
   await expect(dialog).not.toContainText('이 앱의 AI')
   await expect(dialog).toContainText('CLI, MCP 도구')
@@ -135,6 +134,6 @@ export function askAsAgent(page: Page, editor: string, command: string, payload?
         })
         postMessage({ type: 'event', channel: `${editor}:mcp-command`, args: [question] })
       }),
-    [editor, { requestId: 'read', command, payload }] as const,
+    [editor, { requestId: 'asked', command, payload }] as const,
   )
 }
