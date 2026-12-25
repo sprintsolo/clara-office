@@ -16,7 +16,6 @@ const parts = (file: Buffer): Parts =>
       .map(([name, bytes]) => [name, Buffer.from(bytes).toString('latin1')]),
   )
 
-/** Gives the sample to the agent's tools and returns the file as the call left it. */
 async function changedByTool(
   info: TestInfo,
   name: string,

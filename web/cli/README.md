@@ -17,13 +17,13 @@ clara-office slides audit deck.pptx
 
 ## Use it from Claude Code
 
-`clara-office mcp` offers the same work as tools of the [Model Context Protocol](https://modelcontextprotocol.io). In the folder that holds your documents:
+`clara-office mcp` offers most of this as tools of the [Model Context Protocol](https://modelcontextprotocol.io). In the folder that holds your documents:
 
 ```bash
 claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office mcp
 ```
 
-Or put this into `.mcp.json` in that folder, which is also the form that other MCP clients take:
+Or put this into `.mcp.json` in that folder. Other MCP clients take the same entry; write the path of the folder in place of `${PWD}` if the client does not fill it in:
 
 ```json
 {
@@ -38,7 +38,7 @@ Or put this into `.mcp.json` in that folder, which is also the form that other M
 }
 ```
 
-Then ask for a change: "In report.docx, replace 2025 with 2026." `CLARA_OFFICE_ALLOWED_ROOTS` keeps the tools inside the folder. Without it they reach every file that you can.
+Then ask for a change: "In report.docx, replace 2025 with 2026." `CLARA_OFFICE_ALLOWED_ROOTS` keeps the tools inside the folder. Without it they reach every file that you can. Links are the exception: `create_pptx` reads the page files of a `spec_dir` also where they are links that lead out of the folder.
 
 | For        | Tools                                                                                                                                                   |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -47,14 +47,14 @@ Then ask for a change: "In report.docx, replace 2025 with 2026." `CLARA_OFFICE_A
 | PowerPoint | `create_pptx`, `slides_read`, `slides_apply`, `slides_audit`, `slides_check`, `slides_replace`, `deck_start`, `deck_page`, `deck_build`, `deck_replace` |
 | All        | `info`, `convert`, `merge`, `guide`, `pdf_read`                                                                                                         |
 
-The tools change files on the disk. They do not reach a document that is open in a clara-office page, and a page does not notice that its file changed. The server handles one call at a time, so two changes to one file that arrive together are both kept. Two servers, or a server and a command, do not wait for each other.
+The tools change files on the disk. They do not reach a document that is open in a clara-office page, and they write a file that a page or another office program has open. They read all of a file, also what "Hide the selection from AI" marks in the editors: the mark is for GenOffice's built-in AI. The server handles one call at a time, so two changes to one file that arrive together are both kept. Two servers, or a server and a command, do not wait for each other.
 
 ## What it does to a file
 
 - A change rewrites the parts of the file that hold it. The other parts keep their content.
 - `apply`, `sheet recalc`, `sheet links` and `slides replace` write into the file they were given unless `--out` names another one. `apply --dry-run` writes nothing.
 - A batch is applied as a whole or not at all, unless `--best-effort` or `--stop-on-error` says otherwise.
-- Another file that exists already is replaced only with `--force`.
+- Another file that exists already is replaced only with `--force`. The tool `deck_build` rebuilds `deck.pptx` in the folder of its deck.
 - If the workbook engine stops, a formula keeps the value it had and the answer says so in `warnings`.
 - Pictures are files; Word operations and slides also take `data:` URLs. A web address is not downloaded.
 

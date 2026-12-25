@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -21,7 +22,6 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { bundleCli } from '../scripts/build-cli.mjs'
 
-/** The tools start processes, so a test gets the time that GenOffice gives its command line tests. */
 vi.setConfig({ testTimeout: 60_000 })
 
 const TOOLS = [
@@ -100,7 +100,6 @@ function pdfAs(name: string, words: string): string {
   return at(name)
 }
 
-/** Every file and folder under `folder`, with the content of the files. */
 function contents(folder: string): Record<string, string> {
   const entries = readdirSync(folder, { recursive: true, withFileTypes: true })
   return Object.fromEntries(
@@ -146,14 +145,13 @@ async function send(client: Client, name: string, args: Arguments) {
 
 let client: Client
 
-/** Calls a tool and expects exactly `files` to differ afterwards, in the working folder and nowhere else. */
-async function ok(name: string, args: Arguments, files: string[] = []): Promise<Answer> {
+async function ok(name: string, args: Arguments, onlyChanges: string[] = []): Promise<Answer> {
   const before = disk()
   const { failed, words } = await send(client, name, args)
   called.add(name)
   expect(failed, words).toBe(false)
   const after = disk()
-  expect(changed(before.work, after.work)).toEqual(files)
+  expect(changed(before.work, after.work)).toEqual(onlyChanges)
   expect(after.temporary).toEqual(before.temporary)
   return name === 'guide' ? ({ summary: words } as Answer) : (JSON.parse(words) as Answer)
 }
@@ -251,6 +249,16 @@ describe('Word', () => {
     const ops = [replaceWord('상반기', 'first half')]
     await ok('docs_apply', { file: 'relative.docx', ops }, ['relative.docx'])
     expect(await docText(at('relative.docx'))).toContain('first half')
+  })
+
+  test('says where to look next in the words of these tools', async () => {
+    const file = sampleAs('report.docx', 'answers.docx')
+    const insert = { op: 'insert_content', afterBlockIndex: 1, html: '<p>Added</p>' }
+    const { detail } = await ok('docs_apply', { file, ops: [insert] }, ['answers.docx'])
+    expect(JSON.stringify(detail)).toContain('docs read lists the current ones')
+    const unknown = { op: 'delete_comment', id: '99' }
+    const { message } = await refused('docs_apply', { file, ops: [unknown] })
+    expect(message).toContain('docs read with comments')
   })
 
   test('checks a file', async () => {
@@ -432,6 +440,26 @@ describe('a refused change says why and leaves the disk as it was', () => {
     expect(message).toContain('"pages" array is missing or empty')
   })
 
+  test.each(['style.json', 'outline.json.pending', '.deck-state.json', 'pages'])(
+    'deck_start: %s is a link that leads out of the deck',
+    async (name) => {
+      const dir = at(`linked-${name}`)
+      mkdirSync(dir)
+      symlinkSync(join(root, 'elsewhere'), join(dir, name))
+      const before = readdirSync(root)
+      const { failed, words } = await send(client, 'deck_start', {
+        dir,
+        style: STYLE,
+        outline: OUTLINE,
+      })
+      expect(failed).toBe(true)
+      expect(words).toContain(`${name} is a link`)
+      expect(readdirSync(dir)).toEqual([name])
+      expect(readdirSync(root)).toEqual(before)
+      rmSync(dir, { recursive: true })
+    },
+  )
+
   test('deck_replace: a page that the built deck does not have', async () => {
     const dir = at('short')
     await send(client, 'deck_start', { dir, style: STYLE, outline: OUTLINE })
@@ -499,7 +527,7 @@ describe('changes to one file that are sent together all survive', () => {
 
 describe('what the client is told', () => {
   const NOT_OFFERED =
-    /slides_render|render=|deck_images|capabilities|whiteboard|\bOCR\b|\bthe app\b|in-app|hidden clara-office|(?:image|photo|web) search|generated (?:image|picture)|create_pdf|read_blocks|apply_ops/i
+    /slides_render|render=|deck_images|capabilities|whiteboard|\bOCR\b|\bthe app\b|in-app|hidden clara-office|(?:image|photo|web) search|generated (?:image|picture)|create_pdf|read_blocks|apply_ops|get_document_context|read_comments|read_notes|insert_web_image/i
   const PICTURE_ADDRESS = /(?:image|picture|path|data: URL)[^.\n]{0,40}\bhttps?(?::|\(s\)| URL)/i
 
   function expectOnlyWhatExists(words: string) {
@@ -539,8 +567,8 @@ describe('what the client is told', () => {
     }
   })
 
-  test.each(['deck', 'element', 'insert', 'slide', 'table', 'text'])(
-    'the guide to the %s operations names only what exists',
+  test.each(['deck', 'element', 'insert', 'slide', 'table', 'text', 'addPicture', 'setChart'])(
+    'the guide to %s names only what exists',
     async (topic) => {
       expectOnlyWhatExists((await ok('guide', { domain: 'slides', topic })).summary)
     },

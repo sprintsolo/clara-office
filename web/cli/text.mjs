@@ -10,6 +10,7 @@ const NAMES = [
 const rename = (text) => NAMES.reduce((out, [from, to]) => out.replace(from, to), text)
 
 const EDITOR_OPEN = ['while GenOffice has the file open', 'while another editor has the file open']
+const OPEN_IN_DESKTOP = 'open in the desktop application that clara-office was ported from'
 const NO_DOWNLOAD = 'a web address is not downloaded, give the path of a file'
 
 const EDITS = {
@@ -24,6 +25,17 @@ const EDITS = {
     ['in read_blocks output is picture', 'in the html of docs read is picture'],
     ['appears only in read_blocks output', 'appears only in the html of docs read'],
     ['with the apply_ops formatting commands', 'with the formatting ops'],
+  ],
+  'apps/docs/src/renderer/ai/note-ops.ts': [
+    ['call get_document_context for fresh indexes', 'docs read lists the current ones'],
+  ],
+  'apps/docs/src/renderer/ai/tools.ts': [
+    [/call get_document_context for fresh indexes/g, 'docs read lists the current ones'],
+    [/; use get_document_context if needed/g, '; docs read lists the current ones'],
+    [/call read_comments for the current ids/g, 'docs read with comments lists the current ids'],
+    [/call read_notes for the current ids/g, 'docs read with notes lists the current ids'],
+    [' (the user can undo this)', ''],
+    ['tags from read_blocks in', 'tags from docs read with html in'],
   ],
   'packages/cli/src/cli.ts': [
     ['GenOffice command line', 'reads, changes and checks Word, Excel and PowerPoint files'],
@@ -97,12 +109,12 @@ const EDITS = {
     ],
     [
       'A file open in a GenOffice tab is not written unless force is set. Do not call open unless the user asks to see the file.',
-      'A file another editor has open is not written unless force is set.',
+      `A file ${OPEN_IN_DESKTOP} is not written unless force is set; a file that another program has open is.`,
     ],
     [/^ {2}\{\n {4}uri: 'genoffice:\/\/guide\/whiteboard',\n(?: {4}.*\n)+ {2}\},\n/m, ''],
   ],
   'packages/cli/src/mcp/tools.ts': [
-    ['A file open in a GenOffice tab is refused', 'A file another editor has open is refused'],
+    ['A file open in a GenOffice tab is refused', `A file ${OPEN_IN_DESKTOP} is refused`],
     [
       '(docx, xlsx, pptx, pdf, md, html, csv, whiteboard)',
       '(docx, xlsx, pptx, pdf, md, html, csv)',
@@ -180,6 +192,8 @@ const EDITS = {
       'use `genoffice create --type pptx --spec`; `addElement`',
     ],
     ['the px-to-EMU factor from `read_slide`', '9525 EMU per px at 96 dpi'],
+    ['### addPicture (not-ai-callable)', '### addPicture'],
+    ['### replacePicture (not-ai-callable)', '### replacePicture'],
     [' — use insert_web_image instead`', ' — bytes also takes the path of a file`'],
     [/ The model inserts images through\n`insert_web_image` .*?\./, ''],
     [' — use replace_image instead`', ' — bytes also takes the path of a file`'],
@@ -211,7 +225,11 @@ const EDITS = {
   ],
   'packages/pptx-ops/src/prompts/ops/table.md': [
     [/live in the\n`edit_chart` tool\./, 'are\nunder `setChart`.'],
-    [' — use the edit_chart tool instead (a chart', ' (a chart'],
+    ['### setChart (not-ai-callable)', '### setChart'],
+    [
+      '{patch:ChartEdit} — use the edit_chart tool instead (a chart',
+      '{patch:{kind?,barDir?:"col"|"bar",categories?:["…"],series?:[{name,values}],title?,colorScheme?:["#RRGGBB"],legendPos?:"b"|"t"|"r"|"l"|"none",dataLabels?,gridlines?,catAxisTitle?,valAxisTitle?}} (a chart',
+    ],
     [/ The `edit_chart` tool exposes\nthis with a validated schema\./, ''],
   ],
   'packages/pipelines/src/slides/guides/parts/outline-guide.md': [

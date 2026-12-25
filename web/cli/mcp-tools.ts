@@ -6,6 +6,7 @@ import * as deck from '../../packages/cli/src/mcp/deck'
 import * as run from '../../packages/cli/src/mcp/run'
 import * as tools from '../../packages/cli/src/mcp/tools'
 import type { CommandRegistry } from '../../packages/cli/src/registry'
+import { CliError, EXIT } from '../../packages/cli/src/result'
 
 export * from '../../packages/cli/src/mcp/deck'
 export * from '../../packages/cli/src/mcp/run'
@@ -50,8 +51,9 @@ const withoutRender = (tool: tools.ToolSpec): tools.ToolSpec => ({
 export const resolveTools = (registry: CommandRegistry): tools.ResolvedTool[] =>
   pick(tools.TOOLS, COMMAND_TOOLS).map((tool) => tools.resolveTool(withoutRender(tool), registry))
 
+const DECK_FILES = ['style.json', 'style.md', 'outline.json', '.deck-state.json']
 const deckFiles = (dir: string) => [
-  ...['style.json', 'style.md', 'outline.json', '.deck-state.json'].map((name) => join(dir, name)),
+  ...DECK_FILES.map((name) => join(dir, name)),
   ...(existsSync(join(dir, 'pages')) ? readdirSync(join(dir, 'pages')) : [])
     .filter((name) => name.endsWith('.json'))
     .map((name) => join(dir, 'pages', name)),
@@ -60,6 +62,23 @@ const deckFiles = (dir: string) => [
 function firstMissing(path: string): string | undefined {
   if (existsSync(path)) return undefined
   return firstMissing(dirname(path)) ?? path
+}
+
+const linksIn = (dir: string, holds: (name: string) => boolean) =>
+  existsSync(dir)
+    ? readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => entry.isSymbolicLink() && holds(entry.name))
+        .map((entry) => join(dir, entry.name))
+    : []
+
+function refuseLinkedDeckFiles(dir: string): void {
+  const written = [...DECK_FILES, 'outline.json.pending', 'pages']
+  const [link] = [
+    ...linksIn(dir, (name) => written.includes(name)),
+    ...linksIn(join(dir, 'pages'), () => true),
+  ]
+  if (link)
+    throw new CliError(EXIT.file, `${link} is a link; a deck keeps its files in its own folder`)
 }
 
 function rememberDeck(dir: string): () => void {
@@ -83,8 +102,9 @@ function rememberDeck(dir: string): () => void {
 const undoneWhenRefused = (tool: deck.DeckTool): deck.DeckTool => ({
   ...tool,
   async run(args, context) {
-    const dir = resolve(context.cwd, String(args.dir))
-    const restore = rememberDeck(assertAllowed(dir, context.env, 'write'))
+    const dir = assertAllowed(resolve(context.cwd, String(args.dir)), context.env, 'write')
+    refuseLinkedDeckFiles(dir)
+    const restore = rememberDeck(dir)
     let done = false
     try {
       const outcome = await tool.run(args, context)
