@@ -31,6 +31,16 @@ GenOffice marks what belongs to the assistant with class names, component names 
 
 What an external agent uses stays: the code that reads and changes the open document, and the command that hides a selection from AI.
 
+## What the Word page downloads
+
+On the desktop every part of the editor is a file on the disk. Here it is a download, so the build of the Word editor changes three things.
+
+- **One interface language.** GenOffice's tables hold the text of 23 languages, 3.4 MB in the page alone. `web/split-interface-text.ts` moves each language to a file of its own. The page and its worker load the chosen one, next to English, which is shown where a translation is missing, and Chinese, which defines the keys. The tables are listed in `web/vite.config.ts`. The language is fixed when the page loads.
+- **Chinese fonts only for text they draw.** GenOffice falls back to two fonts of 2.1 and 2.8 MB. Their declarations claim Hangul, which they do not contain, and GenOffice measures one of them each time it opens a document. `web/chinese-fonts-on-demand.ts` narrows the declarations and answers that measurement itself. Two small parts of the same fonts stand in: one with the wide quotation marks that Korean text shares, and one with nothing but the space, which gives a line its height. The browser draws the blank "missing" glyph of the latter for a character that no font has, where other fonts would show a box.
+- **No converter for Hancom documents.** It is 12 MB, and this port does not open those documents.
+
+The build stops when GenOffice no longer has what these steps change.
+
 ## Why not a rewritten bridge
 
 The other way to do this is to write a browser backend that answers the preload API directly. It gives a smaller bundle and full control over every call. It also means writing the behaviour of the main process a second time, tens of thousands of lines of it, and following every upstream change by hand.

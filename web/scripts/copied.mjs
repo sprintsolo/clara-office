@@ -80,13 +80,6 @@ export const COPIED = [
     text: 'web/licenses/harfbuzz.txt',
   },
   {
-    name: 'The libraries inside rhwp',
-    license: 'a license for each library',
-    url: 'https://github.com/edwardkim/rhwp',
-    files: ['node_modules/@rhwp/core/*'],
-    text: 'tools/notices/rhwp-core.txt',
-  },
-  {
     name: 'The libraries inside PDFium',
     license: 'a license for each library',
     url: 'https://pdfium.googlesource.com/pdfium/',
@@ -191,6 +184,7 @@ export const COPIED = [
       `${FONTS}/GenOfficeSansKR-*`,
       `${FONTS}/GenOfficeCheLatinKR*`,
       `${FONTS}/GenOfficeUIKanaJP-*`,
+      'web/apps/fonts/noto-sans-cjk-*',
     ],
     note: `${ADOBE_SANS}. Reduced to fewer characters. The GenOffice fonts are also changed and renamed.`,
   },
@@ -202,6 +196,7 @@ export const COPIED = [
       `${FONTS}/NotoSerifCJKsc-*`,
       `${FONTS}/GenOfficeSerifKR-*`,
       `${FONTS}/GenOfficePMinchoKanaJP-*`,
+      'web/apps/fonts/noto-serif-cjk-*',
     ],
     note: `${ADOBE_SERIF}. Reduced to fewer characters. The GenOffice fonts are also changed and renamed.`,
   },
@@ -353,7 +348,6 @@ const NOT_COPIED = [
     why: 'calls the decoder',
     onlyLinesWith: 'vendored MTX decoder',
   },
-  { file: 'packages/hwp2docx/src/hwp.ts', why: 'names an npm package', onlyLinesWith: 'rhwp (MIT' },
   {
     file: 'packages/ui/src/image-dialogs.tsx',
     why: "from GenOffice's own editors",
