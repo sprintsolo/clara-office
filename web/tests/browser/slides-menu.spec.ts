@@ -67,7 +67,7 @@ const SITUATIONS: Situations = {
     await selectTitle(page)
   },
 }
-everyEntryDoesSomething('PowerPoint', openPlan, SITUATIONS, 12, ['정렬 ▸ 다시 그룹화'])
+everyEntryDoesSomething('PowerPoint', openPlan, SITUATIONS, 24, ['정렬 ▸ 다시 그룹화'])
 
 const ABSENT = [
   ...['name-with-ai', 'spelling', 'translate', 'file-move', 'file-rename'],
