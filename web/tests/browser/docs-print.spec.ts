@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { PDFDocument } from 'pdf-lib'
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { open, sample, sendMenuCommand } from './editor'
 
 const paper = (width: number, height: number) => `<w:pgSz w:w="${width}" w:h="${height}"/>`
@@ -203,6 +203,17 @@ test('Word: the paper holds the document alone, and is the same in both themes',
     )
   expect(words.length).toBeGreaterThan(5)
   expect(words.filter((word) => texts.some((text) => text.includes(word)))).toEqual([])
+})
+
+test('Word: shading is printed although the browser leaves backgrounds out', async ({ page }) => {
+  const SHADE_OF_TABLE_HEADS = '#dce6f1'
+  await open(page, 'docs', 'report.docx')
+  await expect(page.locator('.status-page')).toContainText('/4', { timeout: 60_000 })
+  const bytes = await print(page, await openPrintDialog(page))
+  const { promise } = getDocument({ data: new Uint8Array(bytes) })
+  const { fnArray, argsArray } = await (await (await promise).getPage(2)).getOperatorList()
+  const fills = argsArray.filter((_, index) => fnArray[index] === OPS.setFillRGBColor).map(String)
+  expect(fills).toContain(SHADE_OF_TABLE_HEADS)
 })
 
 test('Word: a range prints those pages alone, and the document can be printed again', async ({
