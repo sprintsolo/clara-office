@@ -1,0 +1,186 @@
+import { randomBytes } from 'node:crypto'
+import { expect, test, type Page } from '@playwright/test'
+import { unzipSync, zipSync } from 'fflate'
+import { changedParts, compose, open, sample, save } from './editor'
+
+const DOCUMENT = 'word/document.xml'
+const PROPERTIES = 'docProps/core.xml'
+const HEADER = 'word/header1.xml'
+const SAVE = /^저장 ?\(/
+const paragraphs = (xml: string) => xml.split(/(?=<w:p[ >])/)
+type Changes = ReturnType<typeof changedParts>
+
+/** Like Word, GenOffice counts each save in the properties of the document and notes its time. */
+function expectOnlySaveNoted({ before, after }: Changes) {
+  const rest = (xml: string) =>
+    xml.replace(/(<(?:cp:revision|dcterms:modified)\b[^>]*>)[^<]*/g, '$1')
+  expect(rest(after(PROPERTIES))).toBe(rest(before(PROPERTIES)))
+}
+function editedParagraphs({ before, after }: Changes) {
+  const [was, is] = [before, after].map((read) => paragraphs(read(DOCUMENT)))
+  expect(is).toHaveLength(was!.length)
+  return is!.filter((paragraph, index) => paragraph !== was![index])
+}
+
+async function openWord(page: Page, name: string, bytes = sample(name)) {
+  const mistakes: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'error') mistakes.push(message.text())
+  })
+  page.on('response', (response) => {
+    if (response.status() >= 400) mistakes.push(`${response.status()} ${response.url()}`)
+  })
+  const problems = await open(page, 'docs', name, bytes)
+  await expect(page.locator('.ProseMirror p').first()).toBeVisible({ timeout: 30_000 })
+  return () => [...problems, ...mistakes]
+}
+
+const typeHangul = (page: Page) =>
+  compose(page, [
+    [['ㅎ', '하', '한'], '한'],
+    [['ㄱ', '그', '글'], '글'],
+  ])
+
+test('Word: an edited paragraph is the only difference in the file', async ({ page }) => {
+  const problems = await openWord(page, 'report.docx')
+  await page.locator('.ProseMirror p', { hasText: '서부센터는 4월에 지게차' }).click()
+  await page.keyboard.press('End')
+  await typeHangul(page)
+
+  const changes = changedParts(sample('report.docx'), await save(page))
+  expect(changes.changed).toEqual([PROPERTIES, DOCUMENT])
+  expectOnlySaveNoted(changes)
+  const edited = editedParagraphs(changes)
+  expect(edited).toEqual([expect.stringContaining('서부센터는 4월에 지게차')])
+  expect(edited[0]).toContain('한글')
+  expect(problems()).toEqual([])
+})
+
+test('Word: Hangul arrives whole in the body, a table cell, a header and a text box', async ({
+  page,
+}) => {
+  const problems = await openWord(page, 'report.docx')
+  await page.locator('.ProseMirror p', { hasText: '아래 표는 센터마다' }).click()
+  await page.keyboard.press('End')
+  await typeHangul(page)
+  await page.locator('.ProseMirror td', { hasText: '차도윤' }).click()
+  await page.keyboard.press('End')
+  await typeHangul(page)
+  const boxText = page.locator('.doc-textbox').getByText('핵심 지표')
+  await boxText.dblclick()
+  await expect(page.locator('.doc-content-editing')).toHaveCount(1)
+  await boxText.click()
+  await expect(page.locator('.doc-textbox-editor')).toBeFocused()
+  await page.keyboard.press('End')
+  await typeHangul(page)
+  await page.locator('.page-hf-header', { hasText: '물류기획팀' }).first().dblclick()
+  await expect(page.locator('.page-hf-header .page-hf-editor')).toBeFocused()
+  await page.keyboard.press('End')
+  await typeHangul(page)
+  // The strip hands its text to the document after a pause in typing; the other pages show it then.
+  await expect(page.locator('.page-hf-header').last()).toContainText('한글')
+
+  const { changed, after } = changedParts(sample('report.docx'), await save(page))
+  const words = (part: string) =>
+    paragraphs(after(part)).map((xml) =>
+      [...xml.matchAll(/<w:t(?: [^>]*)?>(.*?)<\/w:t>/gs)].map((match) => match[1]).join(''),
+    )
+  expect(changed).toEqual([PROPERTIES, DOCUMENT, HEADER])
+  const typed = words(DOCUMENT).filter((text) => text.includes('한글'))
+  expect(typed).toContainEqual(expect.stringMatching(/^아래 표는 센터마다.*한글/))
+  expect(typed).toContainEqual('차도윤한글')
+  expect(typed).toContainEqual(expect.stringMatching(/^핵심 지표 한눈에 보기.*한글/))
+  expect(words(HEADER).join('')).toMatch(/^새들녘유통 물류기획팀.*한글/)
+  expect(problems()).toEqual([])
+})
+
+test('Word: a long document with late-loading pictures opens to its last page', async ({
+  page,
+}) => {
+  const problems = await openWord(page, 'long.docx')
+  const counter = page.locator('.status-page')
+  await expect
+    .poll(async () => Number(/\/(\d+)/.exec(await counter.innerText())?.[1]), { timeout: 30_000 })
+    .toBeGreaterThan(100)
+  const last = page.locator('.ProseMirror p', { hasText: '편람의 마지막 문단이다.' })
+  await last.scrollIntoViewIfNeeded()
+  await last.click()
+  await page.keyboard.press('End')
+  await typeHangul(page)
+  await expect
+    .poll(() =>
+      page
+        .locator('.ProseMirror img')
+        .last()
+        .evaluate((img: HTMLImageElement) => img.naturalWidth),
+    )
+    .toBeGreaterThan(0)
+
+  const changes = changedParts(sample('long.docx'), await save(page))
+  expect(changes.changed).toEqual([PROPERTIES, DOCUMENT])
+  expectOnlySaveNoted(changes)
+  const edited = editedParagraphs(changes)
+  expect(edited).toEqual([expect.stringContaining('편람의 마지막 문단이다.')])
+  expect(edited[0]).toContain('한글')
+  expect(problems()).toEqual([])
+})
+
+test('Word: the page asks before it closes with unsaved edits, and not after a save', async ({
+  page,
+}) => {
+  await openWord(page, 'report.docx')
+  const asked: string[] = []
+  page.on('dialog', async (dialog) => {
+    asked.push(dialog.type())
+    await dialog.dismiss()
+  })
+  await page.locator('.ProseMirror p', { hasText: '서부센터는 4월에 지게차' }).click()
+  await page.keyboard.type('new')
+  await page.close({ runBeforeUnload: true })
+  await expect.poll(() => asked).toEqual(['beforeunload'])
+
+  await save(page)
+  await expect(page.getByRole('button', { name: SAVE })).toBeDisabled()
+  const closed = page.waitForEvent('close')
+  await page.close({ runBeforeUnload: true })
+  await closed
+  expect(asked).toEqual(['beforeunload'])
+})
+
+async function workerBackingStorage(page: Page): Promise<number> {
+  const cdp = await page.context().newCDPSession(page)
+  const attached = new Promise<string>((resolve) =>
+    cdp.on('Target.attachedToTarget', ({ sessionId }) => resolve(sessionId)),
+  )
+  await cdp.send('Target.setAutoAttach', {
+    autoAttach: true,
+    waitForDebuggerOnStart: false,
+    flatten: false,
+  })
+  const sessionId = await attached
+  let id = 0
+  const ask = (method: string) =>
+    new Promise<Record<string, number>>((resolve) => {
+      const message = JSON.stringify({ id: ++id, method })
+      const asked = id
+      cdp.on('Target.receivedMessageFromTarget', (event) => {
+        const answer = JSON.parse(event.message)
+        if (answer.id === asked) resolve(answer.result)
+      })
+      void cdp.send('Target.sendMessageToTarget', { sessionId, message })
+    })
+  await ask('HeapProfiler.collectGarbage')
+  const { backingStorageSize } = await ask('Runtime.getHeapUsage')
+  await cdp.detach()
+  return backingStorageSize!
+}
+
+test('Word: the worker keeps one copy of an opened file', async ({ page }) => {
+  const padding = 30_000_000
+  const random = Buffer.concat(Array.from({ length: padding / 60_000 }, () => randomBytes(60_000)))
+  const parts = unzipSync(sample('report.docx'))
+  const large = Buffer.from(zipSync({ ...parts, 'customXml/padding.bin': [random, { level: 0 }] }))
+  await openWord(page, 'large.docx', large)
+  await expect.poll(() => workerBackingStorage(page)).toBeGreaterThan(padding)
+  await expect.poll(() => workerBackingStorage(page)).toBeLessThan(padding * 1.9)
+})
