@@ -176,3 +176,42 @@ test('Excel: an edit undone after a save brings the formula back into the next f
   expect((await savedCells(page))('R1')).toContain('<f>SUM(A1:N1)</f>')
   expect(problems).toEqual([])
 })
+
+test('Excel: a deleted row that is undone keeps its formulas and its values', async ({ page }) => {
+  const { problems } = await openLarge(page)
+  await typeInto(page, 'A4', '5')
+  await typeInto(page, 'P4', '5')
+  await page.evaluate(() => {
+    window.__genofficeDebug!.univerAPI.getActiveWorkbook()!.getActiveSheet().deleteRows(3, 1)
+  })
+  await expect.poll(async () => (await cell(page, 'A4')).value).toBe(numberAt(5, 0))
+  for (const [address, value] of [
+    ['A4', 5],
+    ['P4', sumOf(4, 2)],
+    ['A4', numberAt(4, 0)],
+  ] as const) {
+    await undo(page)
+    await expect.poll(async () => (await cell(page, address)).value).toBe(value)
+  }
+
+  const saved = await savedCells(page)
+  expect(saved('A4')).toContain(`<v>${numberAt(4, 0)}</v>`)
+  expect(saved('P4')).toContain('<f>A4+B4</f>')
+  expect(saved('R4')).toContain('<f>SUM(A4:N4)</f>')
+  expect(saved('R5')).toContain('<f>SUM(A5:N5)</f>')
+  expect(problems).toEqual([])
+})
+
+test('Excel: the timed recovery copy does not count as a save of the file', async ({ page }) => {
+  await page.clock.install()
+  const { problems } = await openLarge(page)
+  await typeInto(page, 'P1', '5')
+  await expect.poll(async () => (await cell(page, 'P1')).value).toBe(5)
+  await page.clock.fastForward('00:31')
+  await undo(page)
+  await expect.poll(async () => (await cell(page, 'P1')).value).toBe(results.P1)
+
+  await typeInto(page, 'U1', '7')
+  expect((await savedCells(page))('P1')).toContain('<f t="shared" ref="P1:P300" si="0">')
+  expect(problems).toEqual([])
+})

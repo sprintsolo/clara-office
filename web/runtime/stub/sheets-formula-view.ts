@@ -5,7 +5,6 @@ import { rememberRecordsBeforeEdits } from '../../apps/sheets-undo-keeps-formula
 
 export * from '../../../apps/sheets/src/renderer/formula-view'
 
-/** GenOffice installs this once for each grid, and hands it the workbook that is open. */
 export const installFormulaTextInterceptor: typeof original.installFormulaTextInterceptor = (
   runtime,
   workbook,

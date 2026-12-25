@@ -18,6 +18,7 @@
     "runtime/stub/docs-system-fonts.ts",
     "runtime/stub/sheets-edit-journal.ts",
     "runtime/stub/sheets-formula-view.ts",
+    "runtime/stub/sheets-save-actions.ts",
     "tests/without-ai-text.test.ts"
   ]
 }
