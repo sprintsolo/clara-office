@@ -1,14 +1,8 @@
-/* The browser's own print dialog asks for the printer, the copies and the sides. */
 .print-options fieldset:has(.print-copies) {
   display: none;
 }
 
 @media print {
-  .co-menu,
-  .co-dialog {
-    display: none !important;
-  }
-
   /*
    * A browser lays a page out for print at one pixel to the pixel, and rounds the height of a line to whole pixels of
    * the paper, not of the screen. GenOffice prints the sheets zoomed to the pixels of the screen at the inverse scale.
@@ -16,6 +10,10 @@
    */
   .app .pagination-preview {
     zoom: 1;
+  }
+
+  .app .pv-page {
+    print-color-adjust: exact;
   }
 
   .pv-page > .pv-sheet {

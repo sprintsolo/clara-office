@@ -17,11 +17,15 @@ export function readAccelerator(accelerator: string): { text: string; chord: str
   }
 }
 
-/** A browser opens and closes its windows and tabs with these before a page hears of the key. */
-const KEPT_BY_BROWSERS = ['N', 'T', 'W'].flatMap((key) => [
-  `CmdOrCtrl+${key}`,
-  `Shift+CmdOrCtrl+${key}`,
-])
+/** A browser opens, closes and changes its windows and tabs with these before a page hears of the key. */
+const KEPT_BY_BROWSERS = [
+  'CmdOrCtrl+N',
+  'CmdOrCtrl+T',
+  'CmdOrCtrl+W',
+  'Ctrl+Tab',
+  'Ctrl+PageUp',
+  'Ctrl+PageDown',
+].flatMap((accelerator) => [accelerator, `Shift+${accelerator}`])
 export const isKeptByBrowsers = (text: string): boolean =>
   KEPT_BY_BROWSERS.some((accelerator) => readAccelerator(accelerator).text === text)
 
@@ -39,11 +43,7 @@ const PUNCTUATION: Record<string, string> = {
   Backslash: '\\',
 }
 
-/**
- * The chords a key press can mean, the likeliest first. A Latin letter is what the layout says it is. Any other
- * character may stand where a Latin keyboard has the key (ㅔ for P), or need Shift on this layout only (/ in German).
- */
-export function chordsOf(event: KeyboardEvent): string[] {
+export function chordsLikeliestFirst(event: KeyboardEvent): string[] {
   if (event.getModifierState('AltGraph')) return []
   const { key, code, ctrlKey, altKey, shiftKey, metaKey } = event
   const spell = (shift: boolean, name: string) =>
@@ -53,9 +53,8 @@ export function chordsOf(event: KeyboardEvent): string[] {
   const typed = key === '+' && !shiftKey ? '=' : key.length === 1 ? key.toUpperCase() : key
   if (/^[A-Z]$/.test(typed)) return [spell(shiftKey, typed)]
   const position = /^(?:Key|Digit)(.)$/.exec(code)?.[1] ?? PUNCTUATION[code]
-  return [
-    spell(shiftKey, typed),
-    ...(position ? [spell(shiftKey, position)] : []),
-    ...(shiftKey && typed.length === 1 ? [spell(false, typed)] : []),
-  ]
+  const asTyped = spell(shiftKey, typed)
+  const atLatinPosition = position ? [spell(shiftKey, position)] : []
+  const withoutShiftOfLayout = shiftKey && typed.length === 1 ? [spell(false, typed)] : []
+  return [asTyped, ...atLatinPosition, ...withoutShiftOfLayout]
 }

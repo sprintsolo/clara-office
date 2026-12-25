@@ -3,10 +3,11 @@ import { isKeptByBrowsers } from '../accelerator'
 
 export * from '../../../apps/docs/src/renderer/shortcuts'
 
-/** The shortcut sheet leaves out a row that has no key. */
-export const shortcutKeys: typeof original.shortcutKeys = (...args) =>
-  original
-    .shortcutKeys(...args)
+const withoutKeysKeptByBrowsers = (alternatives: string) =>
+  alternatives
     .split(' / ')
     .filter((keys) => !isKeptByBrowsers(keys))
     .join(' / ')
+
+export const shortcutKeys: typeof original.shortcutKeys = (...args) =>
+  withoutKeysKeptByBrowsers(original.shortcutKeys(...args))

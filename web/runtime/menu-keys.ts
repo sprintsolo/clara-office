@@ -1,13 +1,14 @@
-import { chordsOf, readAccelerator } from './accelerator'
+import { chordsLikeliestFirst, readAccelerator } from './accelerator'
 import { ipcRenderer } from './electron-renderer'
 
 let acceleratorOfChord = new Map<string, string>()
 
-const UNDO_OF_A_TEXT_FIELD = ['CmdOrCtrl+Z', 'Shift+CmdOrCtrl+Z', 'CmdOrCtrl+Y']
-const isUndoOfTextField = ({ target }: KeyboardEvent, accelerator: string) =>
-  UNDO_OF_A_TEXT_FIELD.includes(accelerator) &&
+const UNDO_OF_A_TEXT_FIELD = ['CmdOrCtrl+Z', 'Shift+CmdOrCtrl+Z', 'Ctrl+Y']
+const TEXT_FIELD = 'textarea, input:not([type=checkbox], [type=radio], [type=range], [type=color])'
+const isUndoOfTextField = ({ target }: KeyboardEvent, chord: string) =>
+  UNDO_OF_A_TEXT_FIELD.some((undo) => readAccelerator(undo).chord === chord) &&
   target instanceof Element &&
-  target.matches('input, textarea')
+  target.matches(TEXT_FIELD)
 
 function whenNothingUsed(event: KeyboardEvent, act: () => void): void {
   let settled = false
@@ -27,8 +28,9 @@ function whenNothingUsed(event: KeyboardEvent, act: () => void): void {
   }
 }
 
-/** Gives the application menu the keys the editor did not use, as Electron does. */
-export function runApplicationMenuFromKeys(): void {
+const isNativeDialogOpen = () => document.querySelector('dialog:modal') !== null
+
+export function runApplicationMenuFromUnusedKeys(): void {
   ipcRenderer.on('application-menu:accelerators', (_event: unknown, accelerators: string[]) => {
     acceleratorOfChord = new Map(
       accelerators.map((accelerator) => [readAccelerator(accelerator).chord, accelerator]),
@@ -37,14 +39,12 @@ export function runApplicationMenuFromKeys(): void {
   window.addEventListener(
     'keydown',
     (event) => {
-      const chord = chordsOf(event).find((each) => acceleratorOfChord.has(each))
-      if (!chord) return
-      const accelerator = acceleratorOfChord.get(chord)!
-      if (isUndoOfTextField(event, accelerator)) return
+      const chord = chordsLikeliestFirst(event).find((each) => acceleratorOfChord.has(each))
+      if (!chord || isUndoOfTextField(event, chord)) return
       whenNothingUsed(event, () => {
         event.preventDefault()
-        if (document.querySelector('dialog:modal')) return
-        ipcRenderer.send('application-menu:press', accelerator)
+        if (isNativeDialogOpen()) return
+        ipcRenderer.send('application-menu:press', acceleratorOfChord.get(chord)!)
       })
     },
     { capture: true },

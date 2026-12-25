@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { chordsOf, isKeptByBrowsers, readAccelerator } from '../runtime/accelerator'
+import { chordsLikeliestFirst, isKeptByBrowsers, readAccelerator } from '../runtime/accelerator'
 
 const on = (platform: string) => vi.stubGlobal('navigator', { platform })
 afterEach(() => vi.unstubAllGlobals())
@@ -15,7 +15,7 @@ const press = (key: string, code: string, held = '') =>
     getModifierState: (name: string) => held.includes(name),
   }) as KeyboardEvent
 const runs = (event: KeyboardEvent, accelerator: string) =>
-  chordsOf(event).includes(readAccelerator(accelerator).chord)
+  chordsLikeliestFirst(event).includes(readAccelerator(accelerator).chord)
 
 test.each([
   ['p', 'KeyP', 'Cmd', 'CmdOrCtrl+P'],
@@ -53,6 +53,7 @@ test('away from a Mac, Ctrl runs the menu, and a character typed with AltGr does
 
 test.each([
   ['MacIntel', '⌘N', '⇧⌘W', '⌘P'],
+  ['MacIntel', '⌃Tab', '⌃PageUp', '⌃P'],
   ['Win32', 'Ctrl+N', 'Ctrl+Shift+W', 'Ctrl+P'],
 ])('on %s the browser keeps %s and %s, and not %s', (platform, first, second, free) => {
   on(platform)

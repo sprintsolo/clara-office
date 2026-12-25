@@ -57,7 +57,7 @@ test('a key runs the first live entry that has it, and leaves copying to the bro
       },
     ]),
   )
-  expect(acceleratorsOfApplicationMenu()).toEqual(['CmdOrCtrl+P'])
+  expect(new Set(acceleratorsOfApplicationMenu())).toEqual(new Set(['CmdOrCtrl+P']))
   pressInApplicationMenu('CmdOrCtrl+P')
   pressInApplicationMenu('F6')
   expect([greyed, live, second, hidden].map((click) => click.mock.calls.length)).toEqual([

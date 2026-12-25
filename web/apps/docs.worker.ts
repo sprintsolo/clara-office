@@ -22,8 +22,9 @@ placeFile(`${settings}/app-settings.json`, JSON.stringify({ defaultSaveDir: WORK
 app.getSystemLocale = () => navigator.language
 
 SAVE_AS_EXPORT_FILTERS.splice(
-  SAVE_AS_EXPORT_FILTERS.findIndex(({ extensions }) => extensions.includes('pdf')),
-  1,
+  0,
+  SAVE_AS_EXPORT_FILTERS.length,
+  ...SAVE_AS_EXPORT_FILTERS.filter(({ extensions }) => !extensions.includes('pdf')),
 )
 
 configureDocsRuntime({ preloadPath: '', rendererFile: '' })

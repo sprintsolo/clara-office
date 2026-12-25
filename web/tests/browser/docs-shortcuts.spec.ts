@@ -23,6 +23,12 @@ async function press(page: Page, held: (keyof typeof MODIFIER)[], key: string, c
   await keyboard.detach()
 }
 
+async function waitForTheMenu(page: Page) {
+  const before = await zoom(page).textContent()
+  await page.keyboard.press('ControlOrMeta+Equal')
+  await expect(zoom(page)).not.toHaveText(before!)
+}
+
 for (const [platform, command] of [
   ['MacIntel', 'Meta'],
   ['Win32', 'Control'],
@@ -59,18 +65,13 @@ for (const [platform, command] of [
 test('Word: a key the editor uses does not run the menu as well', async ({ page }) => {
   await openReport(page)
   const bold = paragraph(page).locator('strong')
-  const menuAnswers = async () => {
-    const before = await zoom(page).textContent()
-    await page.keyboard.press('ControlOrMeta+Equal')
-    await expect(zoom(page)).not.toHaveText(before!)
-  }
   await paragraph(page).click({ clickCount: 3 })
   await page.keyboard.press('ControlOrMeta+b')
-  await menuAnswers()
+  await waitForTheMenu(page)
   await expect(bold).not.toHaveCount(0)
   await page.keyboard.press('ControlOrMeta+i')
   await page.keyboard.press('ControlOrMeta+z')
-  await menuAnswers()
+  await waitForTheMenu(page)
   await expect(paragraph(page).locator('em')).toHaveCount(0)
   await expect(bold).not.toHaveCount(0)
 })
@@ -84,6 +85,7 @@ test('Word: a text field keeps its own undo', async ({ page }) => {
   await page.keyboard.press('ControlOrMeta+z')
   await expect(field).not.toHaveValue('abc')
   await expect(field).toBeFocused()
+  await waitForTheMenu(page)
   await expect(paragraph(page)).toContainText('새 글')
 })
 
@@ -102,7 +104,7 @@ test('Word: the key of a greyed entry does nothing, in the browser either', asyn
     addEventListener('keydown', (event) => events.push(event))
     return events
   })
-  const before = await body(page).innerHTML()
+  const before = await body(page).textContent()
   await page.keyboard.press('ControlOrMeta+y')
   await page.keyboard.press('ControlOrMeta+Equal')
   await expect(zoom(page)).toHaveText('110%')
@@ -113,11 +115,12 @@ test('Word: the key of a greyed entry does nothing, in the browser either', asyn
   ).toEqual([true])
   await page.keyboard.press('ControlOrMeta+0')
   await expect(zoom(page)).toHaveText('100%')
-  expect(await body(page).innerHTML()).toBe(before)
+  expect(await body(page).textContent()).toBe(before)
+  await expect(page.getByRole('button', { name: /^실행 취소/ })).toBeDisabled()
 })
 
 for (const [platform, taken, free] of [
-  ['MacIntel', ['⌘N', '⌘W', '⌘T', '⇧⌘W'], '⌃N'],
+  ['MacIntel', ['⌘N', '⌘W', '⌘T', '⇧⌘W', '⌃Tab', '⌃PageUp'], '⌃N'],
   ['Win32', ['Ctrl+N', 'Ctrl+W', 'Ctrl+T', 'Ctrl+Shift+N'], 'Ctrl+P'],
 ] as const)
   test(`Word: no list on ${platform} shows a key the browser keeps for itself`, async ({
@@ -135,9 +138,18 @@ for (const [platform, taken, free] of [
     await page.keyboard.press('Escape')
 
     await sendMenuCommand(page, 'shortcuts')
+    await expect(shortcutSheet(page)).toBeVisible()
     const listed = (await shortcutSheet(page).locator('.sc-keys').allTextContents()).flatMap(
       (keys) => keys.split(' / '),
     )
     expect(listed).toContain(free)
+    expect(listed).not.toContain('')
     expect(listed.filter((keys) => (taken as readonly string[]).includes(keys))).toEqual([])
+    await page.keyboard.press('Escape')
+
+    await sendMenuCommand(page, 'tools-customize-keyboard')
+    const keysOfNew = page.locator('[data-command=new] kbd')
+    await expect(keysOfNew).toHaveCount(1)
+    await expect(keysOfNew).not.toContainText(taken[0])
+    await expect(page.locator('[data-command=print] kbd')).not.toBeEmpty()
   })
