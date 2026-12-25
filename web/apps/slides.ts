@@ -8,4 +8,5 @@ void startPage({
   preload: () => import('../../apps/slides/src/preload/index'),
   renderer: () => import('../../apps/slides/src/renderer/main'),
   mediaScheme: 'genoffice-slide-media:',
+  unsavedEdits: 'reported by the worker',
 })

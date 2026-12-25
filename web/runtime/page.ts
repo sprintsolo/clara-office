@@ -1,5 +1,5 @@
 /**
- * The standalone page around an editor: opens `?file=<same-origin url>` or a new document, and
+ * The standalone page around an editor: opens `?file=<same-origin url>`, or a new document where the editor can, and
  * hands every saved file to the browser as a download.
  */
 import { askFileName, pickFiles, showMessage, type Filter, type MessageOptions } from './dialog'
@@ -21,8 +21,7 @@ export interface EditorPage {
   preload(): Promise<unknown>
   renderer(): Promise<unknown>
   mediaScheme?: `${string}:`
-  /** For an editor whose renderer alone knows. The others report it from the worker. */
-  hasUnsavedEdits?(): boolean
+  unsavedEdits: 'reported by the worker' | (() => boolean)
 }
 
 export async function startPage(page: EditorPage): Promise<void> {
@@ -44,7 +43,8 @@ export async function startPage(page: EditorPage): Promise<void> {
 
   let unsaved = false
   window.addEventListener('beforeunload', (event) => {
-    if (page.hasUnsavedEdits?.() ?? unsaved) event.preventDefault()
+    if (typeof page.unsavedEdits === 'function' ? page.unsavedEdits() : unsaved)
+      event.preventDefault()
   })
 
   const name = source

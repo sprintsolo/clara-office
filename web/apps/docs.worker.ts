@@ -23,7 +23,8 @@ registerProjectIpc()
 registerDocsIpc()
 serve({
   async open(path) {
-    if (!path) throw new Error('a new document is not available yet: open one with ?file=')
+    if (!path || !/\.docx$/i.test(path))
+      throw new Error('the Word page needs ?file= with an address that ends in .docx')
     return createDocsView(path).webContents as unknown as WebContents
   },
 })

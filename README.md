@@ -23,7 +23,7 @@ Files are saved the way GenOffice saves them. A change to one paragraph, one cel
 
 ## Not working yet
 
-- Starting a new Word document. The Word page opens an existing `.docx` file.
+- Starting a new Word document. The Word page opens an existing file, whose address has to end in `.docx`.
 - Commands of the Word editor that GenOffice offers only in its application menu.
 - Copying a passage of a Word document whose pictures are larger than 1 MB together. The pictures are lost.
 - Printing and PDF export, password-protected files, the presenter window, and keyboard shortcuts that GenOffice takes from its application menu.

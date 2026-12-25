@@ -10,7 +10,7 @@ void startPage({
   preload: () => import('../../apps/docs/src/preload/index'),
   renderer: () => import('../../apps/docs/src/renderer/main'),
   mediaScheme: `${LAZY_MEDIA_SCHEME}:`,
-  hasUnsavedEdits() {
+  unsavedEdits() {
     const state = ipcRenderer.askSync('docs:close-check', 'docs:close-check-result')
     return (state as { dirty: boolean } | undefined)?.dirty ?? false
   },

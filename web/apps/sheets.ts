@@ -7,4 +7,5 @@ void startPage({
   }),
   preload: () => import('../../apps/sheets/src/preload/index'),
   renderer: () => import('../../apps/sheets/src/renderer/main'),
+  unsavedEdits: 'reported by the worker',
 })
