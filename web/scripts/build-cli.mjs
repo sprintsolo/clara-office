@@ -84,7 +84,7 @@ const offline = {
   },
 }
 
-/** Bundles the command into `out` and returns the folders of the npm packages in it. */
+/** Bundles the command into `out` and returns the files it is made of. */
 export async function bundleCli(out) {
   const { version } = ourPackage()
   rmSync(out, { recursive: true, force: true })
@@ -131,16 +131,16 @@ export async function bundleCli(out) {
     if (!isBuiltin(path) && !NOT_BUNDLED.includes(path))
       throw new Error(`the command needs "${path}" at run time`)
   const used = Object.values(metafile.outputs).flatMap(({ inputs }) =>
-    Object.keys(inputs).filter((path) => inputs[path].bytesInOutput > 0),
+    Object.keys(inputs).filter((path) => inputs[path].bytesInOutput > 0 && !path.startsWith('<')),
   )
-  const folders = used.map((path) => /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(path)?.[1])
-  return [...new Set(folders.filter(Boolean))].map((path) => join(repo, path))
+  return [...used, 'node_modules/@embedpdf/pdfium/pdfium.wasm'].map((path) =>
+    join(repo, path.replace(/\?.*$/, '')),
+  )
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const out = ours('dist')
-  const folders = await bundleCli(out)
-  const { packages, engine } = writeNotices(folders, out, ['Icon sets drawn inline in the source'])
+  const { packages, engine, copied } = writeNotices(await bundleCli(out), out)
   copyFileSync(ours('README.md'), join(out, 'README.md'))
   const { version, license } = ourPackage()
   const manifest = {
@@ -164,6 +164,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`
   console.log(
     `command line: ${files.length} files, ${megabytes(size)} packed, ${megabytes(unpackedSize)} installed; ` +
-      `notices: ${packages.length} npm packages, ${engine.length} Rust crates`,
+      `notices: ${packages.length} npm packages, ${engine.length} Rust crates, ${copied.length} copied parts`,
   )
 }

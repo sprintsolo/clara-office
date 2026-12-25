@@ -10,5 +10,5 @@ Based on GenOffice v0.15.259 and the commits after it, up to `048c683e`.
 
 - Excel and PowerPoint editors that open, edit and save files in the browser. The README lists what does not work yet.
 - A command line that creates, reads, changes and checks Word, Excel and PowerPoint files with Node.js alone.
-- Third-party notices, generated with each build.
+- Third-party notices, generated with each build. They cover the npm packages, the Rust crates and standard library, the fonts, and the code and data that GenOffice copied into its sources.
 - Project documents, statement of modifications, and continuous integration.

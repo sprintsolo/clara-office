@@ -16,19 +16,21 @@ const vite = join(
 )
 
 const lists = mkdtempSync(join(tmpdir(), 'clara-office-'))
-const directories = new Set()
+const sources = new Set()
 rmSync(dist, { recursive: true, force: true })
 for (const app of (process.env.WEB_APPS ?? 'sheets,slides').split(',')) {
   const list = join(lists, `${app}.json`)
   const { status } = spawnSync(process.execPath, ['--max-old-space-size=4096', vite, 'build'], {
     cwd: web,
     stdio: 'inherit',
-    env: { ...process.env, WEB_APP: app, WEB_PACKAGE_LIST: list },
+    env: { ...process.env, WEB_APP: app, WEB_SOURCE_LIST: list },
   })
   if (status !== 0) process.exit(status ?? 1)
-  for (const directory of JSON.parse(readFileSync(list, 'utf8'))) directories.add(directory)
+  for (const file of JSON.parse(readFileSync(list, 'utf8'))) sources.add(file)
 }
 rmSync(lists, { recursive: true })
 
-const { packages, engine } = writeNotices([...directories], dist)
-console.log(`notices: ${packages.length} npm packages, ${engine.length} Rust crates`)
+const { packages, engine, copied } = writeNotices([...sources], dist)
+console.log(
+  `notices: ${packages.length} npm packages, ${engine.length} Rust crates, ${copied.length} copied parts`,
+)

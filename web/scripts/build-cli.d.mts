@@ -1,2 +1,2 @@
-/** Bundles the command into `out` and returns the folders of the npm packages in it. */
+/** Bundles the command into `out` and returns the files it is made of. */
 export function bundleCli(out: string): Promise<string[]>
