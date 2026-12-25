@@ -1,29 +1,32 @@
-#!/usr/bin/env node
-import { writeFileSync } from 'node:fs'
-import opentype from 'opentype.js'
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["fonttools==4.61.1"]
+# ///
+"""Draws a font that has every character and is wider and higher than any other font."""
+from pathlib import Path
 
-const { Font, Glyph, Path } = opentype
-const EM = 1000
-const WIDER_THAN_ANY_FONT = 3 * EM
-const HIGHER_THAN_ANY_FONT = 10 * EM
-const blank = (name, unicode, advanceWidth) =>
-  new Glyph({ name, unicode, advanceWidth, path: new Path() })
+from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.t2CharStringPen import T2CharStringPen
+from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 
-const font = new Font({
-  familyName: 'Missing Marker',
-  styleName: 'Regular',
-  unitsPerEm: EM,
-  ascender: HIGHER_THAN_ANY_FONT,
-  descender: -EM,
-  glyphs: [
-    blank('.notdef', undefined, EM),
-    blank('space', 0x20, EM),
-    ...[...'가あ一'].map((letter) =>
-      blank(`wide${letter.codePointAt(0)}`, letter.codePointAt(0), WIDER_THAN_ANY_FONT),
-    ),
-  ],
-})
-writeFileSync(
-  new URL('../apps/missing-marker.otf', import.meta.url),
-  Buffer.from(font.toArrayBuffer()),
-)
+EM = 1000
+WIDTH = 3200
+MANY_CHARACTERS_TO_ONE_GLYPH = 13
+
+font = FontBuilder(EM, isTTF=False)
+font.updateHead(created=0, modified=0)
+font.font.recalcTimestamp = False
+font.setupGlyphOrder([".notdef", "mark"])
+cmap = CmapSubtable.newSubtable(MANY_CHARACTERS_TO_ONE_GLYPH)
+cmap.platformID, cmap.platEncID, cmap.language = 3, 10, 0
+cmap.cmap = dict.fromkeys(range(0x20, 0x110000), "mark")
+font.setupCharacterMap({0x20: "mark"})
+font.font["cmap"].tables = [cmap]
+blank = T2CharStringPen(WIDTH, None).getCharString()
+font.setupCFF("MissingMarker", {}, {".notdef": blank, "mark": blank}, {})
+font.setupHorizontalMetrics({".notdef": (WIDTH, 0), "mark": (WIDTH, 0)})
+font.setupHorizontalHeader(ascent=10 * EM, descent=-EM)
+font.setupNameTable({"familyName": "Missing Marker", "styleName": "Regular"})
+font.setupOS2()
+font.setupPost()
+font.save(Path(__file__).parents[1] / "apps/missing-marker.otf")

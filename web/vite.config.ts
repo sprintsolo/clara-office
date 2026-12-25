@@ -46,6 +46,22 @@ const OFF = [
 
 const REPLACED_MODULES = [
   { id: './font-scan', importer: 'apps/slides/src/main/fonts.ts', stub: 'stub/font-scan.ts' },
+  { id: 'opentype.js', importer: 'apps/slides/src/main/fonts.ts', stub: 'stub/opentype.ts' },
+  {
+    id: './fonts',
+    importer: 'apps/slides/src/main/session-state.ts',
+    stub: 'stub/slides-fonts.ts',
+  },
+  {
+    id: './cell-font-fallback',
+    importer: 'apps/sheets/src/renderer/App.tsx',
+    stub: 'stub/sheets-cell-fonts.ts',
+  },
+  {
+    id: './cell-font-fallback',
+    importer: 'apps/sheets/src/renderer/univer-sync.ts',
+    stub: 'stub/sheets-cell-fonts.ts',
+  },
   {
     id: './file-actions',
     importer: 'apps/docs/src/renderer/App.tsx',

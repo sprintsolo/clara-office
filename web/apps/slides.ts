@@ -1,4 +1,5 @@
 import { startPage } from '../runtime/page'
+import './slides-local-fonts'
 
 void startPage({
   worker: new Worker(new URL('./slides.worker.ts', import.meta.url), {

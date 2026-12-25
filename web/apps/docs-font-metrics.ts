@@ -1,6 +1,15 @@
 import type { FaceVerticalMetrics } from '@genoffice/font-metrics'
 import wordFaces from '@genoffice/font-metrics/word-faces.json'
-import missingMarker from './missing-marker.otf?inline'
+import {
+  addMarker,
+  boxOf,
+  fontOf,
+  isMac,
+  LARGEST,
+  MARKER,
+  RENAMED_BY_BLINK,
+  unitsPerEmOf,
+} from './font-ruler'
 
 interface FaceTraits {
   xAvg: number | null
@@ -10,6 +19,8 @@ interface Face extends FaceTraits {
   hheaTotal: number
   ascent: number
   descent: number
+  /** The English name of a font that the table lists by another. */
+  canonical?: string
 }
 const { system, faces } = wordFaces as unknown as Record<
   'system' | 'faces',
@@ -25,22 +36,9 @@ const TRAITS_ON_MACOS: Record<string, FaceTraits | undefined> = {
   pilgi: { xAvg: 0.979, eastAsian: false },
   'trebuchet ms': { xAvg: 0.4536, eastAsian: false },
 }
-const isMac = navigator.platform.startsWith('Mac')
 
-/** The largest font Blink draws, in pixels of the screen, which zoom and a dense screen divide. */
-const LARGEST = 10_000
-/** Blink rounds ascent, descent and gap to whole pixels. */
-const ROUNDING = 0.55 / LARGEST
-const COMMON_UNITS_PER_EM = [1000, 2048, 2000, 1025]
-const MARKER = { family: 'Missing Marker', ascent: 10, advance: 3 }
 const HANGUL_KANA_HAN = ['가', 'あ', '一']
 const EAST_ASIAN_CODE_PAGE = 1 << 19
-
-/**
- * Blink draws another font for these names when they are not installed, and on a Mac it makes
- * their ascent 15% of the line higher.
- */
-const RENAMED_BY_BLINK = ['courier', 'helvetica', 'times']
 
 /** macOS 27 keeps the file in a private folder, where GenOffice does not find it. */
 const isPingFang = (family: string) => family.startsWith('pingfang ')
@@ -64,11 +62,7 @@ async function openRulerWithoutFontsOfThePage() {
   frame.ariaHidden = 'true'
   document.body.append(frame)
   const inside = frame.contentDocument!
-  const marker = new (frame.contentWindow as Window & typeof globalThis).FontFace(
-    MARKER.family,
-    `url(${missingMarker})`,
-  )
-  inside.fonts.add(await marker.load())
+  await addMarker(inside.fonts, (frame.contentWindow as Window & typeof globalThis).FontFace)
   const line = inside.createElement('div')
   line.style.cssText = 'position:absolute;line-height:normal'
   line.append(inside.createElement('br'))
@@ -78,19 +72,6 @@ async function openRulerWithoutFontsOfThePage() {
 let openedRuler: Promise<Ruler> | undefined
 
 const computedFontSize = (element: Element) => parseFloat(getComputedStyle(element).fontSize)
-
-function unitsPerEmOf({ ascent, descent, hheaTotal }: Face): number {
-  const isWhole = (ems: number, units: number, tolerance: number) =>
-    Math.abs(ems * units - Math.round(ems * units)) <= tolerance * units
-  return (
-    COMMON_UNITS_PER_EM.find(
-      (units) =>
-        isWhole(ascent, units, ROUNDING) &&
-        isWhole(descent, units, ROUNDING) &&
-        isWhole(hheaTotal, units, 3 * ROUNDING),
-    ) ?? LARGEST
-  )
-}
 
 function inUnits(face: Face): FaceVerticalMetrics {
   const unitsPerEm = unitsPerEmOf(face)
@@ -114,24 +95,18 @@ function inUnits(face: Face): FaceVerticalMetrics {
 
 type Ruler = Awaited<ReturnType<typeof openRulerWithoutFontsOfThePage>>
 
-const setFont = (canvas: CanvasRenderingContext2D, family: string) => {
-  canvas.font = `${LARGEST}px ${JSON.stringify(family)}, "${MARKER.family}"`
-}
-
 function lineBoxOf(family: string, { line, canvas }: Ruler) {
-  setFont(canvas, family)
-  const { fontBoundingBoxAscent, fontBoundingBoxDescent } = canvas.measureText('')
-  const ascent = fontBoundingBoxAscent / LARGEST
-  if (ascent === MARKER.ascent) return null
+  const box = boxOf(canvas, family)
+  if (!box) return null
 
   line.style.fontFamily = JSON.stringify(family)
   line.style.fontSize = `${LARGEST}px`
   const hheaTotal = line.getBoundingClientRect().height / computedFontSize(line)
-  return { ascent, descent: fontBoundingBoxDescent / LARGEST, hheaTotal }
+  return { ...box, hheaTotal }
 }
 
 function hasEastAsianLetter(family: string, { canvas }: Ruler): boolean {
-  setFont(canvas, family)
+  canvas.font = fontOf(family)
   return HANGUL_KANA_HAN.some(
     (letter) => canvas.measureText(letter).width < MARKER.advance * LARGEST,
   )
@@ -148,7 +123,10 @@ export async function measureInstalledFont(family: string): Promise<FaceVertical
   if (isPingFang(family) || isPostScriptName(family)) return null
 
   const ruler = await (openedRuler ??= openRulerWithoutFontsOfThePage())
-  const box = lineBoxOf(family, ruler) ?? lineBoxOf(spelling, ruler)
+  const box =
+    lineBoxOf(family, ruler) ??
+    lineBoxOf(spelling, ruler) ??
+    (inTable?.canonical ? lineBoxOf(inTable.canonical, ruler) : null)
   if (!box || isCaladea(family, box, ruler)) return null
   const { xAvg, eastAsian } = (isMac && TRAITS_ON_MACOS[spelling]) ||
     inTable || { xAvg: null, eastAsian: hasEastAsianLetter(family, ruler) }
