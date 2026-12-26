@@ -41,7 +41,7 @@ function buildSpellingDocx({
   header: string
   footer: string
   textbox: string
-}): Buffer {
+}): Buffer<ArrayBuffer> {
   const sect =
     `<w:sectPr>` +
     `<w:headerReference w:type="default" r:id="rIdHeader"/>` +
@@ -86,7 +86,8 @@ function buildSpellingDocx({
         `</w:document>`,
     ),
   }
-  return Buffer.from(zipSync(files))
+  const zipped = zipSync(files)
+  return Buffer.from(zipped.buffer as ArrayBuffer, zipped.byteOffset, zipped.byteLength)
 }
 
 const highlightedIn = (page: Page, selector: string) =>
