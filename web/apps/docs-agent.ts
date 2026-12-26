@@ -6,7 +6,7 @@ import { WORK } from '../runtime/host'
 import { readdirSync, statSync } from '../runtime/node/fs'
 import { basename } from '../runtime/node/path'
 import { unavailable } from '../runtime/unavailable'
-import { saveCopyOfDocument } from './docs-lazy-pictures'
+import { saveWithoutMovingThePictures } from './docs-lazy-pictures'
 
 const bridge = createDocsControl({
   openBlankTab: unavailable('openBlankTab'),
@@ -65,7 +65,7 @@ function keepDocumentAndUndoHistoryAfterSave(): void {
   const leavesTheDocumentAsItIs = { passwordIntentPending: true }
   wrapHandler('docs:save-to', (saveTo) => (event, path, ...rest) => {
     const { sender } = event as { sender: WebContents }
-    return saveCopyOfDocument(path as string, sender.id, async () => ({
+    return saveWithoutMovingThePictures(path as string, sender.id, async () => ({
       ...((await saveTo(event, path, ...rest)) as object),
       ...leavesTheDocumentAsItIs,
     }))

@@ -10,7 +10,6 @@ export * from '../../../apps/docs/src/renderer/file-actions'
  */
 export const writeRecoveryCopy = async (): Promise<void> => {}
 
-/** A save for an agent leaves the document unsaved, which is wrong when nobody changed it. */
 async function saveUnchangedDocument(args: Parameters<typeof original.save>): Promise<boolean> {
   const [{ editor, dirtyRef, saveIncompleteRef }] = args
   const before = editor?.state.doc

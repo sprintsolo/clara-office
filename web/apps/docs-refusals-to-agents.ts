@@ -21,7 +21,7 @@ export const USER_IS_TYPING =
   'the user is typing in a text box, a header or footer, a new comment or a table inside a table, or is composing a character, ' +
   'and this command could lose what they type. Read the document again and retry in a moment.'
 
-const OPEN_FIELDS = '.doc-content-editing, .page-hf-editor, .comment-compose'
+const OPEN_FIELDS = '.doc-content-editing, .page-hf-editor'
 
 export function wouldInterruptTheUser({ view }: Editor): boolean {
   const field = document.activeElement
@@ -29,3 +29,6 @@ export function wouldInterruptTheUser({ view }: Editor): boolean {
     field instanceof HTMLElement && field.isContentEditable && field !== view.dom
   return view.composing || besideTheText || document.querySelector(OPEN_FIELDS) !== null
 }
+
+export const wouldLoseTypedText = (editor: Editor): boolean =>
+  wouldInterruptTheUser(editor) || document.querySelector('.comment-compose') !== null

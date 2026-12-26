@@ -4,7 +4,7 @@ import {
   HIDDEN_TEXT_WOULD_BE_LOST,
   NOT_READ_YET,
   USER_IS_TYPING,
-  wouldInterruptTheUser,
+  wouldLoseTypedText,
 } from '../../apps/docs-refusals-to-agents'
 import { modelTextOf, redactionCount } from '../../../apps/docs/src/renderer/ai/redact-view'
 import * as original from '../../../apps/docs/src/renderer/ai/tools'
@@ -29,7 +29,7 @@ function whyRefused(editor: Editor, { name, input }: Call): string | undefined {
   if (ops.some((op) => OPS_THAT_QUOTE_TEXT.includes(op?.op ?? '')) && hideText(blocks))
     return HIDDEN_TEXT_WOULD_BE_COPIED
   if (input.dryRun === true) return undefined
-  if (wouldInterruptTheUser(editor)) return USER_IS_TYPING
+  if (wouldLoseTypedText(editor)) return USER_IS_TYPING
   if (!read.has(editor)) return NOT_READ_YET
   const { startBlockIndex, endBlockIndex } = input
   const replaced = blocks.slice(Number(startBlockIndex), Number(endBlockIndex) + 1)

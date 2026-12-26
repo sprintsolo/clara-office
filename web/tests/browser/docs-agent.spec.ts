@@ -283,11 +283,6 @@ const FIELDS = {
     await page.locator('.page-hf-header').first().dblclick()
     return page.locator('.page-hf-header .page-hf-editor')
   },
-  'a new comment': async (page: Page) => {
-    await paragraph(page).click({ clickCount: 3 })
-    await sendMenuCommand(page, 'insert-comment')
-    return page.locator('.comment-compose textarea')
-  },
   'a table inside a table': async (page: Page) => {
     const cell = body(page).locator('td td')
     await cell.click()
@@ -319,6 +314,19 @@ for (const [name, enter] of Object.entries(FIELDS))
     await saveAsAgent(page, 'new.docx')
     await expect(body(page)).toContainText('에이전트가 넣은 문단')
   })
+
+test('Word: an agent does not rewrite while the user writes a comment', async ({ page }) => {
+  await openReport(page)
+  await paragraph(page).click({ clickCount: 3 })
+  await sendMenuCommand(page, 'insert-comment')
+  const comment = page.locator('.comment-compose textarea')
+  await comment.fill('확인')
+  const rewrite = { startBlockIndex: 10, endBlockIndex: 10, html: ADDED }
+  expect(await refusal(page, 'replace_blocks', rewrite)).toContain('a new comment')
+  await saveAsAgent(page, 'new.docx')
+  await expect(comment).toHaveValue('확인')
+  await expect(paragraph(page)).toBeVisible()
+})
 
 test('Word: an agent does not save or rewrite in the middle of a composed character', async ({
   page,

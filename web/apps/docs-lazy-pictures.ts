@@ -23,8 +23,7 @@ function keepPicturesOfFile(path: string, webContentsId: number): void {
   for (const hash of hashes) fileOfPictures.delete(hash)
 }
 
-/** The open document goes on taking its pictures from the file it was read from. */
-export async function saveCopyOfDocument<T>(
+export async function saveWithoutMovingThePictures<T>(
   path: string,
   webContentsId: number,
   save: () => Promise<T>,
