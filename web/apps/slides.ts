@@ -1,7 +1,10 @@
-import { ipcRenderer } from '../runtime/electron-renderer'
-import { workerName } from '../runtime/language'
+import { installDomSpelling } from '../runtime/dom-spell'
+import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
+import { language, workerName } from '../runtime/language'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { startPage } from '../runtime/page'
+import { getWordSuggestions, isWordMisspelled } from '../runtime/spell'
+import { isPainted, startOfficeSpellingAfterFirstPaint } from './office-spelling'
 import { runClipboardOperation } from './slides-clipboard'
 import { enableSlidesImeInput } from './slides-ime'
 import './slides-local-fonts'
@@ -42,6 +45,14 @@ window.addEventListener(
 )
 
 ipcRenderer.answerInPage('slides:native-clipboard', runClipboardOperation)
+ipcRenderer.answerInPage('slides:set-spell-languages', async () => {})
+setSpellBackend({ isWordMisspelled, getWordSuggestions })
+const domSpelling = installDomSpelling({ language })
+startOfficeSpellingAfterFirstPaint({
+  isReady: () => isPainted('.stage-wrap canvas') && document.querySelectorAll('.thumb').length > 0,
+  onLanguageReady: () => domSpelling.refresh(),
+  onDictionaryChange: () => domSpelling.refresh(),
+})
 for (const channel of ['slides:open', 'slides:open-path', 'slides:new-from-template'])
   ipcRenderer.prepareBeforeSending(channel, finishTyping)
 enableSlidesImeInput()

@@ -1,9 +1,26 @@
-import { ipcRenderer } from '../runtime/electron-renderer'
-import { workerName } from '../runtime/language'
+import { spellcheckEnabled } from '../../apps/sheets/src/renderer/spellcheck-pref'
+import { installDomSpelling } from '../runtime/dom-spell'
+import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
+import { language, workerName } from '../runtime/language'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { startPage } from '../runtime/page'
+import { getWordSuggestions, isWordMisspelled } from '../runtime/spell'
+import { isPainted, startOfficeSpellingAfterFirstPaint } from './office-spelling'
 
 ipcRenderer.answerInPage('app:get-ai-panel-prefs', async () => ({ showAiSidebar: false }))
+setSpellBackend({ isWordMisspelled, getWordSuggestions })
+const domSpelling = installDomSpelling({
+  language,
+  shouldCheck: (element) => !element.closest('#univer-container'),
+  isEnabled: () => spellcheckEnabled(),
+})
+startOfficeSpellingAfterFirstPaint({
+  isReady: () =>
+    !document.querySelector('[aria-busy="true"]') &&
+    isPainted('canvas[id^=univer-sheet-main-canvas]'),
+  onLanguageReady: () => domSpelling.refresh(),
+  onDictionaryChange: () => domSpelling.refresh(),
+})
 runApplicationMenuFromUnusedKeys()
 
 void startPage({

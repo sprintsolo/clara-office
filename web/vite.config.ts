@@ -140,6 +140,21 @@ const REPLACED_MODULES = [
     importer: 'apps/docs/src/renderer/App.tsx',
     stub: 'stub/docs-spelling-dialog.tsx',
   },
+  {
+    id: './SpellingDialog',
+    importer: 'apps/sheets/src/renderer/App.tsx',
+    stub: 'stub/sheets-spelling-dialog.tsx',
+  },
+  {
+    id: './spell-check',
+    importer: 'apps/sheets/src/renderer/SpellingDialog.tsx',
+    stub: 'stub/sheets-spell-check.ts',
+  },
+  {
+    id: './spellcheck-pref',
+    importer: 'apps/sheets/src/renderer/SpellingDialog.tsx',
+    stub: 'stub/sheets-spellcheck-pref.ts',
+  },
   ...['edit-journal', 'formula-view'].map((name) => ({
     id: `./${name}`,
     importer: 'apps/sheets/src/renderer/App.tsx',
