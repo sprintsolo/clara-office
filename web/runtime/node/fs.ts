@@ -8,7 +8,7 @@ import {
   fileClosed,
   fileOpened,
   fileWritten,
-  freeDeleted,
+  freeUnlessOpen,
   grown,
   lookup,
   makeDirs,
@@ -201,7 +201,7 @@ export function unlinkSync(path: unknown): void {
   const file = needFile(text(path), 'unlink')
   const { dir, name } = parentOf(text(path), 'unlink')
   dir.contents.delete(name)
-  freeDeleted(file)
+  freeUnlessOpen(file)
 }
 export function rmSync(path: unknown, options?: Options): void {
   const target = text(path)
@@ -214,7 +214,7 @@ export function rmSync(path: unknown, options?: Options): void {
   if (node instanceof Directory && !o?.recursive) throw new FsError('ERR_FS_EISDIR', 'rm', target)
   const { dir, name } = parentOf(target, 'rm')
   dir.contents.delete(name)
-  freeDeleted(node)
+  freeUnlessOpen(node)
 }
 export function rmdirSync(path: unknown): void {
   const node = need(text(path), 'rmdir')
@@ -233,7 +233,7 @@ export function renameSync(from: unknown, to: unknown): void {
   }
   source.dir.contents.delete(source.name)
   target.dir.contents.set(target.name, node)
-  if (replaced && replaced !== node) freeDeleted(replaced)
+  if (replaced && replaced !== node) freeUnlessOpen(replaced)
   if (node instanceof File) fileWritten(text(to))
 }
 export function copyFileSync(from: unknown, to: unknown, mode = 0): void {

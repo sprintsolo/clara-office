@@ -102,11 +102,7 @@ type OpenFileInternals = { file: File & { readonly: boolean }; file_pos: bigint 
   return { ret: 0, nwritten: data.byteLength }
 }
 
-type OwnBuffer = ArrayBuffer & {
-  /** Moves the bytes and frees the old memory at once. TypeScript describes it from ES2024 on. */
-  transfer(size: number): ArrayBuffer
-}
-const bufferOf = (data: Uint8Array) => data.buffer as OwnBuffer
+const bufferOf = (data: Uint8Array) => data.buffer as ArrayBuffer
 
 export function grown(current: Uint8Array, end: number): Uint8Array {
   if (end <= current.byteLength) return current
@@ -128,12 +124,9 @@ export function replaceBytes(file: File, bytes: Uint8Array): void {
   bufferOf(file.data).transfer(0)
   file.data = bytes
 }
-/**
- * Frees the memory of a deleted file, as a disk does. A garbage collection may come much later, because these bytes are
- * outside the heap that it watches. A file that is still open keeps its bytes.
- */
-export function freeDeleted(node: Inode): void {
-  if (node instanceof Directory) node.contents.forEach(freeDeleted)
+/** A garbage collection comes late: the browser starts it by the size of the heap, and array buffers are outside. */
+export function freeUnlessOpen(node: Inode): void {
+  if (node instanceof Directory) node.contents.forEach(freeUnlessOpen)
   else if (node instanceof File && !timesOpen.has(node)) replaceBytes(node, new Uint8Array(0))
 }
 
@@ -176,6 +169,6 @@ const unlinkFile = directoryProto.path_unlink_file
 directoryProto.path_unlink_file = function (this: DirectoryInternals, path) {
   const file = lookup(path, this.dir)
   const error = unlinkFile.call(this, path)
-  if (!error && file) freeDeleted(file)
+  if (!error && file) freeUnlessOpen(file)
   return error
 }
