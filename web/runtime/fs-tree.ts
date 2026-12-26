@@ -116,7 +116,7 @@ export function grown(current: Uint8Array, end: number): Uint8Array {
   return new Uint8Array(bufferOf(current).transfer(size), 0, end)
 }
 
-const timesOpen = new Map<Inode, number>()
+const timesOpen = new WeakMap<Inode, number>()
 export const fileOpened = (file: Inode): void =>
   void timesOpen.set(file, (timesOpen.get(file) ?? 0) + 1)
 export function fileClosed(file: Inode): void {
