@@ -35,7 +35,7 @@ const KOREAN_WORD_JOINER = '\u318d'
 const MAX_SUGGESTIONS = 5
 const SCRATCH_BYTES = 256
 const WASM_PAGE_BYTES = 65536
-const DEFAULT_STORAGE_KEY = 'clara-office:spell-dictionary'
+export const DEFAULT_STORAGE_KEY = 'clara-office:spell-dictionary'
 const LANGUAGES_STORAGE_KEY = 'clara-office:spell-languages'
 
 const normalizeWord = (word: string): string => word.normalize('NFC').replaceAll('’', "'")
@@ -257,14 +257,48 @@ let state: SpellState = { status: 'idle' }
 const checkers = new Map<SpellLanguage, SpellChecker>()
 let storageKey = DEFAULT_STORAGE_KEY
 let learned = new Set<string>()
+let learnedLower = new Set<string>()
 let activeLanguages: readonly SpellLanguage[] = SPELL_LANGUAGES
 const sessionIgnored = new Set<string>()
 const listeners = new Set<() => void>()
+const dictionaryListeners = new Set<() => void>()
 let settled: Promise<SpellState> = Promise.resolve(state)
+let storageWatched = false
 
 const setState = (next: SpellState) => {
   state = next
   for (const listener of listeners) listener()
+}
+
+const notifyDictionaryChange = () => {
+  for (const listener of dictionaryListeners) listener()
+}
+
+function setLearned(words: Set<string>): void {
+  const added = [...words].filter((word) => !learned.has(word))
+  learned = words
+  learnedLower = new Set([...words].map((word) => word.toLowerCase()))
+  if (added.length === 0) return
+  for (const checker of checkers.values()) {
+    for (const word of added) checker.addWord(word)
+  }
+}
+
+function reloadFromStorage(): void {
+  setLearned(readStoredWords(storageKey))
+  activeLanguages = readStoredLanguages()
+}
+
+function watchStorage(): void {
+  if (storageWatched || typeof window === 'undefined' || !window.addEventListener) return
+  storageWatched = true
+  window.addEventListener('storage', (event) => {
+    if (event.key !== null && event.key !== storageKey && event.key !== LANGUAGES_STORAGE_KEY) {
+      return
+    }
+    reloadFromStorage()
+    notifyDictionaryChange()
+  })
 }
 
 export const getSpellState = (): SpellState => state
@@ -274,12 +308,27 @@ export function subscribeSpellState(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
+export function subscribeSpellDictionary(listener: () => void): () => void {
+  dictionaryListeners.add(listener)
+  return () => dictionaryListeners.delete(listener)
+}
+
 export const whenSpellSettled = (): Promise<SpellState> => settled
+
+export function getLearnedWords(): string[] {
+  const stored = readStoredWords(storageKey)
+  if (stored.size !== learned.size || [...stored].some((word) => !learned.has(word))) {
+    setLearned(stored)
+  }
+  return [...learned]
+}
 
 export function isWordMisspelled(word: string): boolean {
   if (!word) return false
   const plain = normalizeWord(word)
-  if (learned.has(plain) || sessionIgnored.has(plain)) return false
+  if (learned.has(plain) || learnedLower.has(plain.toLowerCase()) || sessionIgnored.has(plain)) {
+    return false
+  }
   const language = checkedLanguageOf(plain)
   if (!language || !activeLanguages.includes(language)) return false
   return checkers.get(language)?.isMisspelled(word) ?? false
@@ -296,16 +345,20 @@ export function updateSpellWord(word: string, known: boolean, persist: boolean):
   if (known) {
     if (persist) {
       sessionIgnored.delete(plain)
-      if (!learned.has(plain)) {
-        learned.add(plain)
-        store(storageKey, [...learned])
-      }
-      for (const checker of checkers.values()) checker.addWord(plain)
+      const merged = readStoredWords(storageKey)
+      for (const existing of learned) merged.add(existing)
+      const added = !merged.has(plain)
+      merged.add(plain)
+      setLearned(merged)
+      if (added) store(storageKey, [...learned])
+      notifyDictionaryChange()
     } else {
       sessionIgnored.add(plain)
+      notifyDictionaryChange()
     }
   } else {
     sessionIgnored.delete(plain)
+    notifyDictionaryChange()
   }
 }
 
@@ -331,6 +384,7 @@ export function setSpellLanguages(languages: unknown): ReturnType<typeof getSpel
   if (next.length) {
     activeLanguages = next
     store(LANGUAGES_STORAGE_KEY, next)
+    notifyDictionaryChange()
   }
   return getSpellLanguages()
 }
@@ -338,15 +392,17 @@ export function setSpellLanguages(languages: unknown): ReturnType<typeof getSpel
 export interface StartSpellingOptions {
   storageKey?: string
   onLanguageReady?: () => void
+  onDictionaryChange?: () => void
   onFailed?: (error: string) => void
 }
 
 export function startSpelling(sources: SpellSources, options: StartSpellingOptions = {}): void {
   storageKey = options.storageKey ?? DEFAULT_STORAGE_KEY
-  learned = readStoredWords(storageKey)
-  activeLanguages = readStoredLanguages()
+  watchStorage()
+  reloadFromStorage()
   sessionIgnored.clear()
   checkers.clear()
+  if (options.onDictionaryChange) subscribeSpellDictionary(options.onDictionaryChange)
   setState({ status: 'loading' })
   const loads = SPELL_LANGUAGES.map(async (language) => {
     const checker = await loadSpellChecker({
