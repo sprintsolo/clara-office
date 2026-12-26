@@ -1,4 +1,5 @@
 import { LAZY_MEDIA_SCHEME } from '@genoffice/docx-engine/lazy-media'
+import { OPENABLE_EXTENSIONS } from '@genoffice/electron-utils/openable-files'
 import enAffUrl from 'spelling:en.aff'
 import enDicUrl from 'spelling:en.dic'
 import hunspellWasmUrl from 'hunspell-wasm/wasm/hunspell.wasm?url'
@@ -132,7 +133,10 @@ ipcRenderer.answerInPage('docs:font-metrics', async (family) => {
   return (await import('./docs-font-metrics')).measureInstalledFont(family!)
 })
 ipcRenderer.answerInPage('docs:print', printSheetsOnOwnPaper)
+const finishTypingInTables = () => window.dispatchEvent(new Event('ai-docs-commit-tables'))
+ipcRenderer.on('docs:close-check', finishTypingInTables)
 runApplicationMenuFromUnusedKeys()
+;(OPENABLE_EXTENSIONS as string[]).push('dotx')
 
 void startPage({
   worker: new Worker(new URL('./docs.worker.ts', import.meta.url), {

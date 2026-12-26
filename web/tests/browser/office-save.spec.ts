@@ -56,6 +56,7 @@ const EDITORS = {
     begin: selectCell,
     type: typeIntoCell,
     part: SHEET,
+    composedText: '>한<',
     file: 'sales.xlsx',
     openLabel: '통합 문서 열기…',
     another: rename(sample('sales.xlsx'), BOOK, 'name="요약"', 'name="다음장"'),
@@ -66,6 +67,7 @@ const EDITORS = {
     begin: editTitle,
     type: typeIntoTitle,
     part: SLIDE,
+    composedText: '<a:t>사업 계획한</a:t>',
     file: 'plan.pptx',
     openLabel: '열기…',
     another: sample('plan.pptx'),
@@ -81,7 +83,7 @@ async function pickToOpen(page: Page, openLabel: string, name: string, buffer: B
 
 for (const [
   editor,
-  { openSample, begin, type, part, file, openLabel, another, contentOfAnother },
+  { openSample, begin, type, part, composedText, file, openLabel, another, contentOfAnother },
 ] of Object.entries(EDITORS)) {
   for (const [platform, command] of [
     ['MacIntel', 'Meta'],
@@ -115,7 +117,7 @@ for (const [
       await ime.send('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 })
     await press(page, [await commandKey(page)], 'ㄴ', 'KeyS')
     await expect.poll(() => files.length).toBe(1)
-    expect(partOf(await files[0]!.bytes, part)).toMatch(/한/)
+    expect(partOf(await files[0]!.bytes, part)).toContain(composedText)
   })
 
   test(`${editor}: a save key that is held down saves once`, async ({ page }) => {

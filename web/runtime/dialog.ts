@@ -46,6 +46,11 @@ function ask(
       event.preventDefault()
       dialog.close(String(defaultId))
     })
+    for (const type of ['dragover', 'drop'] as const)
+      dialog.addEventListener(type, (event) => {
+        event.preventDefault()
+        event.dataTransfer!.dropEffect = 'none'
+      })
     dialog.addEventListener('close', () => {
       dialog.remove()
       resolve(dialog.returnValue === '' ? cancelId : Number(dialog.returnValue))
