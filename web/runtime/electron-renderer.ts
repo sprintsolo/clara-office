@@ -50,6 +50,7 @@ class IpcRenderer extends EventEmitter {
   }
   /** A page cannot block on a worker; the callers treat no answer as "not claimed". */
   sendSync(channel: string, ...args: unknown[]): undefined {
+    this.emit('sync-send', channel, ...args)
     this.send(channel, ...args)
   }
 }
@@ -60,9 +61,24 @@ export const contextBridge = {
   exposeInMainWorld: (name: string, api: unknown): void =>
     void Object.assign(window, { [name]: api }),
 }
-export const webFrame = {
+export interface SpellBackend {
+  isWordMisspelled(word: string): boolean
+  getWordSuggestions(word: string): string[]
+  onWordChange?(word: string, known: boolean, persist: boolean): void
+}
+
+let spellBackend: SpellBackend = {
   isWordMisspelled: () => false,
   getWordSuggestions: () => [],
+}
+
+export function setSpellBackend(backend: SpellBackend): void {
+  spellBackend = backend
+}
+
+export const webFrame = {
+  isWordMisspelled: (word: string) => spellBackend.isWordMisspelled(word),
+  getWordSuggestions: (word: string) => spellBackend.getWordSuggestions(word),
   setZoomFactor() {},
   getZoomFactor: () => 1,
 }
@@ -257,6 +273,8 @@ export function connect(
           return host.saved({ name: message.name, bytes: message.bytes })
         case 'unsaved':
           return host.unsaved(message.unsaved)
+        case 'spell-word':
+          return spellBackend.onWordChange?.(message.word, message.known, Boolean(message.persist))
       }
     })
   })

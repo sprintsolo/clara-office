@@ -80,6 +80,14 @@ export const COPIED = [
     text: 'web/licenses/harfbuzz.txt',
   },
   {
+    name: 'Hunspell, inside hunspell-wasm',
+    license: 'MPL-1.1 OR GPL-2.0-or-later OR LGPL-2.1-or-later',
+    url: 'https://github.com/hunspell/hunspell',
+    files: ['web/node_modules/hunspell-wasm/wasm/hunspell.wasm'],
+    note: 'Compiled to WebAssembly by hunspell-wasm (https://github.com/rotemdan/hunspell-wasm). Used under the MPL-1.1.',
+    text: 'web/licenses/MPL-1.1.txt',
+  },
+  {
     name: 'The libraries inside PDFium',
     license: 'a license for each library',
     url: 'https://pdfium.googlesource.com/pdfium/',
