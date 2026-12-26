@@ -10,7 +10,8 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
+import { deflateSync } from 'node:zlib'
 import {
   _electron,
   chromium,
@@ -37,11 +38,67 @@ interface DialogStubs {
   showOpenDialog?: (...args: unknown[]) => Promise<{ canceled: boolean; filePaths: string[] }>
 }
 
+interface ShellStubs {
+  openExternal?: (url: string) => Promise<void> | void
+  showItemInFolder?: (path: string) => void
+}
+
+interface ClipboardImage {
+  png: Buffer
+}
+
+function encodePngFromBgra(pixels: Uint8Array, width: number, height: number): Buffer {
+  const crcTable = new Uint32Array(256)
+  for (let n = 0; n < 256; n++) {
+    let c = n
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    crcTable[n] = c >>> 0
+  }
+  const crc32 = (data: Uint8Array) => {
+    let c = 0xffffffff
+    for (let i = 0; i < data.length; i++) c = crcTable[(c ^ data[i]!) & 0xff]! ^ (c >>> 8)
+    return (c ^ 0xffffffff) >>> 0
+  }
+  const chunk = (type: string, data: Uint8Array) => {
+    const out = Buffer.alloc(12 + data.length)
+    out.writeUInt32BE(data.length, 0)
+    out.write(type, 4, 4, 'ascii')
+    out.set(data, 8)
+    out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length)
+    return out
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8
+  ihdr[9] = 6
+  const raw = Buffer.alloc((width * 4 + 1) * height)
+  for (let y = 0; y < height; y++) {
+    const rowOut = y * (width * 4 + 1)
+    raw[rowOut] = 0
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4
+      const o = rowOut + 1 + x * 4
+      raw[o] = pixels[i + 2] ?? 0
+      raw[o + 1] = pixels[i + 1] ?? 0
+      raw[o + 2] = pixels[i] ?? 0
+      raw[o + 3] = pixels[i + 3] ?? 255
+    }
+  }
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
 interface AppSession {
   editor: Editor
   context: BrowserContext
   page: Page
   shellPage?: Page
+  syntheticPages: WeakSet<Page>
 }
 
 const EDITORS: readonly Editor[] = ['docs', 'sheets', 'slides']
@@ -115,26 +172,22 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
   ).newContext({
     viewport: { width: windowSize.width, height: windowSize.height - tabBar },
     ...(locale ? { locale } : {}),
-    ...(editor !== 'docs' ? { permissions: ['clipboard-read', 'clipboard-write'] } : {}),
+    permissions: ['clipboard-read', 'clipboard-write'],
     storageState: storageByUserDataDir.get(userDataDir),
   })
-  const attachPage = (targetPage: Page) => {
-    targetPage.url = () =>
-      targetPage
-        .mainFrame()
-        .url()
-        .replace(/^.*\/(docs|sheets|slides)\.html/, 'app://$1/')
-  }
-  const page = await context.newPage()
-  attachPage(page)
-  context.on('page', attachPage)
-
   const file = options.openFile
   const saveTargets = new Map<string, string>()
   let saved = Promise.resolve()
+  const toAppUrl = (url: string) => url.replace(/^.*\/(docs|sheets|slides)\.html/, 'app://$1/')
+
   const targetPath = (name: string) => {
     const folder = (options.settings?.defaultSaveDir as string | undefined) ?? userDataDir
-    return saveTargets.get(name) ?? (file && basename(file) === name ? file : join(folder, name))
+    const exact = saveTargets.get(name)
+    if (exact) return exact
+    const stem = name.replace(/\.[^.]+$/, '')
+    const byStem = stem !== name ? saveTargets.get(stem) : undefined
+    if (byStem) return `${byStem}${extname(name)}`
+    return file && basename(file) === name ? file : join(folder, name)
   }
   const writeSavedBytes = (name: string, bytes: Uint8Array) => {
     const target = targetPath(name)
@@ -149,11 +202,43 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
     await download.saveAs(`${target}.tmp`)
     renameSync(`${target}.tmp`, target)
   }
-  page.on('download', (download) => {
-    saved = saved.then(() => keep(download))
+
+  let activePage!: Page
+  const syntheticPages = new WeakSet<Page>()
+  const pickActivePage = () => {
+    if (!activePage.isClosed() && !syntheticPages.has(activePage)) return activePage
+    const open = context
+      .pages()
+      .filter((candidate) => !candidate.isClosed() && !syntheticPages.has(candidate))
+    return (activePage = open.at(-1) ?? activePage)
+  }
+  const attachPage = (targetPage: Page) => {
+    targetPage.url = () => toAppUrl(targetPage.mainFrame().url())
+    const evaluateOrig = targetPage.evaluate.bind(targetPage)
+    targetPage.evaluate = (async (pageFunction: unknown, arg?: unknown) => {
+      const value = await evaluateOrig(pageFunction as never, arg as never)
+      if (typeof value === 'string' && value === targetPage.mainFrame().url())
+        return toAppUrl(value)
+      return value
+    }) as typeof targetPage.evaluate
+    const bringToFrontOrig = targetPage.bringToFront.bind(targetPage)
+    targetPage.bringToFront = async () => {
+      if (!syntheticPages.has(targetPage)) activePage = targetPage
+      return bringToFrontOrig()
+    }
+    targetPage.on('download', (download) => {
+      saved = saved.then(() => keep(download))
+    })
+  }
+  const page = await context.newPage()
+  activePage = page
+  attachPage(page)
+  context.on('page', (newPage) => {
+    if (!syntheticPages.has(newPage)) activePage = newPage
+    attachPage(newPage)
   })
 
-  if (editor === 'slides') {
+  if (editor !== 'sheets') {
     await context.exposeFunction('__upstreamSaved', async (name: string, base64: string) => {
       const done = saved.then(() => writeSavedBytes(name, Buffer.from(base64, 'base64')))
       saved = done
@@ -166,44 +251,50 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
     showMessageBox: undefined,
     showOpenDialog: undefined,
   }
-  if (editor !== 'docs') {
-    let openSeq = 0
-    await context.exposeFunction('__upstreamDialog', async (what: DialogKind, opts: unknown) => {
-      if (what === 'save' && dialogs.showSaveDialog) {
-        const result = await dialogs.showSaveDialog(opts)
-        if (!result.canceled && result.filePath) {
-          const name = basename(result.filePath)
-          saveTargets.set(name, result.filePath)
-          return { canceled: false, filePath: `/work/${name}` }
-        }
-        return { canceled: true, filePath: '' }
-      }
-      if (what === 'message' && dialogs.showMessageBox) return dialogs.showMessageBox(opts)
-      if (what === 'open' && dialogs.showOpenDialog) {
-        const result = await dialogs.showOpenDialog(opts)
-        if (!result.canceled && result.filePaths?.length) {
-          const files: { path: string; name: string; base64: string }[] = []
-          const mappedPaths = result.filePaths.map((filePath) => {
-            if (existsSync(filePath) && statSync(filePath).isFile()) {
-              const name = basename(filePath)
-              const workPath = `/work/open-${++openSeq}/${name}`
-              saveTargets.set(name, filePath)
-              files.push({
-                path: workPath,
-                name,
-                base64: readFileSync(filePath).toString('base64'),
-              })
-              return workPath
-            }
-            return filePath
-          })
-          return { value: { ...result, filePaths: mappedPaths }, files }
-        }
-        return { value: result, files: [] }
-      }
-      return undefined
-    })
+  const shellStubs: ShellStubs = {
+    openExternal: undefined,
+    showItemInFolder: undefined,
   }
+  let openSeq = 0
+  await context.exposeFunction('__upstreamDialog', async (what: DialogKind, opts: unknown) => {
+    if (what === 'save' && dialogs.showSaveDialog) {
+      const result = await dialogs.showSaveDialog(opts)
+      if (!result.canceled && result.filePath) {
+        const name = basename(result.filePath)
+        saveTargets.set(name, result.filePath)
+        return { canceled: false, filePath: `/work/${name}` }
+      }
+      return { canceled: true, filePath: '' }
+    }
+    if (what === 'message' && dialogs.showMessageBox) return dialogs.showMessageBox(opts)
+    if (what === 'open' && dialogs.showOpenDialog) {
+      const result = await dialogs.showOpenDialog(opts)
+      if (!result.canceled && result.filePaths?.length) {
+        const files: { path: string; name: string; base64: string }[] = []
+        const mappedPaths = result.filePaths.map((filePath) => {
+          if (existsSync(filePath) && statSync(filePath).isFile()) {
+            const name = basename(filePath)
+            const workPath = `/work/open-${++openSeq}/${name}`
+            if (!saveTargets.has(name) && (!file || basename(file) !== name))
+              saveTargets.set(name, filePath)
+            files.push({
+              path: workPath,
+              name,
+              base64: readFileSync(filePath).toString('base64'),
+            })
+            return workPath
+          }
+          return filePath
+        })
+        return { value: { ...result, filePaths: mappedPaths }, files }
+      }
+      return { value: result, files: [] }
+    }
+    return undefined
+  })
+  await context.exposeFunction('__upstreamShell', async (what: string, url: string) => {
+    if (what === 'openExternal' && shellStubs.openExternal) await shellStubs.openExternal(url)
+  })
 
   const debugHooks =
     options.env?.GENOFFICE_DEBUG_HOOKS === '1' || process.env.GENOFFICE_DEBUG_HOOKS === '1'
@@ -225,11 +316,16 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
       press(key === 'Alt+Meta+KeyK' ? 'Control+Alt+KeyK' : key, opts)
   }
 
-  await installWorkerHook(context, userDataDir, options.settings, editor === 'slides')
-
   const lang = options.lang ?? (options.settings?.lang as string | undefined) ?? 'en'
   const address = (target: Editor, query: { file?: string }) =>
     `/${target}.html?${new URLSearchParams({ lang, ...query })}`
+  if (editor === 'docs') {
+    await context.exposeFunction('__upstreamNewDoc', async () => {
+      const next = await context.newPage()
+      await next.goto(process.env.CLARA_OFFICE_ORIGIN + address('docs', {}))
+    })
+  }
+  await installWorkerHook(context, userDataDir, options.settings, editor !== 'sheets')
   let servedId: string | undefined
   let fileUrl: string | undefined
   if (file) {
@@ -295,15 +391,16 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
   const app = application({
     editor,
     context,
-    page,
+    getPage: pickActivePage,
     dialogs,
+    shellStubs,
     windowSize,
     tabBar,
     userDataDir,
     proc,
     close,
   })
-  sessions.set(app, { editor, context, page })
+  sessions.set(app, { editor, context, page, syntheticPages })
   return { app, page, userDataDir }
 }
 
@@ -355,11 +452,34 @@ async function installWorkerHook(
   await context.addInitScript(
     ({ files, syncSaved }) => {
       type StubFlags = Partial<Record<DialogKind, boolean>>
+      type ShellFlags = { openExternal?: boolean }
       type UpstreamWindow = Window & {
         __upstreamWorker?: globalThis.Worker
         __upstreamStubbedDialogs?: StubFlags
+        __upstreamStubbedShell?: ShellFlags
         __upstreamDialog?: (what: DialogKind, options: unknown) => Promise<unknown>
+        __upstreamShell?: (what: string, url: string) => Promise<void>
         __upstreamSaved?: (name: string, base64: string) => Promise<void>
+        __upstreamNewDoc?: () => Promise<void>
+        aiOffice?: { newDoc(): Promise<void> }
+      }
+      const host = window as UpstreamWindow
+      const nativeOpen = window.open.bind(window)
+      window.open = ((url?: string | URL, target?: string, features?: string) => {
+        const href = url === undefined ? '' : String(url)
+        if (
+          host.__upstreamStubbedShell?.openExternal &&
+          host.__upstreamShell &&
+          /^(?:https?|mailto):/i.test(href) &&
+          !href.startsWith(location.origin)
+        ) {
+          void host.__upstreamShell('openExternal', href)
+          return null
+        }
+        return nativeOpen(url, target, features)
+      }) as typeof window.open
+      if (location.pathname !== '/home.html' && host.__upstreamNewDoc && !host.aiOffice) {
+        host.aiOffice = { newDoc: () => host.__upstreamNewDoc!() }
       }
       const toBase64 = (bytes: Uint8Array): string => {
         const chunks: string[] = []
@@ -427,6 +547,23 @@ async function installWorkerHook(
                           : ''
                 if (raw) document.documentElement.dataset.tabTitle = raw.split('/').pop() ?? raw
               }
+            }
+            if (
+              data.type === 'ask' &&
+              data.what === 'external' &&
+              host.__upstreamStubbedShell?.openExternal &&
+              host.__upstreamShell
+            ) {
+              event.stopImmediatePropagation()
+              const url = (data.options as { url?: string } | undefined)?.url ?? ''
+              void host.__upstreamShell('openExternal', url).then(() => {
+                this.postMessage({
+                  type: 'answer',
+                  id: data.id,
+                  value: undefined,
+                } satisfies ToWorker)
+              })
+              return
             }
             if (
               data.type === 'ask' &&
@@ -534,11 +671,48 @@ function electronMenuOf(
   return throwOnUnknown({ items }, 'menu.')
 }
 
+async function syncUserDataSubdirs(page: Page, userDataDir: string, synced: Map<string, number>) {
+  const files: { path: string; name: string; base64: string }[] = []
+  for (const sub of ['Templates', 'Themes']) {
+    const dir = join(userDataDir, sub)
+    if (!existsSync(dir)) continue
+    for (const name of readdirSync(dir)) {
+      const full = join(dir, name)
+      const st = statSync(full)
+      if (!st.isFile()) continue
+      const key = `${sub}/${name}`
+      if (synced.get(key) === st.mtimeMs) continue
+      synced.set(key, st.mtimeMs)
+      files.push({
+        path: `/home/.app/${sub}/${name}`,
+        name,
+        base64: readFileSync(full).toString('base64'),
+      })
+    }
+  }
+  if (!files.length) return
+  await page.evaluate((items) => {
+    const worker = (window as unknown as { __upstreamWorker?: globalThis.Worker }).__upstreamWorker
+    if (!worker) return
+    for (const item of items) {
+      const binary = atob(item.base64)
+      const bytes = new Uint8Array(binary.length)
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+      worker.postMessage({
+        type: 'file',
+        path: item.path,
+        file: new File([bytes], item.name),
+      } satisfies ToWorker)
+    }
+  }, files)
+}
+
 function application({
   editor,
   context,
-  page,
+  getPage,
   dialogs,
+  shellStubs,
   windowSize,
   tabBar,
   userDataDir,
@@ -547,8 +721,9 @@ function application({
 }: {
   editor: Editor
   context: BrowserContext
-  page: Page
+  getPage: () => Page
   dialogs: DialogStubs
+  shellStubs: ShellStubs
   windowSize: typeof WINDOW
   tabBar: number
   userDataDir: string
@@ -557,7 +732,10 @@ function application({
 }): ElectronApplication {
   const size = { width: windowSize.width, height: windowSize.height }
   let syncedDialogs = ''
+  let syncedShell = ''
+  const syncedSubdirs = new Map<string, number>()
   const evaluate = async (fn: (electron: unknown, arg: unknown) => unknown, arg: unknown) => {
+    const page = getPage()
     const resizing: Promise<void>[] = []
     const setContentSize = (width: number, height: number) => {
       size.width = width
@@ -573,22 +751,18 @@ function application({
       'webContents.',
     )
     const win = throwOnUnknown(
-      editor === 'docs'
-        ? {
-            getContentSize: () => [size.width, size.height],
-            setContentSize,
-            setBounds: ({ width, height }: typeof WINDOW) => setContentSize(width, height),
-          }
-        : {
-            getContentSize: () => [size.width, size.height],
-            setContentSize,
-            setBounds: ({ width, height }: typeof WINDOW) => setContentSize(width, height),
-            webContents: wc,
-          },
+      {
+        getContentSize: () => [size.width, size.height],
+        setContentSize,
+        getBounds: () => ({ x: 0, y: 0, width: size.width, height: size.height }),
+        setBounds: ({ width, height }: typeof WINDOW) => setContentSize(width, height),
+        webContents: wc,
+      },
       'window.',
     )
     const BrowserWindow = throwOnUnknown({ getAllWindows: () => [win] }, 'BrowserWindow.')
     const worker = await openedWorker(page)
+    if (worker && editor === 'docs') await syncUserDataSubdirs(page, userDataDir, syncedSubdirs)
     const chosen: number[] = []
     const menu =
       worker &&
@@ -603,47 +777,188 @@ function application({
       )
     const Menu = throwOnUnknown({ getApplicationMenu: () => menu ?? null }, 'Menu.')
     const webContents = throwOnUnknown({ getAllWebContents: () => [wc] }, 'webContents.')
+    const quit = () => {
+      void (async () => {
+        const current = getPage()
+        const dirty = await current
+          .evaluate(() => {
+            const event = new Event('beforeunload', { cancelable: true })
+            window.dispatchEvent(event)
+            return event.defaultPrevented
+          })
+          .catch(() => false)
+        if (dirty) {
+          const answer = await dialogs.showMessageBox?.({
+            message: 'Do you want to save changes?',
+            buttons: ['Save', "Don't Save", 'Cancel'],
+            defaultId: 0,
+            cancelId: 2,
+          })
+          if (!answer || answer.response === 2) return
+        }
+        await close()
+      })()
+    }
     const electronApp = throwOnUnknown(
       {
         setPath() {},
         getPath: (name: string) =>
           name === 'userData' ? userDataDir : absent(`electron.app.getPath(${name})`),
+        quit,
       },
       'electron.app.',
     )
     const dialog = throwOnUnknown(dialogs, 'dialog.')
+    const shell = throwOnUnknown(shellStubs, 'shell.')
+
+    const usesClipboard = /\bclipboard\b/.test(fn.toString())
+    const clipSnapshot = usesClipboard
+      ? await page
+          .evaluate(async () => {
+            let text = ''
+            let html = ''
+            try {
+              for (const item of await navigator.clipboard.read()) {
+                if (!text && item.types.includes('text/plain'))
+                  text = await (await item.getType('text/plain')).text()
+                if (!html && item.types.includes('text/html'))
+                  html = await (await item.getType('text/html')).text()
+              }
+            } catch {
+              try {
+                text = await navigator.clipboard.readText()
+              } catch {}
+            }
+            return { text, html }
+          })
+          .catch(() => ({ text: '', html: '' }))
+      : { text: '', html: '' }
+
+    let pendingClipboardWrite:
+      | { kind: 'clear' }
+      | { kind: 'write'; text?: string; html?: string; pngBase64?: string }
+      | undefined
+    const clipboard = throwOnUnknown(
+      {
+        readText: () => clipSnapshot.text,
+        readHTML: () => clipSnapshot.html,
+        writeText: (text: string) => {
+          clipSnapshot.text = text
+          clipSnapshot.html = ''
+          pendingClipboardWrite = { kind: 'write', text }
+        },
+        write: (data: { text?: string; html?: string; image?: ClipboardImage }) => {
+          clipSnapshot.text = data.text ?? ''
+          clipSnapshot.html = data.html ?? ''
+          pendingClipboardWrite = {
+            kind: 'write',
+            text: data.text,
+            html: data.html,
+            pngBase64: data.image?.png.toString('base64'),
+          }
+        },
+        writeImage: (image: ClipboardImage) => {
+          clipSnapshot.text = ''
+          clipSnapshot.html = ''
+          pendingClipboardWrite = { kind: 'write', pngBase64: image.png.toString('base64') }
+        },
+        clear: () => {
+          clipSnapshot.text = ''
+          clipSnapshot.html = ''
+          pendingClipboardWrite = { kind: 'clear' }
+        },
+      },
+      'clipboard.',
+    )
+    const nativeImage = throwOnUnknown(
+      {
+        createFromBitmap: (
+          pixels: Uint8Array,
+          { width, height }: { width: number; height: number },
+        ): ClipboardImage => ({
+          png: encodePngFromBgra(pixels, width, height),
+        }),
+      },
+      'nativeImage.',
+    )
+
     const electron = throwOnUnknown(
       editor === 'docs'
-        ? { BrowserWindow, Menu }
+        ? {
+            BrowserWindow,
+            Menu,
+            webContents,
+            app: electronApp,
+            dialog,
+            shell,
+            clipboard,
+            nativeImage,
+          }
         : { BrowserWindow, Menu, webContents, app: electronApp, dialog },
       'electron.',
     )
-    if (editor === 'docs' && fn.length === 0) absent('main process globals')
     const value = await fn(electron, arg)
     await Promise.all(resizing)
-    if (editor !== 'docs') {
-      const flags = {
+    if (pendingClipboardWrite) {
+      const op = pendingClipboardWrite
+      await page.evaluate(async (payload) => {
+        if (payload.kind === 'clear') {
+          await navigator.clipboard.writeText('')
+          return
+        }
+        const items: Record<string, Blob> = {}
+        if (payload.text !== undefined)
+          items['text/plain'] = new Blob([payload.text], { type: 'text/plain' })
+        if (payload.html !== undefined)
+          items['text/html'] = new Blob([payload.html], { type: 'text/html' })
+        if (payload.pngBase64) {
+          const binary = atob(payload.pngBase64)
+          const bytes = new Uint8Array(binary.length)
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+          items['image/png'] = new Blob([bytes], { type: 'image/png' })
+        }
+        await navigator.clipboard.write([new ClipboardItem(items)])
+      }, op)
+    }
+    const syncFlag = async (
+      prop: '__upstreamStubbedDialogs' | '__upstreamStubbedShell',
+      flagValue: Record<string, boolean>,
+      prevKey: string,
+    ): Promise<string> => {
+      const nextKey = JSON.stringify(flagValue)
+      if (nextKey === prevKey) return prevKey
+      await context.addInitScript(
+        ([keyName, stubbed]) => {
+          ;(window as unknown as Record<string, unknown>)[keyName] = stubbed
+        },
+        [prop, flagValue] as const,
+      )
+      for (const target of context.pages()) {
+        await target
+          .evaluate(
+            ([keyName, stubbed]) => {
+              ;(window as unknown as Record<string, unknown>)[keyName] = stubbed
+            },
+            [prop, flagValue] as const,
+          )
+          .catch(() => {})
+      }
+      return nextKey
+    }
+    syncedDialogs = await syncFlag(
+      '__upstreamStubbedDialogs',
+      {
         save: Boolean(dialogs.showSaveDialog),
         message: Boolean(dialogs.showMessageBox),
         open: Boolean(dialogs.showOpenDialog),
-      }
-      const key = JSON.stringify(flags)
-      if (key !== syncedDialogs) {
-        syncedDialogs = key
-        await context.addInitScript((stubbed) => {
-          ;(
-            window as unknown as { __upstreamStubbedDialogs?: typeof stubbed }
-          ).__upstreamStubbedDialogs = stubbed
-        }, flags)
-        await page
-          .evaluate((stubbed) => {
-            ;(
-              window as unknown as { __upstreamStubbedDialogs?: typeof stubbed }
-            ).__upstreamStubbedDialogs = stubbed
-          }, flags)
-          .catch(() => {})
-      }
-    }
+      },
+      syncedDialogs,
+    )
+    syncedShell = await syncFlag(
+      '__upstreamStubbedShell',
+      { openExternal: Boolean(shellStubs.openExternal) },
+      syncedShell,
+    )
     for (const id of chosen)
       await tellWorker(worker!, {
         type: 'send',
@@ -666,20 +981,18 @@ function application({
     return value
   }
   return throwOnUnknown(
-    editor === 'docs'
-      ? { evaluate, windows: () => [page], close }
-      : {
-          evaluate,
-          windows: () => (editor === 'slides' ? context.pages() : [page]),
-          firstWindow: async () => page,
-          context: () => context,
-          process: () => proc,
-          waitForEvent: (event: string, options?: unknown) =>
-            event === 'window'
-              ? context.waitForEvent('page', options as never)
-              : absent(`app.waitForEvent(${event})`),
-          close,
-        },
+    {
+      evaluate,
+      windows: () => (editor === 'sheets' ? [getPage()] : context.pages()),
+      firstWindow: async () => getPage(),
+      context: () => context,
+      process: () => proc,
+      waitForEvent: (event: string, options?: unknown) =>
+        event === 'window'
+          ? context.waitForEvent('page', options as never)
+          : absent(`app.waitForEvent(${event})`),
+      close,
+    },
     'app.',
   ) as unknown as ElectronApplication
 }
@@ -701,6 +1014,7 @@ export async function waitForPageWithUrl(app: ElectronApplication, part: string)
   if (part === 'shell/out' && session && session.editor !== 'docs') {
     const title = await session.page.evaluate(() => document.documentElement.dataset.tabTitle ?? '')
     const shell = (session.shellPage ??= await session.context.newPage())
+    session.syntheticPages.add(shell)
     await shell.setContent(`<span class="tab-title"></span>`)
     await shell.locator('.tab-title').evaluate((el, text) => {
       el.textContent = text
