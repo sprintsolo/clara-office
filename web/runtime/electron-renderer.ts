@@ -46,12 +46,7 @@ class IpcRenderer extends EventEmitter {
   }
   send(channel: string, ...args: unknown[]): void {
     if (this.question?.replyChannel === channel) this.question.reply = args[0]
-    else {
-      const ready = this.preparations.get(channel)
-      const sendNow = () => send({ type: 'send', channel, args })
-      if (ready) void ready().then(sendNow)
-      else sendNow()
-    }
+    else send({ type: 'send', channel, args })
   }
   /** A page cannot block on a worker; the callers treat no answer as "not claimed". */
   sendSync(channel: string, ...args: unknown[]): undefined {

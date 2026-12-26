@@ -15,13 +15,13 @@ export function filesOf(editor: Editor, extensions: readonly string[]) {
   }
   return {
     isOwn,
-    onlyOneOpened: sentences.onlyOneOpened,
+    leftOut: sentences.leftOut,
     refuseBecauseOf(path: string, error: unknown) {
       console.error(error)
       const unread = unreadFiles.get(path)
       refuse(path, unread ? whyUnread(unread) : reasonOf(error))
     },
-    wasRead(path: string): boolean {
+    acceptOrRefuse(path: string): boolean {
       const unread = unreadFiles.get(path)
       if (!isOwn(path)) refuse(path, 'otherKind')
       else if (unread) refuse(path, whyUnread(unread))

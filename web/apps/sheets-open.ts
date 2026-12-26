@@ -6,6 +6,7 @@ import {
   discard,
   oneAtATime,
   openDroppedFiles,
+  sleep,
   untilSavesEnd,
   type OpenEvent,
 } from '../runtime/open-files'
@@ -28,7 +29,7 @@ export function openWorkbooks(
   queue(initial)
 
   async function maybeReplaceWith(path: string): Promise<boolean> {
-    if (!workbooks.wasRead(path)) return false
+    if (!workbooks.acceptOrRefuse(path)) return false
     await untilSavesEnd()
     if (await mayReplace()) return true
     discard(path)
@@ -59,12 +60,13 @@ export function openWorkbooks(
 
   /** The page asks for the workbook when it is told to open one, and does not listen while it still loads another. */
   const openDropped = oneAtATime(async (_event: OpenEvent, path: string) => {
+    while (waiting !== null) await sleep(RETRY_MS)
     if (!(await maybeReplaceWith(path))) return
     queue(path)
     while (waiting === path) {
       view.send(IPC_CHANNELS.menuAction, 'open')
-      await new Promise((resolve) => setTimeout(resolve, RETRY_MS))
+      await sleep(RETRY_MS)
     }
   })
-  openDroppedFiles(workbooks.isOwn, openDropped, workbooks.onlyOneOpened)
+  openDroppedFiles(workbooks.isOwn, openDropped, workbooks.leftOut)
 }

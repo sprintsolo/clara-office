@@ -140,5 +140,5 @@ export function openOtherFiles(): void {
     })
     return filePaths[0] ? openHandedFile(event, filePaths[0]) : null
   })
-  openDroppedFiles(isWordFile, openDroppedFile, REFUSALS.onlyOneOpened)
+  openDroppedFiles(isWordFile, openDroppedFile, REFUSALS.leftOut)
 }

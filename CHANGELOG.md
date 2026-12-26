@@ -16,7 +16,7 @@ Based on GenOffice v0.15.259 and the commits after it, up to `048c683e`.
 - A workbook or a deck dropped on the window opens in the place of the present one, after the question about unsaved edits. A film or a sound file dropped on a slide is inserted.
 - Opening a `.ppt`, `.odp` or `.otp` file downloads nothing. The first save gives a `.pptx` file.
 - The Excel and PowerPoint editors say when a file cannot be opened, and why.
-- When several files are dropped, the page says which ones it did not open.
+- When several documents are dropped, one opens and the page names the others.
 - The Word editor opens the result of Compare or Combine Documents, and a New Window, in another browser tab. When the browser blocks the tab, the editor says so, offers to open it again, and offers the result as a file.
 - The Word editor exports to HTML and to Markdown, without pictures in Markdown.
 - The Word editor opens `http`, `https` and `mailto` links in a new tab that cannot reach the page. Other addresses do not open.

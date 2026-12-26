@@ -11,6 +11,8 @@ import type { OpenFailure } from './protocol'
 
 export type OpenEvent = { sender: WebContents }
 
+export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
 export const reportOpenFailure = (failure: OpenFailure): void =>
   post({ type: 'open-failed', ...failure })
 
@@ -23,7 +25,7 @@ export function discard(path: string): void {
 export function openDroppedFiles(
   isOwn: (path: string) => boolean,
   open: (event: OpenEvent, path: string) => Promise<unknown>,
-  onlyOneOpened: { title: string; detail: string },
+  leftOut: { title: string; detail: string },
 ): void {
   ipcMain.on(USER_FILE_PATHS_SEEN_CHANNEL, (event: OpenEvent, paths: string[]) =>
     sharedPathGrants().grant(event.sender.id, paths),
@@ -36,7 +38,7 @@ export function openDroppedFiles(
     if (others.length > 0)
       reportOpenFailure({
         file: others.map((other) => basename(other)).join(', '),
-        ...onlyOneOpened,
+        ...leftOut,
       })
   })
 }

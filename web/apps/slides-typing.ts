@@ -1,4 +1,5 @@
 import { ipcRenderer } from '../runtime/electron-renderer'
+import { FINISH_TYPING, TYPING_FINISHED } from './slides-typing-channels'
 
 /** GenOffice puts text into the deck when its field loses the focus. Until then the worker does not know of it. */
 const TEXT_ON_SLIDE = '.slide-text-editor, .smartart-inline-edit'
@@ -33,3 +34,8 @@ export async function finishTyping(): Promise<void> {
   while (onSlide.isConnected && performance.now() - start < COMMIT_WAIT_OF_GENOFFICE_MS)
     await new Promise((resolve) => setTimeout(resolve, 20))
 }
+
+ipcRenderer.on(FINISH_TYPING, async () => {
+  await finishTyping()
+  ipcRenderer.send(TYPING_FINISHED)
+})

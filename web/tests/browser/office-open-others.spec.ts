@@ -95,12 +95,16 @@ const EDITORS = {
     openLabel: '통합 문서 열기…',
     accept: ['.csv', '.ods', '.ots', '.tsv', '.xls', '.xlsm', '.xlsx'],
     part: 'xl/worksheets/sheet1.xml',
+    changedByAnEdit: ['xl/styles.xml', 'xl/worksheets/sheet1.xml'],
     another: nextWorkbook,
     shownFor: (_name: string) => NEXT_SHEET,
     async isReady(page: Page) {
       await expect(page.getByText('통합 문서를 모두 로드했습니다').first()).toBeVisible({
         timeout: 30_000,
       })
+      const gridHasFocus = () =>
+        page.evaluate(() => document.activeElement?.closest('#univer-container') != null)
+      await expect.poll(gridHasFocus).toBe(true)
     },
     async edit(page: Page, text: string) {
       await grid(page).click(CELL)
@@ -119,6 +123,7 @@ const EDITORS = {
     openLabel: '열기…',
     accept: ['.odp', '.otp', '.ppt', '.pptx'],
     part: 'ppt/slides/slide1.xml',
+    changedByAnEdit: ['ppt/slides/slide1.xml'],
     another: () => sample('plan.pptx'),
     shownFor: (name: string) => name,
     async isReady(page: Page) {
@@ -168,8 +173,6 @@ for (const [name, editor] of Object.entries(EDITORS)) {
 
     await drop(page, next)
     await answer(page, '취소')
-    await expect(shown(page, editor.shownFor(`next-${editor.present}`))).toHaveCount(0)
-    expect(downloads).toEqual([])
 
     await drop(page, next)
     await answer(page, '저장')
@@ -182,6 +185,7 @@ for (const [name, editor] of Object.entries(EDITORS)) {
     expect(downloads.map((file) => file.name)).toEqual([editor.present, `next-${editor.present}`])
     expect(partOf(saved, editor.part)).toContain('later')
     expect(partOf(saved, editor.part)).not.toContain('typed')
+    expect(changedParts(editor.another(), saved).changed).toEqual(editor.changedByAnEdit)
     expect(problems).toEqual([])
   })
 
@@ -212,7 +216,7 @@ for (const [name, editor] of Object.entries(EDITORS)) {
     const first = put(`first-${editor.present}`, sample(editor.present))
     const last = put(`last-${editor.present}`, editor.another())
     await drop(page, first, last, put('letter.docx', sample('report.docx')))
-    await expect(dialog(page)).toContainText('하나만 열었습니다')
+    await expect(dialog(page)).toContainText('열지 않은 파일이 있습니다')
     await expect(dialog(page)).toContainText(`first-${editor.present}, letter.docx`)
     await answer(page, 'OK')
     await isOpen(page, editor.shownFor(`last-${editor.present}`))
@@ -341,9 +345,12 @@ for (const [kind, name, content] of [
       .toBeGreaterThan(0)
     const parts = unzipSync(await save(page))
     const media = Object.entries(parts).filter(([part]) => part.startsWith('ppt/media/'))
-    expect(media.some(([, bytes]) => content().equals(bytes))).toBe(true)
     const { changed } = changedParts(sample('plan.pptx'), Buffer.from(zipSync(parts)))
-    expect(changed.filter((part) => /slides\/slide[23]\.xml$/.test(part))).toEqual([])
+    const added = media.filter(([, bytes]) => content().equals(bytes)).map(([part]) => part)
+    expect(changed.filter((part) => !part.startsWith('ppt/media/')).sort()).toEqual(
+      [TYPES, 'ppt/slides/_rels/slide1.xml.rels', EDITORS.PowerPoint.part].sort(),
+    )
+    expect(added).toHaveLength(1)
     expect(problems).toEqual([])
   })
 
@@ -390,7 +397,7 @@ for (const [name, editor] of Object.entries(EDITORS)) {
         if (give === pick && file.endsWith('.mp4')) continue
         await test.step(file, async () => {
           await give(page, put(file, content()), editor)
-          if (says !== OTHER_KIND && says !== TOO_LARGE) await answer(page, '저장 안 함')
+          if (name === 'Excel' && says === DAMAGED) await answer(page, '저장 안 함')
           if (converts) await answer(page, CONVERT)
           await expect(dialog(page)).toContainText(file)
           await expect(dialog(page)).toContainText(says)

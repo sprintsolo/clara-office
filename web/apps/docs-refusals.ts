@@ -15,7 +15,7 @@ export const REFUSALS = {
   ...refusalsIn('Word'),
   ...SENTENCES[language.startsWith('ko') ? 'ko' : 'en'],
 }
-export type Refusal = Exclude<keyof typeof REFUSALS, 'title' | 'onlyOneOpened'>
+export type Refusal = Exclude<keyof typeof REFUSALS, 'title' | 'leftOut'>
 
 export const inPlainWords = (error: unknown): Error =>
   new Error(REFUSALS[reasonOf(error)], { cause: error })

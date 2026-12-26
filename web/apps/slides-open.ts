@@ -1,9 +1,20 @@
 import { sharedPathGrants } from '@genoffice/electron-utils'
-import { markMetaDirty, sessions } from '../../apps/slides/src/main/session-state'
+import {
+  markMetaDirty,
+  scheduleHistoryNotify,
+  sessions,
+} from '../../apps/slides/src/main/session-state'
 import { FIT_WIDTH } from '../../apps/slides/src/renderer/app-constants'
 import { OPENABLE_DECK_EXTENSIONS } from '../../apps/slides/src/shared/deck-open-formats'
 import type { AddMediaBytesOp, OpenResult } from '../../apps/slides/src/shared/ipc'
-import { dialog, wrapHandler, type Handler, type WebContents } from '../runtime/electron-main'
+import {
+  dialog,
+  ipcMain,
+  untilCallsInProgressEnd,
+  wrapHandler,
+  type Handler,
+  type WebContents,
+} from '../runtime/electron-main'
 import { basename } from '../runtime/node/path'
 import {
   discard,
@@ -11,10 +22,12 @@ import {
   oneAtATime,
   openDroppedFiles,
   reportOpenFailure,
+  sleep,
   untilSavesEnd,
   type OpenEvent,
 } from '../runtime/open-files'
 import { filesOf } from './office-open'
+import { FINISH_TYPING, TYPING_FINISHED } from './slides-typing-channels'
 
 type Opened = Promise<OpenResult | null>
 type OpenPath = (event: OpenEvent, path: string, fitWidthPx: number) => Opened
@@ -36,16 +49,11 @@ dialog.showMessageBox = async (...args) => {
   return { response: 0, checkboxChecked: false }
 }
 
-async function openOrSayWhyNot({ sender }: OpenEvent, path: string, open: () => Opened): Opened {
+async function readOrSayWhyNot(path: string, open: () => Opened): Opened {
   opening = path
   try {
     const { opened } = await keepConvertedCopy(path, '.pptx', open)
-    const isConverted = opened !== null && opened.path !== path
-    if (isConverted) {
-      markMetaDirty(sessions.get(sender.id)!)
-      sender.send('slides:renamed', opened.path)
-    }
-    if (!opened || isConverted) discard(path)
+    if (opened?.path !== path) discard(path)
     return opened
   } catch (error) {
     decks.refuseBecauseOf(path, error)
@@ -55,21 +63,54 @@ async function openOrSayWhyNot({ sender }: OpenEvent, path: string, open: () => 
   }
 }
 
+function countCopyAsUnsaved({ sender }: OpenEvent, path: string, { path: copy }: OpenResult): void {
+  if (copy === path) return
+  markMetaDirty(sessions.get(sender.id)!)
+  sender.send('slides:renamed', copy)
+}
+
+const FIRST_DECK = /^slides:(?:consume-pending-open|new-blank)$/
+async function untilFirstDeckIsShown({ sender }: OpenEvent): Promise<void> {
+  while (!sessions.has(sender.id)) await sleep(50)
+  await untilCallsInProgressEnd((channel) => FIRST_DECK.test(channel))
+}
+
+function finishTyping({ sender }: OpenEvent): Promise<unknown> {
+  const finished = new Promise((resolve) => ipcMain.once(TYPING_FINISHED, resolve))
+  sender.send(FINISH_TYPING)
+  return finished
+}
+
 export function openDecks(
   initial: string | null,
   mayReplace: (view: WebContents) => Promise<boolean>,
 ): void {
   let openPath: OpenPath
+  async function readBesideThePresentDeck(event: OpenEvent, path: string, fitWidthPx: number) {
+    const id = -1
+    const sender = Object.create(event.sender, { id: { value: id } }) as WebContents
+    sharedPathGrants().grant(id, [path])
+    const opened = await readOrSayWhyNot(path, () => openPath({ sender }, path, fitWidthPx))
+    const session = sessions.get(id)
+    sessions.delete(id)
+    return opened && session ? { opened, session } : null
+  }
   const openDeck: OpenPath = oneAtATime(async (event, path, fitWidthPx) => {
-    if (!decks.wasRead(path)) return null
+    if (!decks.acceptOrRefuse(path)) return null
+    await untilFirstDeckIsShown(event)
+    const next = await readBesideThePresentDeck(event, path, fitWidthPx)
+    if (!next) return null
+    await finishTyping(event)
     await untilSavesEnd()
     if (!(await mayReplace(event.sender))) {
-      discard(path)
+      discard(next.opened.path)
       return null
     }
     await untilSavesEnd()
-    sharedPathGrants().grant(event.sender.id, [path])
-    return openOrSayWhyNot(event, path, () => openPath(event, path, fitWidthPx))
+    sessions.set(event.sender.id, next.session)
+    scheduleHistoryNotify(next.session)
+    countCopyAsUnsaved(event, path, next.opened)
+    return next.opened
   })
 
   wrapHandler('slides:open-path', (open) => {
@@ -87,8 +128,11 @@ export function openDecks(
   })
   if (initial !== null)
     wrapHandler('slides:consume-pending-open', (open) => {
-      const openInitial: OpenDeck = (event, fitWidthPx) =>
-        openOrSayWhyNot(event, initial, () => (open as OpenDeck)(event, fitWidthPx))
+      const openInitial: OpenDeck = async (event, fitWidthPx) => {
+        const opened = await readOrSayWhyNot(initial, () => (open as OpenDeck)(event, fitWidthPx))
+        if (opened) countCopyAsUnsaved(event, initial, opened)
+        return opened
+      }
       return openInitial as Handler
     })
   openDroppedFiles(
@@ -97,7 +141,7 @@ export function openDecks(
       const opened = await openDeck(event, path, FIT_WIDTH)
       if (opened) event.sender.send('slides:opened', opened)
     },
-    decks.onlyOneOpened,
+    decks.leftOut,
   )
 
   wrapHandler('slides:add-media-bytes', (add) => async (event, op) => {
