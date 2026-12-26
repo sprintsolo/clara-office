@@ -3,7 +3,15 @@ import { closeSync, ftruncateSync, openSync, readFileSync, writeFileSync } from 
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { encryptOoxml } from '../../../packages/electron-utils/src/ooxml-encryption'
-import { changedParts, collectDownloads, drop, open, sample, save } from './editor'
+import {
+  changedParts,
+  collectDownloads,
+  drop,
+  open,
+  sample,
+  save,
+  sendSlidesCommand,
+} from './editor'
 import { choose } from './menu'
 
 const TYPES = '[Content_Types].xml'
@@ -417,3 +425,40 @@ for (const [name, editor] of Object.entries(EDITORS)) {
     await expect(dialog(page)).toContainText(DAMAGED)
   })
 }
+
+test('PowerPoint: a deck saved under the name of one that was not converted arrives', async ({
+  page,
+}) => {
+  const downloads = collectDownloads(page)
+  const damaged = Buffer.from(fromRepository(PPT).subarray(0, 1500))
+  await open(page, 'slides', 'damaged.ppt', damaged)
+  await answer(page, CONVERT)
+  await answer(page, 'OK')
+  await EDITORS.PowerPoint.isReady(page)
+  await choose(page, '파일', '다른 이름으로 저장…')
+  await dialog(page).getByRole('textbox').fill('damaged')
+  await answer(page, '저장')
+  await expect.poll(() => downloads.map((file) => file.name)).toEqual(['damaged.pptx'])
+})
+
+test('PowerPoint: a film dropped while text is typed keeps the text', async ({ page }) => {
+  await openPresent(page, EDITORS.PowerPoint)
+  await EDITORS.PowerPoint.leaveTyping(page, 'typed')
+  await drop(page, put('clip.webm', sample('clip.webm')))
+  await expect(page.getByText('비디오를 삽입')).toBeVisible()
+  expect(partOf(await save(page), EDITORS.PowerPoint.part)).toContain('typed')
+})
+
+test('PowerPoint: a dropped deck closes the master view of the one before', async ({ page }) => {
+  await openPresent(page, EDITORS.PowerPoint)
+  await page.getByText('보기', { exact: true }).first().click()
+  await page
+    .getByRole('button', { name: /슬라이드 마스터/ })
+    .first()
+    .click()
+  await expect(page.locator('.master-view')).toBeVisible()
+  await drop(page, put('next-plan.pptx', sample('plan.pptx')))
+  await isOpen(page, 'next-plan.pptx')
+  await expect(page.locator('.master-view')).toHaveCount(0)
+  await expect(thumbs(page)).toHaveCount(3)
+})

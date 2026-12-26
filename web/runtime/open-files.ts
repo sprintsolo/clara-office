@@ -4,7 +4,7 @@ import {
   USER_FILE_PATHS_SEEN_CHANNEL,
 } from '@genoffice/electron-utils'
 import { dialog, ipcMain, post, untilCallsInProgressEnd, type WebContents } from './electron-main'
-import { doNotHandOverNextWrite, unreadFiles } from './host'
+import { doNotHandOverNextWrite, handOverWritesTo, unreadFiles } from './host'
 import { rmSync } from './node/fs'
 import { basename } from './node/path'
 import type { OpenFailure } from './protocol'
@@ -65,6 +65,7 @@ export async function keepConvertedCopy<T>(
     return { opened, declined: convertedCopies.has(copy) }
   } finally {
     convertedCopies.delete(copy)
+    handOverWritesTo(copy)
   }
 }
 

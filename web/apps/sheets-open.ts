@@ -29,9 +29,10 @@ export function openWorkbooks(
   queue(initial)
 
   async function maybeReplaceWith(path: string): Promise<boolean> {
-    if (!workbooks.acceptOrRefuse(path)) return false
-    await untilSavesEnd()
-    if (await mayReplace()) return true
+    if (workbooks.acceptOrRefuse(path)) {
+      await untilSavesEnd()
+      if (await mayReplace()) return true
+    }
     discard(path)
     return false
   }
@@ -54,6 +55,7 @@ export function openWorkbooks(
       return opened
     } catch (error) {
       workbooks.refuseBecauseOf(path, error)
+      discard(path)
       throw error
     }
   })

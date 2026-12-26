@@ -27,7 +27,7 @@ import {
   type OpenEvent,
 } from '../runtime/open-files'
 import { filesOf } from './office-open'
-import { FINISH_TYPING, TYPING_FINISHED } from './slides-typing-channels'
+import { DECK_REPLACED, FINISH_TYPING, TYPING_FINISHED } from './slides-page-channels'
 
 type Opened = Promise<OpenResult | null>
 type OpenPath = (event: OpenEvent, path: string, fitWidthPx: number) => Opened
@@ -53,7 +53,6 @@ async function readOrSayWhyNot(path: string, open: () => Opened): Opened {
   opening = path
   try {
     const { opened } = await keepConvertedCopy(path, '.pptx', open)
-    if (opened?.path !== path) discard(path)
     return opened
   } catch (error) {
     decks.refuseBecauseOf(path, error)
@@ -95,23 +94,39 @@ export function openDecks(
     sessions.delete(id)
     return opened && session ? { opened, session } : null
   }
+  async function maybeReplace(event: OpenEvent): Promise<boolean> {
+    await finishTyping(event)
+    await untilSavesEnd()
+    const agreed = await mayReplace(event.sender)
+    await untilSavesEnd()
+    return agreed
+  }
   const openDeck: OpenPath = oneAtATime(async (event, path, fitWidthPx) => {
     if (!decks.acceptOrRefuse(path)) return null
     await untilFirstDeckIsShown(event)
+    if (sessions.get(event.sender.id)!.path === path) {
+      if (!(await maybeReplace(event))) return null
+      const reopened = await readOrSayWhyNot(path, () => openPath(event, path, fitWidthPx))
+      if (reopened) event.sender.send(DECK_REPLACED)
+      return reopened
+    }
     const next = await readBesideThePresentDeck(event, path, fitWidthPx)
     if (!next) return null
-    await finishTyping(event)
-    await untilSavesEnd()
-    if (!(await mayReplace(event.sender))) {
-      discard(next.opened.path)
+    if (!(await maybeReplace(event))) {
+      if (next.opened.path !== path) discard(next.opened.path)
       return null
     }
-    await untilSavesEnd()
     sessions.set(event.sender.id, next.session)
     scheduleHistoryNotify(next.session)
+    event.sender.send(DECK_REPLACED)
     countCopyAsUnsaved(event, path, next.opened)
     return next.opened
   })
+  const openHandedDeck: OpenPath = async (event, path, fitWidthPx) => {
+    const opened = await openDeck(event, path, fitWidthPx)
+    if (opened?.path !== path) discard(path)
+    return opened
+  }
 
   wrapHandler('slides:open-path', (open) => {
     openPath = open as OpenPath
@@ -122,7 +137,7 @@ export function openDecks(
       const { filePaths } = await dialog.showOpenDialog({
         filters: [{ name: 'PowerPoint', extensions: OPENABLE_DECK_EXTENSIONS }],
       })
-      return filePaths[0] ? openDeck(event, filePaths[0], fitWidthPx) : null
+      return filePaths[0] ? openHandedDeck(event, filePaths[0], fitWidthPx) : null
     }
     return pickAndOpen as Handler
   })
@@ -138,7 +153,7 @@ export function openDecks(
   openDroppedFiles(
     decks.isOwn,
     async (event, path) => {
-      const opened = await openDeck(event, path, FIT_WIDTH)
+      const opened = await openHandedDeck(event, path, FIT_WIDTH)
       if (opened) event.sender.send('slides:opened', opened)
     },
     decks.leftOut,
@@ -150,11 +165,12 @@ export function openDecks(
     try {
       const added = await add(event, op)
       if (!added) throw new Error(`${basename(path)} was not inserted`)
-      discard(path)
       return added
     } catch (error) {
       decks.refuseBecauseOf(path, error)
       return null
+    } finally {
+      discard(path)
     }
   })
 }
