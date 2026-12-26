@@ -15,6 +15,7 @@ import {
   sample,
   save,
   sendMenuCommand,
+  mainProcessBackingStorage,
 } from './editor'
 
 const DOCUMENT = 'word/document.xml'
@@ -167,36 +168,6 @@ test('Word: the page asks before it closes with unsaved edits, and not after a s
   expect(asked).toEqual(['beforeunload'])
 })
 
-async function mainProcessBackingStorage(page: Page): Promise<number> {
-  const cdp = await page.context().newCDPSession(page)
-  const attached = new Promise<string>((resolve) =>
-    cdp.on('Target.attachedToTarget', ({ sessionId, targetInfo }) => {
-      if (targetInfo.url.includes('/docs.worker')) resolve(sessionId)
-    }),
-  )
-  await cdp.send('Target.setAutoAttach', {
-    autoAttach: true,
-    waitForDebuggerOnStart: false,
-    flatten: false,
-  })
-  const sessionId = await attached
-  let id = 0
-  const ask = (method: string) =>
-    new Promise<Record<string, number>>((resolve) => {
-      const message = JSON.stringify({ id: ++id, method })
-      const asked = id
-      cdp.on('Target.receivedMessageFromTarget', (event) => {
-        const answer = JSON.parse(event.message)
-        if (answer.id === asked) resolve(answer.result)
-      })
-      void cdp.send('Target.sendMessageToTarget', { sessionId, message })
-    })
-  await ask('HeapProfiler.collectGarbage')
-  const { backingStorageSize } = await ask('Runtime.getHeapUsage')
-  await cdp.detach()
-  return backingStorageSize!
-}
-
 test('Word: the worker keeps one copy of an opened file', async ({ page }) => {
   const padding = 12_000_000
   const random = Buffer.concat(Array.from({ length: padding / 60_000 }, () => randomBytes(60_000)))
@@ -204,7 +175,7 @@ test('Word: the worker keeps one copy of an opened file', async ({ page }) => {
   const large = Buffer.from(zipSync({ ...parts, 'customXml/padding.bin': [random, { level: 0 }] }))
   await openWord(page, 'large.docx', large)
   await expect(page.getByText('서부센터는 4월에 지게차')).toBeVisible()
-  const held = () => mainProcessBackingStorage(page)
+  const held = () => mainProcessBackingStorage(page, 'docs')
   await expect.poll(held).toBeLessThan(padding * 1.9)
   expect(await held()).toBeGreaterThan(padding)
 })

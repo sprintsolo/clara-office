@@ -1,6 +1,16 @@
+import { randomBytes } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { collectDownloads, open, pretendToBeOn, press, sample, sendSlidesCommand } from './editor'
+import {
+  collectDownloads,
+  mainProcessBackingStorage,
+  open,
+  pretendToBeOn,
+  press,
+  sample,
+  save,
+  sendSlidesCommand,
+} from './editor'
 import { choose, menus } from './menu'
 
 const saveButton = (page: Page) => page.getByRole('button', { name: /^저장 ?\(/ })
@@ -237,3 +247,27 @@ for (const [when, { type, part }] of Object.entries(TEXT_LEFT_OPEN))
     expect(files).toHaveLength(1)
     expect(partOf(await files[0]!.bytes, part)).toContain('typed')
   })
+
+test('Excel: saving again and again does not keep another copy of the workbook', async ({
+  page,
+}) => {
+  const padding = 12_000_000
+  const random = Buffer.concat(Array.from({ length: padding / 60_000 }, () => randomBytes(60_000)))
+  const parts = unzipSync(sample('sales.xlsx'))
+  await openWorkbook(
+    page,
+    Buffer.from(zipSync({ ...parts, 'customXml/padding.bin': [random, { level: 0 }] })),
+  )
+  const saveEdit = async (text: string) => {
+    await typeIntoCell(page, text)
+    expect(partOf(await save(page), 'customXml/padding.bin')).toHaveLength(padding)
+    await expect(saveButton(page)).toBeDisabled()
+  }
+  await saveEdit('1')
+  const held = () => mainProcessBackingStorage(page, 'sheets')
+  const afterFirst = await held()
+  expect(afterFirst).toBeGreaterThan(padding)
+  await saveEdit('2')
+  await saveEdit('3')
+  await expect.poll(held).toBeLessThan(afterFirst + padding / 2)
+})
