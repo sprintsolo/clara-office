@@ -260,7 +260,8 @@ test('Excel: saving again and again does not keep another copy of the workbook',
   )
   const saveEdit = async (text: string) => {
     await typeIntoCell(page, text)
-    expect(partOf(await save(page), 'customXml/padding.bin')).toHaveLength(padding)
+    const saved = unzipSync(await save(page))['customXml/padding.bin']!
+    expect(random.equals(saved)).toBe(true)
     await expect(saveButton(page)).toBeDisabled()
   }
   await saveEdit('1')
