@@ -9,7 +9,7 @@ import { TARGET, TOOLCHAIN } from './engine-target.mjs'
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(web, '..')
 const PERMISSIVE =
-  /\b(0BSD|Apache-2\.0|BlueOak-1\.0\.0|BSD-[23]-Clause|CC0-1\.0|ISC|MIT|MPL-2\.0|OFL-1\.1|Unicode-3\.0|Unlicense|Zlib)\b/
+  /\b(0BSD|Apache-2\.0|BlueOak-1\.0\.0|BSD-[23]-Clause|CC0-1\.0|ISC|MIT|MPL-1\.1|MPL-2\.0|OFL-1\.1|Unicode-3\.0|Unlicense|Zlib)\b/
 
 // These publish a license file and leave the field in package.json empty.
 const VERIFIED = { '@univerjs/telemetry': 'Apache-2.0' }
@@ -141,7 +141,7 @@ const read = (path) => readFileSync(join(repo, path), 'utf8')
 const list = (path) => readdirSync(join(repo, path))
 
 function copiedComponent({ files, note, text, ...entry }) {
-  const here = files.filter((file) => !file.startsWith('node_modules/') && file !== ENGINE)
+  const here = files.filter((file) => !/(?:^|\/)node_modules\//.test(file) && file !== ENGINE)
   return {
     ...entry,
     details: [text && note, here.length && `In clara-office: ${here.join(', ')}`].filter(Boolean),

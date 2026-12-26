@@ -1,7 +1,8 @@
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { gzipSync } from 'node:zlib'
 import { defineConfig, type Plugin } from 'vite'
 import { chineseFontsOnDemand } from './chinese-fonts-on-demand'
 import { insertMenuButton } from './menu-button'
@@ -123,6 +124,11 @@ const REPLACED_MODULES = [
     id: '../keybindings',
     importer: 'apps/docs/src/renderer/components/CustomizeKeyboardDialog.tsx',
     stub: 'stub/docs-keybindings.ts',
+  },
+  {
+    id: './components/SpellingDialog',
+    importer: 'apps/docs/src/renderer/App.tsx',
+    stub: 'stub/docs-spelling-dialog.tsx',
   },
   ...['edit-journal', 'formula-view'].map((name) => ({
     id: `./${name}`,
@@ -271,6 +277,43 @@ const wordText = splitInterfaceText({
   ].map(inRepo),
 })
 
+const SPELLING_ASSETS: Record<string, { source: string; fileName: string }> = {
+  'spelling:en.aff': {
+    source: resolve(here, 'node_modules/dictionary-en/index.aff'),
+    fileName: 'spelling/en.aff.gz',
+  },
+  'spelling:en.dic': {
+    source: resolve(here, 'node_modules/dictionary-en/index.dic'),
+    fileName: 'spelling/en.dic.gz',
+  },
+}
+
+function spellingAssets(): Plugin {
+  const bySource = new Map(Object.values(SPELLING_ASSETS).map((entry) => [entry.source, entry]))
+  let isBuild = false
+  return {
+    name: 'spelling-assets',
+    configResolved(config) {
+      isBuild = config.command === 'build'
+    },
+    resolveId(id) {
+      const entry = SPELLING_ASSETS[id]
+      return entry ? `\0gz:${entry.source}` : null
+    },
+    load(id) {
+      if (!id.startsWith('\0gz:')) return null
+      const source = id.slice('\0gz:'.length)
+      const entry = bySource.get(source)
+      if (!entry) return null
+      const compressed = gzipSync(readFileSync(source), { level: 9 })
+      if (!isBuild)
+        return `export default ${JSON.stringify(`data:application/gzip;base64,${compressed.toString('base64')}`)}`
+      const ref = this.emitFile({ type: 'asset', fileName: entry.fileName, source: compressed })
+      return `export default import.meta.ROLLUP_FILE_URL_${ref}`
+    },
+  }
+}
+
 const sources = new Set<string>()
 const listSources = (): Plugin => ({
   name: 'list-sources',
@@ -297,6 +340,7 @@ export default defineConfig({
   publicDir: false,
   plugins: [
     desktop('renderer'),
+    spellingAssets(),
     react({
       babel: (id: string) => ({
         plugins: [

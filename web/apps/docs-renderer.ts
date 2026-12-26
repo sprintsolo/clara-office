@@ -2,6 +2,44 @@ import './docs-without-ai'
 import './docs-font-aliases'
 import '../../apps/docs/src/renderer/main'
 import { MENU_COMMAND_HANDLERS } from '../../apps/docs/src/renderer/commands/menu-commands'
+import { getSpellState, whenSpellSettled } from '../runtime/spell'
+
+export const RESPELL_COMMAND_PAYLOAD = '\0clara-respell'
+
+let lastRespellHandled = false
+
+export const consumeRespellHandled = (): boolean => {
+  const handled = lastRespellHandled
+  lastRespellHandled = false
+  return handled
+}
 
 // Away from a Mac, F7 runs the proofreading of the built-in AI.
 MENU_COMMAND_HANDLERS['ai-proofread'] = MENU_COMMAND_HANDLERS['tools-spelling']
+
+const originalAddWord = MENU_COMMAND_HANDLERS['spell-add-word']
+MENU_COMMAND_HANDLERS['spell-add-word'] = (host, payload) => {
+  if (payload === RESPELL_COMMAND_PAYLOAD) {
+    if (host.hasDoc) {
+      host.review.respell()
+      lastRespellHandled = true
+    }
+    return
+  }
+  originalAddWord(host, payload)
+}
+
+const originalSpellNext = MENU_COMMAND_HANDLERS['spell-next']
+MENU_COMMAND_HANDLERS['spell-next'] = (host, payload) => {
+  const { status } = getSpellState()
+  if (status === 'ready') return originalSpellNext(host, payload)
+  if (status === 'failed') {
+    if (host.hasDoc) host.checkSpelling()
+    return
+  }
+  void whenSpellSettled().then((settled) => {
+    if (!host.hasDoc) return
+    if (settled.status === 'ready') originalSpellNext(host, payload)
+    else if (settled.status === 'failed') host.checkSpelling()
+  })
+}
