@@ -444,7 +444,7 @@ test('Word: a Korean contract is checked, corrected and saved, and each language
   await menu.locator('[data-ctx="spell-suggestion"]', { hasText: '손해배상' }).click()
   await expect.poll(inBody).toEqual(['역활에', 'recieve', '계약를'])
 
-  await page.locator('.doc-page p', { hasText: '갑은' }).click()
+  await page.locator('.doc-page p').first().click()
   await page.keyboard.press('Home')
   await page.keyboard.press('F7')
   const dialog = page.locator('.spelling-dialog')
@@ -482,7 +482,7 @@ test('Word: automatic correction changes an English word and never a Korean one'
     localStorage.setItem('aidocs.autocorrect', JSON.stringify({ spellSuggest: true })),
   )
   const bytes = buildSpellingDocx({
-    body: ['시작', '워터마크'],
+    body: ['시작', '손헤배상'],
     tableCells: ['Clean', 'Text'],
     header: 'Clean',
     footer: 'Clean',
@@ -491,16 +491,16 @@ test('Word: automatic correction changes an English word and never a Korean one'
   const problems = await open(page, 'docs', 'spelling-autocorrect.docx', bytes, '', 'en')
   await expect
     .poll(() => highlightedIn(page, '.doc-page'), { timeout: 30_000 })
-    .toEqual(['워터마크'])
-  await rightClickWord(page, '워터마크')
-  await expect(page.locator('[data-ctx="spell-suggestion"]')).toHaveText(['덴마크어'])
+    .toEqual(['손헤배상'])
+  await rightClickWord(page, '손헤배상')
+  await expect(page.locator('[data-ctx="spell-suggestion"]')).toHaveText(['손해배상'])
   await page.keyboard.press('Escape')
 
   await page.locator('.doc-page p', { hasText: '시작' }).click()
   await page.keyboard.press('End')
-  await page.keyboard.type(' goverment 워터마크 api를 역활 ')
+  await page.keyboard.type(' goverment 손헤배상 api를 역활 ')
   await expect(page.locator('.doc-page p').first()).toHaveText(
-    '시작 government 워터마크 api를 역활 ',
+    '시작 government 손헤배상 api를 역활 ',
   )
   expect(problems).toEqual([])
 })

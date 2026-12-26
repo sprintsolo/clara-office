@@ -21,6 +21,7 @@ test('the notices are next to the page', async ({ page }) => {
   expect(notices.text).toContain('https://github.com/wooorm/dictionaries/tree/main/dictionaries/en')
   expect(notices.text).toContain('hunspell-dict-ko 0.7.94 (GPL-3.0-or-later)')
   expect(notices.text).toContain('https://github.com/spellcheck-ko/hunspell-dict-ko/tree/0.7.94')
+  expect(notices.text).toContain('dictionary-ko 2.0.0 (GPL-3.0-or-later)')
   expect(notices.text).toContain('GNU GENERAL PUBLIC LICENSE')
 
   const library = await read('RUST-STANDARD-LIBRARY.html')

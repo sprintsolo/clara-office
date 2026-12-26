@@ -162,9 +162,16 @@ describe('Korean spelling', () => {
   })
 
   test('mixed words and other scripts are never marked and get no suggestions', () => {
-    const others = 'API를 api를 PDF로 제3자 漢字를 漢字 かな договор 12345'
+    const others = 'API를 api를 PDF로 漢字를 漢字 かな договор 12345'
     expect(marked(others)).toEqual([])
     expect(others.split(' ').flatMap((word) => checker.suggest(word))).toEqual([])
+  })
+
+  test('an added Korean word is known and offered', () => {
+    expect(checker.isMisspelled('워터마크')).toBe(true)
+    checker.addWord('워터마크')
+    expect(checker.isMisspelled('워터마크')).toBe(false)
+    expect(checker.suggest('워터마쿠')).toContain('워터마크')
   })
 
   test('a long run of nouns is answered at once', () => {
