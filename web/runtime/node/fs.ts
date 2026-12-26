@@ -5,12 +5,16 @@ import {
   Directory,
   File,
   FsError,
+  fileClosed,
+  fileOpened,
   fileWritten,
+  freeUnlessOpen,
   grown,
   lookup,
   makeDirs,
   mtimeOf,
   parentOf,
+  replaceBytes,
   touch,
 } from '../fs-tree'
 
@@ -136,9 +140,10 @@ export const realpathSync = Object.assign(
 )
 export function readFileSync(path: unknown, options?: Options): Buffer | string {
   const file = typeof path === 'number' ? descriptor(path).file : needFile(text(path), 'open')
-  const copy = Buffer.from(file.data)
   const encoding = encodingOf(options)
-  return encoding ? copy.toString(encoding as BufferEncoding) : copy
+  if (!encoding) return Buffer.from(file.data)
+  const { buffer, byteOffset, byteLength } = file.data
+  return Buffer.from(buffer, byteOffset, byteLength).toString(encoding as BufferEncoding)
 }
 function put(path: string, data: Uint8Array, exclusive = false): void {
   const { dir, name } = parentOf(path, 'open')
@@ -146,7 +151,7 @@ function put(path: string, data: Uint8Array, exclusive = false): void {
   if (existing instanceof Directory) throw new FsError('EISDIR', 'open', path)
   if (existing && exclusive) throw new FsError('EEXIST', 'open', path)
   const file = (existing as File | undefined) ?? new File(new ArrayBuffer(0))
-  file.data = new Uint8Array(data)
+  replaceBytes(file, new Uint8Array(data))
   touch(file)
   if (!existing) dir.contents.set(name, file)
 }
@@ -167,7 +172,7 @@ export function writeFileSync(path: unknown, data: Data, options?: Options): voi
 export function appendFileSync(path: unknown, data: Data, options?: Options): void {
   const fd = openSync(path, 'a')
   writeSync(fd, bytesOf(data, encodingOf(options) ?? 'utf8'))
-  descriptors.delete(fd)
+  release(fd)
 }
 export function mkdirSync(path: unknown, options?: Options): string | undefined {
   const target = text(path)
@@ -193,9 +198,10 @@ export function readdirSync(path: unknown, options?: Options): unknown[] {
   })
 }
 export function unlinkSync(path: unknown): void {
-  needFile(text(path), 'unlink')
+  const file = needFile(text(path), 'unlink')
   const { dir, name } = parentOf(text(path), 'unlink')
   dir.contents.delete(name)
+  freeUnlessOpen(file)
 }
 export function rmSync(path: unknown, options?: Options): void {
   const target = text(path)
@@ -208,6 +214,7 @@ export function rmSync(path: unknown, options?: Options): void {
   if (node instanceof Directory && !o?.recursive) throw new FsError('ERR_FS_EISDIR', 'rm', target)
   const { dir, name } = parentOf(target, 'rm')
   dir.contents.delete(name)
+  freeUnlessOpen(node)
 }
 export function rmdirSync(path: unknown): void {
   const node = need(text(path), 'rmdir')
@@ -226,6 +233,7 @@ export function renameSync(from: unknown, to: unknown): void {
   }
   source.dir.contents.delete(source.name)
   target.dir.contents.set(target.name, node)
+  if (replaced && replaced !== node) freeUnlessOpen(replaced)
   if (node instanceof File) fileWritten(text(to))
 }
 export function copyFileSync(from: unknown, to: unknown, mode = 0): void {
@@ -258,6 +266,7 @@ export function openSync(path: unknown, flags: string | number = 'r'): number {
     put(target, new Uint8Array(0), exclusive)
   const file = needFile(target, 'open')
   const fd = nextDescriptor++
+  fileOpened(file)
   descriptors.set(fd, {
     file,
     path: target,
@@ -267,9 +276,14 @@ export function openSync(path: unknown, flags: string | number = 'r'): number {
   })
   return fd
 }
-export function closeSync(fd: number): void {
+function release(fd: number): Descriptor {
   const d = descriptor(fd)
   descriptors.delete(fd)
+  fileClosed(d.file)
+  return d
+}
+export function closeSync(fd: number): void {
+  const d = release(fd)
   if (d.written) fileWritten(d.path)
 }
 export const fsyncSync = (fd: number): void => void descriptor(fd)

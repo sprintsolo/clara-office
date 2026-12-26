@@ -111,6 +111,11 @@ const REPLACED_MODULES = [
     stub: 'stub/sheets-save-actions.ts',
   },
   {
+    id: './temp-files',
+    importer: 'apps/sheets/src/main/sheets-main.ts',
+    stub: 'stub/sheets-temp-files.ts',
+  },
+  {
     id: '../shortcuts',
     importer: 'apps/docs/src/renderer/components/ShortcutsDialog.tsx',
     stub: 'stub/docs-shortcuts.ts',

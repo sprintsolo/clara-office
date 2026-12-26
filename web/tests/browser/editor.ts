@@ -119,6 +119,36 @@ export function changedParts(before: Buffer, after: Buffer) {
 
 const workerOf = (page: Page, editor: string) =>
   page.workers().find((worker) => worker.url().includes(`/${editor}.worker`))!
+export async function mainProcessBackingStorage(page: Page, editor: string): Promise<number> {
+  const cdp = await page.context().newCDPSession(page)
+  const attached = new Promise<string>((resolve) =>
+    cdp.on('Target.attachedToTarget', ({ sessionId, targetInfo }) => {
+      if (targetInfo.url.includes(`/${editor}.worker`)) resolve(sessionId)
+    }),
+  )
+  await cdp.send('Target.setAutoAttach', {
+    autoAttach: true,
+    waitForDebuggerOnStart: false,
+    flatten: false,
+  })
+  const sessionId = await attached
+  let id = 0
+  const ask = (method: string) =>
+    new Promise<Record<string, number>>((resolve) => {
+      const message = JSON.stringify({ id: ++id, method })
+      const asked = id
+      cdp.on('Target.receivedMessageFromTarget', (event) => {
+        const answer = JSON.parse(event.message)
+        if (answer.id === asked) resolve(answer.result)
+      })
+      void cdp.send('Target.sendMessageToTarget', { sessionId, message })
+    })
+  await ask('HeapProfiler.collectGarbage')
+  const { backingStorageSize } = await ask('Runtime.getHeapUsage')
+  await cdp.detach()
+  return backingStorageSize!
+}
+
 export const sendMenuCommand = (page: Page, ...command: [id: string, payload?: string]) =>
   workerOf(page, 'docs').evaluate(
     (args) => postMessage({ type: 'event', channel: 'menu:command', args }),
