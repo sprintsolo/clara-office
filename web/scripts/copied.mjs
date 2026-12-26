@@ -88,6 +88,14 @@ export const COPIED = [
     text: 'web/licenses/MPL-1.1.txt',
   },
   {
+    name: 'Korean spelling dictionary, hunspell-dict-ko 0.7.94',
+    license: 'GPL-3.0-or-later',
+    url: 'https://github.com/spellcheck-ko/hunspell-dict-ko/tree/0.7.94',
+    files: ['web/node_modules/dictionary-ko/index.*'],
+    note: 'The files spelling/ko.aff.gz and spelling/ko.dic.gz, compressed and otherwise unchanged. They are works of their own next to the program, which reads them. The address has the source they are generated from.',
+    text: 'web/licenses/GPL-3.0.txt',
+  },
+  {
     name: 'The libraries inside PDFium',
     license: 'a license for each library',
     url: 'https://pdfium.googlesource.com/pdfium/',

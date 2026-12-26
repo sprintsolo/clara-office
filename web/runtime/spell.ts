@@ -1,5 +1,12 @@
 import createModule from 'hunspell-wasm/wasm/hunspell.js'
-import type { SpellImage, SpellSources, SpellWorkerReply } from './spell-image'
+import {
+  endsInConsonant,
+  SPELL_LANGUAGES,
+  type SpellImage,
+  type SpellLanguage,
+  type SpellSources,
+  type SpellWorkerReply,
+} from './spell-image'
 
 export type SpellStatus = 'idle' | 'loading' | 'ready' | 'failed'
 
@@ -14,13 +21,22 @@ export interface SpellChecker {
   addWord(word: string): void
 }
 
-const LATIN = /^[\p{Script=Latin}\p{M}'’]+$/u
+const LETTERS: Record<SpellLanguage, RegExp> = {
+  'en-US': /^[\p{Script=Latin}\p{M}'’]+$/u,
+  ko: /^\p{Script=Hangul}+$/u,
+}
+const LONGEST_COMPOUND = 30
 const MAX_SUGGESTIONS = 5
 const SCRATCH_BYTES = 256
 const WASM_PAGE_BYTES = 65536
 const DEFAULT_STORAGE_KEY = 'clara-office:spell-dictionary'
+const LANGUAGES_STORAGE_KEY = 'clara-office:spell-languages'
 
 const normalizeWord = (word: string): string => word.normalize('NFC').replaceAll('’', "'")
+
+/** A word of another script, or of two scripts, is in neither dictionary and is never called wrong. */
+const languageOf = (word: string): SpellLanguage | undefined =>
+  SPELL_LANGUAGES.find((language) => LETTERS[language].test(word))
 
 export async function createSpellCheckerFromImage(image: SpellImage): Promise<SpellChecker> {
   let memory: WebAssembly.Memory | null = null
@@ -76,17 +92,52 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
     return decoder.decode(m.HEAPU8.subarray(ptr, end)).normalize('NFC')
   }
 
+  const isKnown = (language: SpellLanguage, word: string): boolean =>
+    withWord(word, (ptr) => m._Hunspell_spell(image.handles[language], ptr) !== 0)
+
+  /** The dictionary does not say what is a noun, but only a noun takes the object particle. */
+  const isKoreanNoun = (word: string): boolean =>
+    isKnown('ko', word) && isKnown('ko', word + (endsInConsonant(word) ? '을' : '를'))
+
+  const startsWithKoreanNoun = (word: string): boolean => {
+    for (let end = 2; end <= word.length; end++) if (isKoreanNoun(word.slice(0, end))) return true
+    return false
+  }
+
+  /**
+   * Korean writes nouns together that the dictionary holds apart. Such a word passes when it is
+   * nouns of two syllables or more, followed by a known word that begins with such a noun.
+   */
+  const isKoreanCompound = (word: string): boolean => {
+    if (word.length > LONGEST_COMPOUND) return false
+    const failed = new Set<number>()
+    const passesFrom = (start: number): boolean => {
+      if (failed.has(start)) return false
+      for (let end = start + 2; end <= word.length - 2; end++) {
+        if (!isKoreanNoun(word.slice(start, end))) continue
+        const rest = word.slice(end)
+        if ((isKnown('ko', rest) && startsWithKoreanNoun(rest)) || passesFrom(end)) return true
+      }
+      failed.add(start)
+      return false
+    }
+    return passesFrom(0)
+  }
+
   return {
     isMisspelled(word: string): boolean {
-      if (!word || !LATIN.test(word)) return false
       const plain = normalizeWord(word)
-      return withWord(plain, (ptr) => m._Hunspell_spell(image.en, ptr) === 0)
+      const language = languageOf(plain)
+      if (!language || isKnown(language, plain)) return false
+      return !(language === 'ko' && isKoreanCompound(plain))
     },
     suggest(word: string): string[] {
-      if (!word || !LATIN.test(word)) return []
       const plain = normalizeWord(word)
+      const language = languageOf(plain)
+      if (!language) return []
+      const handle = image.handles[language]
       return withWord(plain, (ptr) => {
-        const count = m._Hunspell_suggest(image.en, listSlot, ptr)
+        const count = m._Hunspell_suggest(handle, listSlot, ptr)
         const base = m.HEAPU32[listSlot >> 2] ?? 0
         const words: string[] = []
         if (count > 0 && base !== 0) {
@@ -95,16 +146,18 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
             const entry = m.HEAPU32[(base >> 2) + i]
             if (entry) words.push(readCString(entry))
           }
-          m._Hunspell_free_list(image.en, listSlot, count)
+          m._Hunspell_free_list(handle, listSlot, count)
         }
         return words
       })
     },
     addWord(word: string): void {
       const plain = normalizeWord(word.trim())
-      if (!plain) return
-      withWord(plain, (ptr) => {
-        m._Hunspell_add(image.en, ptr)
+      const language = languageOf(plain)
+      if (!language) return
+      const entry = language === 'ko' ? plain.normalize('NFD') : plain
+      withWord(entry, (ptr) => {
+        m._Hunspell_add(image.handles[language], ptr)
       })
     },
   }
@@ -146,11 +199,11 @@ function readStoredWords(key: string): Set<string> {
   }
 }
 
-function writeStoredWords(key: string, words: Set<string>): void {
+function store(key: string, value: string[]): void {
   try {
-    localStorage.setItem(key, JSON.stringify([...words]))
+    localStorage.setItem(key, JSON.stringify(value))
   } catch {
-    // Storage may be unavailable or full; the in-memory dictionary still holds the word.
+    // Storage may be unavailable or full; the page still holds the value.
   }
 }
 
@@ -158,6 +211,7 @@ let state: SpellState = { status: 'idle' }
 let checker: SpellChecker | null = null
 let storageKey = DEFAULT_STORAGE_KEY
 let learned = new Set<string>()
+let activeLanguages: readonly SpellLanguage[] = SPELL_LANGUAGES
 const sessionIgnored = new Set<string>()
 const listeners = new Set<() => void>()
 let settled: Promise<SpellState> = Promise.resolve(state)
@@ -180,7 +234,8 @@ export function isWordMisspelled(word: string): boolean {
   if (!checker || !word) return false
   const plain = normalizeWord(word)
   if (learned.has(plain) || sessionIgnored.has(plain)) return false
-  return checker.isMisspelled(word)
+  const language = languageOf(plain)
+  return !!language && activeLanguages.includes(language) && checker.isMisspelled(word)
 }
 
 export function getWordSuggestions(word: string): string[] {
@@ -196,7 +251,7 @@ export function updateSpellWord(word: string, known: boolean, persist: boolean):
       sessionIgnored.delete(plain)
       if (!learned.has(plain)) {
         learned.add(plain)
-        writeStoredWords(storageKey, learned)
+        store(storageKey, [...learned])
       }
       checker?.addWord(plain)
     } else {
@@ -205,6 +260,32 @@ export function updateSpellWord(word: string, known: boolean, persist: boolean):
   } else {
     sessionIgnored.delete(plain)
   }
+}
+
+const spellLanguagesIn = (value: unknown): SpellLanguage[] =>
+  Array.isArray(value) ? SPELL_LANGUAGES.filter((language) => value.includes(language)) : []
+
+function readStoredLanguages(): readonly SpellLanguage[] {
+  try {
+    const stored = spellLanguagesIn(JSON.parse(localStorage.getItem(LANGUAGES_STORAGE_KEY) ?? '[]'))
+    return stored.length ? stored : SPELL_LANGUAGES
+  } catch {
+    return SPELL_LANGUAGES
+  }
+}
+
+export const getSpellLanguages = () => ({
+  active: [...activeLanguages],
+  available: [...SPELL_LANGUAGES],
+})
+
+export function setSpellLanguages(languages: unknown): ReturnType<typeof getSpellLanguages> {
+  const next = spellLanguagesIn(languages)
+  if (next.length) {
+    activeLanguages = next
+    store(LANGUAGES_STORAGE_KEY, next)
+  }
+  return getSpellLanguages()
 }
 
 export interface StartSpellingOptions {
@@ -216,6 +297,7 @@ export interface StartSpellingOptions {
 export function startSpelling(sources: SpellSources, options: StartSpellingOptions = {}): void {
   storageKey = options.storageKey ?? DEFAULT_STORAGE_KEY
   learned = readStoredWords(storageKey)
+  activeLanguages = readStoredLanguages()
   sessionIgnored.clear()
   checker = null
   setState({ status: 'loading' })

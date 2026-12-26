@@ -22,6 +22,12 @@ GenOffice is a desktop application: a window that draws the editor, and a main p
 
 Files are saved the way GenOffice saves them. A change to one paragraph, one cell or one slide rewrites the parts of the file that hold it and its style; the other parts are copied byte for byte. Word documents also record the time and count of the save, as GenOffice does on the desktop.
 
+## Spelling in Word
+
+The Word editor underlines misspelled English and Korean words. GenOffice checks no Korean; this port adds it. In statutes, encyclopedia articles and government news, it marks about 5% of the Korean words, and most of those are correct words that the dictionary does not have. It does not find wrong spacing, or a correct word in the wrong place. A word that mixes scripts, such as `API를`, is not checked.
+
+To switch a language off, right-click a marked word and choose **Language**.
+
 ## Command line
 
 `clara-office` reads, changes and checks `.docx`, `.xlsx` and `.pptx` files without a browser, with the same code as the editors. It needs Node.js 22.12 or later and nothing else, and it makes no network request. It is the command line of GenOffice without the parts that need its desktop application or the web.
@@ -83,4 +89,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately as de
 
 ## License
 
-[Apache License 2.0](LICENSE), the same as GenOffice. [NOTICE](NOTICE) carries the attributions.
+[Apache License 2.0](LICENSE), the same as GenOffice. [NOTICE](NOTICE) carries the attributions. The Korean spelling dictionary, `spelling/ko.*` in a build, is a separate work under the GPL-3.0. `THIRD-PARTY-NOTICES.txt` in the build has its source address.

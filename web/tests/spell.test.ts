@@ -1,55 +1,47 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeAll, describe, expect, test } from 'vitest'
 import createModule from 'hunspell-wasm/wasm/hunspell.js'
 import { createHunspellFromStrings } from 'hunspell-wasm'
 import {
   createSpellCheckerFromImage,
+  getSpellLanguages,
   getWordSuggestions,
   isWordMisspelled,
+  setSpellLanguages,
   updateSpellWord,
   type SpellChecker,
 } from '../runtime/spell'
-import type { SpellImage } from '../runtime/spell-image'
+import { readDictionaries, type SpellDictionary, type SpellImage } from '../runtime/spell-image'
+import { KOREAN_MISTAKES } from './korean-mistakes'
 
 const here = (relative: string) => fileURLToPath(new URL(relative, import.meta.url))
 const wasmBytes = readFileSync(here('../node_modules/hunspell-wasm/wasm/hunspell.wasm'))
-const affText = readFileSync(here('../node_modules/dictionary-en/index.aff'), 'utf8')
-const dicText = readFileSync(here('../node_modules/dictionary-en/index.dic'), 'utf8')
+const dictionary = (name: string): SpellDictionary => ({
+  aff: readFileSync(here(`../node_modules/dictionary-${name}/index.aff`), 'utf8'),
+  dic: readFileSync(here(`../node_modules/dictionary-${name}/index.dic`), 'utf8'),
+})
+const english = dictionary('en')
 
-async function buildEnglishImage(): Promise<SpellImage> {
+async function buildImage(): Promise<SpellImage> {
   const m = await createModule({ wasmBinary: new Uint8Array(wasmBytes) })
-  const encoder = new TextEncoder()
-  const writeCString = (value: string) => {
-    const encoded = encoder.encode(`${value}\0`)
-    const ptr = m._malloc(encoded.length)
-    m.HEAPU8.set(encoded, ptr)
-    return ptr
-  }
-  m.FS.writeFile('en.aff', affText)
-  m.FS.writeFile('en.dic', dicText)
-  const affPtr = writeCString('en.aff')
-  const dicPtr = writeCString('en.dic')
-  const en = m._Hunspell_create(affPtr, dicPtr)
-  m._free(affPtr)
-  m._free(dicPtr)
-  m.FS.unlink('en.aff')
-  m.FS.unlink('en.dic')
+  const handles = readDictionaries(m, { 'en-US': english, ko: dictionary('ko') })
   const wasm = wasmBytes.buffer.slice(
     wasmBytes.byteOffset,
     wasmBytes.byteOffset + wasmBytes.byteLength,
   )
-  const memory = m.HEAPU8.slice().buffer as ArrayBuffer
-  return { wasm, memory, en }
+  return { wasm, memory: m.HEAPU8.slice().buffer as ArrayBuffer, handles }
 }
 
+let checker: SpellChecker
+beforeAll(async () => {
+  checker = await createSpellCheckerFromImage(await buildImage())
+})
+const marked = (words: string) => words.split(' ').filter((word) => checker.isMisspelled(word))
+
 describe('English spell checker image', () => {
-  test('restored WASM image matches a fresh Hunspell instance and skips non-Latin words', async () => {
-    const [image, reference] = await Promise.all([
-      buildEnglishImage(),
-      createHunspellFromStrings(affText, dicText),
-    ])
-    const checker: SpellChecker = await createSpellCheckerFromImage(image)
+  test('restored WASM image matches a fresh Hunspell instance', async () => {
+    const reference = await createHunspellFromStrings(english.aff, english.dic)
 
     const words = [
       'clean',
@@ -76,11 +68,6 @@ describe('English spell checker image', () => {
 
     expect(checker.suggest('recieve')).toContain('receive')
     expect(checker.suggest('goverment')).toEqual(['government'])
-    expect(checker.isMisspelled('한글')).toBe(false)
-    expect(checker.isMisspelled('API를')).toBe(false)
-    expect(checker.isMisspelled('12345')).toBe(false)
-    expect(checker.suggest('한글')).toEqual([])
-
     expect(checker.isMisspelled('claraoffice')).toBe(true)
     checker.addWord('claraoffice')
     expect(checker.isMisspelled('claraoffice')).toBe(false)
@@ -120,7 +107,64 @@ describe('English spell checker image', () => {
     }
   })
 
+  test('a language is switched off by itself, stays off, and the last one stays on', () => {
+    expect(getSpellLanguages()).toEqual({ active: ['en-US', 'ko'], available: ['en-US', 'ko'] })
+    expect(setSpellLanguages(['ko']).active).toEqual(['ko'])
+    expect(setSpellLanguages([]).active).toEqual(['ko'])
+    expect(setSpellLanguages(['fr', 'en-US']).active).toEqual(['en-US'])
+    setSpellLanguages(['en-US', 'ko'])
+  })
+
   afterEach(() => {
     updateSpellWord('sessiononly', false, false)
+  })
+})
+
+describe('Korean spelling', () => {
+  test('at least 110 of the 123 collected mistakes are caught', () => {
+    expect(KOREAN_MISTAKES).toHaveLength(123)
+    const caught = KOREAN_MISTAKES.filter(([wrong]) => checker.isMisspelled(wrong))
+    expect(caught.length).toBeGreaterThanOrEqual(110)
+  })
+
+  test.each([
+    ['손헤배상', '손해배상'],
+    ['게약서', '계약서'],
+    ['계약를', '계약을'],
+    ['역활', '역할'],
+    ['안녕하새요', '안녕하세요'],
+  ])('%s is offered %s', (wrong, right) => {
+    expect(checker.suggest(wrong)).toContain(right)
+  })
+
+  test('the terms of a contract are not marked, with any particle', () => {
+    expect(marked('갑은 갑이 갑의 을은 을이 을의 을에게 을과 을로 을에 을을 을도')).toEqual([])
+    expect(marked('각호의 전항의 선급금을 위약벌은 수탁자에게 하수급인이 기명날인을')).toEqual([])
+  })
+
+  test('nouns written together pass only when each part is one', () => {
+    expect(marked('근로계약서에 비밀유지의무를 손해배상책임을 개인정보처리자는')).toEqual([])
+    expect(marked('어의없다 손헤배상책임을 근로게약서에')).toEqual([
+      '어의없다',
+      '손헤배상책임을',
+      '근로게약서에',
+    ])
+  })
+
+  test('decomposed letters are read as the same word', () => {
+    expect(checker.isMisspelled('계약을'.normalize('NFD'))).toBe(false)
+    expect(checker.isMisspelled('계약를'.normalize('NFD'))).toBe(true)
+  })
+
+  test('mixed words and other scripts are never marked and get no suggestions', () => {
+    const others = 'API를 api를 PDF로 제3자 漢字를 漢字 かな договор 12345'
+    expect(marked(others)).toEqual([])
+    expect(others.split(' ').flatMap((word) => checker.suggest(word))).toEqual([])
+  })
+
+  test('a long run of nouns is answered at once', () => {
+    const start = performance.now()
+    expect(checker.isMisspelled(`${'학교'.repeat(14)}꾜꾜`)).toBe(true)
+    expect(performance.now() - start).toBeLessThan(200)
   })
 })

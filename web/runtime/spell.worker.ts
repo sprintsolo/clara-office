@@ -1,5 +1,10 @@
 import createModule from 'hunspell-wasm/wasm/hunspell.js'
-import type { SpellSources, SpellWorkerReply } from './spell-image'
+import {
+  readDictionaries,
+  type SpellDictionary,
+  type SpellSources,
+  type SpellWorkerReply,
+} from './spell-image'
 
 const worker = self as unknown as {
   onmessage: ((event: MessageEvent<SpellSources>) => void) | null
@@ -22,33 +27,22 @@ async function readText(url: string): Promise<string> {
   return new Response(stream).text()
 }
 
+const readDictionary = async (urls: SpellDictionary): Promise<SpellDictionary> => {
+  const [aff, dic] = await Promise.all([readText(urls.aff), readText(urls.dic)])
+  return { aff, dic }
+}
+
 worker.onmessage = async ({ data }) => {
   try {
-    const [wasm, aff, dic] = await Promise.all([
+    const [wasm, english, korean] = await Promise.all([
       fetchBytes(data.wasm),
-      readText(data.en.aff),
-      readText(data.en.dic),
+      readDictionary(data.dictionaries['en-US']),
+      readDictionary(data.dictionaries.ko),
     ])
     const m = await createModule({ wasmBinary: new Uint8Array(wasm.slice(0)) })
-    const encoder = new TextEncoder()
-    const writeString = (value: string): number => {
-      const encoded = encoder.encode(`${value}\0`)
-      const ptr = m._malloc(encoded.length)
-      m.HEAPU8.set(encoded, ptr)
-      return ptr
-    }
-    m.FS.writeFile('en.aff', aff)
-    m.FS.writeFile('en.dic', dic)
-    const affPtr = writeString('en.aff')
-    const dicPtr = writeString('en.dic')
-    const en = m._Hunspell_create(affPtr, dicPtr)
-    m._free(affPtr)
-    m._free(dicPtr)
-    m.FS.unlink('en.aff')
-    m.FS.unlink('en.dic')
-    if (!en) throw new Error('failed to initialize English spelling dictionary')
+    const handles = readDictionaries(m, { 'en-US': english, ko: korean })
     const memory = m.HEAPU8.slice().buffer as ArrayBuffer
-    worker.postMessage({ ok: true, image: { wasm, memory, en } }, [wasm, memory])
+    worker.postMessage({ ok: true, image: { wasm, memory, handles } }, [wasm, memory])
   } catch (error) {
     worker.postMessage({
       ok: false,

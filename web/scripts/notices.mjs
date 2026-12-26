@@ -14,6 +14,10 @@ const PERMISSIVE =
 // These publish a license file and leave the field in package.json empty.
 const VERIFIED = { '@univerjs/telemetry': 'Apache-2.0' }
 
+// package.json names the licenses of the source. Its license file puts the built dictionary, which
+// is what a build ships, under the GPL. That is agreed for these separate data files and no others.
+const SEPARATE_WORKS = { 'dictionary-ko': 'GPL-3.0-or-later' }
+
 const line = (mark) => mark.repeat(72)
 const heading = (title) => `\n${line('=')}\n${title}\n${line('=')}\n`
 
@@ -72,13 +76,14 @@ function npmPackage(directory) {
   const { name, version, license, repository } = JSON.parse(
     readFileSync(join(directory, 'package.json'), 'utf8'),
   )
-  return checked({
+  const component = {
     name,
     version,
-    license: license ?? VERIFIED[name] ?? 'unknown',
+    license: SEPARATE_WORKS[name] ?? license ?? VERIFIED[name] ?? 'unknown',
     url: sourceUrl(repository) ?? `https://www.npmjs.com/package/${name}`,
     text: licenseText(directory),
-  })
+  }
+  return name in SEPARATE_WORKS ? component : checked(component)
 }
 
 function engineParts() {
