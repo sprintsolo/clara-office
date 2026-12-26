@@ -1,6 +1,6 @@
 /** Electron's preload-side API over the worker connection. */
 import EventEmitter from 'events'
-import type { Question, ToPage, ToWorker } from './protocol'
+import type { OpenFailure, Question, ToPage, ToWorker } from './protocol'
 
 let worker: Worker
 const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>()
@@ -46,7 +46,12 @@ class IpcRenderer extends EventEmitter {
   }
   send(channel: string, ...args: unknown[]): void {
     if (this.question?.replyChannel === channel) this.question.reply = args[0]
-    else send({ type: 'send', channel, args })
+    else {
+      const ready = this.preparations.get(channel)
+      const sendNow = () => send({ type: 'send', channel, args })
+      if (ready) void ready().then(sendNow)
+      else sendNow()
+    }
   }
   /** A page cannot block on a worker; the callers treat no answer as "not claimed". */
   sendSync(channel: string, ...args: unknown[]): undefined {
@@ -231,6 +236,7 @@ export interface SavedFile {
 export type PageHost = Record<Question, (options: unknown) => Promise<unknown>> & {
   saved(file: SavedFile): void
   unsaved(unsaved: boolean): void
+  openFailed(failure: OpenFailure): void
 }
 export function connect(
   target: Worker,
@@ -271,6 +277,8 @@ export function connect(
           )
         case 'saved':
           return host.saved({ name: message.name, bytes: message.bytes })
+        case 'open-failed':
+          return host.openFailed(message)
         case 'unsaved':
           return host.unsaved(message.unsaved)
         case 'spell-word':

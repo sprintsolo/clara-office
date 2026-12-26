@@ -13,6 +13,10 @@ Based on GenOffice v0.15.259 and the commits after it, up to `048c683e`.
 - The keyboard shortcuts of that menu, also while the keyboard is set to Korean, except the few that a browser keeps for its own windows and tabs.
 - A question about unsaved edits before an editor opens another file over the document.
 - The Word editor opens `.doc`, `.dot`, `.dotx`, `.odt` and `.ott` files too, from its menu or dropped on the window, and says why when it cannot open a file. The present document stays open.
+- A workbook or a deck dropped on the window opens in the place of the present one, after the question about unsaved edits. A film or a sound file dropped on a slide is inserted.
+- Opening a `.ppt`, `.odp` or `.otp` file downloads nothing. The first save gives a `.pptx` file.
+- The Excel and PowerPoint editors say when a file cannot be opened, and why.
+- When several files are dropped, the page says which ones it did not open.
 - The Word editor opens the result of Compare or Combine Documents, and a New Window, in another browser tab. When the browser blocks the tab, the editor says so, offers to open it again, and offers the result as a file.
 - The Word editor exports to HTML and to Markdown, without pictures in Markdown.
 - The Word editor opens `http`, `https` and `mailto` links in a new tab that cannot reach the page. Other addresses do not open.

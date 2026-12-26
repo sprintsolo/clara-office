@@ -1,3 +1,4 @@
+import { DROP_OPEN_CHANNEL } from '@genoffice/electron-utils/drop-open'
 import { installDomSpelling } from '../runtime/dom-spell'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
 import { language, workerName } from '../runtime/language'
@@ -53,7 +54,12 @@ startOfficeSpellingAfterFirstPaint({
   onLanguageReady: () => domSpelling.refresh(),
   onDictionaryChange: () => domSpelling.refresh(),
 })
-for (const channel of ['slides:open', 'slides:open-path', 'slides:new-from-template'])
+for (const channel of [
+  DROP_OPEN_CHANNEL,
+  'slides:open',
+  'slides:open-path',
+  'slides:new-from-template',
+])
   ipcRenderer.prepareBeforeSending(channel, finishTyping)
 enableSlidesImeInput()
 runApplicationMenuFromUnusedKeys()

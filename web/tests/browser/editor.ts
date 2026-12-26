@@ -78,11 +78,9 @@ export async function compose(page: Page, syllables: [steps: string[], done: str
   }
 }
 
-export async function drop(page: Page, path: string) {
+export async function drop(page: Page, ...files: string[]) {
   const cdp = await page.context().newCDPSession(page)
-  const box = (await page.locator('.ProseMirror.doc-page').boundingBox())!
-  const data = { items: [], files: [path], dragOperationsMask: 1 }
-  const at = { x: box.x + box.width / 2, y: 400, data }
+  const at = { x: 720, y: 450, data: { items: [], files, dragOperationsMask: 1 } }
   for (const type of ['dragEnter', 'dragOver', 'drop'] as const)
     await cdp.send('Input.dispatchDragEvent', { type, ...at })
   await cdp.detach()
