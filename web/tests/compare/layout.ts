@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 
 export const TOLERANCE_PX = 0.5
+const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"], dialog.co-dialog[open]'
 const UNCHANGED_FOR = 2000
 /** GenOffice lays a document out this seldom while the rest of it still arrives. */
 const LONGEST_BETWEEN_PASSES = 15_000
@@ -81,9 +82,9 @@ export async function settle(page: Page): Promise<Outcome> {
   let last = ''
   let since = Date.now()
   while (Date.now() < deadline) {
-    const now = await page.evaluate(() => {
+    const now = await page.evaluate((dialogSelector) => {
       const { __pageDebug: debug, __aidocs: app } = window as EditorWindow
-      const dialog = document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]')
+      const dialog = document.querySelector<HTMLElement>(dialogSelector)
       if (dialog) return `asks ${dialog.innerText}`
       const opened = document.querySelector('.editor-scroll:not(.start-screen-host)')
       const inColumns = debug?.colMode === 'uniform'
@@ -91,7 +92,7 @@ export async function settle(page: Page): Promise<Outcome> {
       if (!opened || !debug || !settled || document.fonts.status !== 'loaded') return ''
       const blocks = debug.blocks.map(({ top, height }) => `${top.toFixed(2)} ${height.toFixed(2)}`)
       return `${inColumns ? 'in columns' : 'laid out'} ${debug.pageCutSig} ${blocks}`
-    })
+    }, DIALOG_SELECTOR)
     if (now !== last) {
       last = now
       since = Date.now()
@@ -100,7 +101,7 @@ export async function settle(page: Page): Promise<Outcome> {
       Date.now() - since > (now.startsWith('in columns') ? LONGEST_BETWEEN_PASSES : UNCHANGED_FOR)
     )
       return now.startsWith('asks ')
-        ? { opened: false, shows: now.slice('asks '.length).replace(/\s+/g, ' ') }
+        ? { opened: false, shows: now.slice('asks '.length).replace(/\s+/g, ' ').trim() }
         : { opened: true }
     await page.waitForTimeout(100)
   }

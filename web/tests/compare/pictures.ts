@@ -110,7 +110,7 @@ export function comparePictures(
   folder: string,
   page: number,
   label = 'page',
-): PictureDifference {
+): Omit<PictureDifference, 'picture'> {
   const name = `${label}-${String(page).padStart(3, '0')}`
   if (desktop) writeFileSync(join(folder, `${name}-desktop.png`), desktop)
   if (browser) writeFileSync(join(folder, `${name}-browser.png`), browser)
@@ -118,5 +118,5 @@ export function comparePictures(
   const difference = pictureDifference(PNG.sync.read(desktop), PNG.sync.read(browser))
   if (difference.picture)
     writeFileSync(join(folder, `${name}-difference.png`), PNG.sync.write(difference.picture))
-  return difference
+  return { share: difference.share, isReal: difference.isReal }
 }
