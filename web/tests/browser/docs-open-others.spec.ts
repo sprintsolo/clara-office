@@ -177,6 +177,7 @@ test('Word: nothing can be dropped on the page while it asks for a file name', a
   await openReport(page)
   await typeAfter(page, PRESENT, 'typed')
   await choose(page, '파일', '다른 이름으로 저장…')
+  await expect(dialog(page)).toContainText('다른 이름으로 저장')
   await drop(page, put('other.docx', sample('reviewed.docx')))
   await expect(dialog(page)).toHaveCount(1)
   await answer(page, '저장')

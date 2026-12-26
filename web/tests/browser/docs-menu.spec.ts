@@ -128,7 +128,7 @@ test('Word: Open offers the documents that a browser can open', async ({ page })
   const chooser = page.waitForEvent('filechooser')
   await choose(page, '파일', '열기…')
   const accepted = await (await chooser).element().getAttribute('accept')
-  expect(accepted).toBe('.docx,.odt,.ott,.doc,.dot')
+  expect(accepted).toBe('.docx,.odt,.ott,.doc,.dot,.dotx')
 })
 
 test('Word: the menu speaks the language of the interface', async ({ page }) => {
