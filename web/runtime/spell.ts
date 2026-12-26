@@ -4,6 +4,7 @@ import {
   SPELL_LANGUAGES,
   type SpellImage,
   type SpellLanguage,
+  type SpellRequest,
   type SpellSources,
   type SpellWorkerReply,
 } from './spell-image'
@@ -77,7 +78,7 @@ async function restoreModule(image: SpellImage): Promise<HunspellWasmModule> {
 
 export async function createSpellCheckerFromImage(image: SpellImage): Promise<SpellChecker> {
   const m = await restoreModule(image)
-  const { handles } = image
+  const { language, handle } = image
 
   const encoder = new TextEncoder()
   const decoder = new TextDecoder()
@@ -105,11 +106,11 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
     return decoder.decode(m.HEAPU8.subarray(ptr, end)).normalize('NFC')
   }
 
-  const isKnown = (language: SpellLanguage, word: string): boolean =>
-    withWord(word, (ptr) => m._Hunspell_spell(handles[language], ptr) !== 0)
+  const isKnown = (word: string): boolean =>
+    withWord(word, (ptr) => m._Hunspell_spell(handle, ptr) !== 0)
 
   const takesObjectParticle = (word: string): boolean =>
-    isKnown('ko', word) && isKnown('ko', word + (endsInConsonant(word) ? '을' : '를'))
+    isKnown(word) && isKnown(word + (endsInConsonant(word) ? '을' : '를'))
 
   const startsWithNoun = (word: string): boolean => {
     for (let end = SHORTEST_NOUN; end <= word.length; end++)
@@ -125,7 +126,7 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
       for (let end = start + SHORTEST_NOUN; end <= word.length - SHORTEST_NOUN; end++) {
         if (!takesObjectParticle(word.slice(start, end))) continue
         const rest = word.slice(end)
-        if ((isKnown('ko', rest) && startsWithNoun(rest)) || passesFrom(end)) return true
+        if ((isKnown(rest) && startsWithNoun(rest)) || passesFrom(end)) return true
       }
       failed.add(start)
       return false
@@ -133,12 +134,12 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
     return passesFrom(0)
   }
 
-  const isWrong = (language: SpellLanguage, word: string): boolean =>
-    !isKnown(language, word) && !(language === 'ko' && isKoreanCompound(word))
+  const isWrong = (word: string): boolean =>
+    !isKnown(word) && !(language === 'ko' && isKoreanCompound(word))
 
-  const dictionarySuggestions = (language: SpellLanguage, word: string): string[] =>
+  const dictionarySuggestions = (word: string): string[] =>
     withWord(word, (ptr) => {
-      const count = m._Hunspell_suggest(handles[language], listSlot, ptr)
+      const count = m._Hunspell_suggest(handle, listSlot, ptr)
       const base = m.HEAPU32[listSlot >> 2] ?? 0
       const words: string[] = []
       if (count > 0 && base !== 0) {
@@ -147,13 +148,13 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
           const entry = m.HEAPU32[(base >> 2) + i]
           if (entry) words.push(readCString(entry))
         }
-        m._Hunspell_free_list(handles[language], listSlot, count)
+        m._Hunspell_free_list(handle, listSlot, count)
       }
       return words
     })
 
   const isNounOrCompound = (word: string): boolean =>
-    takesObjectParticle(word) || (!isKnown('ko', word) && isKoreanCompound(word))
+    takesObjectParticle(word) || (!isKnown(word) && isKoreanCompound(word))
 
   /** The dictionary has no compounds to suggest, so the longest right part keeps its place. */
   const compoundSuggestions = (word: string): string[] => {
@@ -161,39 +162,37 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
     for (let end = word.length - SHORTEST_NOUN; end >= SHORTEST_NOUN; end--) {
       const head = word.slice(0, end)
       if (!isNounOrCompound(head)) continue
-      for (const tail of dictionarySuggestions('ko', word.slice(end))) found.push(head + tail)
+      for (const tail of dictionarySuggestions(word.slice(end))) found.push(head + tail)
       break
     }
     for (let start = SHORTEST_NOUN; start <= word.length - SHORTEST_NOUN; start++) {
       const tail = word.slice(start)
-      if (isWrong('ko', tail) || !startsWithNoun(tail)) continue
-      for (const head of dictionarySuggestions('ko', word.slice(0, start))) found.push(head + tail)
+      if (isWrong(tail) || !startsWithNoun(tail)) continue
+      for (const head of dictionarySuggestions(word.slice(0, start))) found.push(head + tail)
       break
     }
-    return found.filter((suggestion) => !isWrong('ko', suggestion))
+    return found.filter((suggestion) => !isWrong(suggestion))
   }
 
   const suggestKorean = (word: string): string[] => {
     const compounds = compoundSuggestions(word)
     if (compounds.length && word.length > LONGEST_SIMPLE_WORD) return compounds
-    const whole = dictionarySuggestions('ko', word)
+    const whole = dictionarySuggestions(word)
     return [...new Set([...whole.slice(0, 3), ...compounds, ...whole.slice(3)])]
   }
 
   return {
     isMisspelled(word: string): boolean {
       const plain = normalizeWord(word)
-      const language = checkedLanguageOf(plain)
-      if (!language) return false
-      return plain.split(KOREAN_WORD_JOINER).some((part) => part !== '' && isWrong(language, part))
+      if (checkedLanguageOf(plain) !== language) return false
+      return plain.split(KOREAN_WORD_JOINER).some((part) => part !== '' && isWrong(part))
     },
     suggest(word: string): string[] {
       const plain = normalizeWord(word)
-      const language = checkedLanguageOf(plain)
-      if (!language) return []
-      if (language !== 'ko') return dictionarySuggestions(language, plain)
+      if (checkedLanguageOf(plain) !== language) return []
+      if (language !== 'ko') return dictionarySuggestions(plain)
       const parts = plain.split(KOREAN_WORD_JOINER)
-      const wrong = parts.findIndex((part) => part !== '' && isWrong('ko', part))
+      const wrong = parts.findIndex((part) => part !== '' && isWrong(part))
       if (wrong < 0) return []
       return suggestKorean(parts[wrong]!)
         .slice(0, MAX_SUGGESTIONS)
@@ -201,17 +200,16 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
     },
     addWord(word: string): void {
       const plain = normalizeWord(word.trim())
-      const language = checkedLanguageOf(plain)
-      if (!language) return
+      if (checkedLanguageOf(plain) !== language) return
       const entry = language === 'ko' ? plain.normalize('NFD') : plain
       withWord(entry, (ptr) => {
-        m._Hunspell_add(handles[language], ptr)
+        m._Hunspell_add(handle, ptr)
       })
     },
   }
 }
 
-export function loadSpellChecker(sources: SpellSources): Promise<SpellChecker> {
+export function loadSpellChecker(request: SpellRequest): Promise<SpellChecker> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./spell.worker.ts', import.meta.url), {
       type: 'module',
@@ -227,7 +225,7 @@ export function loadSpellChecker(sources: SpellSources): Promise<SpellChecker> {
       if (!data.ok) return fail(data.error)
       void createSpellCheckerFromImage(data.image).then(resolve, fail)
     }
-    worker.postMessage(sources)
+    worker.postMessage(request)
   })
 }
 
@@ -256,7 +254,7 @@ function store(key: string, value: string[]): void {
 }
 
 let state: SpellState = { status: 'idle' }
-let checker: SpellChecker | null = null
+const checkers = new Map<SpellLanguage, SpellChecker>()
 let storageKey = DEFAULT_STORAGE_KEY
 let learned = new Set<string>()
 let activeLanguages: readonly SpellLanguage[] = SPELL_LANGUAGES
@@ -279,16 +277,17 @@ export function subscribeSpellState(listener: () => void): () => void {
 export const whenSpellSettled = (): Promise<SpellState> => settled
 
 export function isWordMisspelled(word: string): boolean {
-  if (!checker || !word) return false
+  if (!word) return false
   const plain = normalizeWord(word)
   if (learned.has(plain) || sessionIgnored.has(plain)) return false
   const language = checkedLanguageOf(plain)
-  return !!language && activeLanguages.includes(language) && checker.isMisspelled(word)
+  if (!language || !activeLanguages.includes(language)) return false
+  return checkers.get(language)?.isMisspelled(word) ?? false
 }
 
 export function getWordSuggestions(word: string): string[] {
-  if (!checker || !word) return []
-  return checker.suggest(word)
+  const language = checkedLanguageOf(normalizeWord(word))
+  return (language && checkers.get(language)?.suggest(word)) ?? []
 }
 
 export function updateSpellWord(word: string, known: boolean, persist: boolean): void {
@@ -301,7 +300,7 @@ export function updateSpellWord(word: string, known: boolean, persist: boolean):
         learned.add(plain)
         store(storageKey, [...learned])
       }
-      checker?.addWord(plain)
+      for (const checker of checkers.values()) checker.addWord(plain)
     } else {
       sessionIgnored.add(plain)
     }
@@ -338,7 +337,7 @@ export function setSpellLanguages(languages: unknown): ReturnType<typeof getSpel
 
 export interface StartSpellingOptions {
   storageKey?: string
-  onReady?: () => void
+  onLanguageReady?: () => void
   onFailed?: (error: string) => void
 }
 
@@ -347,21 +346,28 @@ export function startSpelling(sources: SpellSources, options: StartSpellingOptio
   learned = readStoredWords(storageKey)
   activeLanguages = readStoredLanguages()
   sessionIgnored.clear()
-  checker = null
+  checkers.clear()
   setState({ status: 'loading' })
-  settled = loadSpellChecker(sources).then(
-    (loaded) => {
-      for (const word of learned) loaded.addWord(word)
-      checker = loaded
+  const loads = SPELL_LANGUAGES.map(async (language) => {
+    const checker = await loadSpellChecker({
+      wasm: sources.wasm,
+      language,
+      ...sources.dictionaries[language],
+    })
+    for (const word of learned) checker.addWord(word)
+    checkers.set(language, checker)
+    options.onLanguageReady?.()
+  })
+  settled = Promise.allSettled(loads).then((results) => {
+    const failure = results.find((result) => result.status === 'rejected')
+    if (!failure) {
       setState({ status: 'ready' })
-      options.onReady?.()
       return state
-    },
-    (error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error)
-      setState({ status: 'failed', error: message })
-      options.onFailed?.(message)
-      return state
-    },
-  )
+    }
+    const { reason } = failure
+    const message = reason instanceof Error ? reason.message : String(reason)
+    setState({ status: 'failed', error: message })
+    options.onFailed?.(message)
+    return state
+  })
 }

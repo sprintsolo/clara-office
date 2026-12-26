@@ -1,14 +1,8 @@
 import createModule from 'hunspell-wasm/wasm/hunspell.js'
-import {
-  readDictionaries,
-  type SpellDictionaryText,
-  type SpellDictionaryUrls,
-  type SpellSources,
-  type SpellWorkerReply,
-} from './spell-image'
+import { readDictionary, type SpellRequest, type SpellWorkerReply } from './spell-image'
 
 const worker = self as unknown as {
-  onmessage: ((event: MessageEvent<SpellSources>) => void) | null
+  onmessage: ((event: MessageEvent<SpellRequest>) => void) | null
   postMessage(message: SpellWorkerReply, transfer?: Transferable[]): void
   close(): void
 }
@@ -28,22 +22,18 @@ async function readText(url: string): Promise<string> {
   return new Response(stream).text()
 }
 
-const readDictionary = async (urls: SpellDictionaryUrls): Promise<SpellDictionaryText> => {
-  const [aff, dic] = await Promise.all([readText(urls.affUrl), readText(urls.dicUrl)])
-  return { aff, dic }
-}
-
 worker.onmessage = async ({ data }) => {
+  const { language } = data
   try {
-    const [wasm, english, korean] = await Promise.all([
+    const [wasm, aff, dic] = await Promise.all([
       fetchBytes(data.wasm),
-      readDictionary(data.dictionaries['en-US']),
-      readDictionary(data.dictionaries.ko),
+      readText(data.affUrl),
+      readText(data.dicUrl),
     ])
     const m = await createModule({ wasmBinary: new Uint8Array(wasm.slice(0)) })
-    const handles = readDictionaries(m, { 'en-US': english, ko: korean })
+    const handle = readDictionary(m, language, { aff, dic })
     const memory = m.HEAPU8.slice().buffer as ArrayBuffer
-    worker.postMessage({ ok: true, image: { wasm, memory, handles } }, [wasm, memory])
+    worker.postMessage({ ok: true, image: { language, wasm, memory, handle } }, [wasm, memory])
   } catch (error) {
     worker.postMessage({
       ok: false,

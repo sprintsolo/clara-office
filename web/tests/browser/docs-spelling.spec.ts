@@ -502,3 +502,36 @@ test('Word: automatic correction changes an English word and never a Korean one'
   await expect(page.locator('[data-ctx="spell-suggestion"]')).toHaveText(['손해배상'])
   expect(problems).toEqual([])
 })
+
+test('Word: English is checked while the Korean dictionary is on its way, and also when it does not arrive', async ({
+  page,
+}) => {
+  let failDictionary!: () => void
+  const gate = new Promise<void>((resolve) => {
+    failDictionary = resolve
+  })
+  await page.route('**/spelling/ko.dic.gz', async (route) => {
+    await gate
+    await route.abort('failed')
+  })
+  const bytes = buildSpellingDocx({
+    body: ['We will recieve it.', '계약를 해지한다'],
+    tableCells: ['Clean', 'Text'],
+    header: 'Clean',
+    footer: 'Clean',
+    textbox: 'Clean',
+  })
+  const problems = await open(page, 'docs', 'spelling-one-language.docx', bytes, '', 'en')
+  const inBody = () => highlightedIn(page, '.doc-page')
+  await expect.poll(inBody, { timeout: 30_000 }).toEqual(['recieve'])
+  await page.locator('.doc-page p').first().click()
+  await page.keyboard.press('F7')
+  const dialog = page.locator('.spelling-dialog')
+  await expect(dialog.locator('.spelling-loading')).toBeVisible()
+
+  failDictionary()
+  await expect(dialog.locator('.spelling-error')).toBeVisible()
+  await expect(page.locator('.clara-spell-unavailable')).toBeVisible()
+  expect(await inBody()).toEqual(['recieve'])
+  expect(problems).toEqual([])
+})

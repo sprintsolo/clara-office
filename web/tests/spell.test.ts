@@ -12,7 +12,13 @@ import {
   updateSpellWord,
   type SpellChecker,
 } from '../runtime/spell'
-import { readDictionaries, type SpellDictionaryText, type SpellImage } from '../runtime/spell-image'
+import {
+  readDictionary,
+  SPELL_LANGUAGES,
+  type SpellDictionaryText,
+  type SpellImage,
+  type SpellLanguage,
+} from '../runtime/spell-image'
 import { KOREAN_MISTAKES } from './korean-mistakes'
 
 const here = (relative: string) => fileURLToPath(new URL(relative, import.meta.url))
@@ -23,19 +29,28 @@ const dictionary = (name: string): SpellDictionaryText => ({
 })
 const english = dictionary('en')
 
-async function buildImage(): Promise<SpellImage> {
+async function buildImage(language: SpellLanguage): Promise<SpellImage> {
   const m = await createModule({ wasmBinary: new Uint8Array(wasmBytes) })
-  const handles = readDictionaries(m, { 'en-US': english, ko: dictionary('ko') })
+  const handle = readDictionary(m, language, language === 'ko' ? dictionary('ko') : english)
   const wasm = wasmBytes.buffer.slice(
     wasmBytes.byteOffset,
     wasmBytes.byteOffset + wasmBytes.byteLength,
   )
-  return { wasm, memory: m.HEAPU8.slice().buffer as ArrayBuffer, handles }
+  return { language, wasm, memory: m.HEAPU8.slice().buffer as ArrayBuffer, handle }
 }
 
 let checker: SpellChecker
 beforeAll(async () => {
-  checker = await createSpellCheckerFromImage(await buildImage())
+  const each = await Promise.all(
+    SPELL_LANGUAGES.map(async (language) =>
+      createSpellCheckerFromImage(await buildImage(language)),
+    ),
+  )
+  checker = {
+    isMisspelled: (word) => each.some((one) => one.isMisspelled(word)),
+    suggest: (word) => each.flatMap((one) => one.suggest(word)),
+    addWord: (word) => each.forEach((one) => one.addWord(word)),
+  }
 })
 const marked = (words: string) => words.split(' ').filter((word) => checker.isMisspelled(word))
 

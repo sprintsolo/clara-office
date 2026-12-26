@@ -18,10 +18,16 @@ export interface SpellSources {
   dictionaries: Record<SpellLanguage, SpellDictionaryUrls>
 }
 
+export interface SpellRequest extends SpellDictionaryUrls {
+  wasm: string
+  language: SpellLanguage
+}
+
 export interface SpellImage {
+  language: SpellLanguage
   wasm: ArrayBuffer
   memory: ArrayBuffer
-  handles: Record<SpellLanguage, number>
+  handle: number
 }
 
 export type SpellWorkerReply = { ok: true; image: SpellImage } | { ok: false; error: string }
@@ -49,10 +55,11 @@ const nounEntry = (noun: string): string =>
 const withContractNouns = (dic: string): string =>
   dic.replace(/\n*$/, '\n') + CONTRACT_NOUNS_MISSING_IN_KOREAN.map(nounEntry).join('')
 
-export function readDictionaries(
+export function readDictionary(
   m: HunspellWasmModule,
-  texts: Record<SpellLanguage, SpellDictionaryText>,
-): Record<SpellLanguage, number> {
+  language: SpellLanguage,
+  { aff, dic }: SpellDictionaryText,
+): number {
   const encoder = new TextEncoder()
   const cString = (value: string): number => {
     const encoded = encoder.encode(`${value}\0`)
@@ -60,19 +67,15 @@ export function readDictionaries(
     m.HEAPU8.set(encoded, ptr)
     return ptr
   }
-  const read = (language: SpellLanguage): number => {
-    const { aff, dic } = texts[language]
-    m.FS.writeFile('aff', aff)
-    m.FS.writeFile('dic', language === 'ko' ? withContractNouns(dic) : dic)
-    const affPtr = cString('aff')
-    const dicPtr = cString('dic')
-    const handle = m._Hunspell_create(affPtr, dicPtr)
-    m._free(affPtr)
-    m._free(dicPtr)
-    m.FS.unlink('aff')
-    m.FS.unlink('dic')
-    if (!handle) throw new Error(`failed to read the spelling dictionary for ${language}`)
-    return handle
-  }
-  return { 'en-US': read('en-US'), ko: read('ko') }
+  m.FS.writeFile('aff', aff)
+  m.FS.writeFile('dic', language === 'ko' ? withContractNouns(dic) : dic)
+  const affPtr = cString('aff')
+  const dicPtr = cString('dic')
+  const handle = m._Hunspell_create(affPtr, dicPtr)
+  m._free(affPtr)
+  m._free(dicPtr)
+  m.FS.unlink('aff')
+  m.FS.unlink('dic')
+  if (!handle) throw new Error(`failed to read the spelling dictionary for ${language}`)
+  return handle
 }

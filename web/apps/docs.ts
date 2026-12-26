@@ -123,7 +123,7 @@ startSpelling(
     },
   },
   {
-    onReady: triggerRespell,
+    onLanguageReady: triggerRespell,
     onFailed: showSpellingUnavailableNotice,
   },
 )
