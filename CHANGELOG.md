@@ -13,6 +13,8 @@ Based on GenOffice v0.15.259 and the commits after it, up to `048c683e`.
 - The keyboard shortcuts of that menu, also while the keyboard is set to Korean, except the few that a browser keeps for its own windows and tabs.
 - A question about unsaved edits before an editor opens another file over the document.
 - The Word editor opens `.doc`, `.dot`, `.dotx`, `.odt` and `.ott` files too, from its menu or dropped on the window, and says why when it cannot open a file. The present document stays open.
+- The Word editor opens the result of Compare or Combine Documents, and a New Window, in another browser tab. When the browser blocks the tab, the editor says so, offers to open it again, and offers the result as a file.
+- The Word editor exports to HTML and to Markdown, without pictures in Markdown.
 - Printing from the three editors. Each page of a document or a sheet, each slide, handout and notes page becomes one sheet of its own paper size. The print dialog of the browser can save a PDF.
 - Export of slides as pictures. Several pictures arrive in one zip file.
 - Korean text on slides has the width of its font, and a changed text box keeps the size that GenOffice gives it.

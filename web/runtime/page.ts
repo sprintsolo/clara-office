@@ -5,6 +5,7 @@ import { askFileName, pickFiles, showMessage, type Filter, type MessageOptions }
 import { connect, sendFile } from './electron-renderer'
 import { guardImeEnter } from './ime-enter'
 import { language } from './language'
+import { takeHandover, type HandedDocument } from './new-tab'
 import { handOver } from './saved-files'
 
 const LABELS = {
@@ -22,10 +23,25 @@ export interface EditorPage {
 
 export async function startPage(page: EditorPage): Promise<void> {
   const query = new URLSearchParams(location.search)
+  const handover = takeHandover(query)
+  try {
+    await openPage(page, query, handover?.document)
+    handover?.finish(true)
+  } catch (error) {
+    handover?.finish(false)
+    throw error
+  }
+}
+
+async function openPage(
+  page: EditorPage,
+  query: URLSearchParams,
+  handed: HandedDocument = { kind: 'blank' },
+): Promise<void> {
   const source = query.get('file')
   const labels = LABELS[language.startsWith('ko') ? 'ko' : 'en']
 
-  let bytes: ArrayBuffer | null = null
+  let bytes = handed.kind === 'blank' ? null : (handed.bytes.slice().buffer as ArrayBuffer)
   if (source) {
     const response = await fetch(source)
     if (!response.ok) throw new Error(`cannot open ${source}: HTTP ${response.status}`)
@@ -45,7 +61,9 @@ export async function startPage(page: EditorPage): Promise<void> {
 
   const name = source
     ? decodeURIComponent(new URL(source, location.href).pathname.split('/').pop()!)
-    : ''
+    : handed.kind === 'file'
+      ? handed.name
+      : ''
   await connect(
     page.worker,
     {

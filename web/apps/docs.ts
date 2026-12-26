@@ -8,6 +8,7 @@ import hunspellWasmUrl from 'hunspell-wasm/wasm/hunspell.wasm?url'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
 import { language, workerName } from '../runtime/language'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
+import { openInNewTab, openInNewTabOrDownload, type HandedDocument } from '../runtime/new-tab'
 import { startPage } from '../runtime/page'
 import {
   getSpellLanguages,
@@ -143,6 +144,19 @@ ipcRenderer.answerInPage('docs:font-metrics', async (family) => {
   return (await import('./docs-font-metrics')).measureInstalledFont(family!)
 })
 ipcRenderer.answerInPage('docs:print', printSheetsOnOwnPaper)
+
+const RESULT = language.startsWith('ko') ? '비교 결과.docx' : 'Comparison result.docx'
+const neverSayThatItOpened = () => new Promise<never>(() => {})
+const openResult = async (result: Uint8Array) => {
+  const bytes = (await ipcRenderer.invoke('docs:put-pictures-in', result)) as Uint8Array
+  const outcome = await openInNewTabOrDownload({ kind: 'untitled', bytes }, RESULT)
+  if (outcome === 'downloaded') await neverSayThatItOpened()
+}
+ipcRenderer.answerInPage('docs:open-result-tab', openResult)
+ipcRenderer.on('docs:open-in-new-tab', (_event: unknown, document: HandedDocument) => {
+  void openInNewTab(document)
+})
+
 const finishTypingInTables = () => window.dispatchEvent(new Event('ai-docs-commit-tables'))
 ipcRenderer.on('docs:close-check', finishTypingInTables)
 runApplicationMenuFromUnusedKeys()
