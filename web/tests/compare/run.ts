@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { loadavg } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { compareDocument, type Report } from './document.ts'
+import { compareDocument, isLargeDocument, type Report } from './document.ts'
 import { generatedOfficeSamples } from './generated.ts'
 import { judge, type Judged } from './known.ts'
 import {
@@ -82,25 +82,31 @@ function factsOf({ editor, shows, pages, lines, cells, ...report }: Report): str
 
 async function compareAll(files: string[], sides: Sides): Promise<boolean> {
   const all = new Map<string, Judged>()
-  const waiting = [...files]
-  const work = async () => {
-    for (let file = waiting.shift(); file; file = waiting.shift()) {
-      const name = named(file)
-      const folder = join(results, name.replaceAll('/', '--'))
-      const report = await compareDocument(file, sides, folder).catch((error: Error) => error)
-      const failed = report instanceof Error
-      const judged = failed
-        ? { explained: [], problems: [`not compared: ${report.message}`] }
-        : judge(name, report.differences)
-      all.set(name, judged)
-      const { explained, problems } = judged
-      const known = explained.map(({ difference, reason }) => `known: ${difference} (${reason})`)
-      const none = explained.length + problems.length ? [] : ['no difference']
-      const facts = failed ? [] : factsOf(report)
-      console.log([`\n${name}`, ...facts, ...known, ...problems, ...none].join('\n  '))
-    }
+  const runOne = async (file: string, sequential: boolean) => {
+    const name = named(file)
+    const folder = join(results, name.replaceAll('/', '--'))
+    const report = await compareDocument(file, sides, folder, { sequential }).catch(
+      (error: Error) => error,
+    )
+    const failed = report instanceof Error
+    const judged = failed
+      ? { explained: [], problems: [`not compared: ${report.message}`] }
+      : judge(name, report.differences)
+    all.set(name, judged)
+    const { explained, problems } = judged
+    const known = explained.map(({ difference, reason }) => `known: ${difference} (${reason})`)
+    const none = explained.length + problems.length ? [] : ['no difference']
+    const facts = failed ? [] : factsOf(report)
+    console.log([`\n${name}`, ...facts, ...known, ...problems, ...none].join('\n  '))
   }
-  await Promise.all(Array.from({ length: AT_ONCE }, work))
+  const normal: string[] = []
+  const large: string[] = []
+  for (const file of files) (isLargeDocument(file) ? large : normal).push(file)
+  const work = async () => {
+    for (let file = normal.shift(); file; file = normal.shift()) await runOne(file, false)
+  }
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, normal.length) }, work))
+  for (const file of large) await runOne(file, true)
   writeFileSync(join(results, 'differences.json'), JSON.stringify(Object.fromEntries(all), null, 1))
   const count = (which: keyof Judged) =>
     [...all.values()].filter((judged) => judged[which].length).length

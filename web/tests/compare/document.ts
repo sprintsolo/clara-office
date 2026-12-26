@@ -1,5 +1,6 @@
 import { extname, join } from 'node:path'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { unzipSync } from 'fflate'
 import {
   deckDifferences,
   differentParts,
@@ -19,7 +20,7 @@ import {
   type Layout,
   type Outcome,
 } from './layout.ts'
-import { comparePictures, enlargeCanvas, picturesOf } from './pictures.ts'
+import { comparePictures, enlargeCanvas, picturesOf, type PictureDifference } from './pictures.ts'
 import { problemsAddedBySaving } from './schema.ts'
 import { editorFor, type Editor, type Side } from './sides.ts'
 import {
@@ -34,6 +35,33 @@ import {
 const TYPED = ' compared 비교'
 const MOMENT_OF_SAVING = new Date('2026-01-02T03:04:05Z')
 const LONGEST_VISIT = 10 * 60_000
+export const LARGE_DOCUMENT_BYTES = 150_000
+
+export function uncompressedBytes(bytes: Uint8Array): number {
+  let total = 0
+  try {
+    unzipSync(bytes, {
+      filter({ originalSize }) {
+        total += originalSize
+        return false
+      },
+    })
+    return total
+  } catch {
+    return bytes.byteLength
+  }
+}
+
+export const isLargeDocument = (file: string): boolean =>
+  uncompressedBytes(readFileSync(file)) >= LARGE_DOCUMENT_BYTES
+
+function disableSpellcheck(): void {
+  try {
+    localStorage.setItem('aidocs.spellcheck', '0')
+  } catch {
+    return
+  }
+}
 
 interface Visit {
   version: string
@@ -47,7 +75,7 @@ interface Visit {
 }
 
 async function visitWord(side: Side, file: string): Promise<Visit> {
-  const { page, version, save, close } = await side.open(file)
+  const { page, version, save, close } = await side.open(file, { before: disableSpellcheck })
   const giveUp = setTimeout(() => void close(), LONGEST_VISIT)
   try {
     await enlargeCanvas(page)
@@ -150,12 +178,15 @@ export async function compareDocument(
   file: string,
   sides: [desktop: Side, browser: Side],
   folder: string,
+  options: { sequential?: boolean } = {},
 ): Promise<Report> {
   const editor = editorFor(file)
   rmSync(folder, { recursive: true, force: true })
   mkdirSync(folder, { recursive: true })
   const visit = editor === 'docs' ? visitWord : editor === 'sheets' ? visitWorkbook : visitDeck
-  const both = await Promise.all([visit(sides[0], file), visit(sides[1], file)])
+  const both: [Visit, Visit] = options.sequential
+    ? [await visit(sides[0], file), await visit(sides[1], file)]
+    : await Promise.all([visit(sides[0], file), visit(sides[1], file)])
   const [desktop, browser] = both
   const original = readFileSync(file)
   const differences: Difference[] = []
@@ -181,9 +212,11 @@ export async function compareDocument(
 
   const label = PICTURE_LABEL[editor]
   const count = Math.max(desktop.pictures.length, browser.pictures.length)
-  const pictures = Array.from({ length: count }, (_, index) =>
-    comparePictures(desktop.pictures[index], browser.pictures[index], folder, index + 1, label),
-  )
+  const pictures: Omit<PictureDifference, 'picture'>[] = []
+  for (let index = 0; index < count; index++)
+    pictures.push(
+      comparePictures(desktop.pictures.shift(), browser.pictures.shift(), folder, index + 1, label),
+    )
   const different = pictures.flatMap(({ isReal, share }, index) =>
     isReal ? [`${label} ${index + 1} ${(share * 100).toFixed(3)}%`] : [],
   )

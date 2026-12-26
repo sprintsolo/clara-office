@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import { PNG } from 'pngjs'
 import { describe, expect, it } from 'vitest'
@@ -10,9 +13,10 @@ import {
   type DeckSnapshot,
   type WorkbookSnapshot,
 } from './compare/differences'
-import { judge } from './compare/known'
+import { LARGE_DOCUMENT_BYTES, uncompressedBytes } from './compare/document'
+import { judge, known } from './compare/known'
 import type { Layout, Line } from './compare/layout'
-import { pictureDifference } from './compare/pictures'
+import { comparePictures, pictureDifference } from './compare/pictures'
 import { problemsAddedBySaving } from './compare/schema'
 import { table, verdict } from './compare/table'
 
@@ -220,6 +224,54 @@ describe('two pictures of a page', () => {
   })
   it('differ when the paper has another size', () => {
     expect(pictureDifference(page([]), new PNG({ width: 1586, height: 2112 })).isReal).toBe(true)
+  })
+  it('writes the difference image and drops the raw PNG buffer from its result', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'compare-pictures-test-'))
+    try {
+      const a = PNG.sync.write(page([]))
+      const b = PNG.sync.write(page([{ width: 4, height: 4, gray: 0 }]))
+      const result = comparePictures(a, b, folder, 1)
+      expect(result.isReal).toBe(true)
+      expect('picture' in result).toBe(false)
+      expect(existsSync(join(folder, 'page-001-desktop.png'))).toBe(true)
+      expect(existsSync(join(folder, 'page-001-browser.png'))).toBe(true)
+      expect(existsSync(join(folder, 'page-001-difference.png'))).toBe(true)
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('large document detection', () => {
+  it('measures uncompressed ZIP entries even when highly compressible', () => {
+    const compressible = zipSync({ 'word/document.xml': strToU8('a'.repeat(LARGE_DOCUMENT_BYTES)) })
+    expect(compressible.byteLength).toBeLessThan(10_000)
+    expect(uncompressedBytes(compressible)).toBe(LARGE_DOCUMENT_BYTES)
+  })
+
+  it('falls back to raw byte length for non-ZIP files', () => {
+    const encrypted = new Uint8Array(18_432)
+    expect(uncompressedBytes(encrypted)).toBe(18_432)
+  })
+})
+
+describe('password-protected fixtures', () => {
+  it('explains the expected password-refusal dialog and flags unexpected outcomes', () => {
+    for (const file of ['office-agile-password.docx', 'office-standard-password.docx']) {
+      const doc = `apps/docs/tests/encrypted-fixtures/${file}`
+      const expected = {
+        kind: 'opening' as const,
+        what:
+          `암호로 보호됨 "${file}"은(는) 암호로 보호되어 있습니다. 열려면 암호를 입력하세요. 암호 취소 확인, ` +
+          `here 파일을 열 수 없습니다 ${file}: 암호로 보호된 문서입니다. 먼저 Word에서 암호를 해제해 주세요. OK`,
+      }
+      expect(judge(doc, [expected], known).problems).toEqual([])
+      expect(judge(doc, [expected], known).explained).toHaveLength(1)
+      expect(
+        judge(doc, [{ kind: 'opening', what: 'the document, here something else' }], known)
+          .problems,
+      ).toHaveLength(2)
+    }
   })
 })
 
