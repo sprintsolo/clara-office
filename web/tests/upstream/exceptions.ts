@@ -152,7 +152,7 @@ export const exceptions: ExceptionGroup[] = [
     reason: 'a browser cannot do it',
     because: 'it expects the menu entries for windows, which a page does not control',
     fails: [
-      '-   "---",\n-   "New Window",\n-   "Arrange All",\n-   "Merge All Windows",\n    "Split",\n-   "---",',
+      '-   "---",\n    "New Window",\n-   "Arrange All",\n-   "Merge All Windows",\n    "Split",\n-   "---",',
     ],
     tests: [
       'docs-word-keys-windows-draft.spec.ts › the Window menu is Word’s, Split and the window chords work, and a second window is reached from the keyboard',
@@ -696,9 +696,9 @@ export const exceptions: ExceptionGroup[] = [
     ],
   },
   {
-    reason: '#19 will fix it',
-    because: 'the menu has no New Window',
-    fails: ['Received: "missing"\ndocs-word-mac-keys.spec.ts:205'],
+    reason: 'a browser cannot do it',
+    because: 'only the desktop shell has the Home that Back to Home returns to',
+    fails: ['Received: "missing"\ndocs-word-mac-keys.spec.ts:206'],
     tests: [
       'docs-word-mac-keys.spec.ts › the chords Word for Mac uses differently do what Word does',
     ],

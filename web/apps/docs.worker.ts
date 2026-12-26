@@ -2,11 +2,13 @@ import '../runtime/globals'
 import {
   configureDocsRuntime,
   createDocsView,
+  queueDocsResultDoc,
   registerDocsIpc,
   registerProjectIpc,
 } from '../../apps/docs/src/main/docs-main'
 import { SAVE_AS_EXPORT_FILTERS } from '../../apps/docs/src/shared/save-as-format'
 import { showDocsMenu } from './docs-menu'
+import { openTabsAndHandOverExports } from './docs-new-tabs'
 import { openOtherFiles } from './docs-open'
 import { app, dialog, wrapHandler, type WebContents } from '../runtime/electron-main'
 import { serve, WORK } from '../runtime/host'
@@ -32,6 +34,7 @@ configureDocsRuntime({ preloadPath: '', rendererFile: '' })
 registerProjectIpc()
 registerDocsIpc()
 openOtherFiles()
+openTabsAndHandOverExports()
 
 /** GenOffice drops the error. A cancelled dialog has none. */
 wrapHandler('docs:save-image-as', (save) => async (...args) => {
@@ -46,10 +49,11 @@ wrapHandler('docs:save-image-as', (save) => async (...args) => {
   return result
 })
 serve({
-  async open(path) {
+  async open(path, made) {
     if (path && !/\.docx$/i.test(path))
       throw new Error('the Word page opens only files whose address ends in .docx')
     const { webContents } = createDocsView(path ?? undefined)
+    if (made) queueDocsResultDoc(webContents.id, { bytes: Buffer.from(made) })
     showDocsMenu(webContents)
     return webContents as unknown as WebContents
   },

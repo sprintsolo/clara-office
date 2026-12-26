@@ -71,7 +71,7 @@ const ABSENT = [
   ...['paste', 'paste-match-style', 'edit-links', 'toggle-ai', 'ai-proofread'],
   ...['tools-hide-grammar', 'tools-thesaurus', 'tools-translate-selection'],
   ...['tools-translate-document', 'tools-translation-language'],
-  ...['window-head', 'new-window', 'view-arrange-all', 'view-merge-windows', 'window-tail'],
+  ...['window-head', 'view-arrange-all', 'view-merge-windows', 'window-tail'],
 ]
 const ENTRIES_OF_SLOT: Record<string, number> = {
   'open-recent': 2,

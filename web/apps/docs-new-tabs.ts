@@ -1,0 +1,45 @@
+import { setDocsShellHooks } from '../../apps/docs/src/main/docs-main'
+import { materializeLazyDocx } from '../../apps/docs/src/main/lazy-media'
+import { ipcMain, post, wrapHandler } from '../runtime/electron-main'
+import { readFileSync } from '../runtime/node/fs'
+import { basename } from '../runtime/node/path'
+
+interface Exported {
+  ok: boolean
+  path?: string
+  imagesDropped?: number
+}
+const withoutFolder = (result: Exported): Exported =>
+  result.path ? { ...result, path: basename(result.path) } : result
+
+export function openTabsAndHandOverExports(): void {
+  setDocsShellHooks({
+    openTab(path) {
+      const document = path
+        ? { name: basename(path), bytes: readFileSync(path) }
+        : { name: '', bytes: null }
+      post({ type: 'event', channel: 'docs:open-in-new-tab', args: [document] })
+    },
+    listTabs: () => [],
+    focusTab() {},
+    closeActiveTab() {},
+    openGeneratedPath: () => true,
+  })
+  ipcMain.handle('docs:put-pictures-in', async (_event, bytes) => {
+    return (await materializeLazyDocx(Buffer.from(bytes as Uint8Array))).bytes
+  })
+  wrapHandler(
+    'docs:export-html',
+    (exportHtml) =>
+      async (...args) =>
+        withoutFolder((await exportHtml(...args)) as Exported),
+  )
+  /** Of several downloads in a row a browser lets the first through, and GenOffice writes the pictures before the text. */
+  wrapHandler(
+    'docs:export-markdown',
+    (exportMarkdown) => async (event, name, text, images, path) => {
+      const result = (await exportMarkdown(event, name, text, [], path)) as Exported
+      return withoutFolder({ ...result, imagesDropped: (images as unknown[]).length })
+    },
+  )
+}

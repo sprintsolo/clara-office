@@ -4,6 +4,7 @@
 import { askFileName, pickFiles, showMessage, type Filter, type MessageOptions } from './dialog'
 import { connect, sendFile } from './electron-renderer'
 import { language } from './language'
+import { takeDocument } from './new-tab'
 import { handOver } from './saved-files'
 
 const LABELS = {
@@ -24,7 +25,8 @@ export async function startPage(page: EditorPage): Promise<void> {
   const source = query.get('file')
   const labels = LABELS[language.startsWith('ko') ? 'ko' : 'en']
 
-  let bytes: ArrayBuffer | null = null
+  const handed = takeDocument(query)
+  let bytes = (handed?.bytes?.slice().buffer as ArrayBuffer | undefined) ?? null
   if (source) {
     const response = await fetch(source)
     if (!response.ok) throw new Error(`cannot open ${source}: HTTP ${response.status}`)
@@ -42,7 +44,7 @@ export async function startPage(page: EditorPage): Promise<void> {
 
   const name = source
     ? decodeURIComponent(new URL(source, location.href).pathname.split('/').pop()!)
-    : ''
+    : (handed?.name ?? '')
   await connect(
     page.worker,
     {

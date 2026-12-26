@@ -1,8 +1,9 @@
 import { LAZY_MEDIA_SCHEME } from '@genoffice/docx-engine/lazy-media'
 import { OPENABLE_EXTENSIONS } from '@genoffice/electron-utils/openable-files'
 import { ipcRenderer } from '../runtime/electron-renderer'
-import { workerName } from '../runtime/language'
+import { language, workerName } from '../runtime/language'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
+import { openInNewTab, type HandedDocument } from '../runtime/new-tab'
 import { startPage } from '../runtime/page'
 import { copyPicture } from './docs-picture-copy'
 import { printSheetsOnOwnPaper } from './docs-print'
@@ -15,6 +16,18 @@ ipcRenderer.answerInPage('docs:font-metrics', async (family) => {
   return (await import('./docs-font-metrics')).measureInstalledFont(family!)
 })
 ipcRenderer.answerInPage('docs:print', printSheetsOnOwnPaper)
+
+const RESULT = language.startsWith('ko') ? '비교 결과.docx' : 'Comparison result.docx'
+/** GenOffice says that the result opened as soon as this resolves, so a download leaves it open. */
+const openResult = async (result: Uint8Array) => {
+  const bytes = (await ipcRenderer.invoke('docs:put-pictures-in', result)) as Uint8Array
+  if (!(await openInNewTab({ name: '', bytes }, RESULT))) await new Promise(() => {})
+}
+ipcRenderer.answerInPage('docs:open-result-tab', openResult)
+ipcRenderer.on('docs:open-in-new-tab', (_event: unknown, document: HandedDocument) => {
+  void openInNewTab(document)
+})
+
 const finishTypingInTables = () => window.dispatchEvent(new Event('ai-docs-commit-tables'))
 ipcRenderer.on('docs:close-check', finishTypingInTables)
 runApplicationMenuFromUnusedKeys()
