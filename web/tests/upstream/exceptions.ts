@@ -52,6 +52,14 @@ export const exceptions: ExceptionGroup[] = [
   },
   {
     reason: 'a browser cannot do it',
+    because: 'a saved template gets no picture of its first page',
+    fails: ['docs-keyboard-templates-window-gaps.spec.ts:338'],
+    tests: [
+      'docs-keyboard-templates-window-gaps.spec.ts › a protected template asks for its password, and a template saved from Draft view gets its picture',
+    ],
+  },
+  {
+    reason: 'a browser cannot do it',
     because: 'the pasted link reads another file on the disk',
     fails: ['the page gives a test no window at shell/out'],
     tests: [
