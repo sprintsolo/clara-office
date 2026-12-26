@@ -492,15 +492,13 @@ test('Word: automatic correction changes an English word and never a Korean one'
   await expect
     .poll(() => highlightedIn(page, '.doc-page'), { timeout: 30_000 })
     .toEqual(['손헤배상'])
-  await rightClickWord(page, '손헤배상')
-  await expect(page.locator('[data-ctx="spell-suggestion"]')).toHaveText(['손해배상'])
-  await page.keyboard.press('Escape')
-
   await page.locator('.doc-page p', { hasText: '시작' }).click()
   await page.keyboard.press('End')
   await page.keyboard.type(' goverment 손헤배상 api를 역활 ')
   await expect(page.locator('.doc-page p').first()).toHaveText(
     '시작 government 손헤배상 api를 역활 ',
   )
+  await rightClickWord(page, '손헤배상')
+  await expect(page.locator('[data-ctx="spell-suggestion"]')).toHaveText(['손해배상'])
   expect(problems).toEqual([])
 })
