@@ -71,6 +71,14 @@ test('what is only named by its text goes, whether it is an element or an entry 
   )
 })
 
+test('a command-label pair in a list goes with its command mark, while other arrays stay', () => {
+  expect(
+    compileScript(
+      `const rows = [['keep', 'keepLabel'], ['ask-ai', 'askAiLabel'], ['ask-ai', 1, 2]]`,
+    ),
+  ).toBe(`const rows = [['keep', 'keepLabel'], ['ask-ai', 1, 2]];`)
+})
+
 test('a key that opened the AI does nothing else', () => {
   expect(compileScript(`if (key === 'k') { stop(); app.openAi(); done() }`)).toBe(
     `if (key === 'k') {stop();done();}`,

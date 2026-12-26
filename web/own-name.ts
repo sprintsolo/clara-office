@@ -21,12 +21,6 @@ const RULES: readonly Rule[] = [
     editors: ['docs'],
   },
   {
-    label: 'docs switch-window title',
-    match: (f) => f === 'apps/docs/src/renderer/components/ribbon-tabs.tsx',
-    replace: (t) => t.replace(/\bGenOffice Docs\b/g, `${APP_NAME} Docs`),
-    editors: ['docs'],
-  },
-  {
     label: 'docs zotero notices',
     match: (f) => f === 'apps/docs/src/renderer/i18n/strings-zotero.ts',
     replace: replaceName,

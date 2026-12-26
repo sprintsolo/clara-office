@@ -7,6 +7,7 @@ import {
   drop,
   open,
   openNew,
+  pretendToBeOn,
   sample,
   save,
   sendMenuCommand,
@@ -399,3 +400,38 @@ for (const [extension, { command, done, failed }] of Object.entries(EXPORTS)) {
     expect(handed).toEqual([])
   })
 }
+
+test('Word: saving as a template hands over the file without showing the memory folder', async ({
+  page,
+}) => {
+  const problems = await openReport(page)
+  const handed = collectDownloads(page)
+  await sendMenuCommand(page, 'file-save-as-template')
+  await confirmName(page)
+  await expect(status(page)).toContainText('report.dotx')
+  await expect(status(page)).not.toContainText('/work/')
+  await expect.poll(() => handed.length).toBe(1)
+  expect(handed[0]!.name).toBe('report.dotx')
+  expect(problems).toEqual([])
+})
+
+test('Word: desktop-only window controls and Export as Images are omitted from the ribbon', async ({
+  page,
+}) => {
+  await pretendToBeOn(page, 'Win32')
+  const problems = await openReport(page)
+  await page.locator('.ribbon-tab[data-tab=view]').click()
+  await expect(page.getByRole('button', { name: '새 탭', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '분할', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '모두 정렬' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '모든 윈도우 병합' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '탭 전환' })).toHaveCount(0)
+
+  await page.locator('.ribbon-tab-file').click()
+  const fileMenu = page.locator('.file-menu')
+  await expect(fileMenu).toBeVisible()
+  await expect(fileMenu.getByRole('button', { name: /HTML/ })).toBeVisible()
+  await expect(fileMenu.getByRole('button', { name: /Markdown/ })).toBeVisible()
+  await expect(fileMenu.getByRole('button', { name: /이미지로|Images/ })).toHaveCount(0)
+  expect(problems).toEqual([])
+})

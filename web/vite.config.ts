@@ -262,8 +262,9 @@ const builtInAi = {
     marks: {
       classes: ['ai-dock', 'ai-entry', 'qa-name-with-ai', 'spelling-check-grammar'],
       components: ['AiAskPopover'],
-      cmdValues: ['tools-thesaurus'],
+      cmdValues: ['tools-thesaurus', 'view-arrange-all', 'view-merge-windows', 'export-images'],
       buttonIcons: ['ai-feature-icon'],
+      messages: ['ribbonSwitchTabsTip'],
       trueOptions: ['ai'],
     },
     buttonWrappers: ['rb-split-wrap', 'ctx-item-wrap'],
