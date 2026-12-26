@@ -69,6 +69,7 @@ export function openWorkbooks(
 
   /** The page asks for the workbook when it is told to open one, and does not listen while it still loads another. */
   const openDropped = oneAtATime(async (_event: OpenEvent, path: string) => {
+    if (!workbooks.acceptOrRefuse(path)) return discard(path)
     while (first !== null) await sleep(RETRY_MS)
     dropped = path
     while (dropped === path) {
