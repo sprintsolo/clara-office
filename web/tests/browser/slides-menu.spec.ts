@@ -98,7 +98,8 @@ for (const platform of ['MacIntel', 'Win32'])
     const names = entries.map(({ name }) => name)
     expect(names.filter((name) => NOT_IN_A_BROWSER.test(name))).toEqual([])
     expect(names).toContain('도구 ▸ 동의어 사전…')
-    expect([...new Set(names.map((name) => name.split(' ▸ ')[0]))]).toEqual(TOPS)
+    expect(names).toContain('도움말 ▸ Clara Office 정보')
+    expect([...new Set(names.map((name) => name.split(' ▸ ')[0]))]).toEqual([...TOPS, '도움말'])
     expect(TOPS.map((top) => names.filter((name) => name.startsWith(`${top} ▸`)).length)).toEqual(
       MENU_LAYOUT.slice(0, TOPS.length).map(({ items }) => count(items)),
     )

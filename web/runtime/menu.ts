@@ -1,7 +1,12 @@
 import { isKeptByBrowsers, readAccelerator } from './accelerator'
+import { showAbout } from './about'
 import { ipcRenderer } from './electron-renderer'
 import './menu.css'
 import type { MenuAction, MenuEntry, PageRole } from './protocol'
+
+ipcRenderer.on('application-menu:about', (_event: unknown, version: unknown) => {
+  showAbout(typeof version === 'string' ? version : '0.0.0')
+})
 
 const HOVER_MS = 200
 const EDGE = 8

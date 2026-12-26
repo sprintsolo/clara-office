@@ -45,6 +45,7 @@ for (const platform of ['MacIntel', 'Win32'])
       ...FILE.map((label) => `파일 ▸ ${label}`),
       ...['실행 취소', '다시 실행', '잘라내기', '복사', '모두 선택'].map((l) => `편집 ▸ ${l}`),
       '보기 ▸ 전체 화면',
+      '도움말 ▸ Clara Office 정보',
     ])
     await button(page).click()
     await menus(page).getByRole('menuitem', { name: '파일' }).click()

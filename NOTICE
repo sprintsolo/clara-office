@@ -7,6 +7,9 @@ licensed under the Apache License, Version 2.0. It is an independent project
 and is not affiliated with or endorsed by Genspark or Mainfunc, Inc.
 MODIFICATIONS.md states what was changed.
 
+The Clara name and logo marks (web/apps/brand/) are trademarks and are not
+licensed under the Apache License, Version 2.0 (see Section 6, Trademarks).
+
 A build carries the notices of the packages, copied code, fonts and icons it
 contains in THIRD-PARTY-NOTICES.txt, which web/scripts/notices.mjs generates.
 

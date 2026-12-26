@@ -94,9 +94,9 @@ function countEntriesInDocsMenu(preferencesInTools: number): number[] {
   return DOCS_MENU.map(({ items }) => count(items))
 }
 
-const NOT_IN_A_BROWSER = /AI|동의어|번역|업데이트|정보|GenOffice|Genspark/
+const NOT_IN_A_BROWSER = /AI|동의어|번역|업데이트|GenOffice|Genspark/
 for (const [platform, first, preferences, save] of [
-  ['MacIntel', ['clara-office'], 'clara-office ▸ 기본 설정…', '⇧⌘S'],
+  ['MacIntel', ['Clara Office'], 'Clara Office ▸ 기본 설정…', '⇧⌘S'],
   ['Win32', [], '도구 ▸ 기본 설정…', 'Ctrl+Shift+S'],
 ] as const)
   test(`Word: the menu has the layout of ${platform}, without what a browser cannot do`, async ({
@@ -116,6 +116,7 @@ for (const [platform, first, preferences, save] of [
 
     const names = (await readMenu(page)).map(({ name }) => name)
     expect(names).toContain(preferences)
+    expect(names).toContain('도움말 ▸ Clara Office 정보')
     expect(names.filter((name) => NOT_IN_A_BROWSER.test(name))).toEqual([])
     const tops = ['파일', '편집', '보기', '삽입', '서식', '도구', '표', '창']
     expect(tops.map((top) => names.filter((name) => name.startsWith(`${top} ▸`)).length)).toEqual(
