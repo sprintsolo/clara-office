@@ -124,6 +124,7 @@ startSpelling(
   },
   {
     onLanguageReady: triggerRespell,
+    onDictionaryChange: triggerRespell,
     onFailed: showSpellingUnavailableNotice,
   },
 )
