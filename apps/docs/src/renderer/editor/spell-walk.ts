@@ -17,7 +17,7 @@ export function wordsOfBlock(block: PmNode, blockPos: number, out: SpellWord[]):
   const flush = () => {
     for (const m of text.matchAll(WORD)) {
       const word = m[0].replace(/['’]+$/, '')
-      if (UNSPACED.test(word)) continue
+      if (UNSPACED.test(word) && !/^\D?\p{sc=Hang}/u.test(text.charAt(m.index - 1) + word)) continue // Modified by clara-office
       out.push({ from: start + m.index, to: start + m.index + word.length, word })
     }
     text = ''

@@ -14,5 +14,7 @@
     "SECURITY.md"
   ],
   "removed": ["docs/assets/readme/**", "docs/i18n/**", "ee/**"],
-  "patched": {}
+  "patched": {
+    "apps/docs/src/renderer/editor/spell-walk.ts": "The walker skips every word with Hangul, because Chromium has no Korean dictionary. This port has one, so a word that begins with Hangul is let through, and the checker leaves the mixed ones alone. After a digit it is the rest of a mixed word and is still skipped. The words of a document reach the checker only through this file, which alone sees what stands in front of a word."
+  }
 }

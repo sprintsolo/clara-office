@@ -287,16 +287,17 @@ const wordText = splitInterfaceText({
   ].map(inRepo),
 })
 
-const SPELLING_ASSETS: Record<string, { source: string; fileName: string }> = {
-  'spelling:en.aff': {
-    source: resolve(here, 'node_modules/dictionary-en/index.aff'),
-    fileName: 'spelling/en.aff.gz',
-  },
-  'spelling:en.dic': {
-    source: resolve(here, 'node_modules/dictionary-en/index.dic'),
-    fileName: 'spelling/en.dic.gz',
-  },
-}
+const SPELLING_ASSETS: Record<string, { source: string; fileName: string }> = Object.fromEntries(
+  ['en', 'ko'].flatMap((language) =>
+    ['aff', 'dic'].map((part) => [
+      `spelling:${language}.${part}`,
+      {
+        source: resolve(here, `node_modules/dictionary-${language}/index.${part}`),
+        fileName: `spelling/${language}.${part}.gz`,
+      },
+    ]),
+  ),
+)
 
 function spellingAssets(): Plugin {
   const bySource = new Map(Object.values(SPELLING_ASSETS).map((entry) => [entry.source, entry]))

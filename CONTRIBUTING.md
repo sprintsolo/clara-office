@@ -8,7 +8,7 @@ clara-office is GenOffice plus a browser runtime. Most of this repository is Gen
 
 - **How Word, Excel or PowerPoint files are read, edited and saved, and how the editors look** comes from GenOffice. If the desktop application has the same problem, report it to [GenOffice](https://github.com/genspark-ai/genoffice/issues). We take the fix with the next merge.
 - **Anything that only happens in the browser** belongs here, and the code goes in `web/`.
-- We do not add editor features that GenOffice does not have.
+- We do not add editor features that GenOffice does not have. Korean spelling in Word is the one exception.
 
 Change a GenOffice source file only when `web/` cannot solve the problem. If you must, keep the patch small, put a `Modified by clara-office` comment in the file, and add the file with the reason to `patched` in `web/upstream.json`. CI fails without it. GenOffice's own rules in [CLAUDE.md](CLAUDE.md) apply to its code.
 
@@ -27,7 +27,7 @@ npm run build
 npm run preview                          # http://localhost:5180/sheets.html
 ```
 
-`WEB_APPS=sheets npm run build` builds one editor, and `npm run build:cli` only the command line. The build collects the licenses of everything it bundles. It stops at an npm package or a Rust crate whose license is not permissive, and at a file that looks like other people's work and has no entry in `web/scripts/copied.mjs`. Add the license and the source there, or say why the file is not copied. There is no hot-reloading server: the page and the worker need different replacements for the same modules, and Vite can only do that in a build.
+`WEB_APPS=sheets npm run build` builds one editor, and `npm run build:cli` only the command line. The build collects the licenses of everything it bundles. It stops at an npm package or a Rust crate whose license is not permissive, except the Korean dictionary, which ships as files of its own under the GPL-3.0, and at a file that looks like other people's work and has no entry in `web/scripts/copied.mjs`. Add the license and the source there, or say why the file is not copied. There is no hot-reloading server: the page and the worker need different replacements for the same modules, and Vite can only do that in a build.
 
 ## Checks
 
