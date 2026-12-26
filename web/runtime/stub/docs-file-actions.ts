@@ -1,3 +1,4 @@
+import { USER_IS_TYPING, wouldInterruptTheUser } from '../../apps/docs-user-typing'
 import * as original from '../../../apps/docs/src/renderer/file-actions'
 
 export * from '../../../apps/docs/src/renderer/file-actions'
@@ -10,6 +11,11 @@ export const writeRecoveryCopy = async (): Promise<void> => {}
 
 let saving: Promise<unknown> = Promise.resolve()
 export const save: typeof original.save = (...args) => {
+  const [{ editor }, , , , agentTarget] = args
+  if (agentTarget && editor && wouldInterruptTheUser(editor)) {
+    agentTarget.onError?.(USER_IS_TYPING)
+    return Promise.resolve(false)
+  }
   const saved = original.save(...args)
   saving = Promise.allSettled([saving, saved])
   return saved

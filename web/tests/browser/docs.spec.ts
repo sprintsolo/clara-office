@@ -4,7 +4,6 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import {
   HIDE_FROM_AI,
   SHOW_TO_AI,
-  askAsAgent,
   changedParts,
   compose,
   confirmHiding,
@@ -12,6 +11,7 @@ import {
   expectNoTraceOf,
   open,
   openNew,
+  runAgentCommand,
   sample,
   save,
   sendMenuCommand,
@@ -498,8 +498,13 @@ for (const platform of ['MacIntel', 'Win32'])
     expect(problems()).toEqual([])
   })
 
-const readAsAgent = async (page: Page) =>
-  ((await askAsAgent(page, 'docs', 'read_document')) as { text: string }).text
+async function readAsAgent(page: Page) {
+  const read = async (command: string, payload?: object) =>
+    ((await runAgentCommand(page, command, payload)) as { text: string }).text
+  const list = await read('read_document')
+  const endBlockIndex = Number(/has (\d+) blocks/.exec(list)![1]) - 1
+  return list + (await read('read_blocks', { startBlockIndex: 0, endBlockIndex }))
+}
 
 test('Word: words hidden from AI stay in the document and do not reach an agent', async ({
   page,

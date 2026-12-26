@@ -27,6 +27,7 @@ export interface Editor {
   /** Shows a document, or a new one, in an editor tab. */
   open(path: string | null, untitled: ArrayBuffer | null): Promise<WebContents>
   hasUnsavedEdits?(webContentsId: number): boolean
+  runAgentCommand?(webContentsId: number, command: string, payload: unknown): Promise<unknown>
 }
 
 // The editors ask for these even with the AI off; the desktop shell answers them.
@@ -67,7 +68,7 @@ export const doNotHandOverNextWrite = (path: string): void => void writesNotHand
 
 export const unreadFiles = new Map<string, File>()
 
-export function serve({ open, hasUnsavedEdits }: Editor): void {
+export function serve({ open, hasUnsavedEdits, runAgentCommand }: Editor): void {
   let sender: WebContents | null = null
   let unsaved = false
   const reportUnsaved = (): void => {
@@ -116,6 +117,15 @@ export function serve({ open, hasUnsavedEdits }: Editor): void {
       }
       case 'answer':
         return answered(message.id, message.value)
+      case 'agent':
+        try {
+          if (!runAgentCommand) throw new Error('this editor takes no commands from agents')
+          if (!sender) throw new Error('the document is not open yet')
+          const value = await runAgentCommand(sender.id, message.command, message.payload)
+          return post({ type: 'agent-result', id: message.id, value })
+        } catch (error) {
+          return post({ type: 'agent-result', id: message.id, error: (error as Error).message })
+        }
     }
   }
   self.addEventListener('message', (event: MessageEvent<ToWorker>) => {

@@ -116,6 +116,21 @@ const REPLACED_MODULES = [
     stub: 'stub/sheets-temp-files.ts',
   },
   {
+    id: '../editor/ai-scope-guard',
+    importer: 'apps/docs/src/renderer/ai/tools.ts',
+    stub: 'stub/docs-ai-scope-guard.ts',
+  },
+  {
+    id: './ai/tools',
+    importer: 'apps/docs/src/renderer/mcp-bridge.ts',
+    stub: 'stub/docs-agent-tools.ts',
+  },
+  {
+    id: './file-actions',
+    importer: 'apps/docs/src/renderer/mcp-bridge.ts',
+    stub: 'stub/docs-file-actions.ts',
+  },
+  {
     id: '../shortcuts',
     importer: 'apps/docs/src/renderer/components/ShortcutsDialog.tsx',
     stub: 'stub/docs-shortcuts.ts',

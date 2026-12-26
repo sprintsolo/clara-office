@@ -83,7 +83,6 @@ const NO_ANSWER: Record<string, string[]> = {
   'a page cannot wait for the worker, and the editor does not use the answer': [
     'docs:context-menu-claim',
   ],
-  'no agent is connected to the editor yet': ['docs:mcp-ready', 'docs:mcp-result'],
 }
 
 test('Word: every question of the editor has an answer, or a reason why not', () => {

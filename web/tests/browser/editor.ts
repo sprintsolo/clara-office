@@ -218,3 +218,27 @@ export function askAsAgent(page: Page, editor: string, command: string, payload?
     [editor, { requestId: 'asked', command, payload }] as const,
   )
 }
+
+/** Sends a command the way the page does, over its connection to the worker. */
+export const runAgentCommand = (page: Page, command: string, payload?: object) =>
+  workerOf(page, 'docs').evaluate(
+    ([command, payload]) =>
+      new Promise<unknown>((resolve, reject) => {
+        const worker = globalThis as unknown as {
+          postMessage(message: Record<string, unknown>, transfer?: Transferable[]): void
+        }
+        const toPage = worker.postMessage.bind(worker)
+        const id = Math.random()
+        worker.postMessage = (message, transfer) => {
+          if (message.type === 'agent-result' && message.id === id) {
+            if (message.error === undefined) resolve(message.value)
+            else reject(new Error(String(message.error)))
+          }
+          toPage(message, transfer)
+        }
+        dispatchEvent(
+          new MessageEvent('message', { data: { type: 'agent', id, command, payload } }),
+        )
+      }),
+    [command, payload] as const,
+  )

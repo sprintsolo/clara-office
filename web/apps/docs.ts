@@ -153,6 +153,11 @@ ipcRenderer.answerInPage('docs:font-metrics', async (family) => {
   void declareFontsOfOtherNames([family!])
   return (await import('./docs-font-metrics')).measureInstalledFont(family!)
 })
+ipcRenderer.answerInPage('ai:fetch-image', async () => {
+  throw new Error(
+    'the page loads no picture from another site; pass the picture itself as a data:image/ address',
+  )
+})
 ipcRenderer.answerInPage('docs:print', printSheetsOnOwnPaper)
 
 const RESULT = language.startsWith('ko') ? '비교 결과.docx' : 'Comparison result.docx'
