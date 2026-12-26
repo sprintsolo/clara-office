@@ -10,7 +10,7 @@ import { SAVE_AS_EXPORT_FILTERS } from '../../apps/docs/src/shared/save-as-forma
 import { showDocsMenu } from './docs-menu'
 import { openTabsAndHandOverExports } from './docs-new-tabs'
 import { openOtherFiles } from './docs-open'
-import { app, dialog, wrapHandler, type WebContents } from '../runtime/electron-main'
+import { app, dialog, post, wrapHandler, type WebContents } from '../runtime/electron-main'
 import { serve, WORK } from '../runtime/host'
 import { placeFile } from '../runtime/node/fs'
 
@@ -35,6 +35,13 @@ registerProjectIpc()
 registerDocsIpc()
 openOtherFiles()
 openTabsAndHandOverExports()
+
+wrapHandler('docs:spell-add-word', (add) => async (...args) => {
+  const ok = await add(...args)
+  const word = typeof args[1] === 'string' ? args[1].trim() : ''
+  if (ok && word) post({ type: 'spell-word', word, known: true, persist: true })
+  return ok
+})
 
 /** GenOffice drops the error. A cancelled dialog has none. */
 wrapHandler('docs:save-image-as', (save) => async (...args) => {

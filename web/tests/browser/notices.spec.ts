@@ -12,6 +12,13 @@ test('the notices are next to the page', async ({ page }) => {
   expect(notices.ok).toBe(true)
   expect(notices.text).toContain('libeot, the MicroType Express decoder (MPL-2.0)')
   expect(notices.text).toContain('packages/pptx-engine/src/vendor/mtx/')
+  expect(notices.text).toContain('Hunspell, inside hunspell-wasm')
+  expect(notices.text).toContain('https://github.com/hunspell/hunspell')
+  expect(notices.text).toContain('hunspell-wasm')
+  expect(notices.text).toContain('https://github.com/rotemdan/hunspell-wasm')
+  expect(notices.text).toContain('dictionary-en')
+  expect(notices.text).toContain('MIT AND BSD')
+  expect(notices.text).toContain('https://github.com/wooorm/dictionaries/tree/main/dictionaries/en')
 
   const library = await read('RUST-STANDARD-LIBRARY.html')
   expect(library.ok).toBe(true)
