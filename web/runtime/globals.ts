@@ -1,5 +1,6 @@
 /** Node globals for the worker. */
 import './network'
+import './node/buffer'
 import { Buffer } from 'buffer'
 import { makeDirs } from './fs-tree'
 import { onMac } from './language'

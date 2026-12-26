@@ -32,8 +32,8 @@ export const partsOf = (path: string): string[] => {
   return out
 }
 
-export function lookup(path: string): Inode | null {
-  let node: Inode = root
+export function lookup(path: string, from: Directory = root): Inode | null {
+  let node: Inode = from
   for (const part of partsOf(path)) {
     if (!(node instanceof Directory)) return null
     const next = node.contents.get(part)
@@ -102,13 +102,45 @@ type OpenFileInternals = { file: File & { readonly: boolean }; file_pos: bigint 
   return { ret: 0, nwritten: data.byteLength }
 }
 
+const bufferOf = (data: Uint8Array) => data.buffer as ArrayBuffer
+
 export function grown(current: Uint8Array, end: number): Uint8Array {
   if (end <= current.byteLength) return current
   if (current.byteOffset === 0 && end <= current.buffer.byteLength)
     return new Uint8Array(current.buffer, 0, end)
-  const next = new Uint8Array(Math.max(end, current.byteLength * 2, 1 << 16))
-  next.set(current)
-  return next.subarray(0, end)
+  const size = Math.max(end, current.byteLength * 2, 1 << 16)
+  return new Uint8Array(bufferOf(current).transfer(size), 0, end)
+}
+
+const timesOpen = new WeakMap<Inode, number>()
+export const fileOpened = (file: Inode): void =>
+  void timesOpen.set(file, (timesOpen.get(file) ?? 0) + 1)
+export function fileClosed(file: Inode): void {
+  const left = (timesOpen.get(file) ?? 1) - 1
+  if (left) timesOpen.set(file, left)
+  else timesOpen.delete(file)
+}
+export function replaceBytes(file: File, bytes: Uint8Array): void {
+  bufferOf(file.data).transfer(0)
+  file.data = bytes
+}
+/** A garbage collection comes late: the browser starts it by the size of the heap, and array buffers are outside. */
+export function freeUnlessOpen(node: Inode): void {
+  if (node instanceof Directory) node.contents.forEach(freeUnlessOpen)
+  else if (node instanceof File && !timesOpen.has(node)) replaceBytes(node, new Uint8Array(0))
+}
+
+type FileInternals = { path_open(...how: unknown[]): { fd_obj: { file: File } | null } }
+const fileProto = File.prototype as unknown as FileInternals
+const openFile = fileProto.path_open
+fileProto.path_open = function (this: File, ...how) {
+  const result = openFile.apply(this as unknown as FileInternals, how)
+  if (result.fd_obj) fileOpened(this)
+  return result
+}
+OpenFile.prototype.fd_close = function (this: OpenFile) {
+  fileClosed(this.file)
+  return 0
 }
 
 // The shim indexes a live directory by cookie, so Rust's remove_dir_all, which
@@ -127,4 +159,16 @@ dirProto.fd_readdir_single = function (cookie) {
   } finally {
     this.dir.contents = live
   }
+}
+type DirectoryInternals = {
+  dir: Directory
+  path_unlink_file(path: string): number
+}
+const directoryProto = OpenDirectory.prototype as unknown as DirectoryInternals
+const unlinkFile = directoryProto.path_unlink_file
+directoryProto.path_unlink_file = function (this: DirectoryInternals, path) {
+  const file = lookup(path, this.dir)
+  const error = unlinkFile.call(this, path)
+  if (!error && file) freeUnlessOpen(file)
+  return error
 }

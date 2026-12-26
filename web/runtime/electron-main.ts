@@ -39,6 +39,7 @@ export function wrapHandler(channel: string, wrap: (handler: Handler) => Handler
   if (!handler) throw new Error(`No handler registered for '${channel}'`)
   handlers.set(channel, wrap(handler))
 }
+const callsInProgress = new Set<Promise<unknown>>()
 export async function invoke(
   sender: WebContents,
   channel: string,
@@ -46,8 +47,15 @@ export async function invoke(
 ): Promise<unknown> {
   const handler = handlers.get(channel)
   if (!handler) throw new Error(`No handler registered for '${channel}'`)
-  return handler(eventFrom(sender), ...args)
+  const call = (async () => handler(eventFrom(sender), ...args))()
+  callsInProgress.add(call)
+  try {
+    return await call
+  } finally {
+    callsInProgress.delete(call)
+  }
 }
+export const untilCallsInProgressEnd = () => Promise.allSettled([...callsInProgress])
 export const eventFrom = (sender: WebContents) => ({
   sender,
   senderFrame: sender.mainFrame,
