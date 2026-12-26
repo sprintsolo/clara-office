@@ -114,6 +114,16 @@ export function withoutBuiltInAi({
             if (isOn && key.type === 'Identifier' && call?.isCallExpression())
               look('trueOptions', [key.name], call)
           },
+          ArrayExpression(path) {
+            const [first, second] = path.node.elements
+            if (
+              path.node.elements.length === 2 &&
+              first?.type === 'StringLiteral' &&
+              second?.type === 'StringLiteral' &&
+              isInList(path)
+            )
+              look('cmdValues', [first.value], path)
+          },
         })
         for (const { mark, path } of found) {
           if (path.find((p) => p.removed)) continue

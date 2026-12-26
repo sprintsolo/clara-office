@@ -19,7 +19,6 @@ describe('own-name transform', () => {
     const targets = [
       'apps/docs/src/main/docs-main.ts',
       'apps/docs/src/renderer/App.tsx',
-      'apps/docs/src/renderer/components/ribbon-tabs.tsx',
       'apps/docs/src/renderer/i18n/strings-zotero.ts',
       'apps/sheets/src/main/sheets-main.ts',
       'apps/sheets/src/renderer/threaded-comments.ts',

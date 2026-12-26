@@ -38,6 +38,12 @@ export function openTabsAndHandOverExports(): void {
       async (...args) =>
         withoutFolder((await exportHtml(...args)) as Exported),
   )
+  wrapHandler(
+    'docs:save-template',
+    (saveTemplate) =>
+      async (...args) =>
+        withoutFolder((await saveTemplate(...args)) as Exported),
+  )
   /** Of several downloads in a row a browser lets the first through, and GenOffice writes the pictures before the text. */
   wrapHandler(
     'docs:export-markdown',

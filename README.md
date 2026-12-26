@@ -52,11 +52,14 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 - Password-protected files and the presenter window.
 - Writing a PDF file directly. The commands for it open the print dialog of the browser, which can save a PDF.
 - Exporting the pages of a Word document as pictures. GenOffice turns the document into a PDF and draws the pages from that. A browser keeps the PDF of its print dialog to itself and gives a page no picture of what it shows.
-- Copying between the editor and other applications, except as the browser itself does it. Copy and paste inside a document works. The menus of the Word and Excel editors have no Paste, so use the keyboard for it.
+- Copying between the editor and other applications, except as the browser itself does it. Copy and paste inside a document works. The menus of the Word and Excel editors omit Paste and Paste and Match Formatting, so use the keyboard for them.
 - Pictures in a Markdown export. The message after the export says how many were left out.
-- Linking a Word document to another file: a picture, the text of a document, the target of a hyperlink, or a pasted link. The options for it are hidden or greyed out. The content itself goes in.
+- Linking a Word document to another file: a picture, the text of a document, the target of a hyperlink, or a pasted link (`Edit > Links…`). The options for it are hidden or greyed out. The content itself goes in.
+- Moving or renaming the open file on disk (`File > Move`, `File > Rename`), or reopening local files from `Open Recent` after a tab closes.
+- Arranging, merging, minimising or switching desktop editor windows (`Arrange All`, `Merge All Windows`, `Switch Tabs`, `Close`). Opening a new window opens a new browser tab, and browser-owned shortcuts (`Cmd/Ctrl+N`, `W`, `T`) are handled by the browser.
+- Showing HTML fragments (`altChunk`) embedded in a Word document. They are not drawn on the page and are kept unchanged when the file is saved.
 - Zotero. The fields of a document are kept, and its tab is hidden.
-- The unit chosen in the preferences of the Word editor is forgotten when the tab closes.
+- Remembering the measurement unit chosen in Preferences, customised keyboard shortcuts, saved templates (`.dotx`) and saved themes (`.thmx`) after the tab closes. Saving a template downloads the `.dotx` without a page thumbnail, and saving a theme downloads the `.thmx` file.
 - Replacing a picture in a Word document with one from the clipboard. Replacing it with a file works.
 - Compressing or converting pictures inside a presentation.
 - AutoSave hands you a new download each time it saves. It is off by default.
@@ -81,7 +84,8 @@ npm run preview
 
 - PDF, Markdown and HTML editing, and Hancom (`.hwp`) documents. GenOffice has these; this port does not cover them.
 - Real-time co-editing.
-- GenOffice's built-in AI, account sign-in, usage statistics, updater and font downloads. They cannot work here, because the page and its worker reach no other site.
+- GenOffice's built-in AI (including AI proofreading/grammar, thesaurus/synonyms and translation), account sign-in, usage statistics, updater and font downloads. They cannot work here, because the page and its worker reach no other site.
+- Features that GenOffice itself does not build: inserting OLE objects, online pictures, dictation and screenshots.
 
 ## Relationship to GenOffice
 
