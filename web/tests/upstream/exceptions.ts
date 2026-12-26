@@ -29,7 +29,7 @@ export const exceptions: ExceptionGroup[] = [
   {
     reason: 'a browser cannot do it',
     because: 'a page does not arrange, merge or minimise windows',
-    fails: ['docs-draft-view-arrange-all.spec.ts:436'],
+    fails: ['the page gives a test no electron.screen'],
     tests: [
       'docs-draft-view-arrange-all.spec.ts › Arrange All gives every open document a window and tiles them over the screen',
     ],
@@ -45,7 +45,7 @@ export const exceptions: ExceptionGroup[] = [
   {
     reason: 'a browser cannot do it',
     because: 'a page does not arrange, merge or minimise windows',
-    fails: ['docs-keyboard-templates-window-gaps.spec.ts:588'],
+    fails: ['docs-keyboard-templates-window-gaps.spec.ts:593'],
     tests: [
       'docs-keyboard-templates-window-gaps.spec.ts › a window dragged out of the tab strip is one of the windows the keyboard goes round, and the Window menu has Minimize All and Zoom All',
     ],
@@ -61,9 +61,26 @@ export const exceptions: ExceptionGroup[] = [
   {
     reason: 'a browser cannot do it',
     because: 'it reads a linked file from the disk',
-    fails: ['the page gives a test no electron.dialog'],
+    fails: ['Test timeout of 300000ms exceeded.'],
     tests: [
       'docs-links.spec.ts › a picture inserted linked names its file, is read again by Update Now and keeps its bytes when the link is broken',
+    ],
+  },
+  {
+    reason: 'a browser cannot do it',
+    because:
+      'a page cannot link to a local file on the disk, so Select… in Insert Hyperlink is left out',
+    fails: ['Test timeout of 240000ms exceeded.'],
+    tests: [
+      'docs-dialog-last-gaps.spec.ts › Select… in Insert Hyperlink links to a local file, and Find keeps every hit highlighted when asked',
+    ],
+  },
+  {
+    reason: 'a browser cannot do it',
+    because: 'a page cannot rename or move a file on the disk',
+    fails: ['docs-menu-command-state.spec.ts:1433'],
+    tests: [
+      'docs-menu-command-state.spec.ts › Focus, Number, Text Direction, Sort, Rename and Move run from the places Word has them in',
     ],
   },
   {
@@ -209,7 +226,7 @@ export const exceptions: ExceptionGroup[] = [
   {
     reason: 'it tests the built-in AI',
     because: 'it expects the menu entries of the built-in AI',
-    fails: ['the page gives a test no electron.clipboard'],
+    fails: ['docs-word-mac-keys.spec.ts:527'],
     tests: ['docs-word-mac-keys.spec.ts › the Word for Mac chords Docs lacked work on a document'],
   },
   {
@@ -300,19 +317,28 @@ export const exceptions: ExceptionGroup[] = [
   {
     reason: 'it belongs to a later spec',
     because:
-      'it starts the application again and expects the keys, themes, style sets or templates it saved',
-    fails: ['the page gives a test no electron.app'],
+      'saved themes live in the tab memory rather than the settings folder on disk, and keeping them across restarts belongs to a later spec',
+    fails: ['docs-design-theme-files.spec.ts:206'],
     tests: [
       'docs-design-theme-files.spec.ts › Design > Themes > Save Current Theme writes a theme file, lists it under Custom, and it applies to another document',
+    ],
+  },
+  {
+    reason: 'it belongs to a later spec',
+    because:
+      'saving a template preview picture needs page capture or PDF rendering, and keeping saved templates across restarts belongs to a later spec',
+    fails: ['docs-template-gallery.spec.ts:151'],
+    tests: [
       'docs-template-gallery.spec.ts › a template saved from a document shows in the gallery with its first page, and makes a new document',
     ],
   },
   {
     reason: 'it belongs to a later spec',
     because: 'it exports a PDF file and reads it',
-    fails: ['the page gives a test no electron.dialog'],
+    fails: ['Expected: true\nReceived: false', 'docs-save-as-formats.spec.ts:77'],
     tests: [
       'docs-collapsible-headings.spec.ts › "Collapsed by default" is saved as w15:collapsed, reopens collapsed and prints without the body',
+      'docs-draft-view-arrange-all.spec.ts › Draft shows the text as one flow with its page breaks, and changes nothing in the file',
       "docs-draft-view-arrange-all.spec.ts › a PDF exported from Draft has the print layout's pages, columns included",
       'docs-equation-line-breaks.spec.ts › an over-wide display equation wraps at its operators as Equation Options says, and the file keeps it whole',
       'docs-equation-options.spec.ts › Equation Options moves the display equations that follow the document, saves and reopens',
@@ -355,14 +381,6 @@ export const exceptions: ExceptionGroup[] = [
   },
   {
     reason: 'it belongs to a later spec',
-    because: 'it pastes with the Paste button',
-    fails: ['the page gives a test no electron.clipboard'],
-    tests: [
-      'docs-paste-split-button.spec.ts › docs paste split button › menu modes paste the clipboard in the chosen mode',
-    ],
-  },
-  {
-    reason: 'it belongs to a later spec',
     because:
       "it changes the document through GenOffice's MCP server, the entrance for external agents",
     fails: ['await expect.poll(() => healthy(port), { timeout: 20_000 }).toBe(true)'],
@@ -391,16 +409,8 @@ export const exceptions: ExceptionGroup[] = [
   },
   {
     reason: 'it belongs to a later spec',
-    because: 'it exports a PDF file and reads it',
-    fails: ['the page gives a test no window.getBounds'],
-    tests: [
-      'docs-draft-view-arrange-all.spec.ts › Draft shows the text as one flow with its page breaks, and changes nothing in the file',
-    ],
-  },
-  {
-    reason: 'it belongs to a later spec',
     because: 'it opens a template with a password',
-    fails: ['Test timeout of 300000ms exceeded.'],
+    fails: ['docs-keyboard-templates-window-gaps.spec.ts:312'],
     tests: [
       'docs-keyboard-templates-window-gaps.spec.ts › a protected template asks for its password, and a template saved from Draft view gets its picture',
     ],
@@ -413,25 +423,6 @@ export const exceptions: ExceptionGroup[] = [
     ],
     tests: [
       'docs-menu-command-state.spec.ts › Undo, Cut and Copy are greyed out until there is something to act on',
-    ],
-  },
-  {
-    reason: 'it does not pass in the desktop application either',
-    because: 'the right-click turns the selected cells into a caret',
-    fails: [
-      "expect(await selectionKind(page)).toBe('cell')",
-      'await expect(item(label)).toBeEnabled()',
-    ],
-    tests: [
-      'docs-entry-states-like-word.spec.ts › a right-click inside selected cells keeps them, so Merge Cells, Cut and Copy are live',
-    ],
-  },
-  {
-    reason: 'it does not pass in the desktop application either',
-    because: 'Cut leaves the objects in the document',
-    fails: ['await expect(objects).toHaveCount(0)'],
-    tests: [
-      'docs-floating-object-gaps.spec.ts › Align is on the Shape Format and Picture Format tabs; a dragged group follows the pointer whole and Cut takes all of it',
     ],
   },
   {
@@ -486,7 +477,7 @@ export const exceptions: ExceptionGroup[] = [
   {
     reason: 'it does not pass in the desktop application either',
     because: 'GenOffice has marked it as a known defect',
-    skips: 'an earlier test of the file failed',
+    skips: 'Margins and paper size live outside the editor history',
     tests: [
       'docs-word-interaction-smoke.spec.ts › docs Word interaction smoke › 8b undo reverts the page setup changes',
     ],
@@ -507,136 +498,6 @@ export const exceptions: ExceptionGroup[] = [
     fails: ['expect(await passes()).toBe(settled)'],
     tests: [
       'docs-zoom-keeps-layout.spec.ts › a zoom change keeps the pagination pass and the page counter',
-    ],
-  },
-  {
-    reason: '#23 will fix it',
-    because: 'it uses the system clipboard',
-    fails: ['the page gives a test no electron.clipboard'],
-    tests: [
-      'docs-change-picture-sources.spec.ts › Change Picture replaces the picture from the clipboard and from the icons, at its width and with its wrapping',
-      'docs-context-menu-word-items.spec.ts › hyperlink context menu items and Review comment navigation',
-      'docs-dialog-protect-wordcount-table.spec.ts › Word Count adds footnotes on request, Paste Special names its source and result, Protect Document lists Sections',
-      'docs-paste-options.spec.ts › docs paste options chip › chip re-applies merge/text/source modes and remembers the default',
-      'docs-unavailable-entries.spec.ts › the dialogs list no control that is not built, and the controls next to them work',
-      'docs-web-paste-font.spec.ts › docs web-HTML paste fonts › web pastes follow the caret font when generic and keep concrete site fonts',
-    ],
-  },
-  {
-    reason: '#23 will fix it',
-    because: 'it quits the application and waits for its process to end',
-    fails: ['the page gives a test no app.process'],
-    tests: [
-      'docs-clean-open-stays-clean.spec.ts › AutoSave does not rewrite an untouched document protected for comments',
-      'docs-clean-open-stays-clean.spec.ts › AutoSave does not rewrite an untouched document protected for forms',
-      'docs-clean-open-stays-clean.spec.ts › AutoSave does not rewrite an untouched document protected for readOnly',
-      'docs-clean-open-stays-clean.spec.ts › Read Mode and back with Esc leaves a clean document clean, editable, and its ribbon and menus as they were',
-      'docs-clean-open-stays-clean.spec.ts › a document protected for comments opens clean: quitting asks nothing and leaves the file alone',
-      'docs-clean-open-stays-clean.spec.ts › a document protected for forms opens clean: quitting asks nothing and leaves the file alone',
-      'docs-clean-open-stays-clean.spec.ts › a document protected for readOnly opens clean: quitting asks nothing and leaves the file alone',
-      'docs-clean-open-stays-clean.spec.ts › a document with a password to modify, opened with password, stays clean',
-      'docs-clean-open-stays-clean.spec.ts › a document with a password to modify, opened with read-only, stays clean',
-    ],
-  },
-  {
-    reason: '#23 will fix it',
-    because: 'it answers a file or message dialog',
-    fails: ['the page gives a test no electron.dialog'],
-    tests: [
-      'docs-compare-combine-documents.spec.ts › docs Compare Documents and Combine Documents › Combine into a new document keeps the changes each document tracks under its author',
-      "docs-compare-combine-documents.spec.ts › docs Compare Documents and Combine Documents › Combine into the open document brings the other document's changes in under their author",
-      'docs-compare-combine-documents.spec.ts › docs Compare Documents and Combine Documents › Compare Documents shows the whole comparison in a new document that saves as tracked changes',
-      'docs-compare-combine-documents.spec.ts › docs Compare Documents and Combine Documents › Compare asks first when a document holds tracked changes: No goes back to the dialog, Yes compares with them accepted',
-      'docs-compare-combine-documents.spec.ts › docs Compare Documents and Combine Documents › Compare into a new document tracks a cell paragraph format, a table row, a replaced picture and a moved sentence',
-      'docs-compare-combine-documents.spec.ts › docs Compare Documents and Combine Documents › Compare into the open document tracks formatting, a table row and a replaced picture; they save, reject and reopen',
-      'docs-compare-combine-documents.spec.ts › docs Compare Documents and Combine Documents › Compare writes a paragraph whose formatting changed as a tracked change that is listed, rejected and saved',
-      'docs-compare-combine-documents.spec.ts › docs Compare Documents and Combine Documents › a column added beside merged cells is tracked as inserted cells and the merged cells stay merged, in a new document and in the open one',
-      'docs-compare-combine-documents.spec.ts › docs Compare Documents and Combine Documents › a comparison setting switched off leaves that part of the documents uncompared',
-      'docs-compare-combine-documents.spec.ts › docs Compare Documents and Combine Documents › a document that shares no paragraph is not combined, and the status bar says so',
-      'docs-compare-combine-documents.spec.ts › docs Compare Documents and Combine Documents › a row and a column added in a table with a cell merged down are tracked in the open document, the merge running through the new row, and rejected back',
-      'docs-compare-combine-documents.spec.ts › docs Compare Documents and Combine Documents › a table column only the revised document has is tracked as inserted cells, in a new document and in the open one',
-      'docs-compare-combine-documents.spec.ts › docs Compare Documents and Combine Documents › the revised document comes in as tracked changes that are reviewed, saved and read back',
-      'docs-design-theme-files.spec.ts › Design > Themes > Browse for Themes takes the theme of a theme file or a document; Reset to Theme from Template puts back the one at open',
-      'docs-dialog-last-gaps.spec.ts › Select… in Insert Hyperlink links to a local file, and Find keeps every hit highlighted when asked',
-      'docs-fields-links-leftovers.spec.ts › Preview Results asks the Fill-in question of each record once and shows the answer',
-      'docs-greyed-controls-styles-fields.spec.ts › Styles: Delete takes a style out of the document, Organizer copies styles to and from another file',
-      'docs-greyed-controls-styles-fields.spec.ts › Update Labels copies the first label of a label sheet into the others; the merge fills them record by record',
-      'docs-header-footer-edit.spec.ts › docs header/footer rich editing › a layout-table header edits in place: cell text, a picture from file, saved into the table',
-      'docs-index-columns-noteref.spec.ts › a new document that was never saved gets the index section too',
-      'docs-index-tables-greyed.spec.ts › Index: AutoMark from a concordance file, a format with letter headings, headings for accented letters; Table of Figures Options',
-      'docs-insert-file.spec.ts › a bookmark of the other document is inserted as a range, with the footnote inside it',
-      'docs-insert-file.spec.ts › a section break of the other document comes along with its page setup',
-      'docs-insert-file.spec.ts › the body of another document is inserted at the caret and saved',
-      'docs-last-hidden-entries.spec.ts › Combine Documents: the original side has a label, taken by its tracked changes that name no author',
-      'docs-mailings-index-leftovers.spec.ts › Preview Results works out the rule fields; a SET that Word has run is editable and keeps its bookmark',
-      'docs-mailings-index-leftovers.spec.ts › a sheet of labels is saved as a labels main document and reopens as one',
-      'docs-menu-command-state.spec.ts › Bar, Area and Radar charts, Borders and Shading, Font Substitution and Rules run',
-      'docs-menu-command-state.spec.ts › Ribbon, Footnotes, Reset Ignored Words, Properties, Always Open Read-Only and the recipient dialogs run',
-      'docs-menu-command-state.spec.ts › Save as Template writes a .dotx and leaves the document alone; New from Template starts an untitled document that saves as a .docx',
-      'docs-references-mailings-gaps.spec.ts › the Rules menu writes Merge Record #, Merge Sequence #, Skip Record If, Fill-in and Set Bookmark, and Finish & Merge works them out',
-      'docs-ribbon-remaining-controls.spec.ts › Record moves the preview; Merge Range with From and To decides what Finish & Merge writes',
-      'docs-sort-filter-properties.spec.ts › Filter Recipients joins conditions with And and Or and Sort Records orders them, in the preview and in the merged document',
-      'docs-word-acceptance-documents.spec.ts › File > Save As writes a .docx that opens again with its text',
-      'docs-word-acceptance-objects.spec.ts › Insert > Pictures places a picture that takes a wrapping and a drag; Insert > Shapes, Text Box and Chart add a rectangle, a text box and a column chart',
-      'docs-word-acceptance-objects.spec.ts › a square-wrapped picture dragged sideways is saved where it was dropped',
-      'docs-word-acceptance-review.spec.ts › Review > Compare makes a document that carries the differences as tracked changes',
-      'docs-word-keys-leftovers.spec.ts › Insert Merge Field opens the list of merge fields once a recipient list is attached',
-    ],
-  },
-  {
-    reason: '#23 will fix it',
-    because: 'it watches which links are opened',
-    fails: ['the page gives a test no electron.shell'],
-    tests: [
-      'docs-link-paragraph-dialogs.spec.ts › Insert > Link reaches a heading, a bookmark, the top of the document and an e-mail address',
-    ],
-  },
-  {
-    reason: '#23 will fix it',
-    because: 'it asks where the application keeps its files',
-    fails: ['the page gives a test no electron.app'],
-    tests: [
-      'docs-template-gallery.spec.ts › a macro-enabled template makes a document that holds no macros',
-    ],
-  },
-  {
-    reason: '#23 will fix it',
-    because: 'it sends input or commands from the main process',
-    fails: ['the page gives a test no electron.webContents'],
-    tests: [
-      'docs-find-hits-style-area-keys.spec.ts › kept Find hits take one Bold, the collapsed triangle takes Enter, the style area names cell paragraphs and drags wider',
-      'docs-word-interaction-smoke.spec.ts › docs Word interaction smoke › 7 ruler: first-line marker, inches in Preferences, ruler and margins dialog follow',
-      'docs-word-keys-windows-draft.spec.ts › Draft comes back after a header is edited from it, and the style area names each paragraph’s style',
-    ],
-  },
-  {
-    reason: '#23 will fix it',
-    because: 'the test before it fails, and the file stops there',
-    skips: 'an earlier test of the file failed',
-    tests: [
-      'docs-word-interaction-smoke.spec.ts › docs Word interaction smoke › 10 zoom dialog, slider floor, view buttons',
-      'docs-word-interaction-smoke.spec.ts › docs Word interaction smoke › 11 navigation pane: heading click moves the caret, search counts hits',
-      'docs-word-interaction-smoke.spec.ts › docs Word interaction smoke › 12 hyperlink: Cmd/Ctrl+K inserts, the context menu offers Word’s items, Remove keeps the text',
-      'docs-word-interaction-smoke.spec.ts › docs Word interaction smoke › 13 save and reopen: styles, table, section break and list survive',
-      'docs-word-interaction-smoke.spec.ts › docs Word interaction smoke › 8 layout galleries: Next Page section break, Mirrored margins, A5',
-      'docs-word-interaction-smoke.spec.ts › docs Word interaction smoke › 9 paste: Keep Text Only drops bold, the context menu Paste keeps it',
-    ],
-  },
-  {
-    reason: '#23 will fix it',
-    because:
-      'the menu button stays on the screen in Focus, inside the ribbon that the test expects to be hidden',
-    fails: ["locator('.ribbon')).toBeHidden()"],
-    tests: [
-      'docs-menu-command-state.spec.ts › Focus, Number, Text Direction, Sort, Rename and Move run from the places Word has them in',
-    ],
-  },
-  {
-    reason: '#23 will fix it',
-    because: 'it opens a second document from the first',
-    fails: ['docs-word-keys-leftovers.spec.ts:409'],
-    tests: [
-      'docs-word-keys-leftovers.spec.ts › the menu bar shows the shortcut the open document assigns, and not in another document',
     ],
   },
   {

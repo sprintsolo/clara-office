@@ -3,19 +3,13 @@
 }
 
 /* On the desktop the application menu is outside the ribbon, so it outlasts GenOffice's Focus. */
-.app.focus-mode .ribbon {
-  display: block !important;
+.app.focus-mode > [data-application-menu] {
   position: fixed;
   top: 8px;
   inset-inline-start: 8px;
   z-index: 60;
+  background: var(--ribbon-frame-bg, var(--surface));
+  color: var(--text-primary);
   border: 1px solid var(--border-strong);
   border-radius: 6px;
-}
-.app.focus-mode .ribbon-tabs {
-  padding: 0;
-}
-.app.focus-mode .ribbon > :not(.ribbon-tabs),
-.app.focus-mode .ribbon-tabs > :not([data-application-menu]) {
-  display: none !important;
 }
