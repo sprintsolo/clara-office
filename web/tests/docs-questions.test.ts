@@ -26,7 +26,8 @@ const NAMED_CHANNELS: Record<string, string> = {
   DROP_OPEN_CHANNEL,
   USER_FILE_PATHS_SEEN_CHANNEL,
 }
-const ASKS = /ipcRenderer\s*\.\s*(?!on\b|removeListener\b)(\w+)[^(]*\(\s*([^\s,)]+)/g
+const ASKS = /\bipcRenderer\s*\.\s*(invoke|send|sendSync)\(\s*([^\s,)]+)/g
+const LISTENS = /\bipcRenderer\.(on|removeListener)\(|^import .*'electron'$/gm
 const questionsIn = (source: string) =>
   [...source.matchAll(ASKS)].map(([, how, name]) => ({
     how,
@@ -42,7 +43,7 @@ function hasHandler(channel: string): boolean {
   }
 }
 const hasAnswer = ({ how, channel }: { how?: string; channel: string }) =>
-  how === 'invoke' ? hasHandler(channel) : ipcMain.listenerCount(channel) > 0
+  how === 'invoke' ? hasHandler(channel) : how === 'send' && ipcMain.listenerCount(channel) > 0
 
 const NO_ANSWER: Record<string, string[]> = {
   'only the built-in AI asks, and it is taken out': [
@@ -79,6 +80,9 @@ const NO_ANSWER: Record<string, string[]> = {
     ['app:get-document-theme', 'app:get-theme'],
   'comments and tracked changes get a general name without an answer, and no setting of ours changes it':
     ['app:get-author-name'],
+  'a page cannot wait for the worker, and the editor does not use the answer': [
+    'docs:context-menu-claim',
+  ],
   'no agent is connected to the editor yet': ['docs:mcp-ready', 'docs:mcp-result'],
 }
 
@@ -88,6 +92,10 @@ test('Word: every question of the editor has an answer, or a reason why not', ()
     .filter((question) => !hasAnswer(question))
     .map(({ channel }) => channel)
   expect([...new Set(unanswered)].sort()).toEqual(Object.values(NO_ANSWER).flat().sort())
+})
+
+test.each([PRELOAD, DROP_BRIDGE])('Word: every use of the channel in %s is understood', (file) => {
+  expect(read(file).replace(ASKS, '').replace(LISTENS, '')).not.toContain('ipcRenderer')
 })
 
 test('Word: the questions are asked in no other file', () => {
