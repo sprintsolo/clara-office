@@ -4,6 +4,7 @@ import {
   scheduleHistoryNotify,
   sessions,
 } from '../../apps/slides/src/main/session-state'
+import { slidesIsDirty } from '../../apps/slides/src/main/slides-main'
 import { FIT_WIDTH } from '../../apps/slides/src/renderer/app-constants'
 import { OPENABLE_DECK_EXTENSIONS } from '../../apps/slides/src/shared/deck-open-formats'
 import type { AddMediaBytesOp, OpenResult } from '../../apps/slides/src/shared/ipc'
@@ -17,6 +18,7 @@ import {
 } from '../runtime/electron-main'
 import { basename } from '../runtime/node/path'
 import {
+  askAboutEdits,
   discard,
   keepConvertedCopy,
   oneAtATime,
@@ -53,9 +55,11 @@ async function readOrSayWhyNot(path: string, open: () => Opened): Opened {
   opening = path
   try {
     const { opened } = await keepConvertedCopy(path, '.pptx', open)
+    if (opened?.path !== path) discard(path)
     return opened
   } catch (error) {
     decks.refuseBecauseOf(path, error)
+    discard(path)
     return null
   } finally {
     opening = null
@@ -94,39 +98,43 @@ export function openDecks(
     sessions.delete(id)
     return opened && session ? { opened, session } : null
   }
-  async function maybeReplace(event: OpenEvent): Promise<boolean> {
-    await finishTyping(event)
-    await untilSavesEnd()
-    const agreed = await mayReplace(event.sender)
-    await untilSavesEnd()
-    return agreed
+  async function maybeReplaceWith(path: string, event: OpenEvent): Promise<boolean> {
+    for (;;) {
+      await untilSavesEnd()
+      await finishTyping(event)
+      const { mayGoOn, answer } = await askAboutEdits(() => mayReplace(event.sender))
+      if (!mayGoOn) {
+        if (answer === 'save') decks.sayNotSaved(path)
+        return false
+      }
+      if (answer === 'discard') await untilSavesEnd()
+      if (answer === 'discard' || !slidesIsDirty(event.sender.id)) return true
+    }
   }
-  const openDeck: OpenPath = oneAtATime(async (event, path, fitWidthPx) => {
-    if (!decks.acceptOrRefuse(path)) return null
-    await untilFirstDeckIsShown(event)
-    if (sessions.get(event.sender.id)!.path === path) {
-      if (!(await maybeReplace(event))) return null
-      const reopened = await readOrSayWhyNot(path, () => openPath(event, path, fitWidthPx))
-      if (reopened) event.sender.send(DECK_REPLACED)
-      return reopened
-    }
+  async function reopenPresentDeck(event: OpenEvent, path: string, fitWidthPx: number): Opened {
+    if (!(await maybeReplaceWith(path, event))) return null
+    return readOrSayWhyNot(path, () => openPath(event, path, fitWidthPx))
+  }
+  async function openAnotherDeck(event: OpenEvent, path: string, fitWidthPx: number): Opened {
     const next = await readBesideThePresentDeck(event, path, fitWidthPx)
-    if (!next) return null
-    if (!(await maybeReplace(event))) {
-      if (next.opened.path !== path) discard(next.opened.path)
-      return null
-    }
+    if (!next || !(await maybeReplaceWith(path, event))) return null
     sessions.set(event.sender.id, next.session)
     scheduleHistoryNotify(next.session)
-    event.sender.send(DECK_REPLACED)
     countCopyAsUnsaved(event, path, next.opened)
     return next.opened
-  })
-  const openHandedDeck: OpenPath = async (event, path, fitWidthPx) => {
-    const opened = await openDeck(event, path, fitWidthPx)
-    if (opened?.path !== path) discard(path)
-    return opened
   }
+  const openDeck: OpenPath = oneAtATime(async (event, path, fitWidthPx) => {
+    if (!decks.acceptOrRefuse(path)) {
+      discard(path)
+      return null
+    }
+    await untilFirstDeckIsShown(event)
+    const isPresent = sessions.get(event.sender.id)!.path === path
+    const open = isPresent ? reopenPresentDeck : openAnotherDeck
+    const opened = await open(event, path, fitWidthPx)
+    if (opened) event.sender.send(DECK_REPLACED)
+    return opened
+  })
 
   wrapHandler('slides:open-path', (open) => {
     openPath = open as OpenPath
@@ -137,7 +145,7 @@ export function openDecks(
       const { filePaths } = await dialog.showOpenDialog({
         filters: [{ name: 'PowerPoint', extensions: OPENABLE_DECK_EXTENSIONS }],
       })
-      return filePaths[0] ? openHandedDeck(event, filePaths[0], fitWidthPx) : null
+      return filePaths[0] ? openDeck(event, filePaths[0], fitWidthPx) : null
     }
     return pickAndOpen as Handler
   })
@@ -153,7 +161,7 @@ export function openDecks(
   openDroppedFiles(
     decks.isOwn,
     async (event, path) => {
-      const opened = await openHandedDeck(event, path, FIT_WIDTH)
+      const opened = await openDeck(event, path, FIT_WIDTH)
       if (opened) event.sender.send('slides:opened', opened)
     },
     decks.leftOut,
@@ -163,9 +171,7 @@ export function openDecks(
     const { path } = op as Extract<AddMediaBytesOp, { path: string }>
     if (!path) return add(event, op)
     try {
-      const added = await add(event, op)
-      if (!added) throw new Error(`${basename(path)} was not inserted`)
-      return added
+      return decks.refuseUnread(path) ? null : await add(event, op)
     } catch (error) {
       decks.refuseBecauseOf(path, error)
       return null

@@ -1,5 +1,7 @@
 import * as original from '../../../apps/sheets/src/renderer/save-actions'
+import { IPC_CHANNELS } from '../../../apps/sheets/src/shared/ipc-channels'
 import { markSaveStarted } from '../../apps/sheets-undo-keeps-formulas'
+import { ipcRenderer } from '../electron-renderer'
 import { holdSavedFiles } from '../saved-files'
 
 export * from '../../../apps/sheets/src/renderer/save-actions'
@@ -27,6 +29,12 @@ Object.assign(desktopApi, {
   },
 } satisfies Partial<typeof desktopApi>)
 
+let saving: Promise<unknown> = Promise.resolve()
+ipcRenderer.prepareBeforeSending(IPC_CHANNELS.selectWorkbook, async () => {
+  await saving
+  await loadingSavedWorkbook
+})
+
 async function untilFullyLoaded(
   workbook: original.SaveContext['lazyWorkbookRef'],
   firstRange: Promise<void>,
@@ -41,7 +49,7 @@ async function untilFullyLoaded(
  * GenOffice saves some workbooks in two steps, and both write the whole file under the same name. It opens the result
  * again after the last step that succeeded.
  */
-export const handleSave: typeof original.handleSave = async (ctx, mode, ...rest) => {
+const save: typeof original.handleSave = async (ctx, mode, ...rest) => {
   const workbook = ctx.lazyWorkbookRef.current
   if (workbook && mode !== 'recovery') markSaveStarted(workbook.editJournal)
   const handOverHeldFiles = holdSavedFiles()
@@ -66,4 +74,10 @@ export const handleSave: typeof original.handleSave = async (ctx, mode, ...rest)
   } finally {
     handOverHeldFiles()
   }
+}
+
+export const handleSave: typeof original.handleSave = (...args) => {
+  const outcome = save(...args)
+  saving = outcome.catch(() => {})
+  return outcome
 }

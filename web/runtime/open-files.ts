@@ -44,6 +44,27 @@ export function openDroppedFiles(
 }
 
 const { showSaveDialog } = dialog
+/** The buttons of the question that GenOffice asks about unsaved edits. It tells its caller only whether to go on. */
+const ANSWERS = ['save', 'discard', 'cancel'] as const
+export type Answer = (typeof ANSWERS)[number]
+export async function askAboutEdits(
+  mayReplace: () => Promise<boolean>,
+): Promise<{ mayGoOn: boolean; answer: Answer | null }> {
+  let answer: Answer | null = null
+  const ask = dialog.showMessageBox
+  dialog.showMessageBox = async (...args) => {
+    const result = await ask(...args)
+    answer = ANSWERS[result.response] ?? null
+    return result
+  }
+  try {
+    const mayGoOn = await mayReplace()
+    return { mayGoOn, answer }
+  } finally {
+    dialog.showMessageBox = ask
+  }
+}
+
 const convertedCopies = new Set<string>()
 dialog.showSaveDialog = async (...args) => {
   const { defaultPath = '' } = args.at(-1) as { defaultPath?: string }

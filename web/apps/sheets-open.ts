@@ -3,6 +3,7 @@ import { queueWorkbookForView } from '../../apps/sheets/src/main/sheets-main'
 import { IPC_CHANNELS } from '../../apps/sheets/src/shared/ipc-channels'
 import { dialog, wrapHandler, type WebContents } from '../runtime/electron-main'
 import {
+  askAboutEdits,
   discard,
   oneAtATime,
   openDroppedFiles,
@@ -21,34 +22,40 @@ export function openWorkbooks(
   initial: string,
   mayReplace: () => Promise<boolean>,
 ): void {
-  let waiting: string | null = null
-  function queue(path: string): void {
-    waiting = path
+  const queue = (path: string) =>
     queueWorkbookForView(view as unknown as Parameters<typeof queueWorkbookForView>[0], path)
-  }
+  let first: string | null = initial
+  let dropped: string | null = null
   queue(initial)
 
-  async function maybeReplaceWith(path: string): Promise<boolean> {
-    if (workbooks.acceptOrRefuse(path)) {
-      await untilSavesEnd()
-      if (await mayReplace()) return true
-    }
-    discard(path)
-    return false
-  }
-  async function pick(): Promise<string | null> {
+  async function pick(): Promise<string | undefined> {
     const { filePaths } = await dialog.showOpenDialog({
       filters: [{ name: 'Excel', extensions: EXTENSIONS }],
     })
-    return filePaths[0] && (await maybeReplaceWith(filePaths[0])) ? filePaths[0] : null
+    return filePaths[0]
+  }
+  async function nextWorkbook(): Promise<string | null> {
+    const handed = dropped
+    dropped = null
+    const path = handed ?? (await pick())
+    if (!path) return null
+    if (workbooks.acceptOrRefuse(path)) {
+      const { mayGoOn, answer } = await askAboutEdits(mayReplace)
+      if (mayGoOn) {
+        await untilSavesEnd()
+        queue(path)
+        return path
+      }
+      if (answer === 'save') workbooks.sayNotSaved(path)
+    }
+    discard(path)
+    return null
   }
 
   wrapHandler(IPC_CHANNELS.selectWorkbook, (open) => async (event) => {
-    const picked = waiting === null ? await pick() : null
-    if (picked !== null) queue(picked)
-    const path = waiting
+    const path = first ?? (await nextWorkbook())
+    first = null
     if (path === null) return null
-    waiting = null
     try {
       const opened = await open(event)
       if (!opened) discard(path)
@@ -62,10 +69,9 @@ export function openWorkbooks(
 
   /** The page asks for the workbook when it is told to open one, and does not listen while it still loads another. */
   const openDropped = oneAtATime(async (_event: OpenEvent, path: string) => {
-    while (waiting !== null) await sleep(RETRY_MS)
-    if (!(await maybeReplaceWith(path))) return
-    queue(path)
-    while (waiting === path) {
+    while (first !== null) await sleep(RETRY_MS)
+    dropped = path
+    while (dropped === path) {
       view.send(IPC_CHANNELS.menuAction, 'open')
       await sleep(RETRY_MS)
     }
