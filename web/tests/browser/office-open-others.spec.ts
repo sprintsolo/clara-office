@@ -3,15 +3,7 @@ import { closeSync, ftruncateSync, openSync, readFileSync, writeFileSync } from 
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { encryptOoxml } from '../../../packages/electron-utils/src/ooxml-encryption'
-import {
-  changedParts,
-  collectDownloads,
-  drop,
-  open,
-  sample,
-  save,
-  sendSlidesCommand,
-} from './editor'
+import { changedParts, collectDownloads, drop, open, sample, save } from './editor'
 import { choose } from './menu'
 
 const TYPES = '[Content_Types].xml'
