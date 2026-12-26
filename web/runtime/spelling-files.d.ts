@@ -8,6 +8,16 @@ declare module 'spelling:en.dic' {
   export default url
 }
 
+declare module 'spelling:ko.aff' {
+  const url: string
+  export default url
+}
+
+declare module 'spelling:ko.dic' {
+  const url: string
+  export default url
+}
+
 declare module 'hunspell-wasm/wasm/hunspell.js' {
   export interface HunspellWasmModule {
     HEAPU8: Uint8Array

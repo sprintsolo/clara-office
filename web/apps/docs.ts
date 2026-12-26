@@ -2,6 +2,8 @@ import { LAZY_MEDIA_SCHEME } from '@genoffice/docx-engine/lazy-media'
 import { OPENABLE_EXTENSIONS } from '@genoffice/electron-utils/openable-files'
 import enAffUrl from 'spelling:en.aff'
 import enDicUrl from 'spelling:en.dic'
+import koAffUrl from 'spelling:ko.aff'
+import koDicUrl from 'spelling:ko.dic'
 import hunspellWasmUrl from 'hunspell-wasm/wasm/hunspell.wasm?url'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
 import { language, workerName } from '../runtime/language'
@@ -9,8 +11,10 @@ import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { openInNewTab, openInNewTabOrDownload, type HandedDocument } from '../runtime/new-tab'
 import { startPage } from '../runtime/page'
 import {
+  getSpellLanguages,
   getWordSuggestions,
   isWordMisspelled,
+  setSpellLanguages,
   startSpelling,
   updateSpellWord,
 } from '../runtime/spell'
@@ -104,16 +108,22 @@ setSpellBackend({
   },
 })
 
+ipcRenderer.answerInPage('docs:spell-languages', async () => getSpellLanguages())
+ipcRenderer.answerInPage('docs:spell-set-languages', async (languages) =>
+  setSpellLanguages(languages),
+)
+
+const addressOf = (url: string): string => new URL(url, location.href).href
 startSpelling(
   {
-    wasm: new URL(hunspellWasmUrl, location.href).href,
-    en: {
-      aff: new URL(enAffUrl, location.href).href,
-      dic: new URL(enDicUrl, location.href).href,
+    wasm: addressOf(hunspellWasmUrl),
+    dictionaries: {
+      'en-US': { affUrl: addressOf(enAffUrl), dicUrl: addressOf(enDicUrl) },
+      ko: { affUrl: addressOf(koAffUrl), dicUrl: addressOf(koDicUrl) },
     },
   },
   {
-    onReady: triggerRespell,
+    onLanguageReady: triggerRespell,
     onFailed: showSpellingUnavailableNotice,
   },
 )

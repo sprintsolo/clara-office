@@ -1,5 +1,13 @@
-import createModule from 'hunspell-wasm/wasm/hunspell.js'
-import type { SpellImage, SpellSources, SpellWorkerReply } from './spell-image'
+import createModule, { type HunspellWasmModule } from 'hunspell-wasm/wasm/hunspell.js'
+import {
+  endsInConsonant,
+  SPELL_LANGUAGES,
+  type SpellImage,
+  type SpellLanguage,
+  type SpellRequest,
+  type SpellSources,
+  type SpellWorkerReply,
+} from './spell-image'
 
 export type SpellStatus = 'idle' | 'loading' | 'ready' | 'failed'
 
@@ -14,23 +22,39 @@ export interface SpellChecker {
   addWord(word: string): void
 }
 
-const LATIN = /^[\p{Script=Latin}\p{M}'’]+$/u
+const LETTERS: Record<SpellLanguage, RegExp> = {
+  'en-US': /^[\p{Script=Latin}\p{M}'’]+$/u,
+  ko: /^\p{Script=Hangul}+$/u,
+}
+const LONGEST_COMPOUND = 30
+const SHORTEST_NOUN = 2
+/** In syllables. Searching the dictionary takes longest for the long words, which it rarely has. */
+const LONGEST_SIMPLE_WORD = 5
+/** U+318D joins Korean words as a slash does, though it counts as a letter of Hangul. */
+const KOREAN_WORD_JOINER = '\u318d'
 const MAX_SUGGESTIONS = 5
 const SCRATCH_BYTES = 256
 const WASM_PAGE_BYTES = 65536
 const DEFAULT_STORAGE_KEY = 'clara-office:spell-dictionary'
+const LANGUAGES_STORAGE_KEY = 'clara-office:spell-languages'
 
 const normalizeWord = (word: string): string => word.normalize('NFC').replaceAll('’', "'")
 
-export async function createSpellCheckerFromImage(image: SpellImage): Promise<SpellChecker> {
+const checkedLanguageOf = (word: string): SpellLanguage | undefined =>
+  SPELL_LANGUAGES.find((language) => LETTERS[language].test(word))
+
+/** Apart from the checker, whose functions would keep the image's copy of the memory alive. */
+async function restoreModule(image: SpellImage): Promise<HunspellWasmModule> {
   let memory: WebAssembly.Memory | null = null
   let failInstantiate!: (error: unknown) => void
   const failed = new Promise<never>((_, reject) => {
     failInstantiate = reject
   })
+  const { wasm, memory: saved } = image
+  const savedBytes = saved.byteLength
   const modulePromise = createModule({
     instantiateWasm(imports, receiveInstance) {
-      void WebAssembly.instantiate(image.wasm, imports).then(({ instance }) => {
+      void WebAssembly.instantiate(wasm, imports).then(({ instance }) => {
         const exported = Object.values(instance.exports).find(
           (value): value is WebAssembly.Memory => value instanceof WebAssembly.Memory,
         )
@@ -39,7 +63,7 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
           return
         }
         memory = exported
-        const missing = image.memory.byteLength - memory.buffer.byteLength
+        const missing = savedBytes - memory.buffer.byteLength
         if (missing > 0) memory.grow(Math.ceil(missing / WASM_PAGE_BYTES))
         receiveInstance(instance)
       }, failInstantiate)
@@ -48,7 +72,13 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
   })
   const m = await Promise.race([modulePromise, failed])
   if (!memory) throw new Error('spelling module did not initialize memory')
-  new Uint8Array((memory as WebAssembly.Memory).buffer).set(new Uint8Array(image.memory))
+  new Uint8Array((memory as WebAssembly.Memory).buffer).set(new Uint8Array(saved))
+  return m
+}
+
+export async function createSpellCheckerFromImage(image: SpellImage): Promise<SpellChecker> {
+  const m = await restoreModule(image)
+  const { language, handle } = image
 
   const encoder = new TextEncoder()
   const decoder = new TextDecoder()
@@ -76,41 +106,110 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
     return decoder.decode(m.HEAPU8.subarray(ptr, end)).normalize('NFC')
   }
 
+  const isKnown = (word: string): boolean =>
+    withWord(word, (ptr) => m._Hunspell_spell(handle, ptr) !== 0)
+
+  const takesObjectParticle = (word: string): boolean =>
+    isKnown(word) && isKnown(word + (endsInConsonant(word) ? '을' : '를'))
+
+  const startsWithNoun = (word: string): boolean => {
+    for (let end = SHORTEST_NOUN; end <= word.length; end++)
+      if (takesObjectParticle(word.slice(0, end))) return true
+    return false
+  }
+
+  const isKoreanCompound = (word: string): boolean => {
+    if (word.length > LONGEST_COMPOUND) return false
+    const failed = new Set<number>()
+    const passesFrom = (start: number): boolean => {
+      if (failed.has(start)) return false
+      for (let end = start + SHORTEST_NOUN; end <= word.length - SHORTEST_NOUN; end++) {
+        if (!takesObjectParticle(word.slice(start, end))) continue
+        const rest = word.slice(end)
+        if ((isKnown(rest) && startsWithNoun(rest)) || passesFrom(end)) return true
+      }
+      failed.add(start)
+      return false
+    }
+    return passesFrom(0)
+  }
+
+  const isWrong = (word: string): boolean =>
+    !isKnown(word) && !(language === 'ko' && isKoreanCompound(word))
+
+  const dictionarySuggestions = (word: string): string[] =>
+    withWord(word, (ptr) => {
+      const count = m._Hunspell_suggest(handle, listSlot, ptr)
+      const base = m.HEAPU32[listSlot >> 2] ?? 0
+      const words: string[] = []
+      if (count > 0 && base !== 0) {
+        const limit = Math.min(count, MAX_SUGGESTIONS)
+        for (let i = 0; i < limit; i++) {
+          const entry = m.HEAPU32[(base >> 2) + i]
+          if (entry) words.push(readCString(entry))
+        }
+        m._Hunspell_free_list(handle, listSlot, count)
+      }
+      return words
+    })
+
+  const isNounOrCompound = (word: string): boolean =>
+    takesObjectParticle(word) || (!isKnown(word) && isKoreanCompound(word))
+
+  /** The dictionary has no compounds to suggest, so the longest right part keeps its place. */
+  const compoundSuggestions = (word: string): string[] => {
+    const found: string[] = []
+    for (let end = word.length - SHORTEST_NOUN; end >= SHORTEST_NOUN; end--) {
+      const head = word.slice(0, end)
+      if (!isNounOrCompound(head)) continue
+      for (const tail of dictionarySuggestions(word.slice(end))) found.push(head + tail)
+      break
+    }
+    for (let start = SHORTEST_NOUN; start <= word.length - SHORTEST_NOUN; start++) {
+      const tail = word.slice(start)
+      if (isWrong(tail) || !startsWithNoun(tail)) continue
+      for (const head of dictionarySuggestions(word.slice(0, start))) found.push(head + tail)
+      break
+    }
+    return found.filter((suggestion) => !isWrong(suggestion))
+  }
+
+  const suggestKorean = (word: string): string[] => {
+    const compounds = compoundSuggestions(word)
+    if (compounds.length && word.length > LONGEST_SIMPLE_WORD) return compounds
+    const whole = dictionarySuggestions(word)
+    return [...new Set([...whole.slice(0, 3), ...compounds, ...whole.slice(3)])]
+  }
+
   return {
     isMisspelled(word: string): boolean {
-      if (!word || !LATIN.test(word)) return false
       const plain = normalizeWord(word)
-      return withWord(plain, (ptr) => m._Hunspell_spell(image.en, ptr) === 0)
+      if (checkedLanguageOf(plain) !== language) return false
+      return plain.split(KOREAN_WORD_JOINER).some((part) => part !== '' && isWrong(part))
     },
     suggest(word: string): string[] {
-      if (!word || !LATIN.test(word)) return []
       const plain = normalizeWord(word)
-      return withWord(plain, (ptr) => {
-        const count = m._Hunspell_suggest(image.en, listSlot, ptr)
-        const base = m.HEAPU32[listSlot >> 2] ?? 0
-        const words: string[] = []
-        if (count > 0 && base !== 0) {
-          const limit = Math.min(count, MAX_SUGGESTIONS)
-          for (let i = 0; i < limit; i++) {
-            const entry = m.HEAPU32[(base >> 2) + i]
-            if (entry) words.push(readCString(entry))
-          }
-          m._Hunspell_free_list(image.en, listSlot, count)
-        }
-        return words
-      })
+      if (checkedLanguageOf(plain) !== language) return []
+      if (language !== 'ko') return dictionarySuggestions(plain)
+      const parts = plain.split(KOREAN_WORD_JOINER)
+      const wrong = parts.findIndex((part) => part !== '' && isWrong(part))
+      if (wrong < 0) return []
+      return suggestKorean(parts[wrong]!)
+        .slice(0, MAX_SUGGESTIONS)
+        .map((right) => parts.with(wrong, right).join(KOREAN_WORD_JOINER))
     },
     addWord(word: string): void {
       const plain = normalizeWord(word.trim())
-      if (!plain) return
-      withWord(plain, (ptr) => {
-        m._Hunspell_add(image.en, ptr)
+      if (checkedLanguageOf(plain) !== language) return
+      const entry = language === 'ko' ? plain.normalize('NFD') : plain
+      withWord(entry, (ptr) => {
+        m._Hunspell_add(handle, ptr)
       })
     },
   }
 }
 
-export function loadSpellChecker(sources: SpellSources): Promise<SpellChecker> {
+export function loadSpellChecker(request: SpellRequest): Promise<SpellChecker> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./spell.worker.ts', import.meta.url), {
       type: 'module',
@@ -126,7 +225,7 @@ export function loadSpellChecker(sources: SpellSources): Promise<SpellChecker> {
       if (!data.ok) return fail(data.error)
       void createSpellCheckerFromImage(data.image).then(resolve, fail)
     }
-    worker.postMessage(sources)
+    worker.postMessage(request)
   })
 }
 
@@ -146,18 +245,19 @@ function readStoredWords(key: string): Set<string> {
   }
 }
 
-function writeStoredWords(key: string, words: Set<string>): void {
+function store(key: string, value: string[]): void {
   try {
-    localStorage.setItem(key, JSON.stringify([...words]))
+    localStorage.setItem(key, JSON.stringify(value))
   } catch {
-    // Storage may be unavailable or full; the in-memory dictionary still holds the word.
+    // Storage may be unavailable or full; the page still holds the value.
   }
 }
 
 let state: SpellState = { status: 'idle' }
-let checker: SpellChecker | null = null
+const checkers = new Map<SpellLanguage, SpellChecker>()
 let storageKey = DEFAULT_STORAGE_KEY
 let learned = new Set<string>()
+let activeLanguages: readonly SpellLanguage[] = SPELL_LANGUAGES
 const sessionIgnored = new Set<string>()
 const listeners = new Set<() => void>()
 let settled: Promise<SpellState> = Promise.resolve(state)
@@ -177,15 +277,17 @@ export function subscribeSpellState(listener: () => void): () => void {
 export const whenSpellSettled = (): Promise<SpellState> => settled
 
 export function isWordMisspelled(word: string): boolean {
-  if (!checker || !word) return false
+  if (!word) return false
   const plain = normalizeWord(word)
   if (learned.has(plain) || sessionIgnored.has(plain)) return false
-  return checker.isMisspelled(word)
+  const language = checkedLanguageOf(plain)
+  if (!language || !activeLanguages.includes(language)) return false
+  return checkers.get(language)?.isMisspelled(word) ?? false
 }
 
 export function getWordSuggestions(word: string): string[] {
-  if (!checker || !word) return []
-  return checker.suggest(word)
+  const language = checkedLanguageOf(normalizeWord(word))
+  return (language && checkers.get(language)?.suggest(word)) ?? []
 }
 
 export function updateSpellWord(word: string, known: boolean, persist: boolean): void {
@@ -196,9 +298,9 @@ export function updateSpellWord(word: string, known: boolean, persist: boolean):
       sessionIgnored.delete(plain)
       if (!learned.has(plain)) {
         learned.add(plain)
-        writeStoredWords(storageKey, learned)
+        store(storageKey, [...learned])
       }
-      checker?.addWord(plain)
+      for (const checker of checkers.values()) checker.addWord(plain)
     } else {
       sessionIgnored.add(plain)
     }
@@ -207,31 +309,65 @@ export function updateSpellWord(word: string, known: boolean, persist: boolean):
   }
 }
 
+const spellLanguagesIn = (value: unknown): SpellLanguage[] =>
+  Array.isArray(value) ? SPELL_LANGUAGES.filter((language) => value.includes(language)) : []
+
+function readStoredLanguages(): readonly SpellLanguage[] {
+  try {
+    const stored = spellLanguagesIn(JSON.parse(localStorage.getItem(LANGUAGES_STORAGE_KEY) ?? '[]'))
+    return stored.length ? stored : SPELL_LANGUAGES
+  } catch {
+    return SPELL_LANGUAGES
+  }
+}
+
+export const getSpellLanguages = () => ({
+  active: [...activeLanguages],
+  available: [...SPELL_LANGUAGES],
+})
+
+export function setSpellLanguages(languages: unknown): ReturnType<typeof getSpellLanguages> {
+  const next = spellLanguagesIn(languages)
+  if (next.length) {
+    activeLanguages = next
+    store(LANGUAGES_STORAGE_KEY, next)
+  }
+  return getSpellLanguages()
+}
+
 export interface StartSpellingOptions {
   storageKey?: string
-  onReady?: () => void
+  onLanguageReady?: () => void
   onFailed?: (error: string) => void
 }
 
 export function startSpelling(sources: SpellSources, options: StartSpellingOptions = {}): void {
   storageKey = options.storageKey ?? DEFAULT_STORAGE_KEY
   learned = readStoredWords(storageKey)
+  activeLanguages = readStoredLanguages()
   sessionIgnored.clear()
-  checker = null
+  checkers.clear()
   setState({ status: 'loading' })
-  settled = loadSpellChecker(sources).then(
-    (loaded) => {
-      for (const word of learned) loaded.addWord(word)
-      checker = loaded
+  const loads = SPELL_LANGUAGES.map(async (language) => {
+    const checker = await loadSpellChecker({
+      wasm: sources.wasm,
+      language,
+      ...sources.dictionaries[language],
+    })
+    for (const word of learned) checker.addWord(word)
+    checkers.set(language, checker)
+    options.onLanguageReady?.()
+  })
+  settled = Promise.allSettled(loads).then((results) => {
+    const failure = results.find((result) => result.status === 'rejected')
+    if (!failure) {
       setState({ status: 'ready' })
-      options.onReady?.()
       return state
-    },
-    (error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error)
-      setState({ status: 'failed', error: message })
-      options.onFailed?.(message)
-      return state
-    },
-  )
+    }
+    const { reason } = failure
+    const message = reason instanceof Error ? reason.message : String(reason)
+    setState({ status: 'failed', error: message })
+    options.onFailed?.(message)
+    return state
+  })
 }

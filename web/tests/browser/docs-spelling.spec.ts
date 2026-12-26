@@ -397,3 +397,141 @@ test('Word: a dialog waiting for the dictionary switches to the error if loading
   await expect(dialog.locator('.spelling-done')).toHaveCount(0)
   expect(problems).toEqual([])
 })
+
+const spellLanguage = async (page: Page, word: string, language: RegExp) => {
+  const menu = await rightClickWord(page, word)
+  await menuItem(page, 'Language').hover()
+  await menu.locator('.ctx-submenu .ctx-item', { hasText: language }).click()
+}
+
+test('Word: a Korean contract is checked, corrected and saved, and each language can be switched off', async ({
+  page,
+}) => {
+  const bytes = buildSpellingDocx({
+    body: [
+      '갑은 을에게 선급금을 지급하고, 을은 비밀유지의무를 진다.',
+      '을은 API를 통해 자료를 제공하며 漢字 표기는 따로 정한다.',
+      '계약은 3개월간 유효하고, 갑은 5백만원을 30일이내에 시ㆍ도지사에게 낸다.',
+      '손헤배상 책임은 을의 역활에 따른다.',
+      'The parties will recieve a copy.',
+    ],
+    tableCells: ['계약를 해지한다', '근로계약서에 따른다'],
+    header: '용역 게약서',
+    footer: '전항의 기명날인',
+    textbox: '수탁자에게 알린다',
+  })
+  const problems = await open(page, 'docs', 'spelling-korean.docx', bytes, '', 'en')
+  const inBody = () => highlightedIn(page, '.doc-page')
+  await expect
+    .poll(inBody, { timeout: 30_000 })
+    .toEqual(['손헤배상', '역활에', 'recieve', '계약를'])
+  await expect.poll(() => highlightedIn(page, '.page-wrap > .page-hf-header')).toEqual(['게약서'])
+  expect(await highlightedIn(page, '.page-wrap > .page-hf-footer')).toEqual([])
+
+  await spellLanguage(page, 'recieve', /Korean/)
+  await expect.poll(inBody).toEqual(['recieve'])
+  await expect.poll(() => highlightedIn(page, '.page-wrap > .page-hf-header')).toEqual([])
+  await page.reload()
+  await expect.poll(inBody, { timeout: 30_000 }).toEqual(['recieve'])
+  await spellLanguage(page, 'recieve', /Korean/)
+  await expect.poll(inBody).toEqual(['손헤배상', '역활에', 'recieve', '계약를'])
+  await spellLanguage(page, '손헤배상', /English/)
+  await expect.poll(inBody).toEqual(['손헤배상', '역활에', '계약를'])
+  await spellLanguage(page, '손헤배상', /English/)
+  await expect.poll(inBody).toEqual(['손헤배상', '역활에', 'recieve', '계약를'])
+
+  const menu = await rightClickWord(page, '손헤배상')
+  await menu.locator('[data-ctx="spell-suggestion"]', { hasText: '손해배상' }).click()
+  await expect.poll(inBody).toEqual(['역활에', 'recieve', '계약를'])
+
+  await page.locator('.doc-page p').first().click()
+  await page.keyboard.press('Home')
+  await page.keyboard.press('F7')
+  const dialog = page.locator('.spelling-dialog')
+  for (const [wrong, right] of [
+    ['역활에', '역할에'],
+    ['recieve', 'receive'],
+    ['계약를', '계약을'],
+    ['게약서', '계약서'],
+  ] as const) {
+    await expect(dialog.locator('.spelling-context b')).toHaveText(wrong)
+    await dialog.getByRole('option', { name: right, exact: true }).click()
+    await dialog.getByRole('button', { name: 'Change', exact: true }).click()
+  }
+  await expect(dialog.locator('.spelling-done')).toBeVisible()
+  await dialog.getByRole('button', { name: 'OK', exact: true }).click()
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    sendMenuCommand(page, 'save'),
+  ])
+  const saved = unzipSync(await contents(download))
+  const bodyXml = strFromU8(saved['word/document.xml']!)
+  expect(bodyXml).toContain('손해배상 책임은 을의 역할에 따른다.')
+  expect(bodyXml).toContain('계약을 해지한다')
+  expect(bodyXml).toContain('을은 API를 통해 자료를 제공하며 漢字 표기는 따로 정한다.')
+  expect(strFromU8(saved['word/header1.xml']!)).toContain('용역 계약서')
+  expect(strFromU8(saved['word/footer1.xml']!)).toContain('전항의 기명날인')
+  expect(problems).toEqual([])
+})
+
+test('Word: automatic correction changes an English word and never a Korean one', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('aidocs.autocorrect', JSON.stringify({ spellSuggest: true })),
+  )
+  const bytes = buildSpellingDocx({
+    body: ['시작', '손헤배상'],
+    tableCells: ['Clean', 'Text'],
+    header: 'Clean',
+    footer: 'Clean',
+    textbox: 'Clean',
+  })
+  const problems = await open(page, 'docs', 'spelling-autocorrect.docx', bytes, '', 'en')
+  await expect
+    .poll(() => highlightedIn(page, '.doc-page'), { timeout: 30_000 })
+    .toEqual(['손헤배상'])
+  await page.locator('.doc-page p', { hasText: '시작' }).click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' goverment 손헤배상 api를 역활 ')
+  await expect(page.locator('.doc-page p').first()).toHaveText(
+    '시작 government 손헤배상 api를 역활 ',
+  )
+  await rightClickWord(page, '손헤배상')
+  await expect(page.locator('[data-ctx="spell-suggestion"]')).toHaveText(['손해배상'])
+  expect(problems).toEqual([])
+})
+
+test('Word: English is checked while the Korean dictionary is on its way, and also when it does not arrive', async ({
+  page,
+}) => {
+  let failDictionary!: () => void
+  const gate = new Promise<void>((resolve) => {
+    failDictionary = resolve
+  })
+  await page.route('**/spelling/ko.dic.gz', async (route) => {
+    await gate
+    await route.abort('failed')
+  })
+  const bytes = buildSpellingDocx({
+    body: ['We will recieve it.', '계약를 해지한다'],
+    tableCells: ['Clean', 'Text'],
+    header: 'Clean',
+    footer: 'Clean',
+    textbox: 'Clean',
+  })
+  const problems = await open(page, 'docs', 'spelling-one-language.docx', bytes, '', 'en')
+  const inBody = () => highlightedIn(page, '.doc-page')
+  await expect.poll(inBody, { timeout: 30_000 }).toEqual(['recieve'])
+  await page.locator('.doc-page p').first().click()
+  await page.keyboard.press('F7')
+  const dialog = page.locator('.spelling-dialog')
+  await expect(dialog.locator('.spelling-loading')).toBeVisible()
+
+  failDictionary()
+  await expect(dialog.locator('.spelling-error')).toBeVisible()
+  await expect(page.locator('.clara-spell-unavailable')).toBeVisible()
+  expect(await inBody()).toEqual(['recieve'])
+  expect(problems).toEqual([])
+})
