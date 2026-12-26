@@ -150,6 +150,20 @@ window.addEventListener('contextmenu', (event) => {
 })
 
 ipcRenderer.answerInPage('docs:copy-image-to-clipboard', copyPicture)
+if (navigator.clipboard?.read) {
+  const readClipboard = navigator.clipboard.read.bind(navigator.clipboard) as (formats?: {
+    unsanitized?: string[]
+  }) => Promise<ClipboardItems>
+  navigator.clipboard.read = (() =>
+    readClipboard({ unsanitized: ['text/html'] }).catch((error: unknown) => {
+      if (
+        error instanceof TypeError ||
+        (error instanceof DOMException && error.name === 'NotSupportedError')
+      )
+        return readClipboard()
+      throw error
+    })) as typeof navigator.clipboard.read
+}
 ipcRenderer.answerInPage('docs:font-metrics', async (family) => {
   void declareFontsOfOtherNames([family!])
   return (await import('./docs-font-metrics')).measureInstalledFont(family!)

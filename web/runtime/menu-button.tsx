@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { language } from './language'
 import { openApplicationMenuOnF10, toggleApplicationMenu } from './menu'
 import './menu-button.css'
@@ -6,12 +7,29 @@ import './menu-button.css'
 const label = language.startsWith('ko') ? '메뉴' : 'Menu'
 
 export function ApplicationMenuButton() {
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const appRef = useRef<HTMLElement | null>(null)
+  const [focusMode, setFocusMode] = useState(false)
+
   useEffect(() => {
     window.addEventListener('keydown', openApplicationMenuOnF10)
     return () => window.removeEventListener('keydown', openApplicationMenuOnF10)
   }, [])
-  return (
+
+  useEffect(() => {
+    const app = buttonRef.current?.closest<HTMLElement>('.app') ?? null
+    appRef.current = app
+    if (!app) return
+    const sync = () => setFocusMode(app.classList.contains('focus-mode'))
+    sync()
+    const observer = new MutationObserver(sync)
+    observer.observe(app, { attributes: true, attributeFilter: ['class'] })
+    return () => observer.disconnect()
+  }, [])
+
+  const button = (
     <button
+      ref={buttonRef}
       type="button"
       className="qa-btn"
       data-application-menu=""
@@ -39,4 +57,5 @@ export function ApplicationMenuButton() {
       </svg>
     </button>
   )
+  return focusMode && appRef.current ? createPortal(button, appRef.current) : button
 }
