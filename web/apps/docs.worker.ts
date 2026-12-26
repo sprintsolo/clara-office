@@ -7,6 +7,7 @@ import {
   registerProjectIpc,
 } from '../../apps/docs/src/main/docs-main'
 import { SAVE_AS_EXPORT_FILTERS } from '../../apps/docs/src/shared/save-as-format'
+import { runAgentCommand, takeAgentCommands } from './docs-agent'
 import { showDocsMenu } from './docs-menu'
 import { answerMeasurementUnit } from './docs-measurement-unit'
 import { openTabsAndHandOverExports } from './docs-new-tabs'
@@ -37,6 +38,7 @@ registerDocsIpc()
 openOtherFiles()
 openTabsAndHandOverExports()
 answerMeasurementUnit()
+takeAgentCommands()
 wrapHandler('docs:link-source-claim', () => () => null)
 
 wrapHandler('docs:spell-add-word', (add) => async (...args) => {
@@ -67,4 +69,5 @@ serve({
     showDocsMenu(webContents)
     return webContents as unknown as WebContents
   },
+  runAgentCommand,
 })

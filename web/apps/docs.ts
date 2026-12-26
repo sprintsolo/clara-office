@@ -21,6 +21,7 @@ import {
 } from '../runtime/spell'
 import { copyPicture } from './docs-picture-copy'
 import { printSheetsOnOwnPaper } from './docs-print'
+import { NO_PICTURE_FROM_ANOTHER_SITE } from './docs-refusals-to-agents'
 import './docs-font-list'
 import { declareFontsOfOtherNames } from './second-names'
 
@@ -152,6 +153,9 @@ ipcRenderer.answerInPage('docs:copy-image-to-clipboard', copyPicture)
 ipcRenderer.answerInPage('docs:font-metrics', async (family) => {
   void declareFontsOfOtherNames([family!])
   return (await import('./docs-font-metrics')).measureInstalledFont(family!)
+})
+ipcRenderer.answerInPage('ai:fetch-image', async () => {
+  throw new Error(NO_PICTURE_FROM_ANOTHER_SITE)
 })
 ipcRenderer.answerInPage('docs:print', printSheetsOnOwnPaper)
 
