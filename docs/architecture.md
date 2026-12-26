@@ -58,6 +58,15 @@ The worker hands every file that GenOffice writes into the user's folder to the 
 - **A refusal has a reason.** GenOffice shows no message when a conversion fails in a window that it does not know, asks for a password that this port cannot use yet, and names a damaged file by the error of its parser. The page says whether the file is damaged, protected, too large, a Hancom document or of another kind. GenOffice's own limits decide what is too large and what opens read-only. A file for which the browser has not enough memory, or one of several gigabytes, which it cannot read at all, counts as too large too. The present document stays until the other one has been read.
 - **Text that is being typed counts.** The PowerPoint editor puts text into the deck when its field loses the focus. The page ends the typing before it opens another file, and asks before it closes with typed text. The notes work the same way.
 
+## What the shell answers
+
+GenOffice's Word editor asks its desktop shell some 130 questions. `web/tests/docs-questions.test.ts` starts the worker as the page does and lists them. A question without an answer has to be on its list with a reason, so one that a new version of GenOffice adds is noticed.
+
+- **An address in a document is a stranger's.** On the desktop the shell passes `http`, `https` and `mailto` addresses to the browser and drops the rest. `web/runtime/links.ts` applies the same rule to `window.open` and to the middle mouse button. The new tab gets neither a reference to the page nor its address.
+- **A file from the disk has no address here.** Its path exists only on the in-memory disk, so a link to it would be broken in the saved document. The Word page hides Link to File and the button that picks a file for a hyperlink, and answers that nothing can be pasted as a link.
+- **A letter key typed in a text field stays there.** On the desktop the menu takes the key for bold, moves the caret into the document, and the next letter replaces the selected paragraph. Here the keys of the commands that format letters do nothing while a text field, such as a comment, has the caret. This is on purpose different from GenOffice.
+- **The Zotero tab is always hidden.** GenOffice also shows it for a document that holds Zotero fields. Its buttons talk to a program on the same computer, which a page cannot do.
+
 ## Printing
 
 GenOffice's print dialog lays the document out as sheets, one for each page of the editor, and Electron prints those. The page prints the same sheets with the print dialog of the browser. `web/apps/docs-print.ts` gives each sheet a CSS page of its own size, so a document whose sections differ in size keeps every size. A browser leaves out shading and highlights unless the user asks for them, so the sheets say that their colours belong to the document. The desktop turns a landscape sheet onto portrait paper instead, because a printer job there has one paper.

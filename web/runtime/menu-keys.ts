@@ -5,10 +5,10 @@ let acceleratorOfChord = new Map<string, string>()
 
 const UNDO_OF_A_TEXT_FIELD = ['CmdOrCtrl+Z', 'Shift+CmdOrCtrl+Z', 'Ctrl+Y']
 const TEXT_FIELD = 'textarea, input:not([type=checkbox], [type=radio], [type=range], [type=color])'
-const isUndoOfTextField = ({ target }: KeyboardEvent, chord: string) =>
-  UNDO_OF_A_TEXT_FIELD.some((undo) => readAccelerator(undo).chord === chord) &&
-  target instanceof Element &&
-  target.matches(TEXT_FIELD)
+const isInTextField = ({ target }: KeyboardEvent) =>
+  target instanceof Element && target.matches(TEXT_FIELD)
+const isUndoOfTextField = (event: KeyboardEvent, chord: string) =>
+  UNDO_OF_A_TEXT_FIELD.some((undo) => readAccelerator(undo).chord === chord) && isInTextField(event)
 
 /** The browser runs these, as Electron's roles do. */
 const KEYS_OF_THE_CLIPBOARD = ['CmdOrCtrl+X', 'CmdOrCtrl+C', 'CmdOrCtrl+V']
@@ -51,7 +51,7 @@ export function runApplicationMenuFromUnusedKeys(): void {
         event.preventDefault()
         const accelerator = acceleratorOfChord.get(chord)!
         if (isNativeDialogOpen() || (event.repeat && SAVES.includes(accelerator))) return
-        ipcRenderer.send('application-menu:press', accelerator)
+        ipcRenderer.send('application-menu:press', accelerator, isInTextField(event))
       })
     },
     { capture: true },

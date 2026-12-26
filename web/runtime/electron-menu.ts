@@ -126,8 +126,12 @@ function commandsWithKeys(menu: Menu): MenuItem[] {
 }
 export const acceleratorsOfApplicationMenu = (): string[] =>
   commandsWithKeys(Menu.getApplicationMenu()!).map(({ accelerator }) => accelerator!)
-export function pressInApplicationMenu(accelerator: string): void {
-  commandsWithKeys(Menu.getApplicationMenu()!)
-    .find((item) => item.accelerator === accelerator && item.enabled)
-    ?.click(true)
+export function pressInApplicationMenu(
+  accelerator: string,
+  mayRun: (id: string | undefined) => boolean = () => true,
+): void {
+  const item = commandsWithKeys(Menu.getApplicationMenu()!).find(
+    (each) => each.accelerator === accelerator && each.enabled,
+  )
+  if (item && mayRun(item.id)) item.click(true)
 }

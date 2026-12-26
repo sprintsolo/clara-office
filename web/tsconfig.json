@@ -27,6 +27,7 @@
     "runtime/stub/sheets-save-actions.ts",
     "runtime/stub/slides-file-actions.ts",
     "runtime/stub/slides-fonts.ts",
+    "tests/docs-questions.test.ts",
     "tests/without-ai-text.test.ts"
   ]
 }

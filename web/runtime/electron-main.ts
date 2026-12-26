@@ -34,6 +34,8 @@ class IpcMain extends EventEmitter {
   }
 }
 export const ipcMain = new IpcMain()
+export const hasAnswer = (channel: string): boolean =>
+  handlers.has(channel) || ipcMain.listenerCount(channel) > 0
 export function wrapHandler(channel: string, wrap: (handler: Handler) => Handler): void {
   const handler = handlers.get(channel)
   if (!handler) throw new Error(`No handler registered for '${channel}'`)

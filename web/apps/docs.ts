@@ -5,6 +5,7 @@ import enDicUrl from 'spelling:en.dic'
 import hunspellWasmUrl from 'hunspell-wasm/wasm/hunspell.wasm?url'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
 import { language, workerName } from '../runtime/language'
+import { openOnlyWebAndMailLinks } from '../runtime/links'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { openInNewTab, openInNewTabOrDownload, type HandedDocument } from '../runtime/new-tab'
 import { startPage } from '../runtime/page'
@@ -150,6 +151,7 @@ ipcRenderer.on('docs:open-in-new-tab', (_event: unknown, document: HandedDocumen
 const finishTypingInTables = () => window.dispatchEvent(new Event('ai-docs-commit-tables'))
 ipcRenderer.on('docs:close-check', finishTypingInTables)
 runApplicationMenuFromUnusedKeys()
+openOnlyWebAndMailLinks()
 ;(OPENABLE_EXTENSIONS as string[]).push('dotx')
 
 void startPage({

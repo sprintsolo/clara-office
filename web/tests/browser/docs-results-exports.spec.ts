@@ -68,15 +68,20 @@ async function acceptTrackedFirst(page: Page) {
   await page.locator('.cmp-ask button.primary').click()
 }
 
+type Blocker = Window & { blocksNextTab?: boolean }
 /** Whatever Playwright does in a page counts as a click there, so the blocker of the browser never steps in. */
-const blockNextTab = (page: Page) =>
-  page.evaluate(() => {
-    const { open } = window
-    window.open = () => {
-      window.open = open
-      return null
+test.beforeEach(({ context }) =>
+  context.addInitScript(() => {
+    const openTab = window.open.bind(window)
+    window.open = (...address) => {
+      const blocks = (window as Blocker).blocksNextTab
+      ;(window as Blocker).blocksNextTab = false
+      return blocks ? null : openTab(...address)
     }
-  })
+  }),
+)
+const blockNextTab = (page: Page) =>
+  page.evaluate(() => void ((window as Blocker).blocksNextTab = true))
 async function saveAnEdit(page: Page) {
   await body(page).locator('p').first().click()
   await page.keyboard.type('고침')
