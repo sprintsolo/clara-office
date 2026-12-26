@@ -219,7 +219,6 @@ export function askAsAgent(page: Page, editor: string, command: string, payload?
   )
 }
 
-/** Sends a command the way the page does, over its connection to the worker. */
 export const runAgentCommand = (page: Page, command: string, payload?: object) =>
   workerOf(page, 'docs').evaluate(
     ([command, payload]) =>

@@ -1,50 +1,78 @@
 import { authorizeMcpDocWrite } from '../../apps/docs/src/main/docs-main'
 import { createDocsControl, installDocsBridge } from '../../apps/shell/src/main/mcp/docs-bridge'
 import type { McpEditorCommandName } from '../../apps/shell/src/main/mcp/tools/document-tools'
-import { wrapHandler } from '../runtime/electron-main'
+import { wrapHandler, type WebContents } from '../runtime/electron-main'
 import { WORK } from '../runtime/host'
-import { existsSync, readdirSync } from '../runtime/node/fs'
+import { readdirSync, statSync } from '../runtime/node/fs'
+import { basename } from '../runtime/node/path'
 import { unavailable } from '../runtime/unavailable'
+import { saveCopyOfDocument } from './docs-lazy-pictures'
 
 const bridge = createDocsControl({
   openBlankTab: unavailable('openBlankTab'),
   authorizeSave: authorizeMcpDocWrite,
 })
 
+/** File systems of the user take names for the same that differ in these. */
+const comparable = (name: string) => name.normalize('NFC').toLowerCase()
+
 function pathOfFileNamed(name: string): string {
-  const inFoldersOfPickedFiles = readdirSync(WORK).map((entry) => `${WORK}/${entry}/${name}`)
-  return inFoldersOfPickedFiles.find(existsSync) ?? `${WORK}/${name}`
+  const files = readdirSync(WORK).flatMap((entry) => {
+    const path = `${WORK}/${entry}`
+    const isFolderOfPickedFile = statSync(path)!.isDirectory()
+    return isFolderOfPickedFile ? readdirSync(path).map((file) => `${path}/${file}`) : [path]
+  })
+  return files.find((path) => comparable(basename(path)) === comparable(name)) ?? `${WORK}/${name}`
 }
 
 async function save(webContentsId: number, payload: unknown): Promise<unknown> {
   const { path: name, overwrite } = (payload ?? {}) as { path?: unknown; overwrite?: unknown }
-  if (typeof name !== 'string' || !name || /[\\/]/.test(name))
+  if (typeof name !== 'string' || !/^[^\\/.][^\\/]*\.docx$/i.test(name))
     throw new Error(
-      'save_document takes a file name without a folder as "path": the user receives the file as a download',
+      'save_document takes a file name that ends in .docx as "path", without a folder: the user receives the file as a download',
     )
   const path = pathOfFileNamed(name)
   try {
     const saved = await bridge.runCommand(webContentsId, 'save_document', { path, overwrite })
-    return { ...(saved as object), path: name }
+    return { ...(saved as object), path: basename(path) }
   } catch (error) {
-    throw new Error((error as Error).message.replaceAll(path, name), { cause: error })
+    throw new Error((error as Error).message.replaceAll(path, basename(path)), { cause: error })
   }
 }
 
-export const runAgentCommand = (
+/** Half of a surrogate pair cannot be written to a file. */
+const withWholeCharacters = (payload: unknown): unknown =>
+  payload === undefined
+    ? undefined
+    : JSON.parse(
+        JSON.stringify(payload, (_key, value) =>
+          typeof value === 'string' ? value.toWellFormed() : value,
+        ),
+      )
+
+export async function runAgentCommand(
   webContentsId: number,
   command: string,
   payload: unknown,
-): Promise<unknown> =>
-  command === 'save_document'
-    ? save(webContentsId, payload)
-    : bridge.runCommand(webContentsId, command as McpEditorCommandName, payload)
+): Promise<unknown> {
+  const whole = withWholeCharacters(payload)
+  return command === 'save_document'
+    ? save(webContentsId, whole)
+    : bridge.runCommand(webContentsId, command as McpEditorCommandName, whole)
+}
+
+function keepDocumentAndUndoHistoryAfterSave(): void {
+  const leavesTheDocumentAsItIs = { passwordIntentPending: true }
+  wrapHandler('docs:save-to', (saveTo) => (event, path, ...rest) => {
+    const { sender } = event as { sender: WebContents }
+    return saveCopyOfDocument(path as string, sender.id, async () => ({
+      ...((await saveTo(event, path, ...rest)) as object),
+      ...leavesTheDocumentAsItIs,
+    }))
+  })
+}
 
 export function takeAgentCommands(): void {
   installDocsBridge()
-  /** With this answer GenOffice does not read the saved file back, which could empty the undo history. */
-  wrapHandler('docs:save-to', (saveTo) => async (...args) => ({
-    ...((await saveTo(...args)) as object),
-    passwordIntentPending: true,
-  }))
+  keepDocumentAndUndoHistoryAfterSave()
 }

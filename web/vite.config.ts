@@ -121,6 +121,16 @@ const REPLACED_MODULES = [
     stub: 'stub/docs-ai-scope-guard.ts',
   },
   {
+    id: './lazy-media',
+    importer: 'apps/docs/src/main/docs-main.ts',
+    stub: 'stub/docs-lazy-media.ts',
+  },
+  {
+    id: './mcp-bridge',
+    importer: 'apps/docs/src/renderer/App.tsx',
+    stub: 'stub/docs-mcp-bridge.ts',
+  },
+  {
     id: './ai/tools',
     importer: 'apps/docs/src/renderer/mcp-bridge.ts',
     stub: 'stub/docs-agent-tools.ts',

@@ -527,6 +527,20 @@ test('Word: words hidden from AI stay in the document and do not reach an agent'
   const read = await readAsAgent(page)
   expect(read).toContain('{{센터 소식}}')
   expect(read).not.toContain(words)
+  const quoting = {
+    op: 'insertField',
+    target: { blockIndexes: [10] },
+    type: 'DATE',
+    afterText: '#',
+  }
+  for (const [command, payload] of [
+    ['apply_ops', { ops: [quoting] }],
+    ['replace_blocks', { startBlockIndex: 10, endBlockIndex: 10, html: '<p>{{센터 소식}}</p>' }],
+  ] as const) {
+    const refused = await runAgentCommand(page, command, payload).catch(String)
+    expect(refused).toContain('the user hides')
+    expect(refused).not.toContain(words)
+  }
 
   await chooseForParagraph(SHOW_TO_AI)
   const readAgain = await readAsAgent(page)
@@ -543,4 +557,22 @@ test('Word: words hidden from AI stay in the document and do not reach an agent'
     expect.stringMatching(new RegExp(`<go:redact w:label="센터 소식"/>.*${words}`)),
   ])
   expect(problems()).toEqual([])
+})
+
+test('Word: hidden words stay hidden from an agent when their deletion is tracked', async ({
+  page,
+}) => {
+  await openWord(page, 'report.docx')
+  const words = '서부센터는 4월에 지게차'
+  const paragraph = body(page).locator('p', { hasText: words })
+  await selectWhole(paragraph)
+  await openContextMenu(page, paragraph)
+  await page.locator('.ctx-menu').getByRole('button', { name: HIDE_FROM_AI }).click()
+  await confirmHiding(page, '센터 소식')
+  await sendMenuCommand(page, 'track-changes')
+  await selectWhole(paragraph)
+  await page.keyboard.press('Delete')
+  const read = await readAsAgent(page)
+  expect(read).toContain('[tracked deletion] {{센터 소식}}')
+  expect(read).not.toContain(words)
 })

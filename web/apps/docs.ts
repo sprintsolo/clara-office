@@ -21,6 +21,7 @@ import {
 } from '../runtime/spell'
 import { copyPicture } from './docs-picture-copy'
 import { printSheetsOnOwnPaper } from './docs-print'
+import { NO_PICTURE_FROM_ANOTHER_SITE } from './docs-refusals-to-agents'
 import './docs-font-list'
 import { declareFontsOfOtherNames } from './second-names'
 
@@ -154,9 +155,7 @@ ipcRenderer.answerInPage('docs:font-metrics', async (family) => {
   return (await import('./docs-font-metrics')).measureInstalledFont(family!)
 })
 ipcRenderer.answerInPage('ai:fetch-image', async () => {
-  throw new Error(
-    'the page loads no picture from another site; pass the picture itself as a data:image/ address',
-  )
+  throw new Error(NO_PICTURE_FROM_ANOTHER_SITE)
 })
 ipcRenderer.answerInPage('docs:print', printSheetsOnOwnPaper)
 

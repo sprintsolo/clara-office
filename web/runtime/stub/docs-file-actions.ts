@@ -1,4 +1,5 @@
-import { USER_IS_TYPING, wouldInterruptTheUser } from '../../apps/docs-user-typing'
+import { USER_IS_TYPING, wouldInterruptTheUser } from '../../apps/docs-refusals-to-agents'
+import { isDocDirty } from '../../../apps/docs/src/renderer/doc-dirty'
 import * as original from '../../../apps/docs/src/renderer/file-actions'
 
 export * from '../../../apps/docs/src/renderer/file-actions'
@@ -9,14 +10,27 @@ export * from '../../../apps/docs/src/renderer/file-actions'
  */
 export const writeRecoveryCopy = async (): Promise<void> => {}
 
+/** A save for an agent leaves the document unsaved, which is wrong when nobody changed it. */
+async function saveUnchangedDocument(args: Parameters<typeof original.save>): Promise<boolean> {
+  const [{ editor, dirtyRef, saveIncompleteRef }] = args
+  const before = editor?.state.doc
+  const saved = await original.save(...args)
+  if (saved && editor?.state.doc === before) {
+    dirtyRef.current = false
+    saveIncompleteRef.current = false
+  }
+  return saved
+}
+
 let saving: Promise<unknown> = Promise.resolve()
 export const save: typeof original.save = (...args) => {
-  const [{ editor }, , , , agentTarget] = args
-  if (agentTarget && editor && wouldInterruptTheUser(editor)) {
+  const [ctx, , , , agentTarget] = args
+  if (agentTarget && ctx.editor && wouldInterruptTheUser(ctx.editor)) {
     agentTarget.onError?.(USER_IS_TYPING)
     return Promise.resolve(false)
   }
-  const saved = original.save(...args)
+  const saved =
+    agentTarget && !isDocDirty(ctx) ? saveUnchangedDocument(args) : original.save(...args)
   saving = Promise.allSettled([saving, saved])
   return saved
 }

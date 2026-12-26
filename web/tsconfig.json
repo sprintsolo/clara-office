@@ -19,6 +19,8 @@
     "runtime/stub/docs-field-switches.ts",
     "runtime/stub/docs-file-actions.ts",
     "runtime/stub/docs-keybindings.ts",
+    "runtime/stub/docs-lazy-media.ts",
+    "runtime/stub/docs-mcp-bridge.ts",
     "runtime/stub/docs-parse.ts",
     "runtime/stub/docs-shortcuts.ts",
     "runtime/stub/docs-system-fonts.ts",
