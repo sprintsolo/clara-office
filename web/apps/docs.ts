@@ -117,8 +117,8 @@ startSpelling(
   {
     wasm: addressOf(hunspellWasmUrl),
     dictionaries: {
-      'en-US': { aff: addressOf(enAffUrl), dic: addressOf(enDicUrl) },
-      ko: { aff: addressOf(koAffUrl), dic: addressOf(koDicUrl) },
+      'en-US': { affUrl: addressOf(enAffUrl), dicUrl: addressOf(enDicUrl) },
+      ko: { affUrl: addressOf(koAffUrl), dicUrl: addressOf(koDicUrl) },
     },
   },
   {

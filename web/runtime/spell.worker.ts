@@ -1,7 +1,8 @@
 import createModule from 'hunspell-wasm/wasm/hunspell.js'
 import {
   readDictionaries,
-  type SpellDictionary,
+  type SpellDictionaryText,
+  type SpellDictionaryUrls,
   type SpellSources,
   type SpellWorkerReply,
 } from './spell-image'
@@ -27,8 +28,8 @@ async function readText(url: string): Promise<string> {
   return new Response(stream).text()
 }
 
-const readDictionary = async (urls: SpellDictionary): Promise<SpellDictionary> => {
-  const [aff, dic] = await Promise.all([readText(urls.aff), readText(urls.dic)])
+const readDictionary = async (urls: SpellDictionaryUrls): Promise<SpellDictionaryText> => {
+  const [aff, dic] = await Promise.all([readText(urls.affUrl), readText(urls.dicUrl)])
   return { aff, dic }
 }
 

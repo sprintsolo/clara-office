@@ -12,12 +12,12 @@ import {
   updateSpellWord,
   type SpellChecker,
 } from '../runtime/spell'
-import { readDictionaries, type SpellDictionary, type SpellImage } from '../runtime/spell-image'
+import { readDictionaries, type SpellDictionaryText, type SpellImage } from '../runtime/spell-image'
 import { KOREAN_MISTAKES } from './korean-mistakes'
 
 const here = (relative: string) => fileURLToPath(new URL(relative, import.meta.url))
 const wasmBytes = readFileSync(here('../node_modules/hunspell-wasm/wasm/hunspell.wasm'))
-const dictionary = (name: string): SpellDictionary => ({
+const dictionary = (name: string): SpellDictionaryText => ({
   aff: readFileSync(here(`../node_modules/dictionary-${name}/index.aff`), 'utf8'),
   dic: readFileSync(here(`../node_modules/dictionary-${name}/index.dic`), 'utf8'),
 })
@@ -107,7 +107,7 @@ describe('English spell checker image', () => {
     }
   })
 
-  test('a language is switched off by itself, stays off, and the last one stays on', () => {
+  test('a language is switched off by itself, and the last one stays on', () => {
     expect(getSpellLanguages()).toEqual({ active: ['en-US', 'ko'], available: ['en-US', 'ko'] })
     expect(setSpellLanguages(['ko']).active).toEqual(['ko'])
     expect(setSpellLanguages([]).active).toEqual(['ko'])

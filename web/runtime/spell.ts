@@ -26,6 +26,7 @@ const LETTERS: Record<SpellLanguage, RegExp> = {
   ko: /^\p{Script=Hangul}+$/u,
 }
 const LONGEST_COMPOUND = 30
+const SHORTEST_NOUN = 2
 const MAX_SUGGESTIONS = 5
 const SCRATCH_BYTES = 256
 const WASM_PAGE_BYTES = 65536
@@ -34,8 +35,7 @@ const LANGUAGES_STORAGE_KEY = 'clara-office:spell-languages'
 
 const normalizeWord = (word: string): string => word.normalize('NFC').replaceAll('’', "'")
 
-/** A word of another script, or of two scripts, is in neither dictionary and is never called wrong. */
-const languageOf = (word: string): SpellLanguage | undefined =>
+const checkedLanguageOf = (word: string): SpellLanguage | undefined =>
   SPELL_LANGUAGES.find((language) => LETTERS[language].test(word))
 
 export async function createSpellCheckerFromImage(image: SpellImage): Promise<SpellChecker> {
@@ -95,28 +95,24 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
   const isKnown = (language: SpellLanguage, word: string): boolean =>
     withWord(word, (ptr) => m._Hunspell_spell(image.handles[language], ptr) !== 0)
 
-  /** The dictionary does not say what is a noun, but only a noun takes the object particle. */
-  const isKoreanNoun = (word: string): boolean =>
+  const takesObjectParticle = (word: string): boolean =>
     isKnown('ko', word) && isKnown('ko', word + (endsInConsonant(word) ? '을' : '를'))
 
-  const startsWithKoreanNoun = (word: string): boolean => {
-    for (let end = 2; end <= word.length; end++) if (isKoreanNoun(word.slice(0, end))) return true
+  const startsWithNoun = (word: string): boolean => {
+    for (let end = SHORTEST_NOUN; end <= word.length; end++)
+      if (takesObjectParticle(word.slice(0, end))) return true
     return false
   }
 
-  /**
-   * Korean writes nouns together that the dictionary holds apart. Such a word passes when it is
-   * nouns of two syllables or more, followed by a known word that begins with such a noun.
-   */
   const isKoreanCompound = (word: string): boolean => {
     if (word.length > LONGEST_COMPOUND) return false
     const failed = new Set<number>()
     const passesFrom = (start: number): boolean => {
       if (failed.has(start)) return false
-      for (let end = start + 2; end <= word.length - 2; end++) {
-        if (!isKoreanNoun(word.slice(start, end))) continue
+      for (let end = start + SHORTEST_NOUN; end <= word.length - SHORTEST_NOUN; end++) {
+        if (!takesObjectParticle(word.slice(start, end))) continue
         const rest = word.slice(end)
-        if ((isKnown('ko', rest) && startsWithKoreanNoun(rest)) || passesFrom(end)) return true
+        if ((isKnown('ko', rest) && startsWithNoun(rest)) || passesFrom(end)) return true
       }
       failed.add(start)
       return false
@@ -127,13 +123,13 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
   return {
     isMisspelled(word: string): boolean {
       const plain = normalizeWord(word)
-      const language = languageOf(plain)
+      const language = checkedLanguageOf(plain)
       if (!language || isKnown(language, plain)) return false
       return !(language === 'ko' && isKoreanCompound(plain))
     },
     suggest(word: string): string[] {
       const plain = normalizeWord(word)
-      const language = languageOf(plain)
+      const language = checkedLanguageOf(plain)
       if (!language) return []
       const handle = image.handles[language]
       return withWord(plain, (ptr) => {
@@ -153,7 +149,7 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
     },
     addWord(word: string): void {
       const plain = normalizeWord(word.trim())
-      const language = languageOf(plain)
+      const language = checkedLanguageOf(plain)
       if (!language) return
       const entry = language === 'ko' ? plain.normalize('NFD') : plain
       withWord(entry, (ptr) => {
@@ -234,7 +230,7 @@ export function isWordMisspelled(word: string): boolean {
   if (!checker || !word) return false
   const plain = normalizeWord(word)
   if (learned.has(plain) || sessionIgnored.has(plain)) return false
-  const language = languageOf(plain)
+  const language = checkedLanguageOf(plain)
   return !!language && activeLanguages.includes(language) && checker.isMisspelled(word)
 }
 

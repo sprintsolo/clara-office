@@ -1,4 +1,3 @@
-/** Common Korean spelling mistakes, each with the right word. A dictionary cannot know all of them. */
 export const KOREAN_MISTAKES = `
   됬습니다:됐습니다 안녕하새요:안녕하세요 몇일:며칠 할께요:할게요 웬지:왠지 어떻해:어떡해 설겆이:설거지 금새:금세
   오랫만에:오랜만에 희안하다:희한하다 깨끗히:깨끗이 일일히:일일이 계약눈:계약은 손헤배상:손해배상
