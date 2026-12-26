@@ -240,10 +240,13 @@ test('Word: a document that nobody changed is not unsaved after an agent saved i
   page,
 }) => {
   await openReport(page)
+  const saveButton = page.getByRole('button', { name: /^저장 ?\(/ })
+  await expect(saveButton).toBeDisabled()
   await saveAsAgent(page, 'copy.docx')
-  const closed = page.waitForEvent('close')
-  await page.close({ runBeforeUnload: true })
-  await closed
+  await expect(page).toHaveTitle(/copy\.docx/)
+  await expect(saveButton).toBeDisabled()
+  await runAgentCommand(page, 'insert_content', { html: ADDED, afterBlockIndex: 0 })
+  await expect(saveButton).toBeEnabled()
 })
 
 for (const [name, command, payload] of [
@@ -258,6 +261,9 @@ for (const [name, command, payload] of [
     const composing = (text: string) =>
       cdp.send('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 })
     await page.keyboard.type('앞')
+    await runAgentCommand(page, 'read_document')
+    await runAgentCommand(page, command, payload)
+    await page.keyboard.type('중')
     await composing('ㅎ')
     await runAgentCommand(page, 'read_document')
     await runAgentCommand(page, command, payload)
@@ -265,8 +271,8 @@ for (const [name, command, payload] of [
     await compose(page, [[['한'], '한']])
     await page.keyboard.type('뒤')
 
-    await expect(paragraph(page)).toContainText(/앞한뒤$/)
-    await expect(pictures(page)).toHaveCount(before + (command === 'insert_picture' ? 1 : 0))
+    await expect(paragraph(page)).toContainText(/앞중한뒤$/)
+    await expect(pictures(page)).toHaveCount(before + (command === 'insert_picture' ? 2 : 0))
     const saved = paragraphsOf(changedParts(sample(REPORT), await save(page)).after(DOCUMENT))
     expect(saved[2]).toContain(command === 'insert_picture' ? '<w:drawing>' : '에이전트가')
   })

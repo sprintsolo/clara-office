@@ -15,8 +15,12 @@ type Call = Parameters<typeof original.executeTool>[1]
 
 const REWRITES = ['replace_blocks', 'apply_ops']
 const READS = ['get_document_context', 'read_blocks']
-/** Their results, or their errors, quote the text of a block without its placeholders. */
-const OPS_THAT_QUOTE_TEXT = ['insertToc', 'insertField', 'insertBookmark', 'updateFields']
+const OPS_THAT_COULD_SHOW_HIDDEN_TEXT = [
+  'insertToc',
+  'insertField',
+  'insertBookmark',
+  'updateFields',
+]
 const LONGEST_PREVIEW = 60
 
 const read = new WeakSet<Editor>()
@@ -26,7 +30,7 @@ function whyRefused(editor: Editor, { name, input }: Call): string | undefined {
   const blocks = editor.state.doc.children
   const hideText = (some: typeof blocks) => some.some((block) => redactionCount(block.toJSON()) > 0)
   const ops = Array.isArray(input.ops) ? (input.ops as ({ op?: string } | null)[]) : []
-  if (ops.some((op) => OPS_THAT_QUOTE_TEXT.includes(op?.op ?? '')) && hideText(blocks))
+  if (ops.some((op) => OPS_THAT_COULD_SHOW_HIDDEN_TEXT.includes(op?.op ?? '')) && hideText(blocks))
     return HIDDEN_TEXT_WOULD_BE_COPIED
   if (input.dryRun === true) return undefined
   if (wouldLoseTypedText(editor)) return USER_IS_TYPING

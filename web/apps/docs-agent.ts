@@ -40,8 +40,7 @@ async function save(webContentsId: number, payload: unknown): Promise<unknown> {
   }
 }
 
-/** Half of a surrogate pair cannot be written to a file. */
-const withWholeCharacters = (payload: unknown): unknown =>
+const withoutLoneSurrogates = (payload: unknown): unknown =>
   payload === undefined
     ? undefined
     : JSON.parse(
@@ -55,10 +54,10 @@ export async function runAgentCommand(
   command: string,
   payload: unknown,
 ): Promise<unknown> {
-  const whole = withWholeCharacters(payload)
+  const safe = withoutLoneSurrogates(payload)
   return command === 'save_document'
-    ? save(webContentsId, whole)
-    : bridge.runCommand(webContentsId, command as McpEditorCommandName, whole)
+    ? save(webContentsId, safe)
+    : bridge.runCommand(webContentsId, command as McpEditorCommandName, safe)
 }
 
 function keepDocumentAndUndoHistoryAfterSave(): void {
