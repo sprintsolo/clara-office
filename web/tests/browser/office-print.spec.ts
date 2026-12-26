@@ -94,7 +94,7 @@ test('Excel: a sheet prints its area, breaks, repeated cells and headers on its 
   expect(texts.filter((text) => text.includes('이익률') || text.includes('12월'))).toEqual([])
   expect(letterHeights[0]!['지점']).toBeCloseTo(11 * 0.8, 1)
   expect(title).toBe('sales')
-  await expect(page).toHaveTitle('clara-office Sheets')
+  await expect(page).toHaveTitle('Clara Office Sheets')
   expect(problems).toEqual([])
 })
 

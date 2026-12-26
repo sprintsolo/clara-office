@@ -316,23 +316,29 @@ function literals(path, source) {
   return found
 }
 
-const RENAME_ONLY = [
+const RENAME_ONLY = ['packages/xlsx-gateway/src/gateway/xlsx-redaction.ts']
+const APP_NAME_ONLY = [
   'packages/docx-engine/src/compare.ts',
   'packages/docx-engine/src/doc-properties.ts',
-  'packages/xlsx-gateway/src/gateway/xlsx-redaction.ts',
 ]
 
 export const isText = (path) =>
-  path in EDITS || RENAME_ONLY.includes(path) || path.startsWith('packages/cli/src/')
+  path in EDITS ||
+  RENAME_ONLY.includes(path) ||
+  APP_NAME_ONLY.includes(path) ||
+  path.startsWith('packages/cli/src/')
 
 export function ourText(path, source) {
   if (path.endsWith('.md')) return rename(edit(path, source))
   const edited = edit(path, source)
   if (path === KEEPS_NAMES) return edited
+  const swap = APP_NAME_ONLY.includes(path)
+    ? (text) => text.replace(/\bGenOffice\b/g, 'Clara Office')
+    : rename
   let out = ''
   let from = 0
   for (const [start, end] of literals(path, edited)) {
-    out += edited.slice(from, start) + rename(edited.slice(start, end))
+    out += edited.slice(from, start) + swap(edited.slice(start, end))
     from = end
   }
   return out + edited.slice(from)

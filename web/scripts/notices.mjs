@@ -170,7 +170,7 @@ export function writeNotices(absoluteSources, out) {
   writeFileSync(
     join(out, 'THIRD-PARTY-NOTICES.txt'),
     [
-      'clara-office: third-party notices\n\nWhat this build contains besides clara-office and GenOffice. NOTICE covers those two.\n',
+      'clara-office: third-party notices\n\nWhat this build contains besides clara-office and GenOffice. NOTICE covers those two and states that the Clara name and logo marks are not licensed under the Apache License, Version 2.0 (Section 6, Trademarks).\n',
       heading(`Copied code, data and fonts (${copied.length})`),
       `\nThe files named here are in ${REPOSITORY}, version ${version}.\nGenOffice, where they come from, has them at https://github.com/genspark-ai/genoffice/tree/${base}.\nFor a license that asks for the source code, such as the MPL-2.0, that is where it is.\n`,
       ...entries(copied.map(copiedComponent)),

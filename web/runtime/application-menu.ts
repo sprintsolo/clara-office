@@ -1,6 +1,6 @@
 import { appMenuLabels, type AppMenuLabels } from '@genoffice/electron-utils'
 import { getUiLang } from '@genoffice/i18n'
-import { ipcMain, post } from './electron-main'
+import { app, ipcMain, post } from './electron-main'
 import {
   acceleratorsOfApplicationMenu,
   chooseFromApplicationMenu,
@@ -36,23 +36,27 @@ export function leaveOut(
   for (const top of layout as { items: readonly LayoutNode[] }[]) top.items = rest(top.items)
 }
 
-const entriesOfTheShell: (keyof AppMenuLabels)[] = ['about', 'checkUpdates']
+const entriesOfTheShell: (keyof AppMenuLabels)[] = ['checkUpdates']
 /** For entries that the editor puts into the menu itself, outside a layout. */
 export const hideEntries = (...names: (keyof AppMenuLabels)[]): void =>
   void entriesOfTheShell.push(...names)
 
-function hide(menu: Menu, labels: string[]): void {
+function prepare(menu: Menu, hidden: string[], aboutLabel: string): void {
   for (const item of menu.items) {
-    if (item.submenu) hide(item.submenu, labels)
-    else if (labels.includes(item.label)) item.visible = false
+    if (item.submenu) prepare(item.submenu, hidden, aboutLabel)
+    else if (hidden.includes(item.label)) item.visible = false
+    else if (item.label === aboutLabel && item.role === undefined)
+      item.click = () =>
+        post({ type: 'event', channel: 'application-menu:about', args: [app.getVersion()] })
   }
 }
 
 onApplicationMenuSet((menu) => {
   const labels = appMenuLabels(getUiLang())
-  hide(
+  prepare(
     menu,
     entriesOfTheShell.map((name) => labels[name]),
+    labels.about,
   )
   post({
     type: 'event',
