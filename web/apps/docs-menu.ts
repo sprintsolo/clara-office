@@ -2,7 +2,7 @@ import type { WebContents } from 'electron'
 import { buildDocsMenu, setActiveDocsResolver } from '../../apps/docs/src/main/docs-main'
 import type { CommandId } from '../../apps/docs/src/shared/commands'
 import { DOCS_MENU, type MenuSlot } from '../../apps/docs/src/shared/menu-layout'
-import { leaveOut } from '../runtime/application-menu'
+import { idleWhileTypingInTextFields, leaveOut } from '../runtime/application-menu'
 import { AI_COMMANDS } from './docs-ai-commands'
 
 const NEEDS_THE_DESKTOP: (CommandId | MenuSlot)[] = [
@@ -19,6 +19,23 @@ const NEEDS_THE_DESKTOP: (CommandId | MenuSlot)[] = [
   'window-tail',
 ]
 leaveOut(DOCS_MENU, [...AI_COMMANDS, ...NEEDS_THE_DESKTOP])
+
+const FORMATS_LETTERS: CommandId[] = [
+  'bold',
+  'italic',
+  'underline',
+  'font-dialog',
+  'clear-formatting',
+  'format-text-effects',
+  'format-change-case',
+  'format-phonetic-guide',
+  'format-enclose-characters',
+  'format-horizontal-in-vertical',
+  'format-combine-characters',
+  'format-two-lines-in-one',
+  'format-fit-text',
+]
+idleWhileTypingInTextFields(FORMATS_LETTERS.map((id) => `docs-cmd:${id}`))
 
 export function showDocsMenu(view: WebContents): void {
   setActiveDocsResolver(() => view)

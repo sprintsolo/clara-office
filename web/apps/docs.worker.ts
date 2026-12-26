@@ -8,6 +8,7 @@ import {
 } from '../../apps/docs/src/main/docs-main'
 import { SAVE_AS_EXPORT_FILTERS } from '../../apps/docs/src/shared/save-as-format'
 import { showDocsMenu } from './docs-menu'
+import { answerMeasurementUnit } from './docs-measurement-unit'
 import { openTabsAndHandOverExports } from './docs-new-tabs'
 import { openOtherFiles } from './docs-open'
 import { app, dialog, post, wrapHandler, type WebContents } from '../runtime/electron-main'
@@ -35,6 +36,8 @@ registerProjectIpc()
 registerDocsIpc()
 openOtherFiles()
 openTabsAndHandOverExports()
+answerMeasurementUnit()
+wrapHandler('docs:link-source-claim', () => () => null)
 
 wrapHandler('docs:spell-add-word', (add) => async (...args) => {
   const ok = await add(...args)

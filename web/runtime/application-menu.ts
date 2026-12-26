@@ -62,6 +62,9 @@ onApplicationMenuSet((menu) => {
 })
 ipcMain.handle('application-menu', offerApplicationMenu)
 ipcMain.on('application-menu:choose', (_event, id: number) => chooseFromApplicationMenu(id))
-ipcMain.on('application-menu:press', (_event, accelerator: string) =>
-  pressInApplicationMenu(accelerator),
+const idleInTextFields = new Set<string | undefined>()
+export const idleWhileTypingInTextFields = (ids: readonly string[]): void =>
+  ids.forEach((id) => idleInTextFields.add(id))
+ipcMain.on('application-menu:press', (_event, accelerator: string, inTextField: boolean) =>
+  pressInApplicationMenu(accelerator, (id) => !inTextField || !idleInTextFields.has(id)),
 )

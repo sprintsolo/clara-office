@@ -54,6 +54,9 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 - Exporting the pages of a Word document as pictures. GenOffice turns the document into a PDF and draws the pages from that. A browser keeps the PDF of its print dialog to itself and gives a page no picture of what it shows.
 - Copying between the editor and other applications, except as the browser itself does it. Copy and paste inside a document works. The menus of the Word and Excel editors have no Paste, so use the keyboard for it.
 - Pictures in a Markdown export. The message after the export says how many were left out.
+- Linking a Word document to another file: a picture, the text of a document, the target of a hyperlink, or a pasted link. The options for it are hidden or greyed out. The content itself goes in.
+- Zotero. The fields of a document are kept, and its tab is hidden.
+- The unit chosen in the preferences of the Word editor is forgotten when the tab closes.
 - Replacing a picture in a Word document with one from the clipboard. Replacing it with a file works.
 - Compressing or converting pictures inside a presentation.
 - AutoSave hands you a new download each time it saves. It is off by default.

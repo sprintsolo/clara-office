@@ -14,6 +14,7 @@
     "tests/**/*.ts"
   ],
   "exclude": [
+    "runtime/stub/docs-field-switches.ts",
     "runtime/stub/docs-file-actions.ts",
     "runtime/stub/docs-keybindings.ts",
     "runtime/stub/docs-parse.ts",
@@ -27,6 +28,7 @@
     "runtime/stub/sheets-save-actions.ts",
     "runtime/stub/slides-file-actions.ts",
     "runtime/stub/slides-fonts.ts",
+    "tests/docs-questions.test.ts",
     "tests/without-ai-text.test.ts"
   ]
 }

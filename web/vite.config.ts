@@ -126,6 +126,16 @@ const REPLACED_MODULES = [
     stub: 'stub/docs-keybindings.ts',
   },
   {
+    id: './editor/field-switches',
+    importer: 'apps/docs/src/renderer/App.tsx',
+    stub: 'stub/docs-field-switches.ts',
+  },
+  {
+    id: './components/Ribbon',
+    importer: 'apps/docs/src/renderer/App.tsx',
+    stub: 'stub/docs-ribbon.tsx',
+  },
+  {
     id: './components/SpellingDialog',
     importer: 'apps/docs/src/renderer/App.tsx',
     stub: 'stub/docs-spelling-dialog.tsx',

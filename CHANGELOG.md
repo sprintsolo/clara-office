@@ -15,6 +15,10 @@ Based on GenOffice v0.15.259 and the commits after it, up to `048c683e`.
 - The Word editor opens `.doc`, `.dot`, `.dotx`, `.odt` and `.ott` files too, from its menu or dropped on the window, and says why when it cannot open a file. The present document stays open.
 - The Word editor opens the result of Compare or Combine Documents, and a New Window, in another browser tab. When the browser blocks the tab, the editor says so, offers to open it again, and offers the result as a file.
 - The Word editor exports to HTML and to Markdown, without pictures in Markdown.
+- The Word editor opens `http`, `https` and `mailto` links in a new tab that cannot reach the page. Other addresses do not open.
+- In the Word editor the keys for bold and other letter formats leave the document alone while you type in a comment or another text field.
+- The Zotero tab of the Word editor is hidden. The fields of a document are kept.
+- The ruler and the dialogs of the Word editor follow the unit chosen in its preferences, until the tab closes.
 - Printing from the three editors. Each page of a document or a sheet, each slide, handout and notes page becomes one sheet of its own paper size. The print dialog of the browser can save a PDF.
 - Export of slides as pictures. Several pictures arrive in one zip file.
 - Korean text on slides has the width of its font, and a changed text box keeps the size that GenOffice gives it.

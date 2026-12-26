@@ -7,6 +7,7 @@ import koDicUrl from 'spelling:ko.dic'
 import hunspellWasmUrl from 'hunspell-wasm/wasm/hunspell.wasm?url'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
 import { language, workerName } from '../runtime/language'
+import { openOnlyWebAndMailLinks } from '../runtime/links'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { openInNewTab, openInNewTabOrDownload, type HandedDocument } from '../runtime/new-tab'
 import { startPage } from '../runtime/page'
@@ -133,8 +134,16 @@ let contextMenuClaimed = false
 ipcRenderer.on('sync-send', (channel: unknown) => {
   if (channel === 'docs:context-menu-claim') contextMenuClaimed = true
 })
+const hasNoMenuOnTheDesktop = (target: EventTarget | null) =>
+  target instanceof Element &&
+  target.closest('.editor-scroll, .split-pane') !== null &&
+  !(target instanceof HTMLElement && target.isContentEditable) &&
+  !target.matches('input, textarea, img') &&
+  getSelection()!.isCollapsed
+const isLink = (target: EventTarget | null) =>
+  target instanceof Element && target.closest('a[href]') !== null
 window.addEventListener('contextmenu', (event) => {
-  if (!contextMenuClaimed) return
+  if (!contextMenuClaimed && !hasNoMenuOnTheDesktop(event.target) && !isLink(event.target)) return
   contextMenuClaimed = false
   event.preventDefault()
 })
@@ -161,6 +170,7 @@ ipcRenderer.on('docs:open-in-new-tab', (_event: unknown, document: HandedDocumen
 const finishTypingInTables = () => window.dispatchEvent(new Event('ai-docs-commit-tables'))
 ipcRenderer.on('docs:close-check', finishTypingInTables)
 runApplicationMenuFromUnusedKeys()
+openOnlyWebAndMailLinks()
 ;(OPENABLE_EXTENSIONS as string[]).push('dotx')
 
 void startPage({
