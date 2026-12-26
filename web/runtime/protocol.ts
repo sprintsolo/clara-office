@@ -26,6 +26,7 @@ export type ToPage =
   | { type: 'ask'; id: number; what: Question; options: unknown }
   | { type: 'saved'; name: string; bytes: Uint8Array }
   | { type: 'unsaved'; unsaved: boolean }
+  | { type: 'spell-word'; word: string; known: boolean; persist?: boolean }
 
 export type PageRole = 'cut' | 'copy' | 'selectAll' | 'togglefullscreen'
 export type MenuAction = { role: PageRole } | { id: number }

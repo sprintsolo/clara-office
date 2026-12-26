@@ -63,11 +63,7 @@ let nextId = 0
 export class WebContents extends EventEmitter {
   readonly id = ++nextId
   readonly mainFrame = { url: 'app://editor', frameTreeNodeId: 1 }
-  readonly session = {
-    get defaultSession() {
-      return session.defaultSession
-    },
-  }
+  readonly session = session.defaultSession
   constructor() {
     super()
     contents.set(this.id, this)
@@ -101,6 +97,7 @@ export class WebContents extends EventEmitter {
   executeJavaScript = unavailable('webContents.executeJavaScript')
   setZoomFactor(): void {}
   setIgnoreMenuShortcuts(): void {}
+  replaceMisspelling(_word: string): void {}
   focus(): void {}
   static fromId = (id: number): WebContents | undefined => contents.get(id)
   static getAllWebContents = (): WebContents[] => [...contents.values()]
@@ -199,7 +196,17 @@ export const session = {
     setPermissionCheckHandler() {},
     resolveProxy: async () => 'DIRECT',
     webRequest: { onHeadersReceived() {}, onBeforeRequest() {} },
-    availableSpellCheckerLanguages: [],
+    availableSpellCheckerLanguages: [] as string[],
+    getSpellCheckerLanguages: (): string[] => ['en-US'],
+    setSpellCheckerLanguages(_languages: string[]): void {},
+    addWordToSpellCheckerDictionary(word: string): boolean {
+      post({ type: 'spell-word', word, known: true })
+      return true
+    },
+    removeWordFromSpellCheckerDictionary(word: string): boolean {
+      post({ type: 'spell-word', word, known: false })
+      return true
+    },
   },
 }
 export const net = {

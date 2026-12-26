@@ -177,7 +177,7 @@ export const exceptions: ExceptionGroup[] = [
   {
     reason: 'it tests the built-in AI',
     because: 'it reads what the dialog says about the grammar check of the built-in AI',
-    skips: 'the spelling checker has no dictionary in this environment',
+    fails: ['Test timeout of 180000ms exceeded.'],
     tests: [
       'docs-ai-grammar-marks.spec.ts › without an AI provider the dialog says grammar was not checked and spelling still works',
     ],
@@ -507,54 +507,6 @@ export const exceptions: ExceptionGroup[] = [
     fails: ['expect(await passes()).toBe(settled)'],
     tests: [
       'docs-zoom-keeps-layout.spec.ts › a zoom change keeps the pagination pass and the page counter',
-    ],
-  },
-  {
-    reason: '#18 will fix it',
-    because: 'the page has no spelling checker',
-    skips: 'the spelling checker has no dictionary in this environment',
-    tests: [
-      'docs-ai-grammar-marks.spec.ts › an occurrence the dialog was told to Ignore Once is not offered again by the next check',
-      'docs-context-menus-proofing-notes.spec.ts › a misspelled word of an opened file: suggestions, Ignore Once, Ignore All, AutoCorrect, Spelling…',
-    ],
-  },
-  {
-    reason: '#18 will fix it',
-    because: 'the page has no spelling checker',
-    skips: 'no dictionary in this environment',
-    tests: [
-      'docs-proofing-outside-body.spec.ts › Next Misspelling goes from the body into the header, on to the text box and round to the body',
-      'docs-proofing-outside-body.spec.ts › Spelling… goes on from the body through the header and the text box, and Ignore Once in the header holds after it closes',
-      'docs-proofing-outside-body.spec.ts › a header being edited marks its own misspelled words, and its right-click items act on them',
-      'docs-spellcheck-reenable.spec.ts › re-enabling spellcheck respells existing text without user input',
-      'docs-spelling-closed-stories.spec.ts › a right-click on a misspelled word of a text box in text mode offers the spelling items, and they act on the box',
-      'docs-spelling-closed-stories.spec.ts › closed header strips and a text box show their misspelled words; hiding, saving and correcting follow',
-      'docs-spelling-marks.spec.ts › misspelled words of an opened file are marked; typing, Ignore Once and the Spelling button follow',
-      'docs-spelling-marks.spec.ts › typing in a document where nearly every word is marked stays quick, and the marks are right after it',
-    ],
-  },
-  {
-    reason: '#18 will fix it',
-    because: 'the page has no spelling checker',
-    skips: 'the spelling checker here has no single suggestion for any candidate',
-    tests: [
-      'docs-protect-sections-kinsoku-spell.spec.ts › AutoCorrect replaces a misspelling with the spelling checker’s only suggestion, and Backspace brings it back',
-    ],
-  },
-  {
-    reason: '#18 will fix it',
-    because: 'the page has no spelling checker',
-    fails: ['docs-word-acceptance-review.spec.ts:201'],
-    tests: [
-      'docs-word-acceptance-review.spec.ts › Tools > Spelling and Grammar corrects a misspelled word',
-    ],
-  },
-  {
-    reason: '#18 will fix it',
-    because: 'the page has no spelling checker',
-    skips: 'no spelling dictionary is loaded on this machine',
-    tests: [
-      'docs-word-keys-leftovers.spec.ts › Next Misspelling selects the next misspelled word and shows its menu',
     ],
   },
   {
