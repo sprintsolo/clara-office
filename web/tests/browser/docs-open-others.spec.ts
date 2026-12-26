@@ -2,7 +2,7 @@ import { closeSync, openSync, readFileSync, ftruncateSync, writeFileSync } from 
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import { encryptOoxml } from '../../../packages/electron-utils/src/ooxml-encryption'
-import { changedParts, collectDownloads, open, sample, save } from './editor'
+import { changedParts, collectDownloads, drop, open, sample, save } from './editor'
 import { choose } from './menu'
 
 const DOCUMENT = 'word/document.xml'
@@ -82,15 +82,6 @@ const pick: Give = async (page, path) => {
   const picker = page.waitForEvent('filechooser')
   await choose(page, '파일', '열기…')
   await (await picker).setFiles(path)
-}
-const drop: Give = async (page, path) => {
-  const cdp = await page.context().newCDPSession(page)
-  const box = (await body(page).boundingBox())!
-  const data = { items: [], files: [path], dragOperationsMask: 1 }
-  const at = { x: box.x + box.width / 2, y: 400, data }
-  for (const type of ['dragEnter', 'dragOver', 'drop'] as const)
-    await cdp.send('Input.dispatchDragEvent', { type, ...at })
-  await cdp.detach()
 }
 const WAYS = { Open: pick, 'a drop': drop }
 

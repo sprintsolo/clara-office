@@ -294,7 +294,7 @@ export const exceptions: ExceptionGroup[] = [
     reason: 'it tests the built-in AI',
     because:
       'it expects the entries of the built-in AI, and those of the desktop shell and others that the page leaves out',
-    fails: ['- Expected  - 102\n+ Received  +   0'],
+    fails: ['- Expected  - 99\n+ Received  +  0'],
     tests: ['docs-menu-tree.spec.ts › the Docs menu bar matches its baseline'],
   },
   {
@@ -648,9 +648,9 @@ export const exceptions: ExceptionGroup[] = [
     ],
   },
   {
-    reason: '#19 will fix it',
-    because: 'the menu has no New Window',
-    fails: ['Received: "missing"\ndocs-word-mac-keys.spec.ts:205'],
+    reason: 'a browser cannot do it',
+    because: 'only the desktop shell has the Home that Back to Home returns to',
+    fails: ['Received: "missing"\ndocs-word-mac-keys.spec.ts:206'],
     tests: [
       'docs-word-mac-keys.spec.ts › the chords Word for Mac uses differently do what Word does',
     ],

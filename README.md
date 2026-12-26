@@ -47,6 +47,7 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 - Writing a PDF file directly. The commands for it open the print dialog of the browser, which can save a PDF.
 - Exporting the pages of a Word document as pictures. GenOffice turns the document into a PDF and draws the pages from that. A browser keeps the PDF of its print dialog to itself and gives a page no picture of what it shows.
 - Copying between the editor and other applications, except as the browser itself does it. Copy and paste inside a document works. The menus of the Word and Excel editors have no Paste, so use the keyboard for it.
+- Pictures in a Markdown export. The message after the export says how many were left out.
 - Replacing a picture in a Word document with one from the clipboard. Replacing it with a file works.
 - Compressing or converting pictures inside a presentation.
 - AutoSave hands you a new download each time it saves. It is off by default.

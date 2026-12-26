@@ -14,7 +14,6 @@ const NEEDS_THE_DESKTOP: (CommandId | MenuSlot)[] = [
   'paste-match-style',
   'edit-links',
   'window-head',
-  'new-window',
   'view-arrange-all',
   'view-merge-windows',
   'window-tail',
