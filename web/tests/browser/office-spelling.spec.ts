@@ -287,6 +287,7 @@ test('PowerPoint: slide text and notes check English and Korean after first slid
   await expect(menu).toBeVisible()
   await menu.locator('[data-spell-suggestion="receive"]').click()
   await expect(notes).toHaveValue('Speaker receive 손헤배상 notes.')
+  await expect.poll(() => mirrorMarkedWords(page)).toEqual(['손헤배상'])
 
   const koMark = page.locator('.clara-spell-mirror .clara-spell-mark', { hasText: '손헤배상' })
   const koBox = (await koMark.boundingBox())!
