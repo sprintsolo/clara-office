@@ -16,22 +16,29 @@ export default async function startBrowser(): Promise<() => Promise<void>> {
   const server = await chromium.launchServer({ channel: process.env.BROWSER_CHANNEL })
   process.env.CLARA_OFFICE_BROWSER = server.wsEndpoint()
   return async () => {
-    let timer: ReturnType<typeof setTimeout> | undefined
+    let closeTimer: ReturnType<typeof setTimeout> | undefined
+    let killTimer: ReturnType<typeof setTimeout> | undefined
     try {
       await Promise.race([
         server.close().catch(() => {}),
         new Promise<void>((resolve) => {
-          timer = setTimeout(() => {
+          closeTimer = setTimeout(() => {
             void server
               .kill()
               .catch(() => {})
               .finally(resolve)
+            const proc = server.process()
+            for (const stream of proc?.stdio ?? []) stream?.destroy()
+            proc?.unref()
+            killTimer = setTimeout(resolve, 2_000)
+            killTimer.unref()
           }, 3_000)
-          timer.unref()
+          closeTimer.unref()
         }),
       ])
     } finally {
-      if (timer) clearTimeout(timer)
+      if (closeTimer) clearTimeout(closeTimer)
+      if (killTimer) clearTimeout(killTimer)
     }
   }
 }
