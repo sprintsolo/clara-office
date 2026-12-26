@@ -152,7 +152,7 @@ export const exceptions: ExceptionGroup[] = [
     reason: 'a browser cannot do it',
     because: 'it expects the menu entries for windows, which a page does not control',
     fails: [
-      '-   "---",\n    "New Window",\n-   "Arrange All",\n-   "Merge All Windows",\n    "Split",\n-   "---",',
+      '-   "---",\n-   "New Window",\n-   "Arrange All",\n-   "Merge All Windows",\n    "Split",\n-   "---",',
     ],
     tests: [
       'docs-word-keys-windows-draft.spec.ts › the Window menu is Word’s, Split and the window chords work, and a second window is reached from the keyboard',
@@ -294,7 +294,7 @@ export const exceptions: ExceptionGroup[] = [
     reason: 'it tests the built-in AI',
     because:
       'it expects the entries of the built-in AI, and those of the desktop shell and others that the page leaves out',
-    fails: ['- Expected  - 102\n+ Received  +   0'],
+    fails: ['- Expected  - 99\n+ Received  +  0'],
     tests: ['docs-menu-tree.spec.ts › the Docs menu bar matches its baseline'],
   },
   {
