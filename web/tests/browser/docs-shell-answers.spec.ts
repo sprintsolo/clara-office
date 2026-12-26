@@ -147,6 +147,34 @@ for (const [way, press] of WAYS)
     expect(problems).toEqual([])
   })
 
+test('Word: a web address without its slashes does not open a page of our own site', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const asked: string[] = []
+    window.open = (address) => {
+      asked.push(String(address))
+      return null
+    }
+    Object.assign(window, { asked })
+  })
+  await openReport(page)
+  const asked = await page.evaluate(() => {
+    window.open(`${location.protocol}/docs.html`)
+    return (window as unknown as { asked: string[] }).asked
+  })
+  expect(asked).toEqual(['http://docs.html/'])
+})
+
+test('Word: a right-click on a link in Read Mode does not offer to open it', async ({ page }) => {
+  await openReport(page, reportWithLinks())
+  await sendMenuCommand(page, 'read-mode')
+  await expect(page.locator('.read-exit')).toBeVisible()
+  await paragraph(page).first().click(WHOLE_LINE)
+  expect(await page.evaluate(() => String(getSelection()))).toContain(WORDS)
+  expect(await browserMenuOpens(page, body(page).getByText('link number 0.'))).toBe(false)
+})
+
 test('Word: a link in a copy of the document does not take the editor away', async ({
   page,
   context,
@@ -273,6 +301,19 @@ const CODE = 'ADDIN ZOTERO_ITEM CSL_CITATION {"citationID":"a1","citationItems":
 const field = (code: string, result: string) =>
   `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${code} </w:instrText></w:r>` +
   `<w:r><w:fldChar w:fldCharType="separate"/></w:r>${text(result)}<w:r><w:fldChar w:fldCharType="end"/></w:r>`
+
+test('Word: a field with the path of the document gets its name, not the folder in memory', async ({
+  page,
+}) => {
+  const path = field('FILENAME \\p', 'C:\\Reports\\old.docx')
+  await openReport(page, reportWith(`<w:p>${text('path: ')}${path}</w:p>`))
+  const line = body(page).locator('p', { hasText: 'path: ' })
+  await expect(line).toHaveText('path: C:\\Reports\\old.docx')
+  await paragraph(page).click()
+  await page.keyboard.press('F9')
+  await expect(line).toHaveText(`path: ${REPORT}`)
+})
+
 const CUSTOM = 'docProps/custom.xml'
 const reportWithZotero = () =>
   reportWith(`<w:p>${text('cited ')}${field(CODE, '(Kim 2026)')}</w:p>`, (parts) => {

@@ -8,7 +8,7 @@ const linkOf = ({ target }: Event) =>
 export function openOnlyWebAndMailLinks(): void {
   window.open = (address) => {
     const link = safeExternalUrl(address, { allowedProtocols: ['http:', 'https:', 'mailto:'] })
-    if (link) openBrowserTab(link, '_blank', 'noopener,noreferrer')
+    if (link) openBrowserTab(new URL(link).href, '_blank', 'noopener,noreferrer')
     return null
   }
   window.addEventListener(

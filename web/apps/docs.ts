@@ -124,13 +124,15 @@ ipcRenderer.on('sync-send', (channel: unknown) => {
   if (channel === 'docs:context-menu-claim') contextMenuClaimed = true
 })
 const hasNoMenuOnTheDesktop = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
+  target instanceof Element &&
   target.closest('.editor-scroll, .split-pane') !== null &&
-  !target.isContentEditable &&
+  !(target instanceof HTMLElement && target.isContentEditable) &&
   !target.matches('input, textarea, img') &&
   getSelection()!.isCollapsed
+const isLink = (target: EventTarget | null) =>
+  target instanceof Element && target.closest('a[href]') !== null
 window.addEventListener('contextmenu', (event) => {
-  if (!contextMenuClaimed && !hasNoMenuOnTheDesktop(event.target)) return
+  if (!contextMenuClaimed && !hasNoMenuOnTheDesktop(event.target) && !isLink(event.target)) return
   contextMenuClaimed = false
   event.preventDefault()
 })

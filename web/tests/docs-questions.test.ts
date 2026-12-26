@@ -91,12 +91,15 @@ test('Word: every question of the editor has an answer, or a reason why not', ()
 })
 
 test('Word: the questions are asked in no other file', () => {
-  const imports = [...read(PRELOAD).matchAll(/^import (?!type\b)[^']*'(.*)'/gm)]
-  expect(imports.map(([, from]) => from)).toEqual([
-    'electron',
-    '../shared/ipc',
+  const importsOf = (file: string) =>
+    [...read(file).matchAll(/^(?:import (?!type\b)|\} from )[^']*'(.*)'/gm)].map(([, from]) => from)
+  expect(importsOf(PRELOAD).sort()).toEqual([
     '../shared/commands',
-    '@genoffice/ui/measurement',
+    '../shared/ipc',
+    '../shared/ipc',
     '@genoffice/electron-utils/drop-open',
+    '@genoffice/ui/measurement',
+    'electron',
   ])
+  expect(importsOf(DROP_BRIDGE)).toEqual(['electron', './openable-files'])
 })

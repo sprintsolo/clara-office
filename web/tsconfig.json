@@ -14,6 +14,7 @@
     "tests/**/*.ts"
   ],
   "exclude": [
+    "runtime/stub/docs-field-switches.ts",
     "runtime/stub/docs-file-actions.ts",
     "runtime/stub/docs-keybindings.ts",
     "runtime/stub/docs-parse.ts",
