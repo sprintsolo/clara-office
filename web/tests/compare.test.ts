@@ -14,7 +14,7 @@ import {
   type WorkbookSnapshot,
 } from './compare/differences'
 import { LARGE_DOCUMENT_BYTES, uncompressedBytes } from './compare/document'
-import { judge, known } from './compare/known'
+import { judge } from './compare/known'
 import type { Layout, Line } from './compare/layout'
 import { comparePictures, pictureDifference } from './compare/pictures'
 import { problemsAddedBySaving } from './compare/schema'
@@ -252,26 +252,6 @@ describe('large document detection', () => {
   it('falls back to raw byte length for non-ZIP files', () => {
     const encrypted = new Uint8Array(18_432)
     expect(uncompressedBytes(encrypted)).toBe(18_432)
-  })
-})
-
-describe('password-protected fixtures', () => {
-  it('explains the expected password-refusal dialog and flags unexpected outcomes', () => {
-    for (const file of ['office-agile-password.docx', 'office-standard-password.docx']) {
-      const doc = `apps/docs/tests/encrypted-fixtures/${file}`
-      const expected = {
-        kind: 'opening' as const,
-        what:
-          `암호로 보호됨 "${file}"은(는) 암호로 보호되어 있습니다. 열려면 암호를 입력하세요. 암호 취소 확인, ` +
-          `here 파일을 열 수 없습니다 ${file}: 암호로 보호된 문서입니다. 먼저 Word에서 암호를 해제해 주세요. OK`,
-      }
-      expect(judge(doc, [expected], known).problems).toEqual([])
-      expect(judge(doc, [expected], known).explained).toHaveLength(1)
-      expect(
-        judge(doc, [{ kind: 'opening', what: 'the document, here something else' }], known)
-          .problems,
-      ).toHaveLength(2)
-    }
   })
 })
 

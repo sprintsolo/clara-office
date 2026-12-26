@@ -10,10 +10,17 @@ export const openLazyDocx: typeof original.openLazyDocx = async (path, webConten
   return opened
 }
 
-export const pointLazyMediaAt: typeof original.pointLazyMediaAt = (hashes, path, ...rest) => {
+export const pointLazyMediaAt: typeof original.pointLazyMediaAt = (
+  hashes,
+  path,
+  webContentsId,
+  unprotected,
+) => {
   if (documentStays) return
-  for (const hash of hashes) fileOfPictures.set(hash, path)
-  original.pointLazyMediaAt(hashes, path, ...rest)
+  for (const hash of hashes)
+    if (unprotected) fileOfPictures.delete(hash)
+    else fileOfPictures.set(hash, path)
+  original.pointLazyMediaAt(hashes, path, webContentsId, unprotected)
 }
 
 function keepPicturesOfFile(path: string, webContentsId: number): void {

@@ -418,14 +418,6 @@ export const exceptions: ExceptionGroup[] = [
   },
   {
     reason: 'it belongs to a later spec',
-    because: 'it opens a template with a password',
-    fails: ['docs-keyboard-templates-window-gaps.spec.ts:312'],
-    tests: [
-      'docs-keyboard-templates-window-gaps.spec.ts › a protected template asks for its password, and a template saved from Draft view gets its picture',
-    ],
-  },
-  {
-    reason: 'it belongs to a later spec',
     because: 'it expects the Paste entries of the menu',
     fails: [
       '- Expected  - 1\n+ Received  + 1\n\n  Array [\n    false,\n    false,\n    false,\n    false,\n-   true,\n+   null,',

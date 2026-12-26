@@ -1,7 +1,8 @@
 import { authorizeMcpDocWrite } from '../../apps/docs/src/main/docs-main'
+import { setDocPassword, snapshotDocPassword } from '../../apps/docs/src/main/docx-encryption'
 import { createDocsControl, installDocsBridge } from '../../apps/shell/src/main/mcp/docs-bridge'
 import type { McpEditorCommandName } from '../../apps/shell/src/main/mcp/tools/document-tools'
-import { wrapHandler, type WebContents } from '../runtime/electron-main'
+import { ipcMain, wrapHandler, type WebContents } from '../runtime/electron-main'
 import { WORK } from '../runtime/host'
 import { readdirSync, statSync } from '../runtime/node/fs'
 import { basename } from '../runtime/node/path'
@@ -71,7 +72,19 @@ function keepDocumentAndUndoHistoryAfterSave(): void {
   })
 }
 
+/** GenOffice saves for an agent with the password of a document that has no file yet, and so drops that of an open file. */
+function keepPasswordInAgentSaves(): void {
+  ipcMain.handle(
+    'docs:protect-agent-save-as',
+    ({ sender }: { sender: WebContents }, openPath: string | null) => {
+      if (openPath)
+        setDocPassword(sender.id, null, snapshotDocPassword(sender.id, openPath).password)
+    },
+  )
+}
+
 export function takeAgentCommands(): void {
   installDocsBridge()
   keepDocumentAndUndoHistoryAfterSave()
+  keepPasswordInAgentSaves()
 }

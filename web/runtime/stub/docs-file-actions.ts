@@ -1,5 +1,6 @@
 import { USER_IS_TYPING, wouldInterruptTheUser } from '../../apps/docs-refusals-to-agents'
 import { isDocDirty } from '../../../apps/docs/src/renderer/doc-dirty'
+import { ipcRenderer } from '../electron-renderer'
 import * as original from '../../../apps/docs/src/renderer/file-actions'
 
 export * from '../../../apps/docs/src/renderer/file-actions'
@@ -21,6 +22,12 @@ async function saveUnchangedDocument(args: Parameters<typeof original.save>): Pr
   return saved
 }
 
+async function saveForAgent(args: Parameters<typeof original.save>): Promise<boolean> {
+  const [ctx] = args
+  await ipcRenderer.invoke('docs:protect-agent-save-as', ctx.doc?.filePath ?? null)
+  return isDocDirty(ctx) ? original.save(...args) : saveUnchangedDocument(args)
+}
+
 let saving: Promise<unknown> = Promise.resolve()
 export const save: typeof original.save = (...args) => {
   const [ctx, , , , agentTarget] = args
@@ -28,8 +35,7 @@ export const save: typeof original.save = (...args) => {
     agentTarget.onError?.(USER_IS_TYPING)
     return Promise.resolve(false)
   }
-  const saved =
-    agentTarget && !isDocDirty(ctx) ? saveUnchangedDocument(args) : original.save(...args)
+  const saved = agentTarget ? saveForAgent(args) : original.save(...args)
   saving = Promise.allSettled([saving, saved])
   return saved
 }

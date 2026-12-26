@@ -15,6 +15,7 @@ Based on GenOffice v0.15.259 and the commits after it, up to `048c683e`.
 - The Word editor opens `.doc`, `.dot`, `.dotx`, `.odt` and `.ott` files too, from its menu or dropped on the window, and says why when it cannot open a file. The present document stays open.
 - A workbook or a deck dropped on the window opens in the place of the present one, after the question about unsaved edits. A film or a sound file dropped on a slide is inserted.
 - Opening a `.ppt`, `.odp` or `.otp` file downloads nothing. The first save gives a `.pptx` file.
+- Password-protected `.docx` and `.xlsx` files open with their password and are saved with it. The Word editor sets, changes and removes the password. A document that an agent saves keeps it.
 - The Excel and PowerPoint editors say when a file cannot be opened, and why.
 - When several documents are dropped, one opens and the page names the others.
 - The Word editor opens the result of Compare or Combine Documents, and a New Window, in another browser tab. When the browser blocks the tab, the editor says so, offers to open it again, and offers the result as a file.
