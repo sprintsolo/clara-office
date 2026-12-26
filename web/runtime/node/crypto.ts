@@ -1,10 +1,10 @@
 import { cbc, ecb } from '@noble/ciphers/aes.js'
 import { hmac } from '@noble/hashes/hmac.js'
-import { md5, sha1 } from '@noble/hashes/legacy.js'
+import { md5, ripemd160, sha1 } from '@noble/hashes/legacy.js'
 import { sha256, sha384, sha512 } from '@noble/hashes/sha2.js'
 import { Buffer } from 'buffer'
 
-const ALGORITHMS = { md5, sha1, sha256, sha384, sha512 }
+const ALGORITHMS = { md5, ripemd160, sha1, sha256, sha384, sha512 }
 
 interface NobleHash {
   update(data: Uint8Array): unknown

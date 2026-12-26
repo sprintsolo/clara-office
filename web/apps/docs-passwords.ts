@@ -1,0 +1,39 @@
+import { setDocPassword, snapshotDocPassword } from '../../apps/docs/src/main/docx-encryption'
+import { ipcMain, wrapHandler, type WebContents } from '../runtime/electron-main'
+
+type Saved = { ok: boolean; path?: string }
+
+/**
+ * GenOffice finds a password by the path that the page names. After a save under another name the page names the old one
+ * until it has read the file again, and for an agent it names none. Either way the file would lose its password.
+ */
+export function keepPasswordsWithTheirDocument(): void {
+  let openPath: string | null = null
+  ipcMain.handle('docs:document-replaced', (_event: unknown, path: string | null) => {
+    openPath = path
+  })
+  const follow = async (save: unknown): Promise<Saved> => {
+    const saved = (await save) as Saved
+    if (saved.ok) openPath = saved.path ?? openPath
+    return saved
+  }
+  wrapHandler(
+    'docs:set-password',
+    (set) => (event, _path, password) => set(event, openPath, password),
+  )
+  wrapHandler(
+    'docs:save-as',
+    (save) => (event, name, bytes) => follow(save(event, name, bytes, openPath)),
+  )
+  wrapHandler(
+    'docs:save-new',
+    (save) =>
+      (...args) =>
+        follow(save(...args)),
+  )
+  wrapHandler('docs:save-to', (save) => (event, ...args) => {
+    const { sender } = event as { sender: WebContents }
+    if (openPath) setDocPassword(sender.id, null, snapshotDocPassword(sender.id, openPath).password)
+    return follow(save(event, ...args))
+  })
+}

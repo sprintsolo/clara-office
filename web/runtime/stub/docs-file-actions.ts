@@ -22,12 +22,6 @@ async function saveUnchangedDocument(args: Parameters<typeof original.save>): Pr
   return saved
 }
 
-async function saveForAgent(args: Parameters<typeof original.save>): Promise<boolean> {
-  const [ctx] = args
-  await ipcRenderer.invoke('docs:agent-saves', ctx.doc?.filePath ?? null)
-  return isDocDirty(ctx) ? original.save(...args) : saveUnchangedDocument(args)
-}
-
 let saving: Promise<unknown> = Promise.resolve()
 export const save: typeof original.save = (...args) => {
   const [ctx, , , , agentTarget] = args
@@ -35,15 +29,32 @@ export const save: typeof original.save = (...args) => {
     agentTarget.onError?.(USER_IS_TYPING)
     return Promise.resolve(false)
   }
-  const saved = agentTarget ? saveForAgent(args) : original.save(...args)
+  const saved =
+    agentTarget && !isDocDirty(ctx) ? saveUnchangedDocument(args) : original.save(...args)
   saving = Promise.allSettled([saving, saved])
   return saved
 }
 
+ipcRenderer.prepareBeforeSending('docs:set-password', () => saving)
+
+type Context = Parameters<typeof original.newFile>[0]
+const tellingOfReplacement = (ctx: Context): Context => ({
+  ...ctx,
+  setDoc(next) {
+    if (typeof next !== 'function')
+      void ipcRenderer.invoke('docs:document-replaced', next?.filePath ?? null)
+    ctx.setDoc(next)
+  },
+})
+
 /** GenOffice ends a save by giving the open document the name of the saved file. */
 export const loadFile: typeof original.loadFile = async (ctx, result) => {
   await saving
-  return original.loadFile(ctx, result)
+  return original.loadFile(tellingOfReplacement(ctx), result)
+}
+export const newFile: typeof original.newFile = async (ctx) => {
+  await saving
+  return original.newFile(tellingOfReplacement(ctx))
 }
 
 /** A page cannot write a PDF file, but the browser's print dialog can. */

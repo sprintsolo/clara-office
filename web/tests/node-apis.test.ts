@@ -9,7 +9,7 @@ import * as webZlib from '../runtime/node/zlib'
 const data = Buffer.from('clara-office 한글 '.repeat(500))
 
 test('digests match Node, fed in pieces', () => {
-  for (const name of ['md5', 'sha1', 'sha256', 'sha384', 'sha512']) {
+  for (const name of ['md5', 'RIPEMD-160', 'sha1', 'sha256', 'sha384', 'sha512']) {
     const web = webCrypto.createHash(name).update(data.subarray(0, 100)).update(data.subarray(100))
     expect(web.digest('hex'), name).toBe(nodeCrypto.createHash(name).update(data).digest('hex'))
   }

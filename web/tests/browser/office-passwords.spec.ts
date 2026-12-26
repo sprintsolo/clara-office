@@ -9,6 +9,7 @@ import {
 import {
   changedParts,
   collectDownloads,
+  contents,
   drop,
   open,
   openNew,
@@ -264,6 +265,76 @@ test('Word: an agent save that waits for the first save of a protected document 
     .toEqual(['by-person.docx', 'by-agent.docx'])
   for (const { bytes } of downloads)
     expect(textOf(await unlock(await bytes))).toContain('new words')
+})
+
+test('Word: an agent save right after Save As has the password of the document', async ({
+  page,
+}) => {
+  const downloads = collectDownloads(page)
+  await openReport(page, locked(sample('report.docx'), PASSWORD))
+  await setPassword(page, 'second')
+  await choose(page, '파일', '다른 이름으로 저장…')
+  await question(page).getByRole('textbox').fill('by-person')
+  const received = page.waitForEvent('download')
+  await answer(page, '저장')
+  await received
+  await runAgentCommand(page, 'save_document', { path: 'by-agent.docx' })
+  await typeAfter(page, PRESENT, 'typed')
+  await save(page)
+  expect(downloads.map((file) => file.name)).toEqual([
+    'by-person.docx',
+    'by-agent.docx',
+    'by-agent.docx',
+  ])
+  for (const { bytes } of downloads) await unlock(await bytes, 'second')
+})
+
+test('Word: a password confirmed while a save ends belongs to the saved document', async ({
+  page,
+}) => {
+  await openReport(page)
+  await sendMenuCommand(page, 'protect-document')
+  await fields(page).nth(0).fill(PASSWORD)
+  await fields(page).nth(1).fill(PASSWORD)
+  const received = page.waitForEvent('download')
+  const agentSave = runAgentCommand(page, 'save_document', { path: 'copy.docx' })
+  await received
+  await page.locator('.protect-dialog').getByRole('button', { name: '확인' }).click()
+  await agentSave
+  await expect(page.getByText('저장 후 적용됩니다')).toBeVisible()
+  expect(textOf(await unlock(await save(page)))).toContain(PRESENT)
+})
+
+test('Word: a password confirmed right after Save waits for the next save', async ({ page }) => {
+  await openReport(page, locked(sample('report.docx')))
+  await typeAfter(page, PRESENT, 'typed')
+  await sendMenuCommand(page, 'protect-document')
+  await fields(page).nth(0).fill('second')
+  await fields(page).nth(1).fill('second')
+  const received = page.waitForEvent('download')
+  await page.evaluate(() => {
+    const named = (name: RegExp) =>
+      [...document.querySelectorAll('button')].find((button) =>
+        name.test(button.ariaLabel ?? button.textContent ?? ''),
+      )!
+    named(/^저장 ?\(/).click()
+    document.querySelector<HTMLElement>('.protect-dialog .btn-primary')!.click()
+  })
+  const first = await contents(await received)
+  expect(textOf(await unlock(first))).toContain('typed')
+  await expect(page.getByText('저장 후 적용됩니다')).toBeVisible()
+  expect(textOf(await unlock(await save(page), 'second'))).toContain('typed')
+})
+
+test('Word: a new document does not take the password from an agent save in progress', async ({
+  page,
+}) => {
+  await openReport(page, locked(sample('report.docx')))
+  const received = page.waitForEvent('download')
+  const agentSave = runAgentCommand(page, 'save_document', { path: 'copy.docx' })
+  await sendMenuCommand(page, 'new')
+  await agentSave
+  expect(textOf(await unlock(await contents(await received)))).toContain(PRESENT)
 })
 
 const passwordOfWorkbook = (page: Page) =>
