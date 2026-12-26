@@ -50,10 +50,20 @@ test('text is read from bytes as Node reads it', () => {
 })
 
 test('text is written into bytes as Node writes it', () => {
-  type Rest = [number | 'utf8', (number | 'utf8')?, 'utf8'?]
-  const places: Rest[] = [['utf8'], [3], [3, 'utf8'], [3, 4], [3, 5, 'utf8'], [12], [0, 0]]
-  for (const text of ['', 'abc', '한글😀', 'a\uD83D', '\uDE00b'])
+  const places = [
+    [],
+    ['utf8'],
+    [undefined, 2],
+    [3],
+    [3, 'utf8'],
+    [3, 4],
+    [3, 5, 'utf8'],
+    [12],
+    [0, 0],
+  ]
+  for (const text of ['', 'abc', '한글😀', 'a\uD83D', '\uDE00b', '\uD83D\uD83D'])
     for (const place of places) {
+      expect([...WebBuffer.from(text)], text).toEqual([...Buffer.from(text)])
       const node = Buffer.alloc(12)
       const web = WebBuffer.alloc(12)
       const written = (web.write as (...all: unknown[]) => number)(text, ...place)
@@ -66,4 +76,8 @@ test('text is written into bytes as Node writes it', () => {
   expect(bytes.write('616263', 1, 'hex')).toBe(3)
   expect([...bytes]).toEqual([0, 0x61, 0x62, 0x63])
   expect(() => WebBuffer.alloc(2).write('abc', 3)).toThrow(RangeError)
+  const writeAt = (...place: unknown[]) =>
+    (bytes.write as (...all: unknown[]) => number)('abc', ...place)
+  for (const wrong of [['utf8', 2], [Number.NaN], [0, Infinity]])
+    expect(() => writeAt(...wrong), String(wrong)).toThrow()
 })
