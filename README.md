@@ -24,9 +24,9 @@ Files are saved the way GenOffice saves them. A change to one paragraph, one cel
 
 ## Spelling in Word
 
-The Word editor underlines misspelled English and Korean words. GenOffice checks no Korean; this port adds it. In statutes, encyclopedia articles and government news, it marks about 5% of the Korean words, and most of those are correct words that the dictionary does not have. It does not find wrong spacing, or a correct word in the wrong place. A word that mixes scripts, such as `API를`, is not checked.
+The Word editor underlines misspelled English and Korean words. GenOffice checks no Korean; this port adds it. In statutes, encyclopedia articles and government news, it marks about 5% of the Korean words, and most of those are correct words that the dictionary does not have. It does not find wrong spacing, or a correct word in the wrong place. A word that mixes scripts or starts after a digit, such as `API를` or `3개월간`, is not checked.
 
-To switch a language off, right-click a marked word and choose **Language**.
+To switch a language off, right-click a marked word and choose **Language**. The same menu switches it on again. If no word is marked any more, type a misspelled word of the other language first.
 
 ## Command line
 

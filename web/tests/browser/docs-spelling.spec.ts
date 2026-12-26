@@ -411,6 +411,7 @@ test('Word: a Korean contract is checked, corrected and saved, and each language
     body: [
       '갑은 을에게 선급금을 지급하고, 을은 비밀유지의무를 진다.',
       '을은 API를 통해 자료를 제공하며 漢字 표기는 따로 정한다.',
+      '계약은 3개월간 유효하고, 갑은 5백만원을 30일이내에 시ㆍ도지사에게 낸다.',
       '손헤배상 책임은 을의 역활에 따른다.',
       'The parties will recieve a copy.',
     ],

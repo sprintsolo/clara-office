@@ -133,12 +133,17 @@ describe('Korean spelling', () => {
     ['계약를', '계약을'],
     ['역활', '역할'],
     ['안녕하새요', '안녕하세요'],
+    ['손헤배상책임을', '손해배상책임을'],
+    ['비밀유지으무를', '비밀유지의무를'],
+    ['주식ㆍ채귄을', '주식ㆍ채권을'],
   ])('%s is offered %s', (wrong, right) => {
     expect(checker.suggest(wrong)).toContain(right)
   })
 
   test('the terms of a contract are not marked, with any particle', () => {
     expect(marked('갑은 갑이 갑의 을은 을이 을의 을에게 을과 을로 을에 을을 을도')).toEqual([])
+    expect(marked('시ㆍ도지사는 성명ㆍ주소 주식ㆍ채권을')).toEqual([])
+    expect(marked('가 나 다 라 마 바 사 아 자 차 카 타 파 하')).toEqual([])
     expect(marked('각호의 전항의 선급금을 위약벌은 수탁자에게 하수급인이 기명날인을')).toEqual([])
   })
 

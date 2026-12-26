@@ -9,7 +9,7 @@ export interface SpellWord {
 const WORD = /\p{L}[\p{L}\p{M}'’]*/gu
 /** scripts written without spaces between words: the dictionaries hold no entries for them */
 const UNSPACED =
-  /* Modified by clara-office */ /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u
 
 export function wordsOfBlock(block: PmNode, blockPos: number, out: SpellWord[]): void {
   let text = ''
@@ -17,7 +17,7 @@ export function wordsOfBlock(block: PmNode, blockPos: number, out: SpellWord[]):
   const flush = () => {
     for (const m of text.matchAll(WORD)) {
       const word = m[0].replace(/['’]+$/, '')
-      if (UNSPACED.test(word)) continue
+      if (UNSPACED.test(word) && !/^\D?\p{sc=Hang}/u.test(text.charAt(m.index - 1) + word)) continue // Modified by clara-office
       out.push({ from: start + m.index, to: start + m.index + word.length, word })
     }
     text = ''

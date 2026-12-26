@@ -27,7 +27,7 @@ export interface SpellImage {
 export type SpellWorkerReply = { ok: true; image: SpellImage } | { ok: false; error: string }
 
 const CONTRACT_NOUNS_MISSING_IN_KOREAN = `
-  을 본계약 전항 각호 전대차 가등기 상계 검수 간인 기명날인 경과실 선관주의 위약벌 경업 대항력
+  을 카 본계약 전항 각호 전대차 가등기 상계 검수 간인 기명날인 경과실 선관주의 위약벌 경업 대항력
   양도인 양수인 도급인 수급인 하수급인 위임인 수임인 위탁자 수탁자 처리자 발주처 수주자
   재위탁 재하도급 선급금 정산금 투자금 시설비 필요비 유익비 보통주 우선주
   해지권 해제권 질권 유치권 담보권 점유권 변제권 실시권 인격권 인수권 디자인권 실용신안권

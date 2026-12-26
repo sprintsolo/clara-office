@@ -1,4 +1,4 @@
-import createModule from 'hunspell-wasm/wasm/hunspell.js'
+import createModule, { type HunspellWasmModule } from 'hunspell-wasm/wasm/hunspell.js'
 import {
   endsInConsonant,
   SPELL_LANGUAGES,
@@ -27,6 +27,10 @@ const LETTERS: Record<SpellLanguage, RegExp> = {
 }
 const LONGEST_COMPOUND = 30
 const SHORTEST_NOUN = 2
+/** In syllables. Searching the dictionary takes longest for the long words, which it rarely has. */
+const LONGEST_SIMPLE_WORD = 5
+/** U+318D joins Korean words as a slash does, though it counts as a letter of Hangul. */
+const KOREAN_WORD_JOINER = '\u318d'
 const MAX_SUGGESTIONS = 5
 const SCRATCH_BYTES = 256
 const WASM_PAGE_BYTES = 65536
@@ -38,15 +42,18 @@ const normalizeWord = (word: string): string => word.normalize('NFC').replaceAll
 const checkedLanguageOf = (word: string): SpellLanguage | undefined =>
   SPELL_LANGUAGES.find((language) => LETTERS[language].test(word))
 
-export async function createSpellCheckerFromImage(image: SpellImage): Promise<SpellChecker> {
+/** Apart from the checker, whose functions would keep the image's copy of the memory alive. */
+async function restoreModule(image: SpellImage): Promise<HunspellWasmModule> {
   let memory: WebAssembly.Memory | null = null
   let failInstantiate!: (error: unknown) => void
   const failed = new Promise<never>((_, reject) => {
     failInstantiate = reject
   })
+  const { wasm, memory: saved } = image
+  const savedBytes = saved.byteLength
   const modulePromise = createModule({
     instantiateWasm(imports, receiveInstance) {
-      void WebAssembly.instantiate(image.wasm, imports).then(({ instance }) => {
+      void WebAssembly.instantiate(wasm, imports).then(({ instance }) => {
         const exported = Object.values(instance.exports).find(
           (value): value is WebAssembly.Memory => value instanceof WebAssembly.Memory,
         )
@@ -55,7 +62,7 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
           return
         }
         memory = exported
-        const missing = image.memory.byteLength - memory.buffer.byteLength
+        const missing = savedBytes - memory.buffer.byteLength
         if (missing > 0) memory.grow(Math.ceil(missing / WASM_PAGE_BYTES))
         receiveInstance(instance)
       }, failInstantiate)
@@ -64,7 +71,13 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
   })
   const m = await Promise.race([modulePromise, failed])
   if (!memory) throw new Error('spelling module did not initialize memory')
-  new Uint8Array((memory as WebAssembly.Memory).buffer).set(new Uint8Array(image.memory))
+  new Uint8Array((memory as WebAssembly.Memory).buffer).set(new Uint8Array(saved))
+  return m
+}
+
+export async function createSpellCheckerFromImage(image: SpellImage): Promise<SpellChecker> {
+  const m = await restoreModule(image)
+  const { handles } = image
 
   const encoder = new TextEncoder()
   const decoder = new TextDecoder()
@@ -93,7 +106,7 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
   }
 
   const isKnown = (language: SpellLanguage, word: string): boolean =>
-    withWord(word, (ptr) => m._Hunspell_spell(image.handles[language], ptr) !== 0)
+    withWord(word, (ptr) => m._Hunspell_spell(handles[language], ptr) !== 0)
 
   const takesObjectParticle = (word: string): boolean =>
     isKnown('ko', word) && isKnown('ko', word + (endsInConsonant(word) ? '을' : '를'))
@@ -120,32 +133,71 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
     return passesFrom(0)
   }
 
+  const isWrong = (language: SpellLanguage, word: string): boolean =>
+    !isKnown(language, word) && !(language === 'ko' && isKoreanCompound(word))
+
+  const dictionarySuggestions = (language: SpellLanguage, word: string): string[] =>
+    withWord(word, (ptr) => {
+      const count = m._Hunspell_suggest(handles[language], listSlot, ptr)
+      const base = m.HEAPU32[listSlot >> 2] ?? 0
+      const words: string[] = []
+      if (count > 0 && base !== 0) {
+        const limit = Math.min(count, MAX_SUGGESTIONS)
+        for (let i = 0; i < limit; i++) {
+          const entry = m.HEAPU32[(base >> 2) + i]
+          if (entry) words.push(readCString(entry))
+        }
+        m._Hunspell_free_list(handles[language], listSlot, count)
+      }
+      return words
+    })
+
+  const isNounOrCompound = (word: string): boolean =>
+    takesObjectParticle(word) || (!isKnown('ko', word) && isKoreanCompound(word))
+
+  /** The dictionary has no compounds to suggest, so the longest right part keeps its place. */
+  const compoundSuggestions = (word: string): string[] => {
+    const found: string[] = []
+    for (let end = word.length - SHORTEST_NOUN; end >= SHORTEST_NOUN; end--) {
+      const head = word.slice(0, end)
+      if (!isNounOrCompound(head)) continue
+      for (const tail of dictionarySuggestions('ko', word.slice(end))) found.push(head + tail)
+      break
+    }
+    for (let start = SHORTEST_NOUN; start <= word.length - SHORTEST_NOUN; start++) {
+      const tail = word.slice(start)
+      if (isWrong('ko', tail) || !startsWithNoun(tail)) continue
+      for (const head of dictionarySuggestions('ko', word.slice(0, start))) found.push(head + tail)
+      break
+    }
+    return found.filter((suggestion) => !isWrong('ko', suggestion))
+  }
+
+  const suggestKorean = (word: string): string[] => {
+    const compounds = compoundSuggestions(word)
+    if (compounds.length && word.length > LONGEST_SIMPLE_WORD) return compounds
+    const whole = dictionarySuggestions('ko', word)
+    return [...new Set([...whole.slice(0, 3), ...compounds, ...whole.slice(3)])]
+  }
+
   return {
     isMisspelled(word: string): boolean {
       const plain = normalizeWord(word)
       const language = checkedLanguageOf(plain)
-      if (!language || isKnown(language, plain)) return false
-      return !(language === 'ko' && isKoreanCompound(plain))
+      if (!language) return false
+      return plain.split(KOREAN_WORD_JOINER).some((part) => part !== '' && isWrong(language, part))
     },
     suggest(word: string): string[] {
       const plain = normalizeWord(word)
       const language = checkedLanguageOf(plain)
       if (!language) return []
-      const handle = image.handles[language]
-      return withWord(plain, (ptr) => {
-        const count = m._Hunspell_suggest(handle, listSlot, ptr)
-        const base = m.HEAPU32[listSlot >> 2] ?? 0
-        const words: string[] = []
-        if (count > 0 && base !== 0) {
-          const limit = Math.min(count, MAX_SUGGESTIONS)
-          for (let i = 0; i < limit; i++) {
-            const entry = m.HEAPU32[(base >> 2) + i]
-            if (entry) words.push(readCString(entry))
-          }
-          m._Hunspell_free_list(handle, listSlot, count)
-        }
-        return words
-      })
+      if (language !== 'ko') return dictionarySuggestions(language, plain)
+      const parts = plain.split(KOREAN_WORD_JOINER)
+      const wrong = parts.findIndex((part) => part !== '' && isWrong('ko', part))
+      if (wrong < 0) return []
+      return suggestKorean(parts[wrong]!)
+        .slice(0, MAX_SUGGESTIONS)
+        .map((right) => parts.with(wrong, right).join(KOREAN_WORD_JOINER))
     },
     addWord(word: string): void {
       const plain = normalizeWord(word.trim())
@@ -153,7 +205,7 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
       if (!language) return
       const entry = language === 'ko' ? plain.normalize('NFD') : plain
       withWord(entry, (ptr) => {
-        m._Hunspell_add(image.handles[language], ptr)
+        m._Hunspell_add(handles[language], ptr)
       })
     },
   }
