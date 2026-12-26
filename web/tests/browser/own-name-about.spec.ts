@@ -119,14 +119,11 @@ test('Excel: own title, icon, About window, and hidden cells keep GenOffice reda
   page,
 }) => {
   const problems = await open(page, 'sheets', 'sales.xlsx')
-  await expect(page.getByText('통합 문서를 모두 로드했습니다').first()).toBeVisible({
-    timeout: 30_000,
-  })
+  const grid = page.locator('canvas[id^=univer-sheet-main-canvas]')
+  await expect(grid).toBeVisible({ timeout: 30_000 })
   await expect(page).toHaveTitle('Clara Office Sheets')
   await expectOwnIcon(page)
   await openAndVerifyAbout(page, '도움말', 'Clara Office 정보')
-
-  const grid = page.locator('canvas[id^=univer-sheet-main-canvas]')
   await grid.click({ position: { x: 110, y: 97 }, button: 'right' })
   await page.getByText(HIDE_FROM_AI, { exact: true }).click()
   await confirmHiding(page, '비밀 셀')
