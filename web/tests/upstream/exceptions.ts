@@ -640,14 +640,6 @@ export const exceptions: ExceptionGroup[] = [
     ],
   },
   {
-    reason: '#21 will fix it',
-    because: 'the page does not pass on the unit chosen in the preferences',
-    fails: ['docs-measurement-units.spec.ts:116'],
-    tests: [
-      'docs-measurement-units.spec.ts › docs measurement unit preference › ruler, margin dialog and indent fields follow the chosen unit',
-    ],
-  },
-  {
     reason: 'a browser cannot do it',
     because: 'only the desktop shell has the Home that Back to Home returns to',
     fails: ['Received: "missing"\ndocs-word-mac-keys.spec.ts:206'],

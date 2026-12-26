@@ -19,6 +19,8 @@ export const consumeRespellHandled = (): boolean => {
 // Away from a Mac, F7 runs the proofreading of the built-in AI.
 MENU_COMMAND_HANDLERS['ai-proofread'] = MENU_COMMAND_HANDLERS['tools-spelling']
 
+MENU_COMMAND_HANDLERS['edit-links'] = () => {}
+
 const originalAddWord = MENU_COMMAND_HANDLERS['spell-add-word']
 MENU_COMMAND_HANDLERS['spell-add-word'] = (host, payload) => {
   if (payload === RESPELL_COMMAND_PAYLOAD) {

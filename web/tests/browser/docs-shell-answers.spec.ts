@@ -51,6 +51,10 @@ test('Word: a right-click shows the menu of the editor in the document and of th
   await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
 
+  await page.locator('.ribbon-tab[data-tab=view]').click()
+  expect(await browserMenuOpens(page, page.locator('.page-hf-header').first())).toBe(false)
+  await expect(menu).toHaveCount(0)
+
   await page.locator('.page-hf-header').first().dblclick()
   expect(await browserMenuOpens(page, page.locator('.page-hf-header .page-hf-editor'))).toBe(false)
   await expect(menu).toBeVisible()
@@ -143,6 +147,24 @@ for (const [way, press] of WAYS)
     expect(problems).toEqual([])
   })
 
+test('Word: a link in a copy of the document does not take the editor away', async ({
+  page,
+  context,
+}) => {
+  await openReport(page, reportWithLinks())
+  await sendMenuCommand(page, 'split-view')
+  const links = page.locator('.split-pane a[href]')
+  await expect(links).toHaveCount(STAYS_SHUT.length + OPENS.length)
+  for (const link of await links.all()) {
+    await link.focus()
+    await page.keyboard.press('Enter')
+  }
+  await paragraph(page).first().click()
+  await page.keyboard.type('still here')
+  await expect(paragraph(page).first()).toContainText('still here')
+  expect(context.pages()).toHaveLength(1)
+})
+
 const picture = Buffer.from(unzipSync(sample(REPORT))['word/media/image1.png']!)
 const dialog = (page: Page) => page.locator('.modal-backdrop')
 const confirm = (page: Page) =>
@@ -174,9 +196,11 @@ test('Word: what is chosen from disk goes into the document, never its address',
   await expect(page.locator('.link-address-row').getByRole('button')).toHaveCount(0)
   await page.keyboard.press('Escape')
 
+  await sendMenuCommand(page, 'edit-links')
   await paragraph(page).first().click(WHOLE_LINE)
   await page.keyboard.press('ControlOrMeta+c')
   await sendMenuCommand(page, 'edit-paste-special')
+  await expect(dialog(page)).toHaveCount(1)
   const ways = dialog(page).locator('input[name=paste-special-mode]')
   await expect(dialog(page).locator('option')).not.toHaveCount(0)
   await expect(ways.first()).toBeEnabled()

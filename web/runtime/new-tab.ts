@@ -1,6 +1,6 @@
 import { showMessage } from './dialog'
 import { language } from './language'
-import { openTabOfThisPage } from './links'
+import { openBrowserTab } from './links'
 import { handOver } from './saved-files'
 
 const LABELS = {
@@ -61,7 +61,7 @@ const stageOf = (tab: Window) =>
 
 function openTab(document: HandedDocument): Promise<boolean> {
   const id = String(++nextId)
-  const tab = openTabOfThisPage(`?${new URLSearchParams({ lang: language, [PARAMETER]: id })}`)
+  const tab = openBrowserTab(`?${new URLSearchParams({ lang: language, [PARAMETER]: id })}`)
   if (!tab) return Promise.resolve(false)
   return new Promise((resolve) => {
     const finish = (opened: boolean) => {

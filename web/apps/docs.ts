@@ -123,8 +123,14 @@ let contextMenuClaimed = false
 ipcRenderer.on('sync-send', (channel: unknown) => {
   if (channel === 'docs:context-menu-claim') contextMenuClaimed = true
 })
+const hasNoMenuOnTheDesktop = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  target.closest('.editor-scroll, .split-pane') !== null &&
+  !target.isContentEditable &&
+  !target.matches('input, textarea, img') &&
+  getSelection()!.isCollapsed
 window.addEventListener('contextmenu', (event) => {
-  if (!contextMenuClaimed) return
+  if (!contextMenuClaimed && !hasNoMenuOnTheDesktop(event.target)) return
   contextMenuClaimed = false
   event.preventDefault()
 })

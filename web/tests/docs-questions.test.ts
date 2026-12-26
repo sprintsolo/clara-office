@@ -13,7 +13,7 @@ vi.hoisted(() =>
 )
 vi.mock('electron', () => import('../runtime/electron-main'))
 
-const { hasAnswer } = await import('../runtime/electron-main')
+const { ipcMain, wrapHandler } = await import('../runtime/electron-main')
 await import('../apps/docs.worker')
 
 const PRELOAD = '../../apps/docs/src/preload/index.ts'
@@ -26,11 +26,23 @@ const NAMED_CHANNELS: Record<string, string> = {
   DROP_OPEN_CHANNEL,
   USER_FILE_PATHS_SEEN_CHANNEL,
 }
-const ASKS = /ipcRenderer\s*\.\s*(?!on\b|removeListener\b)\w+[^(]*\(\s*([^\s,)]+)/g
+const ASKS = /ipcRenderer\s*\.\s*(?!on\b|removeListener\b)(\w+)[^(]*\(\s*([^\s,)]+)/g
 const questionsIn = (source: string) =>
-  [...source.matchAll(ASKS)].map(
-    ([, name]) => /^'(.*)'$/.exec(name!)?.[1] ?? NAMED_CHANNELS[name!] ?? `unknown name ${name}`,
-  )
+  [...source.matchAll(ASKS)].map(([, how, name]) => ({
+    how,
+    channel: /^'(.*)'$/.exec(name!)?.[1] ?? NAMED_CHANNELS[name!] ?? `unknown name ${name}`,
+  }))
+
+function hasHandler(channel: string): boolean {
+  try {
+    wrapHandler(channel, (handler) => handler)
+    return true
+  } catch {
+    return false
+  }
+}
+const hasAnswer = ({ how, channel }: { how?: string; channel: string }) =>
+  how === 'invoke' ? hasHandler(channel) : ipcMain.listenerCount(channel) > 0
 
 const NO_ANSWER: Record<string, string[]> = {
   'only the built-in AI asks, and it is taken out': [
@@ -72,8 +84,10 @@ const NO_ANSWER: Record<string, string[]> = {
 
 test('Word: every question of the editor has an answer, or a reason why not', () => {
   const questions = [PRELOAD, DROP_BRIDGE].flatMap((file) => questionsIn(read(file)))
-  const unanswered = [...new Set(questions)].filter((question) => !hasAnswer(question))
-  expect(unanswered.sort()).toEqual(Object.values(NO_ANSWER).flat().sort())
+  const unanswered = questions
+    .filter((question) => !hasAnswer(question))
+    .map(({ channel }) => channel)
+  expect([...new Set(unanswered)].sort()).toEqual(Object.values(NO_ANSWER).flat().sort())
 })
 
 test('Word: the questions are asked in no other file', () => {
