@@ -3,6 +3,7 @@
  */
 import { askFileName, pickFiles, showMessage, type Filter, type MessageOptions } from './dialog'
 import { connect, sendFile } from './electron-renderer'
+import { guardImeEnter } from './ime-enter'
 import { language } from './language'
 import { handOver } from './saved-files'
 
@@ -34,6 +35,8 @@ export async function startPage(page: EditorPage): Promise<void> {
   query.set('mode', 'tab')
   query.set('openingWorkbook', '1')
   history.replaceState(null, '', `?${query}`)
+
+  guardImeEnter()
 
   let unsaved = false
   window.addEventListener('beforeunload', (event) => {

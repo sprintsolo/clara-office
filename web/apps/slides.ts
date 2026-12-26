@@ -3,6 +3,7 @@ import { workerName } from '../runtime/language'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { startPage } from '../runtime/page'
 import { runClipboardOperation } from './slides-clipboard'
+import { enableSlidesImeInput } from './slides-ime'
 import './slides-local-fonts'
 import './slides-print'
 import { finishTyping, isTextUnfinished } from './slides-typing'
@@ -43,6 +44,7 @@ window.addEventListener(
 ipcRenderer.answerInPage('slides:native-clipboard', runClipboardOperation)
 for (const channel of ['slides:open', 'slides:open-path', 'slides:new-from-template'])
   ipcRenderer.prepareBeforeSending(channel, finishTyping)
+enableSlidesImeInput()
 runApplicationMenuFromUnusedKeys()
 
 void startPage({
