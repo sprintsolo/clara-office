@@ -76,6 +76,7 @@ const ABSENT = [
 const ENTRIES_OF_SLOT: Record<string, number> = {
   'open-recent': 2,
   'extra-file-items': 0,
+  'new-window': 1,
   'zoom-presets': 9,
   'dev-tools': 0,
 }

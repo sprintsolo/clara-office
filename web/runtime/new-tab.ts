@@ -1,4 +1,3 @@
-/** Opens another editor tab of the browser and gives it a document, which it takes from this one. */
 import { showMessage } from './dialog'
 import { language } from './language'
 import { handOver } from './saved-files'
@@ -25,73 +24,93 @@ const LABELS = {
 }
 const labels = LABELS[language.startsWith('ko') ? 'ko' : 'en']
 
-/** Without a name it is an unsaved document, without bytes a blank one. */
-export interface HandedDocument {
-  name: string
-  bytes: Uint8Array | null
-}
+export type HandedDocument =
+  { kind: 'blank' } | { kind: 'file'; name: string; bytes: Uint8Array } | UntitledDocument
+export type UntitledDocument = { kind: 'untitled'; bytes: Uint8Array }
 
+interface Handover {
+  document: HandedDocument
+  finish(opened: boolean): void
+}
 const PARAMETER = 'handed'
-const waiting = new Map<string, () => HandedDocument>()
+const waiting = new Map<string, { handover: Handover; taken: boolean }>()
 let nextId = 0
 
-type Opener = Window & { takeHandedDocument?(id: string): HandedDocument | undefined }
-;(window as Opener).takeHandedDocument = (id) => waiting.get(id)?.()
+type Opener = Window & { takeHandover?(id: string): Handover | undefined }
+;(window as Opener).takeHandover = (id) => {
+  const entry = waiting.get(id)
+  if (entry) entry.taken = true
+  return entry?.handover
+}
 
-/** The page of a browser error belongs to no site, so its address cannot be read. */
-function isGone(tab: Window): boolean {
+/** The page of a browser error belongs to no site, so nothing of it can be read. */
+function readFrom<T>(tab: Window, read: (tab: Window) => T): T | undefined {
   try {
-    return tab.closed || !tab.location.href
+    return tab.closed ? undefined : read(tab)
   } catch {
-    return true
+    return undefined
   }
 }
+type Stage = 'loading' | 'loaded'
+const stageOf = (tab: Window) =>
+  readFrom(tab, ({ document }): Stage => {
+    const loaded = document.URL !== 'about:blank' && document.readyState === 'complete'
+    return loaded ? 'loaded' : 'loading'
+  })
 
 function openTab(document: HandedDocument): Promise<boolean> {
   const id = String(++nextId)
   const tab = window.open(`?${new URLSearchParams({ lang: language, [PARAMETER]: id })}`)
   if (!tab) return Promise.resolve(false)
   return new Promise((resolve) => {
-    const settle = (arrived: boolean) => {
+    const finish = (opened: boolean) => {
       clearInterval(watch)
       waiting.delete(id)
-      resolve(arrived)
+      resolve(opened)
     }
-    const watch = setInterval(() => isGone(tab) && settle(false), 500)
-    waiting.set(id, () => {
-      settle(true)
-      return document
-    })
+    const watch = setInterval(() => {
+      const stage = stageOf(tab)
+      if (!stage || (stage === 'loaded' && !waiting.get(id)?.taken)) finish(false)
+    }, 500)
+    waiting.set(id, { handover: { document, finish }, taken: false })
   })
 }
 
-/** Resolves whether a tab took the document. `downloadAs` offers it as a file when none did. */
-export async function openInNewTab(
-  document: HandedDocument,
-  downloadAs?: string,
-): Promise<boolean> {
+async function openUnlessDeclined(document: HandedDocument, decline: string): Promise<boolean> {
   while (!(await openTab(document))) {
     const { response } = await showMessage({
       message: labels.blocked,
       detail: labels.allow,
-      buttons: [downloadAs ? labels.download : labels.cancel, labels.open],
+      buttons: [decline, labels.open],
       defaultId: 1,
       cancelId: 0,
     })
-    if (response === 1) continue
-    if (downloadAs) handOver({ name: downloadAs, bytes: document.bytes! })
-    return false
+    if (response === 0) return false
   }
   return true
 }
+export const openInNewTab = (document: HandedDocument): Promise<boolean> =>
+  openUnlessDeclined(document, labels.cancel)
+export async function openInNewTabOrDownload(
+  document: UntitledDocument,
+  name: string,
+): Promise<'opened' | 'downloaded'> {
+  if (await openUnlessDeclined(document, labels.download)) return 'opened'
+  handOver({ name, bytes: document.bytes })
+  return 'downloaded'
+}
 
-/** Takes the document this tab was opened for, and its number out of the address. */
-export function takeDocument(query: URLSearchParams): HandedDocument | undefined {
+/** Until then the address keeps the number, so that a tab loaded again gets its document again. */
+export function forgetHandover(query: URLSearchParams): void {
+  query.delete(PARAMETER)
+  history.replaceState(null, '', `?${query}`)
+}
+
+export function takeHandover(query: URLSearchParams): Handover | undefined {
   const id = query.get(PARAMETER)
   if (!id) return undefined
-  query.delete(PARAMETER)
   const opener = window.opener as Opener | null
-  const document = opener && !isGone(opener) ? opener.takeHandedDocument?.(id) : undefined
-  if (!document) void showMessage({ message: labels.lost, detail: labels.again })
-  return document
+  const handover = opener ? readFrom(opener, () => opener.takeHandover?.(id)) : undefined
+  if (!handover) void showMessage({ message: labels.lost, detail: labels.again })
+  return handover
 }

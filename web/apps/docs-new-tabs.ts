@@ -3,6 +3,7 @@ import { materializeLazyDocx } from '../../apps/docs/src/main/lazy-media'
 import { ipcMain, post, wrapHandler } from '../runtime/electron-main'
 import { readFileSync } from '../runtime/node/fs'
 import { basename } from '../runtime/node/path'
+import { unavailable } from '../runtime/unavailable'
 
 interface Exported {
   ok: boolean
@@ -16,13 +17,13 @@ export function openTabsAndHandOverExports(): void {
   setDocsShellHooks({
     openTab(path) {
       const document = path
-        ? { name: basename(path), bytes: readFileSync(path) }
-        : { name: '', bytes: null }
+        ? { kind: 'file', name: basename(path), bytes: readFileSync(path) }
+        : { kind: 'blank' }
       post({ type: 'event', channel: 'docs:open-in-new-tab', args: [document] })
     },
     listTabs: () => [],
-    focusTab() {},
-    closeActiveTab() {},
+    focusTab: unavailable('focusTab'),
+    closeActiveTab: unavailable('closeActiveTab'),
     openGeneratedPath: () => true,
   })
   ipcMain.handle('docs:put-pictures-in', async (_event, bytes) => {

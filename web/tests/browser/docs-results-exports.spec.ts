@@ -1,6 +1,14 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { collectDownloads, open, openNew, sample, save, sendMenuCommand } from './editor'
+import {
+  changedParts,
+  collectDownloads,
+  open,
+  openNew,
+  sample,
+  save,
+  sendMenuCommand,
+} from './editor'
 import { choose } from './menu'
 
 const DOCUMENT = 'word/document.xml'
@@ -67,6 +75,11 @@ const blockNextTab = (page: Page) =>
       return null
     }
   })
+async function saveAnEdit(page: Page) {
+  await body(page).locator('p').first().click()
+  await page.keyboard.type('고침')
+  await save(page)
+}
 const editorTabs = (context: BrowserContext) =>
   context.pages().filter((page) => page.url().includes('/docs.html'))
 
@@ -120,16 +133,18 @@ test('Word: a result keeps pictures so large that the editor leaves them in the 
   await open(page, 'docs', 'large.docx', original)
   await expect(body(page)).toContainText(REPORT_WORDS, { timeout: 30_000 })
   await pickRevised(page, 'compare-documents', version('서부센터는 5월에 지게차'))
+  await page.locator('.cmp-dialog button[name="compare-swap"]').click()
+  await expect(page.locator('select[name="compare-revised"]')).toHaveValue('current')
   const opened = context.waitForEvent('page')
   await run(page)
   const result = await opened
-  await expect(body(result).locator('.doc-ins', { hasText: '5' }).first()).toBeVisible({
+  await expect(body(result).locator('.doc-ins', { hasText: '4' }).first()).toBeVisible({
     timeout: 30_000,
   })
   const [before, after] = [original, await save(result)].map((file) => unzipSync(file))
   const pictures = picturesIn(before!)
   expect(pictures.length).toBeGreaterThan(0)
-  for (const name of pictures) expect(after![name]?.length, name).toBe(before![name]!.length)
+  for (const name of pictures) expect(Buffer.from(before![name]!).equals(after![name]!)).toBe(true)
 })
 
 test('Word: a blocked result opens from the question about it', async ({ page, context }) => {
@@ -166,26 +181,55 @@ for (const [answer, give] of [
     await expect(dialog(page)).toBeVisible()
     await give(page)
     await expect.poll(() => handed.length).toBe(1)
-    expect(handed[0]!.name).toBe('비교 결과.docx')
-    expect(textOf(xmlOf(await handed[0]!.bytes))).toContain('냉장')
     await expect(dialog(page)).toHaveCount(0)
+    await saveAnEdit(page)
+    expect(handed.map(({ name }) => name)).toEqual(['비교 결과.docx', REVIEWED])
+    expect(textOf(xmlOf(await handed[0]!.bytes))).toContain('냉장')
     await expect(status(page)).not.toContainText(OPENED)
     expect(editorTabs(context)).toHaveLength(1)
-    expect(handed).toHaveLength(1)
   })
 
-test('Word: a result whose tab cannot load is offered again', async ({ page, context }) => {
+const BREAKS: Record<string, (context: BrowserContext) => Promise<unknown>> = {
+  'is cut off': (context) => context.route(/\/docs\.html/, (route) => route.abort()),
+  'shows another page': (context) =>
+    context.route(/\/docs\.html/, (route) => route.fulfill({ status: 404, body: 'Not found' })),
+  'starts the editor but cannot finish': (context) =>
+    context.route(/\/assets\/docs-renderer.*\.js/, (route) => route.abort()),
+}
+for (const [breaks, breakTabs] of Object.entries(BREAKS))
+  test(`Word: a result whose tab ${breaks} is offered again`, async ({ page, context }) => {
+    await openReviewed(page)
+    await pickRevised(page, 'compare-documents', secondVersion())
+    await run(page)
+    await breakTabs(context)
+    await acceptTrackedFirst(page)
+    await expect(dialog(page)).toContainText('문서가 새 탭에서 열리지 않았습니다')
+    await expect(status(page)).not.toContainText(OPENED)
+    await context.unrouteAll()
+    const opened = context.waitForEvent('page')
+    await dialog(page).getByRole('button', { name: '새 탭에서 열기' }).click()
+    await expect(body(await opened)).toContainText('냉장', { timeout: 30_000 })
+    await expect(status(page)).toContainText(OPENED)
+  })
+
+test('Word: a tab that is loaded again while it opens still gets the result', async ({
+  page,
+  context,
+}) => {
   await openReviewed(page)
   await pickRevised(page, 'compare-documents', secondVersion())
   await run(page)
-  await context.setOffline(true)
-  await acceptTrackedFirst(page)
-  await expect(dialog(page)).toContainText('문서가 새 탭에서 열리지 않았습니다')
-  await expect(status(page)).not.toContainText(OPENED)
-  await context.setOffline(false)
+  const renderer = /\/assets\/docs-renderer.*\.js/
+  const asked = new Promise((resolve) => void context.route(renderer, resolve))
   const opened = context.waitForEvent('page')
-  await dialog(page).getByRole('button', { name: '새 탭에서 열기' }).click()
-  await expect(body(await opened)).toContainText('냉장', { timeout: 30_000 })
+  await acceptTrackedFirst(page)
+  const result = await opened
+  await asked
+  await context.unroute(renderer)
+  await expect(status(page)).not.toContainText(OPENED)
+  await result.reload()
+  await expect(body(result)).toContainText('냉장', { timeout: 30_000 })
+  await expect(status(page)).toContainText(OPENED)
 })
 
 const newWindowOnRibbon = async (page: Page) => {
@@ -214,7 +258,12 @@ test('Word: New Window on the View tab opens the file of the document in another
   await saveButton(second).click()
   await expect.poll(() => handed.length).toBe(1)
   expect(handed[0]!.name).toBe(REVIEWED)
-  expect(textOf(xmlOf(await handed[0]!.bytes))).toContain('둘째 탭')
+  const { changed, before, after } = changedParts(sample(REVIEWED), await handed[0]!.bytes)
+  expect(changed).toEqual(['docProps/core.xml', DOCUMENT])
+  const [was, is] = [before, after].map((read) => read(DOCUMENT).split(/(?=<w:p[ >])/))
+  expect(is!.filter((paragraph, index) => paragraph !== was![index])).toEqual([
+    expect.stringContaining('둘째 탭'),
+  ])
   await expect(body(page)).not.toContainText('둘째 탭')
   expect(editorTabs(context)).toHaveLength(2)
   expect(problems).toEqual([])
@@ -284,11 +333,12 @@ for (const [extension, { command, done, failed }] of Object.entries(EXPORTS)) {
     await sendMenuCommand(page, command)
     await confirmName(page)
     await expect(status(page)).toContainText(`${done}report.${extension}`)
-    expect(handed.map(({ name }) => name)).toEqual([`report.${extension}`])
+    await saveAnEdit(page)
+    expect(handed.map(({ name }) => name)).toEqual([`report.${extension}`, 'report.docx'])
     const text = String(await handed[0]!.bytes)
     expect(textOf(text)).toContain(REPORT_WORDS)
     if (extension === 'md')
-      await expect(status(page)).toContainText(/\(3개 이미지를 .*건너뛰었습니다\)/)
+      await expect(status(page)).toContainText(/\(그림 3개는 빼고 내보냈습니다\)/)
     expect(problems).toEqual([])
   })
 
@@ -300,7 +350,8 @@ for (const [extension, { command, done, failed }] of Object.entries(EXPORTS)) {
     await dialog(page).getByRole('combobox').selectOption(extension)
     await confirmName(page)
     await expect(status(page)).toContainText(`${done}copy.${extension}`)
-    expect(handed.map(({ name }) => name)).toEqual([`copy.${extension}`])
+    await saveAnEdit(page)
+    expect(handed.map(({ name }) => name)).toEqual([`copy.${extension}`, 'report.docx'])
   })
 
   test(`Word: a failed export to .${extension} is reported as one`, async ({ page }) => {
