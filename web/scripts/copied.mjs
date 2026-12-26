@@ -298,6 +298,8 @@ const NOT_COPIED = [
   { file: `${FONTS}/fonts.css`, why: 'declares the fonts' },
   { file: `${FONTS}/fonts.generated.css`, why: 'declares the fonts' },
   { file: 'web/apps/missing-marker.otf', why: 'drawn by web/scripts/missing-marker.py' },
+  { file: 'web/apps/brand/*', why: "Clara Office's own marks" },
+  { file: 'web/runtime/about.ts', why: "Clara Office's own About window" },
   { file: 'packages/font-metrics/measurements/**', why: "GenOffice's measurements of fonts" },
   { file: 'packages/font-metrics/word-faces.json', why: 'measured by tools/build-word-faces.py' },
   { file: 'packages/ui/src/assets/*', why: "GenOffice's file icons" },

@@ -6,6 +6,7 @@ import { gzipSync } from 'node:zlib'
 import { defineConfig, type Plugin } from 'vite'
 import { chineseFontsOnDemand } from './chinese-fonts-on-demand'
 import { insertMenuButton } from './menu-button'
+import { ownName } from './own-name'
 import { splitInterfaceText } from './split-interface-text'
 import { withoutBuiltInAi } from './without-built-in-ai'
 
@@ -47,6 +48,16 @@ const OFF = [
 ]
 
 const REPLACED_MODULES = [
+  {
+    id: './font-store',
+    importer: 'apps/slides/src/main/slides-main.ts',
+    stub: 'stub/slides-font-store.ts',
+  },
+  {
+    id: './updater',
+    importer: 'apps/docs/src/main/docs-main.ts',
+    stub: 'stub/docs-updater.ts',
+  },
   { id: './font-scan', importer: 'apps/slides/src/main/fonts.ts', stub: 'stub/font-scan.ts' },
   { id: 'opentype.js', importer: 'apps/slides/src/main/fonts.ts', stub: 'stub/opentype.ts' },
   {
@@ -358,6 +369,10 @@ const listSources = (): Plugin => ({
 })
 
 const app = process.env.WEB_APP as Editor | undefined
+const version = (
+  JSON.parse(readFileSync(resolve(here, 'package.json'), 'utf8')) as { version: string }
+).version
+const brandName = ownName(repo, app)
 const react = require('@vitejs/plugin-react').default
 
 export default defineConfig({
@@ -367,6 +382,7 @@ export default defineConfig({
   plugins: [
     desktop('renderer'),
     spellingAssets(),
+    brandName.page(),
     react({
       babel: (id: string) => ({
         plugins: [
@@ -381,9 +397,17 @@ export default defineConfig({
   ],
   worker: {
     format: 'es',
-    plugins: () => [desktop('main'), app === 'docs' && wordText.worker(), listSources()],
+    plugins: () => [
+      desktop('main'),
+      app === 'docs' && wordText.worker(),
+      brandName.worker(),
+      listSources(),
+    ],
   },
-  define: { 'process.env.GENOFFICE_DEBUG_HOOKS': 'undefined' },
+  define: {
+    'process.env.GENOFFICE_DEBUG_HOOKS': 'undefined',
+    __CLARA_OFFICE_VERSION__: JSON.stringify(version),
+  },
   build: {
     outDir: resolve(here, 'dist'),
     emptyOutDir: false,

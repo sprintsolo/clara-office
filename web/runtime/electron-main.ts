@@ -130,14 +130,17 @@ export class BrowserWindow extends EventEmitter {
   static fromId = (): null => null
 }
 
+declare const __CLARA_OFFICE_VERSION__: string | undefined
+
 class App extends EventEmitter {
-  name = 'clara-office'
+  name = 'Clara Office'
   readonly isPackaged = true
   readonly commandLine = { appendSwitch() {}, hasSwitch: () => false, getSwitchValue: () => '' }
   language = 'en'
   systemLocale = 'en'
   getName = () => this.name
-  getVersion = () => '0.0.0'
+  getVersion = () =>
+    typeof __CLARA_OFFICE_VERSION__ === 'string' ? __CLARA_OFFICE_VERSION__ : '0.0.0'
   getLocale = () => this.language
   getSystemLocale = () => this.systemLocale
   getPreferredSystemLanguages = () => [this.language]

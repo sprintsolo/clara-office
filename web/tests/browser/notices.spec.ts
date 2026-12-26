@@ -27,4 +27,9 @@ test('the notices are next to the page', async ({ page }) => {
   const library = await read('RUST-STANDARD-LIBRARY.html')
   expect(library.ok).toBe(true)
   expect(library.text).toContain('The Rust Standard Library')
+
+  const notice = await read('NOTICE')
+  expect(notice.ok).toBe(true)
+  expect(notice.text).toContain('https://github.com/genspark-ai/genoffice')
+  expect(notice.text).toMatch(/Clara name and logo marks.*Apache License, Version 2\.0.*Section 6/s)
 })
