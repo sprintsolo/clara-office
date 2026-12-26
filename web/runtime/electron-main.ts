@@ -23,7 +23,7 @@ export function answered(id: number, value: unknown): void {
   asks.delete(id)
 }
 
-type Handler = (event: unknown, ...args: unknown[]) => unknown
+export type Handler = (event: unknown, ...args: unknown[]) => unknown
 const handlers = new Map<string, Handler>()
 class IpcMain extends EventEmitter {
   handle(channel: string, handler: Handler): void {
@@ -39,7 +39,7 @@ export function wrapHandler(channel: string, wrap: (handler: Handler) => Handler
   if (!handler) throw new Error(`No handler registered for '${channel}'`)
   handlers.set(channel, wrap(handler))
 }
-const callsInProgress = new Set<Promise<unknown>>()
+const callsInProgress = new Map<Promise<unknown>, string>()
 export async function invoke(
   sender: WebContents,
   channel: string,
@@ -48,14 +48,17 @@ export async function invoke(
   const handler = handlers.get(channel)
   if (!handler) throw new Error(`No handler registered for '${channel}'`)
   const call = (async () => handler(eventFrom(sender), ...args))()
-  callsInProgress.add(call)
+  callsInProgress.set(call, channel)
   try {
     return await call
   } finally {
     callsInProgress.delete(call)
   }
 }
-export const untilCallsInProgressEnd = () => Promise.allSettled([...callsInProgress])
+export const untilCallsInProgressEnd = (isMeant: (channel: string) => boolean = () => true) =>
+  Promise.allSettled(
+    [...callsInProgress].filter(([, channel]) => isMeant(channel)).map(([call]) => call),
+  )
 export const eventFrom = (sender: WebContents) => ({
   sender,
   senderFrame: sender.mainFrame,

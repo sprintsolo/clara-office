@@ -9,6 +9,7 @@ import { runClipboardOperation } from './slides-clipboard'
 import { enableSlidesImeInput } from './slides-ime'
 import './slides-local-fonts'
 import './slides-print'
+import { DECK_REPLACED } from './slides-page-channels'
 import { finishTyping, isTextUnfinished } from './slides-typing'
 
 // Chrome 159 defines `HTMLCanvasElement.prototype.content` as a string enum; TransitionCanvas
@@ -53,8 +54,10 @@ startOfficeSpellingAfterFirstPaint({
   onLanguageReady: () => domSpelling.refresh(),
   onDictionaryChange: () => domSpelling.refresh(),
 })
-for (const channel of ['slides:open', 'slides:open-path', 'slides:new-from-template'])
-  ipcRenderer.prepareBeforeSending(channel, finishTyping)
+ipcRenderer.prepareBeforeSending('slides:new-from-template', finishTyping)
+ipcRenderer.on(DECK_REPLACED, () =>
+  document.querySelector<HTMLElement>('.master-close-btn')?.click(),
+)
 enableSlidesImeInput()
 runApplicationMenuFromUnusedKeys()
 

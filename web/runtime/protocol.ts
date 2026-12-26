@@ -14,6 +14,12 @@ export type ToWorker =
   | { type: 'answer'; id: number; value: unknown }
   | { type: 'agent'; id: number; command: string; payload?: unknown }
 
+export interface OpenFailure {
+  file: string
+  title: string
+  detail: string
+}
+
 /** What only a window can do for the main process. */
 export type Question = 'message' | 'open' | 'save' | 'external'
 
@@ -21,6 +27,7 @@ export type ToPage =
   | { type: 'ready' }
   | { type: 'opened' }
   | { type: 'failed'; message: string }
+  | ({ type: 'open-failed' } & OpenFailure)
   | { type: 'result'; id: number; value?: unknown; error?: string }
   | { type: 'event'; channel: string; args: unknown[] }
   | { type: 'media'; id: number; body: Uint8Array | null; mime: string }

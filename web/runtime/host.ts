@@ -65,6 +65,7 @@ function handOverDraft(channel: string, result: unknown): void {
 
 const writesNotHandedOver = new Set<string>()
 export const doNotHandOverNextWrite = (path: string): void => void writesNotHandedOver.add(path)
+export const handOverWritesTo = (path: string): void => void writesNotHandedOver.delete(path)
 
 export const unreadFiles = new Map<string, File>()
 

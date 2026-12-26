@@ -11,7 +11,7 @@ const NOTHING_PICKED = { canceled: true, filePaths: [] }
 export function askBeforeReplacing(
   channel: string,
   mayReplace: (view: WebContents) => Promise<boolean>,
-  namesFile: (args: unknown[]) => boolean = () => false,
+  namesFile: (args: unknown[]) => boolean,
 ): void {
   wrapHandler(channel, (handler) => async (event, ...args) => {
     const { sender } = event as { sender: WebContents }

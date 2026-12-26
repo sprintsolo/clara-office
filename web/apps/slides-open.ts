@@ -1,0 +1,182 @@
+import { sharedPathGrants } from '@genoffice/electron-utils'
+import {
+  markMetaDirty,
+  scheduleHistoryNotify,
+  sessions,
+} from '../../apps/slides/src/main/session-state'
+import { slidesIsDirty } from '../../apps/slides/src/main/slides-main'
+import { FIT_WIDTH } from '../../apps/slides/src/renderer/app-constants'
+import { OPENABLE_DECK_EXTENSIONS } from '../../apps/slides/src/shared/deck-open-formats'
+import type { AddMediaBytesOp, OpenResult } from '../../apps/slides/src/shared/ipc'
+import {
+  dialog,
+  ipcMain,
+  untilCallsInProgressEnd,
+  wrapHandler,
+  type Handler,
+  type WebContents,
+} from '../runtime/electron-main'
+import { basename } from '../runtime/node/path'
+import {
+  askAboutEdits,
+  discard,
+  keepConvertedCopy,
+  oneAtATime,
+  openDroppedFiles,
+  reportOpenFailure,
+  sleep,
+  untilSavesEnd,
+  type OpenEvent,
+} from '../runtime/open-files'
+import { filesOf } from './office-open'
+import { DECK_REPLACED, FINISH_TYPING, TYPING_FINISHED } from './slides-page-channels'
+
+type Opened = Promise<OpenResult | null>
+type OpenPath = (event: OpenEvent, path: string, fitWidthPx: number) => Opened
+type OpenDeck = (event: OpenEvent, fitWidthPx: number) => Opened
+
+const decks = filesOf('PowerPoint', OPENABLE_DECK_EXTENSIONS)
+
+let opening: string | null = null
+const { showMessageBox } = dialog
+/** GenOffice tells the user why it refuses a deck, and then answers the page as if the user had cancelled. */
+dialog.showMessageBox = async (...args) => {
+  const refusal = args.at(-1) as { message: string; detail?: string; buttons?: string[] }
+  if (opening === null || (refusal.buttons?.length ?? 0) > 1) return showMessageBox(...args)
+  reportOpenFailure({
+    file: basename(opening),
+    title: refusal.message,
+    detail: refusal.detail ?? '',
+  })
+  return { response: 0, checkboxChecked: false }
+}
+
+async function readOrSayWhyNot(path: string, open: () => Opened): Opened {
+  opening = path
+  try {
+    const { opened } = await keepConvertedCopy(path, '.pptx', open)
+    if (opened?.path !== path) discard(path)
+    return opened
+  } catch (error) {
+    decks.refuseBecauseOf(path, error)
+    discard(path)
+    return null
+  } finally {
+    opening = null
+  }
+}
+
+function countCopyAsUnsaved({ sender }: OpenEvent, path: string, { path: copy }: OpenResult): void {
+  if (copy === path) return
+  markMetaDirty(sessions.get(sender.id)!)
+  sender.send('slides:renamed', copy)
+}
+
+const FIRST_DECK = /^slides:(?:consume-pending-open|new-blank)$/
+async function untilFirstDeckIsShown({ sender }: OpenEvent): Promise<void> {
+  while (!sessions.has(sender.id)) await sleep(50)
+  await untilCallsInProgressEnd((channel) => FIRST_DECK.test(channel))
+}
+
+function finishTyping({ sender }: OpenEvent): Promise<unknown> {
+  const finished = new Promise((resolve) => ipcMain.once(TYPING_FINISHED, resolve))
+  sender.send(FINISH_TYPING)
+  return finished
+}
+
+export function openDecks(
+  initial: string | null,
+  mayReplace: (view: WebContents) => Promise<boolean>,
+): void {
+  let openPath: OpenPath
+  async function readBesideThePresentDeck(event: OpenEvent, path: string, fitWidthPx: number) {
+    const id = -1
+    const sender = Object.create(event.sender, { id: { value: id } }) as WebContents
+    sharedPathGrants().grant(id, [path])
+    const opened = await readOrSayWhyNot(path, () => openPath({ sender }, path, fitWidthPx))
+    const session = sessions.get(id)
+    sessions.delete(id)
+    return opened && session ? { opened, session } : null
+  }
+  async function maybeReplaceWith(path: string, event: OpenEvent): Promise<boolean> {
+    for (;;) {
+      await untilSavesEnd()
+      await finishTyping(event)
+      const { mayGoOn, answer } = await askAboutEdits(() => mayReplace(event.sender))
+      if (!mayGoOn) {
+        if (answer === 'save') decks.sayNotSaved(path)
+        return false
+      }
+      if (answer === 'discard') await untilSavesEnd()
+      if (answer === 'discard' || !slidesIsDirty(event.sender.id)) return true
+    }
+  }
+  async function reopenPresentDeck(event: OpenEvent, path: string, fitWidthPx: number): Opened {
+    if (!(await maybeReplaceWith(path, event))) return null
+    return readOrSayWhyNot(path, () => openPath(event, path, fitWidthPx))
+  }
+  async function openAnotherDeck(event: OpenEvent, path: string, fitWidthPx: number): Opened {
+    const next = await readBesideThePresentDeck(event, path, fitWidthPx)
+    if (!next || !(await maybeReplaceWith(path, event))) return null
+    sessions.set(event.sender.id, next.session)
+    scheduleHistoryNotify(next.session)
+    countCopyAsUnsaved(event, path, next.opened)
+    return next.opened
+  }
+  const openDeck: OpenPath = oneAtATime(async (event, path, fitWidthPx) => {
+    if (!decks.acceptOrRefuse(path)) {
+      discard(path)
+      return null
+    }
+    await untilFirstDeckIsShown(event)
+    const isPresent = sessions.get(event.sender.id)!.path === path
+    const open = isPresent ? reopenPresentDeck : openAnotherDeck
+    const opened = await open(event, path, fitWidthPx)
+    if (opened) event.sender.send(DECK_REPLACED)
+    return opened
+  })
+
+  wrapHandler('slides:open-path', (open) => {
+    openPath = open as OpenPath
+    return openDeck as Handler
+  })
+  wrapHandler('slides:open', () => {
+    const pickAndOpen: OpenDeck = async (event, fitWidthPx) => {
+      const { filePaths } = await dialog.showOpenDialog({
+        filters: [{ name: 'PowerPoint', extensions: OPENABLE_DECK_EXTENSIONS }],
+      })
+      return filePaths[0] ? openDeck(event, filePaths[0], fitWidthPx) : null
+    }
+    return pickAndOpen as Handler
+  })
+  if (initial !== null)
+    wrapHandler('slides:consume-pending-open', (open) => {
+      const openInitial: OpenDeck = async (event, fitWidthPx) => {
+        const opened = await readOrSayWhyNot(initial, () => (open as OpenDeck)(event, fitWidthPx))
+        if (opened) countCopyAsUnsaved(event, initial, opened)
+        return opened
+      }
+      return openInitial as Handler
+    })
+  openDroppedFiles(
+    decks.isOwn,
+    async (event, path) => {
+      const opened = await openDeck(event, path, FIT_WIDTH)
+      if (opened) event.sender.send('slides:opened', opened)
+    },
+    decks.leftOut,
+  )
+
+  wrapHandler('slides:add-media-bytes', (add) => async (event, op) => {
+    const { path } = op as Extract<AddMediaBytesOp, { path: string }>
+    if (!path) return add(event, op)
+    try {
+      return decks.refuseUnread(path) ? null : await add(event, op)
+    } catch (error) {
+      decks.refuseBecauseOf(path, error)
+      return null
+    } finally {
+      discard(path)
+    }
+  })
+}

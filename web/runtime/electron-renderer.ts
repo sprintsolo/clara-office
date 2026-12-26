@@ -1,6 +1,6 @@
 /** Electron's preload-side API over the worker connection. */
 import EventEmitter from 'events'
-import type { Question, ToPage, ToWorker } from './protocol'
+import type { OpenFailure, Question, ToPage, ToWorker } from './protocol'
 
 let worker: Worker
 const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>()
@@ -231,6 +231,7 @@ export interface SavedFile {
 export type PageHost = Record<Question, (options: unknown) => Promise<unknown>> & {
   saved(file: SavedFile): void
   unsaved(unsaved: boolean): void
+  openFailed(failure: OpenFailure): void
 }
 export function connect(
   target: Worker,
@@ -271,6 +272,8 @@ export function connect(
           )
         case 'saved':
           return host.saved({ name: message.name, bytes: message.bytes })
+        case 'open-failed':
+          return host.openFailed(message)
         case 'unsaved':
           return host.unsaved(message.unsaved)
         case 'spell-word':

@@ -71,6 +71,9 @@ async function openPage(
       unsaved(value) {
         unsaved = value
       },
+      openFailed({ file, title, detail }) {
+        void showMessage({ message: title, detail: `${file}: ${detail}` })
+      },
       message: (options) => showMessage(options as MessageOptions),
       async open(options) {
         const { filters = [], properties = [] } = options as {
