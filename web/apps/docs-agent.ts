@@ -74,13 +74,19 @@ function keepDocumentAndUndoHistoryAfterSave(): void {
 
 /** GenOffice saves for an agent with the password of a document that has no file yet, and so drops that of an open file. */
 function keepPasswordInAgentSaves(): void {
-  ipcMain.handle(
-    'docs:protect-agent-save-as',
-    ({ sender }: { sender: WebContents }, openPath: string | null) => {
-      if (openPath)
+  let openPath: string | null = null
+  ipcMain.handle('docs:agent-saves', (_event: unknown, path: string | null) => {
+    openPath = path
+  })
+  for (const channel of ['docs:save-as', 'docs:save-new', 'docs:save-to'])
+    wrapHandler(channel, (save) => async (event, ...args) => {
+      const { sender } = event as { sender: WebContents }
+      if (channel === 'docs:save-to' && openPath)
         setDocPassword(sender.id, null, snapshotDocPassword(sender.id, openPath).password)
-    },
-  )
+      const saved = (await save(event, ...args)) as { ok: boolean; path?: string }
+      if (saved.ok) openPath = saved.path ?? openPath
+      return saved
+    })
 }
 
 export function takeAgentCommands(): void {

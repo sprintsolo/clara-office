@@ -14,13 +14,13 @@ export const pointLazyMediaAt: typeof original.pointLazyMediaAt = (
   hashes,
   path,
   webContentsId,
-  unprotected,
+  plainBytes,
 ) => {
   if (documentStays) return
   for (const hash of hashes)
-    if (unprotected) fileOfPictures.delete(hash)
+    if (plainBytes) fileOfPictures.delete(hash)
     else fileOfPictures.set(hash, path)
-  original.pointLazyMediaAt(hashes, path, webContentsId, unprotected)
+  original.pointLazyMediaAt(hashes, path, webContentsId, plainBytes)
 }
 
 function keepPicturesOfFile(path: string, webContentsId: number): void {

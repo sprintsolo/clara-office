@@ -24,7 +24,7 @@ async function saveUnchangedDocument(args: Parameters<typeof original.save>): Pr
 
 async function saveForAgent(args: Parameters<typeof original.save>): Promise<boolean> {
   const [ctx] = args
-  await ipcRenderer.invoke('docs:protect-agent-save-as', ctx.doc?.filePath ?? null)
+  await ipcRenderer.invoke('docs:agent-saves', ctx.doc?.filePath ?? null)
   return isDocDirty(ctx) ? original.save(...args) : saveUnchangedDocument(args)
 }
 

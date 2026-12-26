@@ -79,8 +79,7 @@ async function openReport(page: Page, bytes = sample('report.docx')) {
   return problems
 }
 
-/** Everything the page says or keeps, to look for a password in. */
-function listenTo(page: Page) {
+function recordAllSaidAndKept(page: Page) {
   const heard: string[] = []
   page.on('console', (message) => heard.push(message.text()))
   page.on('request', (request) => heard.push(request.url(), request.postData() ?? ''))
@@ -103,7 +102,7 @@ function listenTo(page: Page) {
 for (const name of ['office-agile-password.docx', 'office-standard-password.docx'])
   test(`Word: ${name} opens with its password only, and is saved with it`, async ({ page }) => {
     const password = 'Password1234_'
-    const saidAndKept = listenTo(page)
+    const saidAndKept = recordAllSaidAndKept(page)
     const downloads = collectDownloads(page)
     const file = madeByOffice(name)
     const problems = await open(page, 'docs', name, file)
@@ -199,17 +198,13 @@ test('Word: a password is set, changed and removed, each with the next save', as
   const problems = await openReport(page)
   await setPassword(page, 'first')
   const first = await save(page)
-  expect(changedParts(sample('report.docx'), await unlock(first, 'first')).changed).toEqual([
-    'docProps/core.xml',
-  ])
+  expect(changedParts(sample('report.docx'), await unlock(first, 'first')).changed).toEqual([])
   await setPassword(page, 'second')
   const second = await save(page)
   await refuses(second, 'first')
   expect(textOf(await unlock(second, 'second'))).toBe(textOf(sample('report.docx')))
   await setPassword(page, '')
-  expect(changedParts(sample('report.docx'), await save(page)).changed).toEqual([
-    'docProps/core.xml',
-  ])
+  expect(changedParts(sample('report.docx'), await save(page)).changed).toEqual([])
   expect(problems).toEqual([])
 })
 
@@ -249,6 +244,28 @@ test('Word: a protected document stays protected when an agent saves it', async 
     expect(textOf(await unlock(await bytes))).toContain('에이전트가 넣은 문단')
 })
 
+test('Word: an agent save that waits for the first save of a protected document is protected too', async ({
+  page,
+}) => {
+  const downloads = collectDownloads(page)
+  await openNew(page, 'docs')
+  await expect(body(page)).toBeVisible({ timeout: 30_000 })
+  await body(page).click()
+  await page.keyboard.type('new words')
+  await setPassword(page, PASSWORD)
+  await choose(page, '파일', '다른 이름으로 저장…')
+  await expect(question(page).getByRole('textbox')).toBeVisible()
+  const agentSave = runAgentCommand(page, 'save_document', { path: 'by-agent.docx' })
+  await question(page).getByRole('textbox').fill('by-person')
+  await answer(page, '저장')
+  await agentSave
+  await expect
+    .poll(() => downloads.map((file) => file.name))
+    .toEqual(['by-person.docx', 'by-agent.docx'])
+  for (const { bytes } of downloads)
+    expect(textOf(await unlock(await bytes))).toContain('new words')
+})
+
 const passwordOfWorkbook = (page: Page) =>
   page.getByRole('dialog', { name: '암호로 보호된 통합 문서 열기' })
 async function enterInExcel(page: Page, password: string) {
@@ -256,30 +273,43 @@ async function enterInExcel(page: Page, password: string) {
   await passwordOfWorkbook(page).locator('.primary-action').click()
 }
 
+async function typeAndSaveTwice(page: Page): Promise<Buffer[]> {
+  await everythingLoaded(page)
+  await focusGrid(page)
+  const saved: Buffer[] = []
+  for (const text of ['typed', 'again']) {
+    await typeInto(page, 'J3', text)
+    saved.push(await save(page))
+    await expect.poll(async () => (await cell(page, 'J3')).value).toBe(text)
+  }
+  return saved
+}
+
 test('Excel: a protected workbook opens with its password only, and is saved with it', async ({
   page,
 }) => {
-  const saidAndKept = listenTo(page)
-  const downloads = collectDownloads(page)
   await letTestsReadCells(page)
+  await open(page, 'sheets', 'open.xlsx', sample('sales.xlsx'))
+  const withoutPassword = await typeAndSaveTwice(page)
+
+  const saidAndKept = recordAllSaidAndKept(page)
+  const downloads = collectDownloads(page)
   const problems = await open(page, 'sheets', 'sales.xlsx', locked(sample('sales.xlsx')))
   await expect(passwordOfWorkbook(page)).toBeVisible({ timeout: 30_000 })
   await enterInExcel(page, 'wrong')
   await expect(passwordOfWorkbook(page)).toContainText(SAID_BY_EXCEL)
   await enterInExcel(page, PASSWORD)
   await everythingLoaded(page)
-  await focusGrid(page)
   expect(downloads).toEqual([])
 
-  for (const text of ['typed', 'again']) {
-    await typeInto(page, 'J3', text)
-    const saved = await save(page)
-    await refuses(saved, 'wrong')
-    const { changed, after } = changedParts(sample('sales.xlsx'), await unlock(saved))
-    expect(changed.filter((part) => part !== 'xl/styles.xml')).toEqual([SHEET])
-    expect(after(SHEET)).toContain(text)
-    await expect.poll(async () => (await cell(page, 'J3')).value).toBe(text)
+  const withPassword = await typeAndSaveTwice(page)
+  for (const [index, text] of ['typed', 'again'].entries()) {
+    await refuses(withPassword[index]!, 'wrong')
+    const unlocked = await unlock(withPassword[index]!)
+    expect(strFromU8(unzipSync(unlocked)[SHEET]!)).toContain(text)
+    expect(changedParts(withoutPassword[index]!, unlocked).changed).toEqual([])
   }
+
   await typeInto(page, 'J4', 'elsewhere')
   await choose(page, '파일', '다른 이름으로 저장…')
   await question(page).getByRole('textbox').fill('copy')
@@ -287,9 +317,8 @@ test('Excel: a protected workbook opens with its password only, and is saved wit
   await expect
     .poll(() => downloads.map((file) => file.name))
     .toEqual(['sales.xlsx', 'sales.xlsx', 'copy.xlsx'])
-  expect(strFromU8(unzipSync(await unlock(await downloads[2]!.bytes))[SHEET]!)).toContain(
-    'elsewhere',
-  )
+  const copy = await unlock(await downloads[2]!.bytes)
+  expect(strFromU8(unzipSync(copy)[SHEET]!)).toContain('elsewhere')
   expect(await saidAndKept()).not.toContain(PASSWORD)
   expect(problems).toEqual([])
 })
@@ -298,6 +327,7 @@ for (const [way, give] of Object.entries({ Open: pickFrom('통합 문서 열기�
   test(`Excel: the present workbook stays when a protected one given by ${way} is not unlocked`, async ({
     page,
   }) => {
+    const downloads = collectDownloads(page)
     await letTestsReadCells(page)
     const problems = await open(page, 'sheets', 'sales.xlsx')
     await everythingLoaded(page)
@@ -317,11 +347,11 @@ for (const [way, give] of Object.entries({ Open: pickFrom('통합 문서 열기�
 
     await give(page, secret)
     await enterInExcel(page, PASSWORD)
-    await expect(page.getByText('secret.xlsx').first()).toBeVisible()
+    await expect.poll(async () => (await cell(page, 'J3')).value).not.toBe('typed')
     await everythingLoaded(page)
-    expect((await cell(page, 'J3')).value).not.toBe('typed')
     await focusGrid(page)
     await typeInto(page, 'J3', 'next')
     expect(strFromU8(unzipSync(await unlock(await save(page)))[SHEET]!)).toContain('next')
+    expect(downloads.map((file) => file.name)).toEqual(['sales.xlsx', 'secret.xlsx'])
     expect(problems).toEqual([])
   })

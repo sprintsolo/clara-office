@@ -35,13 +35,12 @@ export const createHmac = (name: string, key: Uint8Array) =>
   asNodeHash(hmac.create(algorithmNamed(name), key))
 
 type Direction = 'encrypt' | 'decrypt'
-/** Node gives bytes as they are ready. Here `final` gives them all, which is the same once they are joined. */
 const cipherFor =
   (direction: Direction) => (name: string, key: Uint8Array, iv: Uint8Array | string | null) => {
     const [, bits, mode] = /^aes-(128|192|256)-(cbc|ecb)$/i.exec(name) ?? []
     if (!mode) throw new Error(`Unknown cipher: ${name}`)
     if (key.length * 8 !== Number(bits)) throw new RangeError('Invalid key length')
-    const chunks: Uint8Array[] = []
+    const heldUntilFinal: Uint8Array[] = []
     let disablePadding = false
     const cipher = {
       setAutoPadding(padding = true) {
@@ -49,15 +48,15 @@ const cipherFor =
         return cipher
       },
       update(data: Uint8Array) {
-        chunks.push(data)
+        heldUntilFinal.push(data)
         return Buffer.alloc(0)
       },
       final() {
         const aes =
           mode.toLowerCase() === 'cbc'
-            ? cbc(key, iv as Uint8Array, { disablePadding })
+            ? cbc(key, Buffer.from(iv ?? ''), { disablePadding })
             : ecb(key, { disablePadding })
-        return Buffer.from(aes[direction](Buffer.concat(chunks)))
+        return Buffer.from(aes[direction](Buffer.concat(heldUntilFinal)))
       },
     }
     return cipher
