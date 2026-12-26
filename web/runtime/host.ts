@@ -24,8 +24,8 @@ declare class FileReaderSync {
 export const WORK = '/work'
 
 export interface Editor {
-  /** Shows a document, or a new one, in an editor tab. `made` is a document that has no file yet. */
-  open(path: string | null, made: ArrayBuffer | null): Promise<WebContents>
+  /** Shows a document, or a new one, in an editor tab. */
+  open(path: string | null, untitled: ArrayBuffer | null): Promise<WebContents>
   hasUnsavedEdits?(webContentsId: number): boolean
 }
 

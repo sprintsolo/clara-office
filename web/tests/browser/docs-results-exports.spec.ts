@@ -1,8 +1,10 @@
+import { writeFileSync } from 'node:fs'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import {
   changedParts,
   collectDownloads,
+  drop,
   open,
   openNew,
   sample,
@@ -104,7 +106,6 @@ for (const [command, title] of [
     await expect(status(page)).toContainText(OPENED)
     expect(await body(page).innerHTML()).toBe(before)
     await expect(saveButton(page)).toBeDisabled()
-    expect(new URL(result.url()).searchParams.has('handed')).toBe(false)
 
     await expect(saveButton(result)).toBeEnabled()
     const xml = xmlOf(await save(result))
@@ -230,6 +231,10 @@ test('Word: a tab that is loaded again while it opens still gets the result', as
   await result.reload()
   await expect(body(result)).toContainText('냉장', { timeout: 30_000 })
   await expect(status(page)).toContainText(OPENED)
+
+  result.on('dialog', (question) => void question.accept())
+  await result.reload()
+  await expect(dialog(result)).toContainText('문서가 이 탭에 남아 있지 않습니다')
 })
 
 const newWindowOnRibbon = async (page: Page) => {
@@ -269,6 +274,23 @@ test('Word: New Window on the View tab opens the file of the document in another
   expect(problems).toEqual([])
 })
 
+test('Word: New Window still opens the document after a dropped one was declined', async ({
+  page,
+  context,
+}) => {
+  await openReviewed(page)
+  await body(page).locator('p', { hasText: WORDS }).click()
+  await page.keyboard.type(NOT_SAVED)
+  const other = test.info().outputPath('other.docx')
+  writeFileSync(other, sample('report.docx'))
+  await drop(page, other)
+  await dialog(page).getByRole('button', { name: '취소' }).click()
+  await expect(dialog(page)).toHaveCount(0)
+  const opened = context.waitForEvent('page')
+  await newWindowOnRibbon(page)
+  await expect(body(await opened)).toContainText(WORDS, { timeout: 30_000 })
+})
+
 for (const [entry, press] of [
   ['the View tab', newWindowOnRibbon],
   ['the Window menu', (page: Page) => choose(page, '창', '새 창')],
@@ -306,7 +328,7 @@ test('Word: a blocked New Window says so, and opens from the question', async ({
 
 test('Word: a tab says so when the one that opened it is gone', async ({ page }) => {
   await page.goto('/docs.html?lang=ko&handed=1')
-  await expect(dialog(page)).toContainText('문서를 받지 못했습니다')
+  await expect(dialog(page)).toContainText('문서가 이 탭에 남아 있지 않습니다')
   await dialog(page).getByRole('button').click()
   await expect(body(page)).toBeVisible({ timeout: 30_000 })
 })

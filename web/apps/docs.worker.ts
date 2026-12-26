@@ -49,11 +49,11 @@ wrapHandler('docs:save-image-as', (save) => async (...args) => {
   return result
 })
 serve({
-  async open(path, made) {
+  async open(path, untitled) {
     if (path && !/\.docx$/i.test(path))
       throw new Error('the Word page opens only files whose address ends in .docx')
     const { webContents } = createDocsView(path ?? undefined)
-    if (made) queueDocsResultDoc(webContents.id, { bytes: Buffer.from(made) })
+    if (untitled) queueDocsResultDoc(webContents.id, { bytes: Buffer.from(untitled) })
     showDocsMenu(webContents)
     return webContents as unknown as WebContents
   },

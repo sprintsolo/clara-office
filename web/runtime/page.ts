@@ -5,7 +5,7 @@ import { askFileName, pickFiles, showMessage, type Filter, type MessageOptions }
 import { connect, sendFile } from './electron-renderer'
 import { guardImeEnter } from './ime-enter'
 import { language } from './language'
-import { forgetHandover, takeHandover, type HandedDocument } from './new-tab'
+import { takeHandover, type HandedDocument } from './new-tab'
 import { handOver } from './saved-files'
 
 const LABELS = {
@@ -26,7 +26,6 @@ export async function startPage(page: EditorPage): Promise<void> {
   const handover = takeHandover(query)
   try {
     await openPage(page, query, handover?.document)
-    forgetHandover(query)
     handover?.finish(true)
   } catch (error) {
     handover?.finish(false)

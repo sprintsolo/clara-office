@@ -13,19 +13,22 @@ interface Exported {
 const withoutFolder = (result: Exported): Exported =>
   result.path ? { ...result, path: basename(result.path) } : result
 
+function openTab(path?: string | null): void {
+  const document = path
+    ? { kind: 'file', name: basename(path), bytes: readFileSync(path) }
+    : { kind: 'blank' }
+  post({ type: 'event', channel: 'docs:open-in-new-tab', args: [document] })
+}
+
 export function openTabsAndHandOverExports(): void {
   setDocsShellHooks({
-    openTab(path) {
-      const document = path
-        ? { kind: 'file', name: basename(path), bytes: readFileSync(path) }
-        : { kind: 'blank' }
-      post({ type: 'event', channel: 'docs:open-in-new-tab', args: [document] })
-    },
+    openTab,
     listTabs: () => [],
     focusTab: unavailable('focusTab'),
     closeActiveTab: unavailable('closeActiveTab'),
     openGeneratedPath: () => true,
   })
+  ipcMain.handle('win:new', (_event, path) => openTab(path as string | null))
   ipcMain.handle('docs:put-pictures-in', async (_event, bytes) => {
     return (await materializeLazyDocx(Buffer.from(bytes as Uint8Array))).bytes
   })

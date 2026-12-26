@@ -6,8 +6,8 @@ const LABELS = {
   en: {
     blocked: 'The document did not open in a new tab',
     allow: 'The browser may have blocked the tab.',
-    lost: 'The document did not arrive',
-    again: 'The tab that opened this one is no longer there. Open the document from it again.',
+    lost: 'The document is no longer in this tab',
+    again: 'Open it again from the tab that opened this one.',
     open: 'Open in New Tab',
     download: 'Download',
     cancel: 'Cancel',
@@ -15,8 +15,8 @@ const LABELS = {
   ko: {
     blocked: '문서가 새 탭에서 열리지 않았습니다',
     allow: '브라우저가 새 탭을 막았을 수 있습니다.',
-    lost: '문서를 받지 못했습니다',
-    again: '이 탭을 연 탭이 닫혔거나 바뀌었습니다. 그 문서에서 다시 열어 주세요.',
+    lost: '문서가 이 탭에 남아 있지 않습니다',
+    again: '이 탭을 연 탭에서 다시 열어 주세요.',
     open: '새 탭에서 열기',
     download: '내려받기',
     cancel: '취소',
@@ -100,17 +100,12 @@ export async function openInNewTabOrDownload(
   return 'downloaded'
 }
 
-/** Until then the address keeps the number, so that a tab loaded again gets its document again. */
-export function forgetHandover(query: URLSearchParams): void {
-  query.delete(PARAMETER)
-  history.replaceState(null, '', `?${query}`)
-}
-
 export function takeHandover(query: URLSearchParams): Handover | undefined {
   const id = query.get(PARAMETER)
   if (!id) return undefined
   const opener = window.opener as Opener | null
   const handover = opener ? readFrom(opener, () => opener.takeHandover?.(id)) : undefined
   if (!handover) void showMessage({ message: labels.lost, detail: labels.again })
+  if (!handover || handover.document.kind === 'blank') query.delete(PARAMETER)
   return handover
 }
