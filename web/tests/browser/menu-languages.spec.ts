@@ -9,15 +9,18 @@ const READY = {
 } as const
 for (const [editor, [file, ready]] of Object.entries(READY))
   test(`${editor}: the menu has the same entries in every language`, async ({ context }) => {
-    const entries = await Promise.all(
-      ['en', 'de', 'vi'].map(async (language) => {
-        const page = await context.newPage()
+    const entries: Awaited<ReturnType<typeof readMenu>>[] = []
+    for (const language of ['en', 'de', 'vi']) {
+      const page = await context.newPage()
+      try {
         await pretendToBeOn(page, 'MacIntel')
         await open(page, editor, file, sample(file), '', language)
         await expect(page.locator(ready).first()).toBeVisible({ timeout: 30_000 })
-        return readMenu(page)
-      }),
-    )
+        entries.push(await readMenu(page))
+      } finally {
+        await page.close()
+      }
+    }
     const shape = entries.map((all) => all.map(({ path }) => path.join('.')))
     expect(shape[1]).toEqual(shape[0])
     expect(shape[2]).toEqual(shape[0])
