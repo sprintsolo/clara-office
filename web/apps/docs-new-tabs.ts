@@ -1,16 +1,13 @@
 import { setDocsShellHooks } from '../../apps/docs/src/main/docs-main'
 import { materializeLazyDocx } from '../../apps/docs/src/main/lazy-media'
 import { ipcMain, post, wrapHandler } from '../runtime/electron-main'
+import { handOverTogether, type Outcome } from '../runtime/host'
 import { readFileSync } from '../runtime/node/fs'
 import { basename } from '../runtime/node/path'
 import { unavailable } from '../runtime/unavailable'
+import { pathOfDocument } from './docs-passwords'
 
-interface Exported {
-  ok: boolean
-  path?: string
-  imagesDropped?: number
-}
-const withoutFolder = (result: Exported): Exported =>
+const withoutFolder = (result: Outcome): Outcome =>
   result.path ? { ...result, path: basename(result.path) } : result
 
 function openTab(path?: string | null): void {
@@ -36,20 +33,32 @@ export function openTabsAndHandOverExports(): void {
     'docs:export-html',
     (exportHtml) =>
       async (...args) =>
-        withoutFolder((await exportHtml(...args)) as Exported),
+        withoutFolder((await exportHtml(...args)) as Outcome),
   )
   wrapHandler(
     'docs:save-template',
     (saveTemplate) =>
       async (...args) =>
-        withoutFolder((await saveTemplate(...args)) as Exported),
+        withoutFolder((await saveTemplate(...args)) as Outcome),
   )
-  /** Of several downloads in a row a browser lets the first through, and GenOffice writes the pictures before the text. */
   wrapHandler(
     'docs:export-markdown',
-    (exportMarkdown) => async (event, name, text, images, path) => {
-      const result = (await exportMarkdown(event, name, text, [], path)) as Exported
-      return withoutFolder({ ...result, imagesDropped: (images as unknown[]).length })
-    },
+    (exportMarkdown) =>
+      async (...args) =>
+        withoutFolder(
+          await handOverTogether(
+            async () => (await exportMarkdown(...args)) as Outcome,
+            ({ path }) => basename(path!, '.md'),
+          ),
+        ),
+  )
+  wrapHandler(
+    'docs:merge-output',
+    (writeMerged) =>
+      (...args) =>
+        handOverTogether(
+          async () => (await writeMerged(...args)) as Outcome,
+          () => basename(pathOfDocument() ?? 'Documents').replace(/\.docx$/i, ''),
+        ),
   )
 }

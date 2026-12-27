@@ -48,6 +48,11 @@ const OFF = [
 ]
 
 const REPLACED_MODULES = [
+  ...['docs', 'sheets', 'slides'].map((editor) => ({
+    id: '@genoffice/ui',
+    importer: `apps/${editor}/src/renderer/App.tsx`,
+    stub: 'stub/auto-save.ts',
+  })),
   {
     id: './font-store',
     importer: 'apps/slides/src/main/slides-main.ts',

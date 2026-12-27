@@ -3,7 +3,7 @@ import EventEmitter from 'events'
 import { Menu } from './electron-menu'
 import { clipboard, createNativeImage } from './image'
 import { readFileSync } from './node/fs'
-import type { Question, SavedFile, ToPage } from './protocol'
+import type { Question, SavedFile, SavedFiles, ToPage } from './protocol'
 import { unavailable } from './unavailable'
 
 const scope = self as unknown as { postMessage(message: ToPage, transfer?: Transferable[]): void }
@@ -27,9 +27,13 @@ const ask = <T>(what: Question, options: unknown, raw = false): Promise<T> =>
       options: raw ? options : JSON.parse(JSON.stringify(options ?? {})),
     }),
   )
-export async function moveToPageAndStore(file: SavedFile): Promise<void> {
+export async function moveToPageAndStore(saved: SavedFile | SavedFiles): Promise<void> {
+  const files = 'files' in saved ? saved.files : [saved]
   const { error } = await untilAnswered<{ error?: string }>((id) =>
-    post({ type: 'saved', id, ...file }, [file.bytes.buffer]),
+    post(
+      { type: 'saved', id, ...saved },
+      files.map(({ bytes }) => bytes.buffer),
+    ),
   )
   if (error !== undefined) throw Object.assign(new Error(error), { name: '' })
 }

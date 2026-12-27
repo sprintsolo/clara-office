@@ -11,7 +11,11 @@ import {
   isMeasurementUnit,
   type MeasurementUnitState,
 } from '@genoffice/ui/measurement'
-import { readAppSettings, writeAppSetting } from '../../apps/shell/src/main/app-settings'
+import {
+  readAppSettings,
+  writeAppSetting,
+  writeAppSettings,
+} from '../../apps/shell/src/main/app-settings'
 import type { EditorSettings } from '../embed/embed'
 import { app, ipcMain, webContents } from './electron-main'
 import { makeDirs } from './fs-tree'
@@ -53,7 +57,7 @@ export async function speak(language: string): Promise<void> {
 }
 
 export async function applySettings(
-  { language, theme, author, measurementUnit }: Partial<EditorSettings>,
+  { language, theme, author, measurementUnit, autoSave }: Partial<EditorSettings>,
   drawMenu: () => void,
 ): Promise<void> {
   if (language !== undefined) {
@@ -71,4 +75,12 @@ export async function applySettings(
     tellEditors('app:author-name-changed', readAuthorNameSetting(settings))
   }
   if (measurementUnit !== undefined) setUnit(measurementUnit)
+  if (autoSave !== undefined) {
+    const autoSaveDefaultUpdatedAt = Date.now()
+    writeAppSettings(settings, { autoSaveDefault: autoSave, autoSaveDefaultUpdatedAt })
+    tellEditors('app:auto-save-default-changed', {
+      on: autoSave,
+      updatedAt: autoSaveDefaultUpdatedAt,
+    })
+  }
 }

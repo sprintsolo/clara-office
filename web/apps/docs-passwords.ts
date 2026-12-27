@@ -4,6 +4,7 @@ import { ipcMain, wrapHandler, type WebContents } from '../runtime/electron-main
 type Saved = { ok: boolean; path?: string }
 
 let openPath: string | null = null
+export const pathOfDocument = (): string | null => openPath
 export const documentHasPath = (path: string | null): void => void (openPath = path)
 
 export function documentGetsPath(webContentsId: number, path: string): void {

@@ -95,10 +95,10 @@ test('repeated saves revoke superseded URLs at once and clear the last one after
 test('a refused document waits to be offered again, and a newer one takes its place', async () => {
   const stored: string[] = []
   let isFull = true
-  deliverInsteadOfDownloading(async ({ bytes }) => {
+  deliverInsteadOfDownloading(async (saved) => {
     expect(hasUndeliveredFile()).toBe(true)
     if (isFull) throw new Error('no room')
-    stored.push(new TextDecoder().decode(bytes))
+    if (!('files' in saved)) stored.push(new TextDecoder().decode(saved.bytes))
   })
   const save = async (content: string) => {
     const handOverHeldFiles = holdDocuments()

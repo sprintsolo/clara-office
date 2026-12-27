@@ -1,6 +1,6 @@
 /** Electron's preload-side API over the worker connection. */
 import EventEmitter from 'events'
-import type { OpenFailure, Question, SavedFile, ToPage, ToWorker } from './protocol'
+import type { OpenFailure, Question, SavedFile, SavedFiles, ToPage, ToWorker } from './protocol'
 
 interface MessageEndpoint {
   postMessage(message: ToWorker, transfer?: Transferable[]): void
@@ -230,7 +230,7 @@ function installMediaScheme(scheme: string): void {
 
 /** What the page answers when the main process asks for something only a window can do. */
 export type PageHost = Record<Question, (options: unknown) => Promise<unknown>> & {
-  store(file: SavedFile): Promise<void>
+  store(saved: SavedFile | SavedFiles): Promise<void>
   documentRead(): void
   unsaved(unsaved: boolean): void
   openFailed(failure: OpenFailure): void
@@ -303,14 +303,16 @@ export function connect(
           return void host[message.what](message.options).then((value) =>
             send({ type: 'answer', id: message.id, value }),
           )
-        case 'saved':
+        case 'saved': {
+          const { type: _, id, ...saved } = message
           return void host
-            .store({ kind: message.kind, name: message.name, bytes: message.bytes })
+            .store(saved)
             .then(
               () => ({}),
               (error: Error) => ({ error: error.message }),
             )
-            .then((value) => send({ type: 'answer', id: message.id, value }))
+            .then((value) => send({ type: 'answer', id, value }))
+        }
         case 'given-document-read':
           return host.documentRead()
         case 'open-failed':

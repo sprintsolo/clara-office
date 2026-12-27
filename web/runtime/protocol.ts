@@ -1,6 +1,6 @@
-import type { EmbedErrorCode, SavedFile } from '../embed/embed'
+import type { EmbedErrorCode, SavedFile, SavedFiles } from '../embed/embed'
 
-export type { SavedFile }
+export type { SavedFile, SavedFiles }
 
 export const SET = 'embedded:set'
 export const RENAME = 'embedded:rename'
@@ -49,7 +49,7 @@ export type ToPage =
   | { type: 'event'; channel: string; args: unknown[] }
   | { type: 'media'; id: number; body: Uint8Array | null; mime: string }
   | { type: 'ask'; id: number; what: Question; options: unknown }
-  | ({ type: 'saved'; id: number } & SavedFile)
+  | ({ type: 'saved'; id: number } & (SavedFile | SavedFiles))
   | { type: 'unsaved'; unsaved: boolean }
   | { type: 'agent-result'; id: number; value?: unknown; error?: string }
   | { type: 'spell-word'; word: string; known: boolean; persist?: boolean }
