@@ -247,6 +247,9 @@ async function openPage(
     (message, transfer = []) => worker.postMessage(message, transfer),
     page.childWindows,
   )
+  const readTextsOfWorker = () =>
+    Object.fromEntries(HELD_BY_WORKER.map((each) => [each, readKeptText(each)]))
+  const kept = readTextsOfWorker()
   await connect(
     worker,
     ready,
@@ -315,16 +318,19 @@ async function openPage(
       language,
       systemLocale: navigator.language,
       embedded: isEmbedded,
-      kept: Object.fromEntries(HELD_BY_WORKER.map((each) => [each, readKeptText(each)])),
+      kept,
       recentFiles,
     },
     page.mediaScheme,
   )
+  const tellWorker = (name: string, text: string | null) =>
+    void ipcRenderer.invoke(KEPT_ELSEWHERE, name, text)
   window.addEventListener('storage', ({ key }) => {
     for (const each of HELD_BY_WORKER)
-      if (key === null || key === each)
-        void ipcRenderer.invoke(KEPT_ELSEWHERE, each, readKeptText(each))
+      if (key === null || key === each) tellWorker(each, readKeptText(each))
   })
+  for (const [name, text] of Object.entries(readTextsOfWorker()))
+    if (text !== kept[name]) tellWorker(name, text)
   ipcRenderer.on(FORGET, () => void askToForgetEverything())
   if (settings)
     await applySettings(settings, async (viewing) => {

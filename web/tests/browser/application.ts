@@ -5,8 +5,8 @@ import { expect, type FrameLocator, type Page } from '@playwright/test'
 import type {
   EditorName,
   EditorSettings,
+  embedEditor,
   EmbeddedEditor,
-  EmbedOptions,
   SavedFile,
 } from '../../embed/embed'
 import { sample } from './editor'
@@ -33,7 +33,7 @@ const site = new Promise<string>((resolve) => {
 
 declare global {
   interface Window {
-    embedEditor(container: Element, options: EmbedOptions): EmbeddedEditor
+    embedEditor: typeof embedEditor
     editor: EmbeddedEditor
     outcome: Promise<string>
     received: { kind: string; name: string; bytes: number[] }[]

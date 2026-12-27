@@ -83,14 +83,14 @@ export interface PersonalSettings {
   onChange(name: string, value: string | Uint8Array | null): void | Promise<void>
 }
 
-export interface RecentFiles {
+export interface RecentFiles<File extends { name: string } = { name: string }> {
   /** The latest first. The menu shows the first ten. */
-  files: readonly { name: string }[]
+  files: readonly File[]
   /** The person chose one of `files`. The editor goes on showing its document. */
-  onOpen(file: { name: string }): void
+  onOpen(file: File): void
 }
 
-export interface EmbedOptions {
+export interface EmbedOptions<File extends { name: string } = { name: string }> {
   editor: EditorName
   /** The folder that holds `docs.html`, `sheets.html` and `slides.html`. */
   from: string | URL
@@ -104,7 +104,7 @@ export interface EmbedOptions {
    */
   personal?: PersonalSettings
   /** The list under Open Recent in Word and PowerPoint. Without it that menu is not there. */
-  recent?: RecentFiles
+  recent?: RecentFiles<File>
   /**
    * Called with `true` when the document has edits that are not stored, and with `false` when it
    * has none any more. The first call is with `true`.
@@ -217,10 +217,14 @@ async function keep(
   }
   if (typeof value === 'string') tellTheOthers()
   await call
-  if (typeof value !== 'string' && lastCalls.get(name) === call) tellTheOthers()
+  if (value instanceof Uint8Array || (value === null && lastCalls.get(name) === call))
+    tellTheOthers()
 }
 
-export function embedEditor(container: Element, options: EmbedOptions): EmbeddedEditor {
+export function embedEditor<File extends { name: string }>(
+  container: Element,
+  options: EmbedOptions<File>,
+): EmbeddedEditor {
   const { editor, from, document: given, settings, personal, recent } = options
   const { onSave, onUnsavedChange } = options
   const recentFiles = recent && [...recent.files]

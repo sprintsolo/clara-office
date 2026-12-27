@@ -209,8 +209,10 @@ export async function untilApplicationConnects(): Promise<Application> {
     if (data?.type === 'stored' || data?.type === 'not-stored') {
       waiting.get(data.id)?.(data)
       waiting.delete(data.id)
-    } else if (data?.type === 'kept') takeKeptElsewhere(data.name, data.value)
-    else if (typeof data?.id === 'number')
+    } else if (data?.type === 'kept') {
+      const { name, value } = data
+      if (value === null || isPersonalValue(value)) takeKeptElsewhere(name, value)
+    } else if (typeof data?.id === 'number')
       void (data.type === 'rename' ? renameInTurn(data) : setInTurn(data))
   }
   return {

@@ -9,6 +9,7 @@ export const APP_SETTINGS = 'clara-office:settings'
 export const SPELL_DICTIONARY = 'clara-office:spell-dictionary'
 export const LANGUAGES_CHECKED = 'clara-office:spell-languages'
 
+const TRACK_CHANGES_OPTIONS = 'aidocs.trackChangesOptions'
 const NAMES_OF_GENOFFICE = [
   'ai-sheets-auto-save',
   'ai-sheets-cross-highlight',
@@ -49,7 +50,7 @@ const NAMES_OF_GENOFFICE = [
   'aidocs.styleAreaWidth',
   'aidocs.styleSets',
   'aidocs.tableGridlines',
-  'aidocs.trackChangesOptions',
+  TRACK_CHANGES_OPTIONS,
   'aisheets.csv-neutralize-formulas',
   'aisheets.spellcheck',
   'aislides.inkPresets',
@@ -99,6 +100,15 @@ export const KEPT_TEXTS: readonly string[] = [
   LANGUAGES_CHECKED,
   ...NAMES_OF_GENOFFICE,
 ]
+
+/** Word writes these also when the person did not touch them, such as after opening a document. */
+export const WRITTEN_UNPROMPTED: readonly string[] = ['aidocs.spellcheck', TRACK_CHANGES_OPTIONS]
+
+/** Word puts this setting of the open document among the options, and never reads it from there. */
+export const withoutTheDocument = (name: string, text: string): string =>
+  name === TRACK_CHANGES_OPTIONS
+    ? JSON.stringify({ ...(JSON.parse(text) as object), trackMoves: undefined })
+    : text
 
 export const KEPT_FOLDERS = ['Templates', 'Themes'] as const
 export type KeptFolder = (typeof KEPT_FOLDERS)[number]

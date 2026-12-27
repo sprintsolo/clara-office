@@ -1,7 +1,15 @@
 /** What a person set up in the editors, and who keeps it: this browser, or the application that embeds the editor. */
 import type { PersonalValue } from '../embed/embed'
 import { isChildWindow } from './child-windows'
-import { isKeptFile, KEPT_FOLDERS, KEPT_TEXTS, type KeptFile, type KeptFolder } from './kept-names'
+import {
+  isKeptFile,
+  KEPT_FOLDERS,
+  KEPT_TEXTS,
+  withoutTheDocument,
+  WRITTEN_UNPROMPTED,
+  type KeptFile,
+  type KeptFolder,
+} from './kept-names'
 
 interface Keeper {
   readText(name: string): string | null
@@ -85,19 +93,20 @@ function readText(name: string): string | null {
 }
 const report = (error: unknown): void => console.error(error)
 
-/** An open editor still holds what was forgotten, and GenOffice writes some of it again without being told to. */
+/** What an open editor still holds after a person had it forgotten. */
 const forgotten = new Map<string, string>()
 window.addEventListener('storage', ({ key, oldValue, newValue }) => {
-  if (key !== null && oldValue !== null && newValue === null) forgotten.set(key, oldValue)
+  if (key !== null && WRITTEN_UNPROMPTED.includes(key) && oldValue !== null && newValue === null)
+    forgotten.set(key, oldValue)
 })
 
-function writeText(name: string, value: string | null): void {
-  if (name === FONT_NAMES) browser.writeText(name, value)
-  else if (!KEPT_TEXTS.includes(name)) writeForThisTab(name, value)
-  else if (keeper.readText(name) !== value && forgotten.get(name) !== value) {
-    forgotten.delete(name)
-    keeper.writeText(name, value).catch(report)
-  }
+function writeText(name: string, given: string | null): void {
+  if (name === FONT_NAMES) return void browser.writeText(name, given)
+  if (!KEPT_TEXTS.includes(name)) return writeForThisTab(name, given)
+  const value = given && withoutTheDocument(name, given)
+  if (value !== null && forgotten.get(name) === value) return
+  forgotten.delete(name)
+  if (keeper.readText(name) !== value) keeper.writeText(name, value).catch(report)
 }
 export { readText as readKeptText, writeText as writeKeptText }
 
@@ -176,9 +185,15 @@ export function keepInApplication(
   for (const [name, value] of Object.entries(items)) take(name, value ?? null)
   keeper = {
     readText: (name) => texts.get(name) ?? null,
-    writeText(name, value) {
+    async writeText(name, value) {
+      const before = texts.get(name)
       take(name, value)
-      return handOver(name, value)
+      try {
+        await handOver(name, value)
+      } catch (error) {
+        if (value === null && before !== undefined && !texts.has(name)) take(name, before)
+        throw error
+      }
     },
     readFiles: async (folder) =>
       [...files].flatMap(([name, bytes]) => (name.startsWith(`${folder}/`) ? { name, bytes } : [])),

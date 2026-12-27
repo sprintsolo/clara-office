@@ -62,6 +62,12 @@ async function saveAs(place: Place, button: string, name?: string) {
 const gallery = (place: Place) => place.locator('.template-gallery [data-template]')
 const namesIn = (place: Place) =>
   gallery(place).evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-template')))
+const forget = async (place: Place, answer: string) => {
+  await place.locator('[data-application-menu]').click()
+  await place.getByRole('menuitem', { name: 'Help', exact: true }).click()
+  await place.getByRole('menuitem', { name: 'Forget My Settings…', exact: true }).click()
+  await saveAs(place, answer)
+}
 const chooseUnit = async (page: Page, unit: string, place: Place = page) => {
   await sendMenuCommand(page, 'preferences')
   await place.getByLabel('Show measurements in units of').selectOption(unit)
@@ -241,7 +247,7 @@ test('editing and saving leaves nothing of a document in the browser', async ({ 
     const held = await everythingHeld(page)
     expect({ ...held, localStorage: {} }).toEqual(NOTHING)
     const options = JSON.stringify(held.localStorage)
-    expect(options).not.toMatch(/intruder|서부센터|지게차/)
+    expect(options).not.toMatch(/intruder|서부센터|지게차|trackMoves/)
     for (const file of Object.values(FILES)) expect(options).not.toContain(file.split('.')[0])
     await page.close({ runBeforeUnload: false })
   }
@@ -296,18 +302,58 @@ test('a person can clear what was kept, in all three editors at once', async ({ 
     localStorage.setItem('slides:recent-colors', '["#112233"]')
   })
   const excel = await openIn(context, 'sheets')
-  const forget = async (answer: string) => {
-    await excel.getByRole('button', { name: 'Menu', exact: true }).click()
-    await excel.getByRole('menuitem', { name: 'Help', exact: true }).click()
-    await excel.getByRole('menuitem', { name: 'Forget My Settings…', exact: true }).click()
-    await saveAs(excel, answer)
-  }
-  await forget('Cancel')
+  await forget(excel, 'Cancel')
   expect(await everythingHeld(excel)).not.toEqual(NOTHING)
-  await forget('Forget')
+  await forget(excel, 'Forget')
   await expect.poll(() => everythingHeld(excel)).toEqual(NOTHING)
   expect(await keysOfBold(word)).not.toContain('Ctrl+Alt+J')
   expect(await everythingHeld(word)).toEqual(NOTHING)
+})
+
+test('what a person sets up again after clearing it stays', async ({ context }) => {
+  const page = await openIn(context, 'docs')
+  const setUp = async () => {
+    await sendMenuCommand(page, 'tools-customize-keyboard')
+    await assignKeyToBold(page)
+    await chooseUnit(page, 'pi')
+    await page.evaluate(() => {
+      const entries = JSON.parse(localStorage.getItem('aidocs.autoText') ?? '[]') as string[]
+      localStorage.setItem('aidocs.autoText', JSON.stringify([...entries, 'regards']))
+    })
+  }
+  const held = async () => {
+    const { localStorage } = await everythingHeld(page)
+    return [KEYBOARD, SETTINGS, 'aidocs.autoText'].map((name) => localStorage[name])
+  }
+  await setUp()
+  await expect.poll(held).not.toContain(undefined)
+  const before = await held()
+  await forget(page, 'Forget')
+  await expect.poll(held).toEqual([undefined, undefined, undefined])
+  await setUp()
+  await expect.poll(held).toEqual(before)
+})
+
+test('an editor takes a change that another tab makes while it opens', async ({ context }) => {
+  const first = await openIn(context, 'docs')
+  await sendMenuCommand(first, 'tools-customize-keyboard')
+  await assignKeyToBold(first)
+  await expect.poll(() => first.evaluate((name) => localStorage[name], KEYBOARD)).toBeTruthy()
+  await first.evaluate((name) => {
+    const chosen = localStorage.getItem(name)!
+    localStorage.removeItem(name)
+    new BroadcastChannel('opening').onmessage = () => localStorage.setItem(name, chosen)
+  }, KEYBOARD)
+  await context.addInitScript(() => {
+    const { postMessage } = Worker.prototype
+    Worker.prototype.postMessage = function (...args: unknown[]) {
+      Reflect.apply(postMessage, this, args)
+      if (Object.hasOwn(Object(args[0]), 'kept')) new BroadcastChannel('opening').postMessage(null)
+    }
+  })
+  const second = await openIn(context, 'docs')
+  expect(await second.evaluate((name) => localStorage.getItem(name), KEYBOARD)).toBeTruthy()
+  expect(await keysOfBold(second)).toContain('Ctrl+Alt+J')
 })
 
 test('a browser that keeps nothing still edits, and says that a template was not saved', async ({
@@ -426,6 +472,21 @@ test('a template that the application does not store is not saved', async ({ pag
   expect(Object.keys(await keptOnPage(page))).not.toContain('Templates/Letter.dotx')
 })
 
+test('what the application did not delete can be cleared again', async ({ page, baseURL }) => {
+  await visit(page)
+  await keepOnPage(page, { [DICTIONARY]: '["wrnog"]' })
+  const frame = await embed(page, baseURL!, 'word', wordDocument)
+  expect(await outcome(page)).toBe('opened')
+  await page.evaluate(() => (window.refuseToKeep = true))
+  await forget(frame, 'Forget')
+  await expect(frame.locator('dialog.co-dialog')).toContainText('The server is full.')
+  await frame.locator('dialog.co-dialog button').last().click()
+  expect(Object.keys(await keptOnPage(page))).toContain(DICTIONARY)
+  await page.evaluate(() => (window.refuseToKeep = false))
+  await forget(frame, 'Forget')
+  await expect.poll(async () => Object.keys(await keptOnPage(page))).not.toContain(DICTIONARY)
+})
+
 test('without a keeper an embedded editor hands a template over as an export', async ({
   page,
   baseURL,
@@ -475,6 +536,52 @@ test('editors of one application tell each other what changed', async ({ page, b
     .toBe('["wrnog"]')
 })
 
+test('the other editors learn of a file that was stored, though storing the next one fails', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  await page.route('**/docs.html*', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<script>
+        told = []
+        onmessage = ({ ports }) => {
+          port = ports[0]
+          port.onmessage = ({ data }) => told.push(data.type)
+          port.postMessage({ type: 'opened' })
+        }
+        parent.postMessage({ type: 'clara-office:hello', version: 1 }, '*')
+      </script>`,
+    }),
+  )
+  await page.evaluate(async (from) => {
+    let calls = 0
+    const personal = {
+      items: {},
+      onChange() {
+        if (++calls > 1) throw new Error('The server is full.')
+        return new Promise<void>((stored) => (window.finishStoring = stored))
+      },
+    }
+    const place = document.querySelector('#editor')!
+    const options = { editor: 'word', from, document: 'new', onSave() {}, personal } as const
+    await Promise.all([1, 2].map(() => window.embedEditor(place, options).opened))
+  }, baseURL!)
+  const [one, two] = page.frames().filter((frame) => frame.url().includes('embed='))
+  for (const [id, editor] of [one!, two!].entries())
+    await editor.evaluate((id) => {
+      const value = new Uint8Array([id])
+      const { port } = window as unknown as { port: MessagePort }
+      port.postMessage({ type: 'keep', id, name: 'Templates/Letter.dotx', value })
+    }, id)
+  await expect.poll(() => page.evaluate(() => typeof window.finishStoring)).toBe('function')
+  await page.evaluate(() => window.finishStoring())
+  const told = () => two!.evaluate(() => (window as unknown as { told: string[] }).told)
+  await expect.poll(told).toContain('not-stored')
+  expect(await told()).toContain('kept')
+})
+
 for (const [editor, name] of [
   ['word', 'plan of 2027.docx'],
   ['powerpoint', 'pitch.pptx'],
@@ -488,9 +595,12 @@ for (const [editor, name] of [
         { name, id: 7 },
         { name: 'other', id: 8 },
       ]
-      const recent = { files, onOpen: (file: unknown) => void window.opened.push(file) }
+      const recent = { files, onOpen: ({ id }: { id: number }) => void window.opened.push(id) }
       window.embedEditor = (container, options) => {
-        const embedded = embedEditor(container, { ...options, recent })
+        const embedded = embedEditor<{ name: string; id: number }>(container, {
+          ...options,
+          recent,
+        })
         files.unshift({ name: 'newer', id: 9 })
         return embedded
       }
@@ -504,7 +614,7 @@ for (const [editor, name] of [
     const entries = frame.getByRole('menu').last().getByRole('menuitem')
     await expect(entries).toHaveText([name, 'other'])
     await entries.first().click()
-    await expect.poll(() => page.evaluate(() => window.opened)).toEqual([{ name, id: 7 }])
+    await expect.poll(() => page.evaluate(() => window.opened)).toEqual([7])
   })
 
 for (const editor of ['docs', 'slides'] as const)

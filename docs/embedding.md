@@ -147,14 +147,14 @@ With `personal` your application keeps all of this instead, and it follows the p
 const personal = {
   items: await loadItemsOf(person),
   async onChange(name, value) {
-    if (value === null) delete personal.items[name]
-    else personal.items[name] = value
     const address = `/people/me/office/${encodeURIComponent(name)}`
     const stored = await fetch(
       address,
       value === null ? { method: 'DELETE' } : { method: 'PUT', body: value },
     )
     if (!stored.ok) throw new Error('The server did not take it.')
+    if (value === null) delete personal.items[name]
+    else personal.items[name] = value
   },
 }
 embedEditor(container, { editor: 'word', from, document, onSave, personal })
@@ -164,7 +164,7 @@ embedEditor(container, { editor: 'word', from, document, onSave, personal })
 - **`onChange(name, value)`** stores one item, or deletes it when `value` is `null`. Calls for the same name come one after the other. For a template or a theme the editor waits for the promise, and tells the person when it rejects. For everything else a rejection only goes to the console of the browser, and the editor goes on with the new value. Settle the promise in every case, because the next call for that name waits for it.
 - **Names and values belong to the editors.** Do not change them. An editor ignores a name that it does not know. Templates and themes have the names `Templates/….dotx`, `Templates/….potx` and `Themes/….thmx`, and are ordinary files. A template can be as large as a document.
 - **Keyboard shortcuts** are kept apart for a Mac and for other computers, because their keys differ. All other items are the same everywhere.
-- **One object for all editors on the page.** Editors that get the same `personal` object tell each other of changes.
+- **One object for all editors on the page.** Editors that get the same `personal` object tell each other of changes. Word lists the themes when it starts, so a theme that another editor saved shows in the next one.
 - **New from Template** is not in an embedded editor. A template that a person saves arrives in `onChange`, for your own list of templates. Without `personal` it arrives in `onSave` as an `export`.
 
 A person clears all of it with Forget My Settings… in the menu. With `personal` that calls `onChange` with `null` for each item.
@@ -242,7 +242,7 @@ After an error the editor shows the reason and nothing else. An empty document i
 | Editor      | `{ type: 'unsaved', unsaved }`            | The document has edits that are not stored, or has none any more                     |
 | Editor      | `{ type: 'keep', id, name, value }`       | Keep this item, or delete it when `value` is `null`, and answer with the same `id`   |
 | Editor      | `{ type: 'open-recent', index }`          | The person chose this entry of `recent`                                              |
-| Application | `{ type: 'kept', name, value }`           | Another editor changed this item                                                     |
+| Application | `{ type: 'kept', name, value }`           | Another editor changed this item, or deleted it when `value` is `null`               |
 | Application | `{ type: 'set', id, settings }`           | Change these settings                                                                |
 | Application | `{ type: 'rename', id, name }`            | Give the document this name                                                          |
 | Editor      | `{ type: 'done', id, name }`              | The request with this `id` is carried out. `name` is the whole name after a `rename` |
