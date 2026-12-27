@@ -18,19 +18,31 @@ export interface SpellSources {
   dictionaries: Record<SpellLanguage, SpellDictionaryUrls>
 }
 
-export interface SpellRequest extends SpellDictionaryUrls {
+export interface SpellBatchRequest {
   wasm: string
-  language: SpellLanguage
+  dictionaries: Partial<Record<SpellLanguage, SpellDictionaryUrls>>
 }
 
 export interface SpellImage {
   language: SpellLanguage
-  wasm: ArrayBuffer
+  wasm: ArrayBuffer | WebAssembly.Module
   memory: ArrayBuffer
+  memoryBytes?: number
   handle: number
 }
 
-export type SpellWorkerReply = { ok: true; image: SpellImage } | { ok: false; error: string }
+export type SpellWorkerReply =
+  | { ok: true; language: SpellLanguage; image: SpellImage }
+  | { ok: false; language: SpellLanguage; error: string }
+
+export function snapshotMemory(heap: Uint8Array): { memory: ArrayBuffer; memoryBytes: number } {
+  let used = heap.byteLength
+  while (used > 0 && heap[used - 1] === 0) used--
+  return {
+    memory: heap.slice(0, used).buffer as ArrayBuffer,
+    memoryBytes: heap.byteLength,
+  }
+}
 
 const CONTRACT_NOUNS_MISSING_IN_KOREAN = `
   을 카 본계약 전항 각호 전대차 가등기 상계 검수 간인 기명날인 경과실 선관주의 위약벌 경업 대항력
@@ -55,6 +67,12 @@ const nounEntry = (noun: string): string =>
 const withContractNouns = (dic: string): string =>
   dic.replace(/\n*$/, '\n') + CONTRACT_NOUNS_MISSING_IN_KOREAN.map(nounEntry).join('')
 
+const withoutHangulIconv = (aff: string): string =>
+  aff
+    .split('\n')
+    .filter((line) => !line.startsWith('ICONV ') && !line.startsWith('OCONV '))
+    .join('\n')
+
 export function readDictionary(
   m: HunspellWasmModule,
   language: SpellLanguage,
@@ -67,7 +85,7 @@ export function readDictionary(
     m.HEAPU8.set(encoded, ptr)
     return ptr
   }
-  m.FS.writeFile('aff', aff)
+  m.FS.writeFile('aff', language === 'ko' ? withoutHangulIconv(aff) : aff)
   m.FS.writeFile('dic', language === 'ko' ? withContractNouns(dic) : dic)
   const affPtr = cString('aff')
   const dicPtr = cString('dic')

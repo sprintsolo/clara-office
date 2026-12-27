@@ -1,10 +1,5 @@
 import { LAZY_MEDIA_SCHEME } from '@genoffice/docx-engine/lazy-media'
 import { OPENABLE_EXTENSIONS } from '@genoffice/electron-utils/openable-files'
-import enAffUrl from 'spelling:en.aff'
-import enDicUrl from 'spelling:en.dic'
-import koAffUrl from 'spelling:ko.aff'
-import koDicUrl from 'spelling:ko.dic'
-import hunspellWasmUrl from 'hunspell-wasm/wasm/hunspell.wasm?url'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
 import { language, workerName } from '../runtime/language'
 import { openOnlyWebAndMailLinks } from '../runtime/links'
@@ -16,23 +11,20 @@ import {
   getWordSuggestions,
   isWordMisspelled,
   setSpellLanguages,
-  startSpelling,
   updateSpellWord,
 } from '../runtime/spell'
 import { copyPicture } from './docs-picture-copy'
 import { printSheetsOnOwnPaper } from './docs-print'
 import { NO_PICTURE_FROM_ANOTHER_SITE } from './docs-refusals-to-agents'
 import './docs-font-list'
+import { isPainted, startOfficeSpellingAfterFirstPaint } from './office-spelling'
 import { declareFontsOfOtherNames } from './second-names'
-
-const SPELL_FAILED_TEXT = language.startsWith('ko')
-  ? '사전을 불러오지 못해 맞춤법을 검사할 수 없습니다.'
-  : 'Spelling cannot be checked because the dictionary could not be loaded.'
 
 let respellPending = false
 let respellFrame = 0
 let respellAttempts = 0
 let respellChannel: { payload: string; consume(): boolean } | null = null
+let isStreaming: (() => boolean) | null = null
 
 function flushRespell(): void {
   respellFrame = 0
@@ -61,46 +53,6 @@ function triggerRespell(): void {
   if (respellChannel && !respellFrame) respellFrame = requestAnimationFrame(flushRespell)
 }
 
-function showSpellingUnavailableNotice(): void {
-  if (document.querySelector('.clara-spell-unavailable')) return
-  const banner = document.createElement('div')
-  banner.className = 'clara-spell-unavailable'
-  banner.setAttribute('role', 'status')
-  Object.assign(banner.style, {
-    position: 'fixed',
-    right: '16px',
-    bottom: '34px',
-    zIndex: '900',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px',
-    padding: '8px 12px',
-    borderRadius: '6px',
-    background: '#2b2b2b',
-    color: '#fff',
-    fontSize: '12px',
-    boxShadow: '0 2px 10px rgba(0, 0, 0, 0.2)',
-  })
-  const text = document.createElement('span')
-  text.textContent = SPELL_FAILED_TEXT
-  const dismiss = document.createElement('button')
-  dismiss.type = 'button'
-  dismiss.textContent = '×'
-  dismiss.setAttribute('aria-label', language.startsWith('ko') ? '닫기' : 'Close')
-  Object.assign(dismiss.style, {
-    border: 'none',
-    background: 'transparent',
-    color: 'inherit',
-    cursor: 'pointer',
-    fontSize: '14px',
-    lineHeight: '1',
-    padding: '0 2px',
-  })
-  dismiss.addEventListener('click', () => banner.remove())
-  banner.append(text, dismiss)
-  document.body.append(banner)
-}
-
 setSpellBackend({
   isWordMisspelled,
   getWordSuggestions,
@@ -115,21 +67,13 @@ ipcRenderer.answerInPage('docs:spell-set-languages', async (languages) =>
   setSpellLanguages(languages),
 )
 
-const addressOf = (url: string): string => new URL(url, location.href).href
-startSpelling(
-  {
-    wasm: addressOf(hunspellWasmUrl),
-    dictionaries: {
-      'en-US': { affUrl: addressOf(enAffUrl), dicUrl: addressOf(enDicUrl) },
-      ko: { affUrl: addressOf(koAffUrl), dicUrl: addressOf(koDicUrl) },
-    },
-  },
-  {
-    onLanguageReady: triggerRespell,
-    onDictionaryChange: triggerRespell,
-    onFailed: showSpellingUnavailableNotice,
-  },
-)
+startOfficeSpellingAfterFirstPaint({
+  isReady: () =>
+    Boolean(isStreaming && !isStreaming()) &&
+    isPainted('.editor-scroll:not(.start-screen-host) .ProseMirror.doc-page'),
+  onLanguageReady: triggerRespell,
+  onDictionaryChange: triggerRespell,
+})
 
 let contextMenuClaimed = false
 ipcRenderer.on('sync-send', (channel: unknown) => {
@@ -203,6 +147,7 @@ void startPage({
       payload: renderer.RESPELL_COMMAND_PAYLOAD,
       consume: renderer.consumeRespellHandled,
     }
+    isStreaming = renderer.isStreamingContent
     if (respellPending && !respellFrame) respellFrame = requestAnimationFrame(flushRespell)
     return renderer
   },

@@ -2,9 +2,9 @@ import createModule, { type HunspellWasmModule } from 'hunspell-wasm/wasm/hunspe
 import {
   endsInConsonant,
   SPELL_LANGUAGES,
+  type SpellBatchRequest,
   type SpellImage,
   type SpellLanguage,
-  type SpellRequest,
   type SpellSources,
   type SpellWorkerReply,
 } from './spell-image'
@@ -35,6 +35,8 @@ const KOREAN_WORD_JOINER = '\u318d'
 const MAX_SUGGESTIONS = 5
 const SCRATCH_BYTES = 256
 const WASM_PAGE_BYTES = 65536
+const OS_PAGE_BYTES = 16384
+const COPY_SLICE_BYTES = 4 * 1024 * 1024
 export const DEFAULT_STORAGE_KEY = 'clara-office:spell-dictionary'
 const LANGUAGES_STORAGE_KEY = 'clara-office:spell-languages'
 
@@ -43,37 +45,107 @@ const normalizeWord = (word: string): string => word.normalize('NFC').replaceAll
 const checkedLanguageOf = (word: string): SpellLanguage | undefined =>
   SPELL_LANGUAGES.find((language) => LETTERS[language].test(word))
 
-/** Apart from the checker, whose functions would keep the image's copy of the memory alive. */
-async function restoreModule(image: SpellImage): Promise<HunspellWasmModule> {
-  let memory: WebAssembly.Memory | null = null
-  let failInstantiate!: (error: unknown) => void
-  const failed = new Promise<never>((_, reject) => {
-    failInstantiate = reject
-  })
-  const { wasm, memory: saved } = image
-  const savedBytes = saved.byteLength
-  const modulePromise = createModule({
-    instantiateWasm(imports, receiveInstance) {
-      void WebAssembly.instantiate(wasm, imports).then(({ instance }) => {
-        const exported = Object.values(instance.exports).find(
-          (value): value is WebAssembly.Memory => value instanceof WebAssembly.Memory,
-        )
-        if (!exported) {
-          failInstantiate(new Error('spelling module exports no WebAssembly memory'))
-          return
+function releaseBuffer(buffer: ArrayBuffer): void {
+  if (typeof buffer.transfer !== 'function' || buffer.detached) return
+  try {
+    buffer.transfer(0)
+  } catch {}
+}
+
+function hasNonZero(bytes: Uint8Array, start: number, end: number): boolean {
+  const alignedEnd = start + ((end - start) & ~3)
+  if (((bytes.byteOffset + start) & 3) === 0 && alignedEnd > start) {
+    const words = new Uint32Array(bytes.buffer, bytes.byteOffset + start, (alignedEnd - start) >> 2)
+    for (let i = 0; i < words.length; i++) if (words[i] !== 0) return true
+    for (let i = alignedEnd; i < end; i++) if (bytes[i] !== 0) return true
+    return false
+  }
+  for (let i = start; i < end; i++) if (bytes[i] !== 0) return true
+  return false
+}
+
+const yieldToMain = (): Promise<void> =>
+  typeof MessageChannel === 'function'
+    ? new Promise((resolve) => {
+        const channel = new MessageChannel()
+        channel.port1.onmessage = () => {
+          channel.port1.close()
+          channel.port2.close()
+          resolve()
         }
-        memory = exported
-        const missing = savedBytes - memory.buffer.byteLength
-        if (missing > 0) memory.grow(Math.ceil(missing / WASM_PAGE_BYTES))
-        receiveInstance(instance)
-      }, failInstantiate)
-      return {}
-    },
-  })
-  const m = await Promise.race([modulePromise, failed])
-  if (!memory) throw new Error('spelling module did not initialize memory')
-  new Uint8Array((memory as WebAssembly.Memory).buffer).set(new Uint8Array(saved))
-  return m
+        channel.port2.postMessage(null)
+      })
+    : new Promise((resolve) => setTimeout(resolve, 0))
+
+async function copyNonZeroPages(target: Uint8Array, source: Uint8Array): Promise<void> {
+  let processed = 0
+  for (let offset = 0; offset < source.byteLength; offset += OS_PAGE_BYTES) {
+    const end = Math.min(offset + OS_PAGE_BYTES, source.byteLength)
+    if (hasNonZero(source, offset, end) || hasNonZero(target, offset, end)) {
+      target.set(source.subarray(offset, end), offset)
+    }
+    processed += end - offset
+    if (processed >= COPY_SLICE_BYTES && end < source.byteLength) {
+      processed = 0
+      await yieldToMain()
+    }
+  }
+  const tailStart = source.byteLength
+  const firstTailEnd = Math.min(
+    Math.ceil(tailStart / OS_PAGE_BYTES) * OS_PAGE_BYTES,
+    target.byteLength,
+  )
+  if (tailStart < firstTailEnd && hasNonZero(target, tailStart, firstTailEnd)) {
+    target.fill(0, tailStart, firstTailEnd)
+  }
+  for (let offset = firstTailEnd; offset < target.byteLength; offset += OS_PAGE_BYTES) {
+    const end = Math.min(offset + OS_PAGE_BYTES, target.byteLength)
+    if (hasNonZero(target, offset, end)) target.fill(0, offset, end)
+  }
+}
+
+async function restoreModule(image: SpellImage): Promise<HunspellWasmModule> {
+  const { wasm, memory: saved, memoryBytes } = image
+  try {
+    let memory: WebAssembly.Memory | null = null
+    let failInstantiate!: (error: unknown) => void
+    const failed = new Promise<never>((_, reject) => {
+      failInstantiate = reject
+    })
+    const targetBytes = Math.max(memoryBytes ?? saved.byteLength, saved.byteLength)
+    const modulePromise = createModule({
+      instantiateWasm(imports, receiveInstance) {
+        const instantiate =
+          wasm instanceof WebAssembly.Module
+            ? WebAssembly.instantiate(wasm, imports)
+            : WebAssembly.instantiate(wasm, imports).then(({ instance }) => instance)
+        void instantiate
+          .then((instance) => {
+            const exported = Object.values(instance.exports).find(
+              (value): value is WebAssembly.Memory => value instanceof WebAssembly.Memory,
+            )
+            if (!exported) {
+              throw new Error('spelling module exports no WebAssembly memory')
+            }
+            memory = exported
+            const missing = targetBytes - memory.buffer.byteLength
+            if (missing > 0) memory.grow(Math.ceil(missing / WASM_PAGE_BYTES))
+            receiveInstance(instance)
+          })
+          .catch(failInstantiate)
+        return {}
+      },
+    })
+    const m = await Promise.race([modulePromise, failed])
+    if (!memory) throw new Error('spelling module did not initialize memory')
+    await copyNonZeroPages(
+      new Uint8Array((memory as WebAssembly.Memory).buffer),
+      new Uint8Array(saved),
+    )
+    return m
+  } finally {
+    releaseBuffer(saved)
+  }
 }
 
 export async function createSpellCheckerFromImage(image: SpellImage): Promise<SpellChecker> {
@@ -106,8 +178,11 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
     return decoder.decode(m.HEAPU8.subarray(ptr, end)).normalize('NFC')
   }
 
+  const toDictionaryForm = (word: string): string =>
+    language === 'ko' ? word.normalize('NFD') : word
+
   const isKnown = (word: string): boolean =>
-    withWord(word, (ptr) => m._Hunspell_spell(handle, ptr) !== 0)
+    withWord(toDictionaryForm(word), (ptr) => m._Hunspell_spell(handle, ptr) !== 0)
 
   const takesObjectParticle = (word: string): boolean =>
     isKnown(word) && isKnown(word + (endsInConsonant(word) ? '을' : '를'))
@@ -138,7 +213,7 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
     !isKnown(word) && !(language === 'ko' && isKoreanCompound(word))
 
   const dictionarySuggestions = (word: string): string[] =>
-    withWord(word, (ptr) => {
+    withWord(toDictionaryForm(word), (ptr) => {
       const count = m._Hunspell_suggest(handle, listSlot, ptr)
       const base = m.HEAPU32[listSlot >> 2] ?? 0
       const words: string[] = []
@@ -201,32 +276,69 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
     addWord(word: string): void {
       const plain = normalizeWord(word.trim())
       if (checkedLanguageOf(plain) !== language) return
-      const entry = language === 'ko' ? plain.normalize('NFD') : plain
-      withWord(entry, (ptr) => {
+      withWord(toDictionaryForm(plain), (ptr) => {
         m._Hunspell_add(handle, ptr)
       })
     },
   }
 }
 
-export function loadSpellChecker(request: SpellRequest): Promise<SpellChecker> {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./spell.worker.ts', import.meta.url), {
-      type: 'module',
-      name: 'spell',
-    })
-    const fail = (error: unknown) => {
-      worker.terminate()
-      reject(error instanceof Error ? error : new Error(String(error)))
-    }
-    worker.onerror = (event) => fail(event.message || 'spelling worker failed')
-    worker.onmessageerror = () => fail('spelling worker sent an unreadable reply')
-    worker.onmessage = ({ data }: MessageEvent<SpellWorkerReply>) => {
-      if (!data.ok) return fail(data.error)
-      void createSpellCheckerFromImage(data.image).then(resolve, fail)
-    }
-    worker.postMessage(request)
+const WORKER_TEARDOWN_DELAY_MS = 80
+const LARGE_SNAPSHOT_BYTES = 8 * 1024 * 1024
+
+function loadSpellCheckers(request: SpellBatchRequest): Map<SpellLanguage, Promise<SpellChecker>> {
+  const languages = Object.keys(request.dictionaries) as SpellLanguage[]
+  const promises = new Map<SpellLanguage, Promise<SpellChecker>>()
+  if (languages.length === 0) return promises
+  const worker = new Worker(new URL('./spell.worker.ts', import.meta.url), {
+    type: 'module',
+    name: 'spell',
   })
+  const pending = new Map<
+    SpellLanguage,
+    { resolve(checker: SpellChecker): void; reject(error: Error): void }
+  >()
+  for (const language of languages) {
+    promises.set(
+      language,
+      new Promise<SpellChecker>((resolve, reject) => {
+        pending.set(language, { resolve, reject })
+      }),
+    )
+  }
+  const toError = (error: unknown) => (error instanceof Error ? error : new Error(String(error)))
+  const finishIfDone = (): boolean => {
+    if (pending.size > 0) return false
+    worker.terminate()
+    return true
+  }
+  const failAll = (error: unknown) => {
+    const err = toError(error)
+    for (const waiter of pending.values()) waiter.reject(err)
+    pending.clear()
+    worker.terminate()
+  }
+  worker.onerror = (event) => failAll(event.message || 'spelling worker failed')
+  worker.onmessageerror = () => failAll('spelling worker sent an unreadable reply')
+  worker.onmessage = ({ data }: MessageEvent<SpellWorkerReply>) => {
+    const waiter = pending.get(data.language)
+    if (!waiter) return
+    pending.delete(data.language)
+    const terminated = finishIfDone()
+    if (!data.ok) return waiter.reject(toError(data.error))
+    const restore = () => {
+      void createSpellCheckerFromImage(data.image).then(waiter.resolve, (error) =>
+        waiter.reject(toError(error)),
+      )
+    }
+    if (terminated && data.image.memory.byteLength > LARGE_SNAPSHOT_BYTES) {
+      setTimeout(restore, WORKER_TEARDOWN_DELAY_MS)
+      return
+    }
+    restore()
+  }
+  worker.postMessage(request)
+  return promises
 }
 
 function readStoredWords(key: string): Set<string> {
@@ -404,12 +516,12 @@ export function startSpelling(sources: SpellSources, options: StartSpellingOptio
   checkers.clear()
   if (options.onDictionaryChange) subscribeSpellDictionary(options.onDictionaryChange)
   setState({ status: 'loading' })
+  const batch = loadSpellCheckers({
+    wasm: sources.wasm,
+    dictionaries: sources.dictionaries,
+  })
   const loads = SPELL_LANGUAGES.map(async (language) => {
-    const checker = await loadSpellChecker({
-      wasm: sources.wasm,
-      language,
-      ...sources.dictionaries[language],
-    })
+    const checker = await batch.get(language)!
     for (const word of learned) checker.addWord(word)
     checkers.set(language, checker)
     options.onLanguageReady?.()

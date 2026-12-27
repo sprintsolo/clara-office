@@ -4,8 +4,6 @@ import { strFromU8, unzipSync } from 'fflate'
 import { requestDocsClose } from '../../apps/docs/src/main/docs-main'
 import type { OpenDocxResult } from '../../apps/docs/src/shared/ipc'
 import { OPENABLE_DOC_EXTENSIONS, docImportKindForPath } from '../../apps/docs/src/shared/open-file'
-import { isLegacyDocError, openLegacyDoc } from '../../packages/doc2docx/src'
-import { MAX_ODF_PART_BYTES } from '../../packages/odf2ooxml/src'
 import { dialog, ipcMain, wrapHandler } from '../runtime/electron-main'
 import { doNotHandOverNextWrite, unreadFiles } from '../runtime/host'
 import { readFileSync, rmSync, statSync } from '../runtime/node/fs'
@@ -46,7 +44,8 @@ dialog.showSaveDialog = async (...args) => {
   return { canceled: false, filePath: defaultPath }
 }
 
-function whyNotReadAsOdf(bytes: Uint8Array): Refusal {
+async function whyNotReadAsOdf(bytes: Uint8Array): Promise<Refusal> {
+  const { MAX_ODF_PART_BYTES } = await import('../../packages/odf2ooxml/src')
   const list = 'META-INF/manifest.xml'
   let largestPart = 0
   try {
@@ -62,7 +61,8 @@ function whyNotReadAsOdf(bytes: Uint8Array): Refusal {
     return 'unreadable'
   }
 }
-function whyNotReadAsLegacyWord(bytes: Uint8Array): Refusal {
+async function whyNotReadAsLegacyWord(bytes: Uint8Array): Promise<Refusal> {
+  const { isLegacyDocError, openLegacyDoc } = await import('../../packages/doc2docx/src')
   try {
     openLegacyDoc(bytes)
   } catch (error) {
@@ -71,7 +71,7 @@ function whyNotReadAsLegacyWord(bytes: Uint8Array): Refusal {
   }
   return 'unreadable'
 }
-function whyNotConverted(path: string): Refusal {
+async function whyNotConverted(path: string): Promise<Refusal> {
   if (statSync(path)!.size > LARGEST_FILE) return 'tooLarge'
   const bytes = readFileSync(path) as Uint8Array
   return docImportKindForPath(path) === 'odf'
@@ -100,7 +100,7 @@ async function openConverted(event: OpenEvent, path: string): Promise<OpenDocxRe
   const opened = await openDocument(event, path)
   const declined = conversionCopies.delete(copy)
   if (opened) return { ...opened, unsaved: true }
-  return declined ? null : refuse(path, whyNotConverted(path))
+  return declined ? null : refuse(path, await whyNotConverted(path))
 }
 
 async function openWordFile(event: OpenEvent, path: string): Promise<OpenDocxResult> {
