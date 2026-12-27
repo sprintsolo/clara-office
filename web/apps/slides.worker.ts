@@ -11,6 +11,7 @@ import { askBeforeReplacing } from '../runtime/replace-document'
 import { sessions } from '../../apps/slides/src/main/session-state'
 import { prepareFonts } from './slides-fonts'
 import { WebContents } from '../runtime/electron-main'
+import { nameOfKeptFile } from '../runtime/kept-names'
 import { leaveOutWrites } from '../runtime/left-out-writes'
 import { handOverPicturesAsOneFile } from './slides-export'
 import { enableSlidesMedia } from './slides-media'
@@ -25,7 +26,9 @@ const isOpenDocument = (path: string) => [...sessions.values()].some((each) => e
  * GenOffice writes a recovery copy of an edited deck every 30 seconds. The disk is memory that ends with the tab, and a
  * copy that is made while an application stores the deck makes GenOffice take the edits in the copy for saved ones.
  */
-leaveOutWrites((path) => !path.startsWith(`${WORK}/`) && !isOpenDocument(path))
+leaveOutWrites(
+  (path) => !path.startsWith(`${WORK}/`) && !isOpenDocument(path) && !nameOfKeptFile(path),
+)
 
 const mayReplace = (view: WebContents) =>
   requestSlidesClose(view as unknown as Parameters<typeof requestSlidesClose>[0])

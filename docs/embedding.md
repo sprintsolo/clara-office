@@ -55,6 +55,8 @@ Adds an iframe to `container` and fills it. One iframe shows one document. For a
 | `document`        | `{ name, bytes }` to open a file, or `'new'` for an empty document. `name` needs the extension, because it decides how the file is read. `bytes` is an `ArrayBuffer` or a `Uint8Array` |
 | `onSave`          | Called with every file that the editor writes. See below                                                                                                                               |
 | `settings`        | How the editor starts. See [Settings](#settings). Optional                                                                                                                             |
+| `personal`        | Keeps what the person sets up, in the place of the browser. See [What a person sets up](#what-a-person-sets-up). Optional                                                              |
+| `recent`          | The list under Open Recent. See [Recent files](#recent-files). Optional                                                                                                                |
 | `onUnsavedChange` | Called with `true` when the document has edits that are not stored, and with `false` when it has none any more. Optional                                                               |
 
 It returns:
@@ -118,7 +120,7 @@ await editor.set({ mode: 'viewing', theme: 'dark' })
 
 `set` returns a promise. It resolves when the change is in effect, and rejects when the editor does not know a setting or its value, or cannot fetch the text of a language. Nothing has changed then. An unknown setting at the start ends the opening with the error `failed`, so an editor never goes on without something that you asked for. A call before the document is open waits for it.
 
-The person can still choose another unit in the preferences of the Word editor. Nothing else in the table is offered to them.
+The person can still choose another unit in the preferences of the Word editor. Nothing else in the table is offered to them. That unit is kept as [what a person sets up](#what-a-person-sets-up), and a `measurementUnit` of your application goes before it the next time.
 
 ### Viewing
 
@@ -131,6 +133,51 @@ While `mode` is `'viewing'`, no command, shortcut, paste or drop changes the doc
 Edits that were made before stay in the document. The person can still save them, print, and export. Text that is being typed when the state begins is put into the document first, and an open dialog waits, out of sight, until editing is allowed again.
 
 This decides what the person can do in the editor. It is not a protection of the file: whoever has your page open also has the bytes that you handed over.
+
+## What a person sets up
+
+Keyboard shortcuts, the dictionary, templates, themes, AutoText and options stay in the browser, for the site of the editors. No document is kept, and nothing you give in `settings`.
+
+- A browser may keep things apart for each site that embeds the editors. What a person sets up in your application is then not there in another application or in the stand-alone page. Where it does not keep them apart, all of them share it.
+- A browser can also be set to keep nothing for a frame of another site. The editor works, but the person starts again each time, and a theme cannot be saved into the gallery.
+
+With `personal` your application keeps all of this instead, and it follows the person to another computer. The browser then keeps only the names of the installed fonts, which are of no use on another computer.
+
+```js
+const personal = {
+  items: await loadItemsOf(person),
+  async onChange(name, value) {
+    if (value === null) delete personal.items[name]
+    else personal.items[name] = value
+    const address = `/people/me/office/${encodeURIComponent(name)}`
+    const stored = await fetch(
+      address,
+      value === null ? { method: 'DELETE' } : { method: 'PUT', body: value },
+    )
+    if (!stored.ok) throw new Error('The server did not take it.')
+  },
+}
+embedEditor(container, { editor: 'word', from, document, onSave, personal })
+```
+
+- **`items`** is an object with everything that `onChange` handed over, by name. A value is a string, or an `ArrayBuffer` or `Uint8Array`. You may give a string back as its bytes in UTF-8. The editor reads `items` when it starts, so keep it up to date for the next one.
+- **`onChange(name, value)`** stores one item, or deletes it when `value` is `null`. Calls for the same name come one after the other. For a template or a theme the editor waits for the promise, and tells the person when it rejects. For everything else a rejection only goes to the console of the browser, and the editor goes on with the new value.
+- **Names and values belong to the editors.** Do not change them. An editor ignores a name that it does not know. Templates and themes have the names `Templates/….dotx`, `Templates/….potx` and `Themes/….thmx`, and are ordinary files. A template can be as large as a document.
+- **One object for all editors on the page.** Editors that get the same `personal` object tell each other of changes.
+- **New from Template** is not in an embedded editor. A template that a person saves arrives in `onChange`, for your own list of templates. Without `personal` it arrives in `onSave` as an `export`.
+
+A person clears all of it with Forget My Settings… in the menu. With `personal` that calls `onChange` with `null` for each item.
+
+## Recent files
+
+```js
+recent: {
+  files: [{ name: 'Plan.docx', id: 7 }, { name: 'Report.docx', id: 3 }],
+  onOpen: (file) => openInMyApplication(file.id),
+}
+```
+
+Word and PowerPoint then have Open Recent in the File menu, with the first ten names. `onOpen` gets the object from your list. The editor goes on showing its document: ask about unsaved edits if you need to, remove the editor and embed a new one. Without `recent`, or with an empty list, the menu is not there. GenOffice's Excel editor has no such menu, so nothing shows in Excel.
 
 ## Another name
 
@@ -158,7 +205,7 @@ After an error the editor shows the reason and nothing else. An empty document i
 
 ## What is different in an embedded editor
 
-- New, Open, Open Recent, New from Template and New Window are not there, and a document dropped on the window is not opened. Your application decides which document the editor shows.
+- New, Open, New from Template and New Window are not there, Open Recent shows only what your application supplies, and a document dropped on the window is not opened. Your application decides which document the editor shows.
 - Comparing two documents in Word opens the result in a browser tab of its own. That tab is a stand-alone editor: what is saved there is downloaded.
 - Everything else is as in the stand-alone page.
 
@@ -183,7 +230,7 @@ After an error the editor shows the reason and nothing else. An empty document i
 
 1. The application loads `docs.html`, `sheets.html` or `slides.html` with `?embed=1` in an iframe.
 2. The editor posts `{ type: 'clara-office:hello', version }` to the window around it.
-3. The application answers with `{ type: 'clara-office:connect', version, document, settings }` and a `MessagePort`. `document` is `{ name, bytes }`, with `bytes` as an `ArrayBuffer`, or `'new'`. `settings` can be left out. `embed.js` also puts the language into the address as `lang`, so that the page does not load another one first. If the editor refuses, it posts `{ type: 'clara-office:refused', code, message }`.
+3. The application answers with `{ type: 'clara-office:connect', version, document, settings, personal, recent }` and a `MessagePort`. `document` is `{ name, bytes }`, with `bytes` as an `ArrayBuffer`, or `'new'`. `personal` is the object with the items, and `recent` a list of names. These two and `settings` can be left out. `embed.js` also puts the language into the address as `lang`, so that the page does not load another one first. If the editor refuses, it posts `{ type: 'clara-office:refused', code, message }`.
 4. Everything else goes through the port:
 
 | From        | Message                                   | Meaning                                                                              |
@@ -192,6 +239,9 @@ After an error the editor shows the reason and nothing else. An empty document i
 | Editor      | `{ type: 'open-failed', code, message }`  | It cannot be opened                                                                  |
 | Editor      | `{ type: 'save', id, kind, name, bytes }` | Store this file and answer with the same `id`                                        |
 | Editor      | `{ type: 'unsaved', unsaved }`            | The document has edits that are not stored, or has none any more                     |
+| Editor      | `{ type: 'keep', id, name, value }`       | Keep this item, or delete it when `value` is `null`, and answer with the same `id`   |
+| Editor      | `{ type: 'open-recent', index }`          | The person chose this entry of `recent`                                              |
+| Application | `{ type: 'kept', name, value }`           | Another editor changed this item                                                     |
 | Application | `{ type: 'set', id, settings }`           | Change these settings                                                                |
 | Application | `{ type: 'rename', id, name }`            | Give the document this name                                                          |
 | Editor      | `{ type: 'done', id, name }`              | The request with this `id` is carried out. `name` is the whole name after a `rename` |

@@ -8,6 +8,7 @@ import {
   leaveOut,
 } from '../runtime/application-menu'
 import { isEmbedded } from '../runtime/host'
+import { areRecentFilesSupplied } from '../runtime/recent-files'
 import { AI_COMMANDS } from './docs-ai-commands'
 import { COMMANDS_WHILE_VIEWING } from './docs-viewing-commands'
 
@@ -48,12 +49,12 @@ const ANOTHER_DOCUMENT: (CommandId | MenuSlot)[] = [
   'new',
   'file-new-from-template',
   'open',
-  'open-recent',
   'new-window',
 ]
 
 export function showDocsMenu(view: WebContents): void {
   if (isEmbedded()) leaveOut(DOCS_MENU, ANOTHER_DOCUMENT)
+  if (!areRecentFilesSupplied()) leaveOut(DOCS_MENU, ['open-recent'])
   setActiveDocsResolver(() => view)
   buildDocsMenu()
 }

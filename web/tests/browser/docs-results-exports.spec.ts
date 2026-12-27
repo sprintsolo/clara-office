@@ -403,13 +403,13 @@ for (const [extension, { command, done, failed }] of Object.entries(EXPORTS)) {
   })
 }
 
-test('Word: saving as a template hands over the file without showing the memory folder', async ({
+test('Word: saving a template as a file hands it over without showing the memory folder', async ({
   page,
 }) => {
   const problems = await openReport(page)
   const handed = collectDownloads(page)
   await sendMenuCommand(page, 'file-save-as-template')
-  await confirmName(page)
+  await dialog(page).getByRole('button', { name: '파일로 저장' }).click()
   await expect(status(page)).toContainText('report.dotx')
   await expect(status(page)).not.toContainText('/work/')
   await expect.poll(() => handed.length).toBe(1)

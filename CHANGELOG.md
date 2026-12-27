@@ -23,7 +23,8 @@ Based on GenOffice v0.15.259 and the commits after it, up to `048c683e`.
 - The Word editor opens `http`, `https` and `mailto` links in a new tab that cannot reach the page. Other addresses do not open.
 - In the Word editor the keys for bold and other letter formats leave the document alone while you type in a comment or another text field.
 - The Zotero tab of the Word editor is hidden. The fields of a document are kept.
-- The ruler and the dialogs of the Word editor follow the unit chosen in its preferences, until the tab closes.
+- The ruler and the dialogs of the Word editor follow the unit chosen in its preferences.
+- Keyboard shortcuts, the dictionary, saved templates and themes, AutoText and options are there after the tab was closed, and other open tabs follow a change. Save as Template and saving a theme put the file into the gallery, and offer it as a download too. `Forget My Settings…` in the menu deletes all of it. No document is kept, and neither is what you searched for.
 - Printing from the three editors. Each page of a document or a sheet, each slide, handout and notes page becomes one sheet of its own paper size. The print dialog of the browser can save a PDF.
 - Export of slides as pictures. Several pictures arrive in one zip file.
 - Korean text on slides has the width of its font, and a changed text box keeps the size that GenOffice gives it.
@@ -33,6 +34,7 @@ Based on GenOffice v0.15.259 and the commits after it, up to `048c683e`.
 - An MCP server, `clara-office mcp`, with which Claude Code and other agents work on those files.
 - Embedding: a page of another site opens a document in an editor, or starts a new one, and receives every saved file. When it says that it could not store a file, the save has failed and the edits stay unsaved. A document that cannot be opened is reported with a reason. `embed-sites.json` lists the sites that may embed an editor. This is version 1 of the contract, described in `docs/embedding.md`.
 - Embedding: the application hears when a document has unsaved edits and when it has none any more. It switches between editing and viewing, and the person cannot leave viewing alone. It sets the author of comments and tracked changes, the language, the theme and the unit of measurement, at the start and later, and gives the document another name.
+- Embedding: the application can keep what a person sets up, with the option `personal`, so that it follows the person to another computer. With the option `recent` it supplies the list under Open Recent in Word and PowerPoint. Without it that menu is not there.
 - Copy and paste between the three editors, browser tabs and other applications: formatted text, tables and pictures, and slides and shapes that stay editable. What was copied last is what is pasted. A range of cells becomes a table on a slide. The Paste buttons and menu entries work with the browser's permission and say what to do without it.
 - Third-party notices, generated with each build. They cover the npm packages, the Rust crates and standard library, the fonts, and the code and data that GenOffice copied into its sources.
 - Project documents, statement of modifications, and continuous integration.

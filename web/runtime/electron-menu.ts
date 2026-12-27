@@ -11,6 +11,7 @@ interface MenuItemOptions {
   checked?: boolean
   visible?: boolean
   submenu?: MenuItemOptions[]
+  toolTip?: string
   click?(item: MenuItem, window: undefined, event: { triggeredByAccelerator: boolean }): void
 }
 
@@ -21,6 +22,7 @@ export class MenuItem {
   readonly type
   readonly accelerator
   readonly submenu
+  readonly toolTip
   enabled
   checked
   visible
@@ -31,6 +33,7 @@ export class MenuItem {
     this.type = options.type ?? (options.submenu ? 'submenu' : 'normal')
     this.accelerator = options.accelerator
     this.submenu = options.submenu && Menu.buildFromTemplate(options.submenu)
+    this.toolTip = options.toolTip
     this.enabled = options.enabled ?? true
     this.checked = options.checked ?? false
     this.visible = options.visible ?? true

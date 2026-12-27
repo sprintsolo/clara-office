@@ -1,4 +1,5 @@
 import createModule, { type HunspellWasmModule } from 'hunspell-wasm/wasm/hunspell.js'
+import { LANGUAGES_CHECKED, SPELL_DICTIONARY } from './kept-names'
 import {
   endsInConsonant,
   SPELL_LANGUAGES,
@@ -37,8 +38,6 @@ const SCRATCH_BYTES = 256
 const WASM_PAGE_BYTES = 65536
 const OS_PAGE_BYTES = 16384
 const COPY_SLICE_BYTES = 4 * 1024 * 1024
-export const DEFAULT_STORAGE_KEY = 'clara-office:spell-dictionary'
-const LANGUAGES_STORAGE_KEY = 'clara-office:spell-languages'
 
 const normalizeWord = (word: string): string => word.normalize('NFC').replaceAll('’', "'")
 
@@ -367,7 +366,7 @@ function store(key: string, value: string[]): void {
 
 let state: SpellState = { status: 'idle' }
 const checkers = new Map<SpellLanguage, SpellChecker>()
-let storageKey = DEFAULT_STORAGE_KEY
+let storageKey = SPELL_DICTIONARY
 let learned = new Set<string>()
 let learnedLower = new Set<string>()
 let activeLanguages: readonly SpellLanguage[] = SPELL_LANGUAGES
@@ -405,7 +404,7 @@ function watchStorage(): void {
   if (storageWatched || typeof window === 'undefined' || !window.addEventListener) return
   storageWatched = true
   window.addEventListener('storage', (event) => {
-    if (event.key !== null && event.key !== storageKey && event.key !== LANGUAGES_STORAGE_KEY) {
+    if (event.key !== null && event.key !== storageKey && event.key !== LANGUAGES_CHECKED) {
       return
     }
     reloadFromStorage()
@@ -479,7 +478,7 @@ const spellLanguagesIn = (value: unknown): SpellLanguage[] =>
 
 function readStoredLanguages(): readonly SpellLanguage[] {
   try {
-    const stored = spellLanguagesIn(JSON.parse(localStorage.getItem(LANGUAGES_STORAGE_KEY) ?? '[]'))
+    const stored = spellLanguagesIn(JSON.parse(localStorage.getItem(LANGUAGES_CHECKED) ?? '[]'))
     return stored.length ? stored : SPELL_LANGUAGES
   } catch {
     return SPELL_LANGUAGES
@@ -495,7 +494,7 @@ export function setSpellLanguages(languages: unknown): ReturnType<typeof getSpel
   const next = spellLanguagesIn(languages)
   if (next.length) {
     activeLanguages = next
-    store(LANGUAGES_STORAGE_KEY, next)
+    store(LANGUAGES_CHECKED, next)
     notifyDictionaryChange()
   }
   return getSpellLanguages()
@@ -509,7 +508,7 @@ export interface StartSpellingOptions {
 }
 
 export function startSpelling(sources: SpellSources, options: StartSpellingOptions = {}): void {
-  storageKey = options.storageKey ?? DEFAULT_STORAGE_KEY
+  storageKey = options.storageKey ?? SPELL_DICTIONARY
   watchStorage()
   reloadFromStorage()
   sessionIgnored.clear()

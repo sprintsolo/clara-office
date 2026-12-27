@@ -5,6 +5,7 @@ import {
   type EditorSettings,
   type EmbedErrorCode,
   type Greeting,
+  type PersonalValue,
   type SavedFile,
   type ToApplication,
   type ToEditor,
@@ -63,7 +64,10 @@ interface Connection {
   port: MessagePort
   document: GivenDocument
   settings: unknown
+  personal: unknown
+  recent: unknown
 }
+type Personal = Record<string, PersonalValue>
 type Settings = Partial<EditorSettings>
 
 const isOneOf =
@@ -86,6 +90,20 @@ function settingsIn(given: unknown): Settings {
       throw new Error(`${JSON.stringify(value)} is not a value of the setting "${name}"`)
   }
   return Object.fromEntries(settings)
+}
+
+const isPersonalValue = (value: unknown): value is PersonalValue =>
+  typeof value === 'string' || value instanceof ArrayBuffer || value instanceof Uint8Array
+function personalIn(given: unknown): Personal | null {
+  if (given === undefined) return null
+  if (typeof given !== 'object' || given === null) throw new Error('personal is not an object')
+  for (const [name, value] of Object.entries(given))
+    if (!isPersonalValue(value)) throw new Error(`"${name}" of personal is no text and no bytes`)
+  return given as Personal
+}
+function recentIn(given: unknown = []): string[] {
+  if (Array.isArray(given) && given.every((name) => typeof name === 'string')) return given
+  throw new Error('recent is not a list of names')
 }
 
 function documentIn(given: unknown): GivenDocument | null {
@@ -111,7 +129,8 @@ function connect(): Promise<Connection> {
       const port = ports[0]
       if (data.version !== CONTRACT_VERSION || !document || !port)
         return refuse('version-not-supported')
-      resolve({ port, document, settings: data.settings ?? {} })
+      const { settings = {}, personal, recent } = data
+      resolve({ port, document, settings, personal, recent })
     }
     window.addEventListener('message', onMessage)
     const hello: Greeting = { type: 'clara-office:hello', version: CONTRACT_VERSION }
@@ -119,7 +138,7 @@ function connect(): Promise<Connection> {
   })
 }
 
-type Answer = Exclude<ToEditor, EditorRequest>
+type Answer = Extract<ToEditor, { type: 'stored' | 'not-stored' }>
 
 export interface Controls {
   set(settings: Settings): Promise<void>
@@ -128,10 +147,16 @@ export interface Controls {
 export interface Application {
   document: GivenDocument
   settings(): Settings
+  /** `null` when the browser keeps what the person sets up. */
+  personal(): Personal | null
+  recent(): string[]
   opened(controls: Controls): void
   unsaved(unsaved: boolean): void
   openFailed(code: EmbedErrorCode, message: string): void
   store(file: SavedFile): Promise<void>
+  keep(name: string, value: string | Uint8Array | null): Promise<void>
+  onKeptElsewhere(listener: (name: string, value: PersonalValue | null) => void): void
+  openRecent(index: number): void
 }
 
 export async function untilApplicationConnects(): Promise<Application> {
@@ -139,16 +164,26 @@ export async function untilApplicationConnects(): Promise<Application> {
     coverPageForGood(sentences.title, sentences.alone)
     return new Promise(() => {})
   }
-  const { port, document, settings } = await connect()
+  const { port, document, settings, personal, recent } = await connect()
   const post = (message: ToApplication) => port.postMessage(message)
   const waiting = new Map<number, (answer: Answer) => void>()
   let nextId = 0
+  async function untilStored(request: (id: number) => ToApplication): Promise<void> {
+    const id = ++nextId
+    const answer = await new Promise<Answer>((resolve) => {
+      waiting.set(id, resolve)
+      post(request(id))
+    })
+    if (answer.type !== 'stored') throw new Error(answer.message || sentences.notStored)
+  }
+  let filesBeingStored = 0
+  let takeKeptElsewhere: Parameters<Application['onKeptElsewhere']>[0] = () => {}
   let controls: Controls | undefined
   async function carryOut(request: EditorRequest): Promise<string | undefined> {
     if (!controls) throw new Error('the document is not open yet')
     if (request.type === 'set') return void (await controls.set(settingsIn(request.settings)))
     if (request.type === 'rename') {
-      if (waiting.size > 0)
+      if (filesBeingStored > 0)
         throw new Error('a file is being stored: rename the document after that')
       return controls.rename(String(request.name))
     }
@@ -173,12 +208,15 @@ export async function untilApplicationConnects(): Promise<Application> {
     if (data?.type === 'stored' || data?.type === 'not-stored') {
       waiting.get(data.id)?.(data)
       waiting.delete(data.id)
-    } else if (typeof data?.id === 'number')
+    } else if (data?.type === 'kept') takeKeptElsewhere(data.name, data.value)
+    else if (typeof data?.id === 'number')
       void (data.type === 'rename' ? renameInTurn(data) : setInTurn(data))
   }
   return {
     document,
     settings: () => settingsIn(settings),
+    personal: () => personalIn(personal),
+    recent: () => recentIn(recent),
     opened(given) {
       controls = given
       post({ type: 'opened' })
@@ -186,12 +224,15 @@ export async function untilApplicationConnects(): Promise<Application> {
     unsaved: (unsaved) => post({ type: 'unsaved', unsaved }),
     openFailed: (code, message) => post({ type: 'open-failed', code, message }),
     async store(file) {
-      const id = ++nextId
-      const answer = await new Promise<Answer>((resolve) => {
-        waiting.set(id, resolve)
-        post({ type: 'save', id, ...file })
-      })
-      if (answer.type !== 'stored') throw new Error(answer.message || sentences.notStored)
+      filesBeingStored++
+      try {
+        await untilStored((id) => ({ type: 'save', id, ...file }))
+      } finally {
+        filesBeingStored--
+      }
     },
+    keep: (name, value) => untilStored((id) => ({ type: 'keep', id, name, value })),
+    onKeptElsewhere: (listener) => void (takeKeptElsewhere = listener),
+    openRecent: (index) => post({ type: 'open-recent', index }),
   }
 }

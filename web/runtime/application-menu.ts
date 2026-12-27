@@ -8,10 +8,13 @@ import {
   offerApplicationMenu,
   onApplicationMenuSet,
   pressInApplicationMenu,
+  MenuItem,
   type Menu,
-  type MenuItem,
 } from './electron-menu'
 import { isViewing } from './host'
+import { language } from './language'
+import { FORGET, OPEN_RECENT } from './protocol'
+import { placeInRecentFiles } from './recent-files'
 
 type LayoutNode =
   | string
@@ -47,15 +50,40 @@ const entriesOfTheShell: (keyof AppMenuLabels)[] = ['checkUpdates']
 export const hideEntries = (...names: (keyof AppMenuLabels)[]): void =>
   void entriesOfTheShell.push(...names)
 
+const LABEL_OF_FORGET = {
+  en: 'Forget My Settings…',
+  ko: '내 설정 지우기…',
+}
+const forget = (): MenuItem =>
+  new MenuItem({
+    label: LABEL_OF_FORGET[language.startsWith('ko') ? 'ko' : 'en'],
+    click: () => post({ type: 'event', channel: FORGET, args: [] }),
+  })
+
+function openFromTheApplication(recentFiles: Menu): void {
+  for (const item of recentFiles.items) {
+    const place = placeInRecentFiles(item.toolTip)
+    if (place === undefined) item.visible = false
+    else item.click = () => post({ type: 'event', channel: OPEN_RECENT, args: [place] })
+  }
+}
+
 const hiddenKeys: string[] = []
 export const hideEntryWithKey = (accelerator: string): void => void hiddenKeys.push(accelerator)
 
+const isAbout = ({ label, role }: MenuItem, aboutLabel: string): boolean =>
+  label === aboutLabel && role === undefined
+
 function prepare(menu: Menu, hidden: string[], aboutLabel: string): void {
+  if (menu.items.some(({ toolTip }) => placeInRecentFiles(toolTip) !== undefined))
+    return openFromTheApplication(menu)
+  const about = menu.items.findIndex((item) => isAbout(item, aboutLabel))
+  if (about >= 0) menu.items.splice(about + 1, 0, forget())
   for (const item of menu.items) {
     if (item.submenu) prepare(item.submenu, hidden, aboutLabel)
     else if (hidden.includes(item.label) || hiddenKeys.includes(item.accelerator ?? ''))
       item.visible = false
-    else if (item.label === aboutLabel && item.role === undefined)
+    else if (isAbout(item, aboutLabel))
       item.click = () =>
         post({ type: 'event', channel: 'application-menu:about', args: [app.getVersion()] })
   }

@@ -2,6 +2,7 @@
 import EventEmitter from 'events'
 import { Menu } from './electron-menu'
 import { clipboard, createNativeImage } from './image'
+import { USER_DATA } from './kept-names'
 import { readFileSync } from './node/fs'
 import type { Question, SavedFile, ToPage } from './protocol'
 import { unavailable } from './unavailable'
@@ -18,7 +19,7 @@ const untilAnswered = <T>(send: (id: number) => void): Promise<T> =>
     asks.set(id, resolve as (value: unknown) => void)
     send(id)
   })
-const ask = <T>(what: Question, options: unknown, raw = false): Promise<T> =>
+export const ask = <T>(what: Question, options: unknown, raw = false): Promise<T> =>
   untilAnswered((id) =>
     post({
       type: 'ask',
@@ -49,6 +50,7 @@ class IpcMain extends EventEmitter {
   }
 }
 export const ipcMain = new IpcMain()
+export const hasHandler = (channel: string): boolean => handlers.has(channel)
 export function wrapHandler(channel: string, wrap: (handler: Handler) => Handler): void {
   const handler = handlers.get(channel)
   if (!handler) throw new Error(`No handler registered for '${channel}'`)
@@ -330,7 +332,7 @@ class App extends EventEmitter {
   getPath = (name: string) =>
     ({ temp: '/tmp', home: '/home', documents: '/home/Documents', downloads: '/home/Downloads' })[
       name
-    ] ?? '/home/.app'
+    ] ?? USER_DATA
   setPath() {}
   whenReady = async () => {}
   isReady = () => true
