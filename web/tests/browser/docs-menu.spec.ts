@@ -68,7 +68,7 @@ everyEntryDoesSomething('Word', openReport, SITUATIONS, 12)
 
 const ABSENT = [
   ...['close', 'file-move', 'file-rename', 'name-with-ai', 'export-images'],
-  ...['paste', 'paste-match-style', 'edit-links', 'toggle-ai', 'ai-proofread'],
+  ...['edit-links', 'toggle-ai', 'ai-proofread'],
   ...['tools-hide-grammar', 'tools-thesaurus', 'tools-translate-selection'],
   ...['tools-translate-document', 'tools-translation-language'],
   ...['window-head', 'view-arrange-all', 'view-merge-windows', 'window-tail'],

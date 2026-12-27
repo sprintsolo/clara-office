@@ -6,6 +6,7 @@ export type Reason =
   | 'it tests the built-in AI'
   | 'it belongs to a later spec'
   | 'it does not pass in the desktop application either'
+  | 'this project has its own name'
   | `#${number} will fix it`
 
 /** Each error of a test has to hold one of `fails`, or its reason for skipping `skips`. */
@@ -415,23 +416,11 @@ export const exceptions: ExceptionGroup[] = [
     ],
   },
   {
-    reason: 'it belongs to a later spec',
-    because: 'it expects the Paste entries of the menu',
-    fails: [
-      '-   "Paste",\n-   "Paste Special…",\n-   "Paste and Match Formatting",\n- ]\n+ Array []',
-    ],
+    reason: 'a browser cannot do it',
+    because: 'it expects the entry for links to other files, which a page cannot read',
+    fails: ["'Links…', '---', 'Select Data…'"],
     tests: [
       "docs-edit-repeat-menu.spec.ts › File, Edit and Tools carry Word's remaining items at Word's place",
-    ],
-  },
-  {
-    reason: 'it belongs to a later spec',
-    because: 'it expects the Paste entries of the menu',
-    fails: [
-      '- Expected  - 1\n+ Received  + 1\n\n  Array [\n    false,\n    false,\n    false,\n    false,\n-   true,\n+   null,',
-    ],
-    tests: [
-      'docs-menu-command-state.spec.ts › Undo, Cut and Copy are greyed out until there is something to act on',
     ],
   },
   {

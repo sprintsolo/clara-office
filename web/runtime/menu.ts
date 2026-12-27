@@ -1,11 +1,16 @@
 import { isKeptByBrowsers, readAccelerator } from './accelerator'
 import { showAbout } from './about'
+import { pasteAtFocus } from './clipboard'
 import { ipcRenderer } from './electron-renderer'
 import './menu.css'
 import type { MenuAction, MenuEntry, PageRole } from './protocol'
 
 ipcRenderer.on('application-menu:about', (_event: unknown, version: unknown) => {
   showAbout(typeof version === 'string' ? version : '0.0.0')
+})
+
+ipcRenderer.on('web-contents:paste', (_event: unknown, textOnly: boolean) => {
+  void pasteAtFocus(textOnly)
 })
 
 const HOVER_MS = 200
@@ -233,7 +238,8 @@ function place(menu: HTMLElement, opener: HTMLElement | null): void {
 }
 
 function carryOut(role: PageRole): void {
-  if (role !== 'togglefullscreen') document.execCommand(role)
+  if (role === 'paste') void pasteAtFocus()
+  else if (role !== 'togglefullscreen') document.execCommand(role)
   else if (document.fullscreenElement) void document.exitFullscreen()
   else void document.documentElement.requestFullscreen()
 }

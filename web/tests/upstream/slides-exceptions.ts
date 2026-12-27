@@ -116,14 +116,18 @@ export const slidesExceptions: ExceptionGroup[] = [
     ],
   },
   {
-    reason: '#40 will fix it',
-    because: 'it reads or writes the system clipboard',
-    fails: ['the page gives a test no electron.clipboard'],
+    reason: 'a browser cannot do it',
+    because: 'it opens a second Electron window without the editor and pastes there',
+    fails: ['browserContext.waitForEvent'],
     tests: [
-      'rtl-slides-png-export.spec.ts › a PNG export under ar is byte-equal to the same export under en',
       'slides-clipboard-image.spec.ts › Slides copy provides an OS image while internal paste stays editable and stale captures are rejected',
-      'slides-group-member-copy-paste.spec.ts › a copied member pasted while it is still selected lands on the slide, not in its group',
-      'slides-group-members-fields.spec.ts › a field copied or cut with a selection over two paragraphs is a field again in another text box, in a table cell and where it was cut',
+    ],
+  },
+  {
+    reason: 'this project has its own name',
+    because: 'it expects "GenOffice Slides Object" in the list of Paste Special',
+    fails: ['+   "Clara Office Slides Object",'],
+    tests: [
       'slides-paste-painter-preview.spec.ts › Paste Special pastes a copied object as an object or as a picture, and text into the text being edited',
     ],
   },

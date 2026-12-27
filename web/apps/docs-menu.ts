@@ -10,8 +10,6 @@ const NEEDS_THE_DESKTOP: (CommandId | MenuSlot)[] = [
   'file-move',
   'file-rename',
   'export-images',
-  'paste',
-  'paste-match-style',
   'edit-links',
   'window-head',
   'view-arrange-all',

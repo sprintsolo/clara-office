@@ -5,6 +5,7 @@ import { language, workerName } from '../runtime/language'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { startPage } from '../runtime/page'
 import { getWordSuggestions, isWordMisspelled } from '../runtime/spell'
+import { connectSheetsClipboard } from './sheets-clipboard'
 import { isPainted, startOfficeSpellingAfterFirstPaint } from './office-spelling'
 
 ipcRenderer.answerInPage('app:get-ai-panel-prefs', async () => ({ showAiSidebar: false }))
@@ -22,6 +23,7 @@ startOfficeSpellingAfterFirstPaint({
   onDictionaryChange: () => domSpelling.refresh(),
 })
 runApplicationMenuFromUnusedKeys()
+connectSheetsClipboard()
 
 void startPage({
   worker: new Worker(new URL('./sheets.worker.ts', import.meta.url), {

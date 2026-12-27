@@ -6,7 +6,7 @@ import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { startPage } from '../runtime/page'
 import { getWordSuggestions, isWordMisspelled } from '../runtime/spell'
 import { isPainted, startOfficeSpellingAfterFirstPaint } from './office-spelling'
-import { runClipboardOperation } from './slides-clipboard'
+import { connectSlidesClipboard } from './slides-clipboard'
 import { enableSlidesImeInput } from './slides-ime'
 import './slides-local-fonts'
 import { DECK_REPLACED } from './slides-page-channels'
@@ -50,7 +50,7 @@ if (!isChildWindow()) {
     true,
   )
 
-  ipcRenderer.answerInPage('slides:native-clipboard', runClipboardOperation)
+  connectSlidesClipboard()
   ipcRenderer.answerInPage('slides:set-spell-languages', async () => {})
   setSpellBackend({ isWordMisspelled, getWordSuggestions })
   const domSpelling = installDomSpelling({ language })

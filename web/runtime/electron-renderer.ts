@@ -29,9 +29,9 @@ class IpcRenderer extends EventEmitter {
     const answer = this.pageAnswers.get(channel)
     if (answer) return answer(...(args as never[]))
     const ready = this.preparations.get(channel)
-    return ready ? ready().then(() => this.ask(channel, args)) : this.ask(channel, args)
+    return ready ? ready().then(() => this.askWorker(channel, args)) : this.askWorker(channel, args)
   }
-  private ask(channel: string, args: unknown[]): Promise<unknown> {
+  askWorker(channel: string, args: unknown[]): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const id = ++nextId
       pending.set(id, {
