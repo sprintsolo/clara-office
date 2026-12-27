@@ -10,6 +10,7 @@ import { createSlidesFixtures } from './fixtures.ts'
 import {
   captureSlidesSnapshot,
   checkSlidesDesktopBuild,
+  drawInkStrokeOnSlide,
   ensureRibbonTab,
   launchSlidesBrowserSession,
   launchSlidesDesktopSession,
@@ -82,7 +83,13 @@ async function runCommandOnSide(
     }
     if (spec.id === 'zoom-fit' || spec.id === 'zoom-reset') {
       await session.sendCommand('zoom-in')
-      await session.page.waitForTimeout(150)
+      for (let i = 0; i < 20; i++) {
+        const z = await session.page.evaluate(
+          () => document.querySelector<HTMLElement>('.zoom-value')?.textContent?.trim() ?? '',
+        )
+        if (z === '50%') break
+        await session.page.waitForTimeout(80)
+      }
     }
     if (spec.id === 'expand-sections') {
       await session.sendCommand('collapse-sections')
@@ -117,6 +124,10 @@ async function runCommandOnSide(
       await session.sendCommand('table-select', 'rows')
       await session.page.waitForTimeout(150)
     }
+    if (spec.id === 'table-cell-top') {
+      await session.sendCommand('table-cell-bottom')
+      await session.page.waitForTimeout(150)
+    }
     if (
       spec.id === 'table-select:table' ||
       spec.id === 'table-select:rows' ||
@@ -139,7 +150,13 @@ async function runCommandOnSide(
       spec.commandId === 'insert-action-button'
     ) {
       await session.sendCommand('zoom-reset')
-      await session.page.waitForTimeout(150)
+      for (let i = 0; i < 20; i++) {
+        const z = await session.page.evaluate(
+          () => document.querySelector<HTMLElement>('.zoom-value')?.textContent?.trim() ?? '',
+        )
+        if (z === '100%') break
+        await session.page.waitForTimeout(80)
+      }
     }
     if (spec.id === 'add-guide:v' || spec.id === 'add-guide:h') {
       const cur = await captureSlidesSnapshot(session.page)
@@ -154,6 +171,10 @@ async function runCommandOnSide(
     }
     if (spec.id === 'hide-ink') {
       await ensureRibbonTab(session.page, /^Review$/i)
+    }
+    if (spec.id === 'delete-ink:presentation') {
+      await drawInkStrokeOnSlide(session.page, 1)
+      await selectSlideAndElement(session.page, 0)
     }
     if (spec.id === 'smartart-convert:shapes' || spec.id === 'smartart-convert:text') {
       // Close SmartArtTextPane before converting so smartArtPaneOpen never leaks across resets.
@@ -172,8 +193,6 @@ async function runCommandOnSide(
       // Expected-absent commands are checked via menu/UI absence only.
     } else if (spec.verifySaved && spec.commandId === 'save') {
       savedBytes = await session.saveDeckBytes()
-    } else if (spec.trigger === 'shortcut' && spec.shortcut) {
-      await session.page.keyboard.press(spec.shortcut)
     } else {
       await session.sendCommand(spec.commandId, spec.payload)
     }
@@ -184,7 +203,6 @@ async function runCommandOnSide(
         Boolean(document.querySelector('.stage-transition, .ss-transition, canvas.ss-transition')),
       )
       if (playing) {
-        // Record the transient transition canvas observation before it finishes.
         await session.page.evaluate(() => {
           const evs = ((window as { __parityBrowserEvents?: string[] }).__parityBrowserEvents ??=
             [])
@@ -411,54 +429,6 @@ async function runExtraOnSide(
 
     const deckDiff = summarizeDeckDiff(before.deckModel, after.deckModel)
     const uiDiff = diffSlidesUi(before, after)
-    if (
-      spec.id === 'toggle-smart-guides' ||
-      spec.id === 'align-to-slide' ||
-      spec.id === 'align-selected-objects'
-    ) {
-      const labelRe =
-        spec.id === 'toggle-smart-guides'
-          ? /Smart Guides$/i
-          : spec.id === 'align-to-slide'
-            ? /Align to Slide$/i
-            : /Align Selected Objects$/i
-      const entries = await session.readMenuEntries()
-      const hit = entries.find((e) => labelRe.test(e.label))
-      if (hit && hit.checked !== undefined) {
-        uiDiff.menuChecked = { before: !hit.checked, after: hit.checked }
-      }
-    }
-    if (spec.id === 'hide-ink') {
-      const inkDropBtn = session.page
-        .locator('.ribbon-body button')
-        .filter({ hasText: /Hide Ink/i })
-        .first()
-      if ((await inkDropBtn.count()) > 0) {
-        await inkDropBtn.click()
-        await session.page.waitForTimeout(120)
-        const checked = await session.page
-          .locator('.rb-menu button[role="menuitemcheckbox"]')
-          .first()
-          .getAttribute('aria-checked')
-          .catch(() => null)
-        await session.page.keyboard.press('Escape').catch(() => {})
-        if (checked !== null) {
-          uiDiff.inkHidden = { before: false, after: checked === 'true' }
-        }
-      }
-    }
-    if (spec.id === 'preview-transition') {
-      const hasPreview = await session.page.evaluate(() => {
-        const evs = (window as { __parityBrowserEvents?: string[] }).__parityBrowserEvents ?? []
-        const idx = evs.indexOf('transition-previewed')
-        if (idx >= 0) {
-          evs.splice(idx, 1)
-          return true
-        }
-        return false
-      })
-      if (hasPreview) fx.sideEffects.push('transition-previewed')
-    }
 
     return {
       side: session.side,

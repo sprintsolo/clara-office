@@ -24,7 +24,6 @@ const SLIDES_UI_FIELDS: (keyof SlidesStateSnapshot)[] = [
   'presenterOpen',
   'reorderOpen',
   'cropActive',
-  'editPointsActive',
   'inkTool',
   'inkHidden',
   'showRuler',
@@ -134,14 +133,12 @@ function hasObservableEffect(
   obs: SlidesSideObservation,
   id: string,
   surface: SlidesParityRow['surface'],
-  dialogReadOnly?: boolean,
 ): boolean {
   if (obs.docChanged) return true
   if (obs.messages.length > 0) return true
   if (obs.sideEffects.length > 0) return true
   if (obs.outputFile) return true
   if (hasMeaningfulUiDiff(obs, id, surface)) return true
-  if (dialogReadOnly && obs.dialog.opened && !obs.dialog.cancelled) return true
   return false
 }
 
@@ -175,10 +172,7 @@ export function judgeSlidesRow(
     surface: SlidesParityRow['surface']
     category: string
     label: string
-    spec: Pick<
-      SlidesCommandSpec | SlidesExtraSpec,
-      'outOfScope' | 'expectedAbsent' | 'allowNoOp' | 'dialogReadOnly'
-    >
+    spec: Pick<SlidesCommandSpec | SlidesExtraSpec, 'outOfScope' | 'expectedAbsent' | 'allowNoOp'>
   },
   desktop: SlidesSideObservation,
   browser: SlidesSideObservation,
@@ -256,7 +250,6 @@ export function judgeSlidesRow(
       )
     }
     if (
-      !meta.spec.dialogReadOnly &&
       desktop.dialog.kind === 'modal' &&
       browser.dialog.kind === 'modal' &&
       !desktop.dialog.closedAfterUse &&
@@ -331,8 +324,8 @@ export function judgeSlidesRow(
   if (
     differences.length === 0 &&
     !meta.spec.allowNoOp &&
-    !hasObservableEffect(desktop, meta.id, meta.surface, meta.spec.dialogReadOnly) &&
-    !hasObservableEffect(browser, meta.id, meta.surface, meta.spec.dialogReadOnly)
+    !hasObservableEffect(desktop, meta.id, meta.surface) &&
+    !hasObservableEffect(browser, meta.id, meta.surface)
   ) {
     differences.push(
       desktop.dialog.opened

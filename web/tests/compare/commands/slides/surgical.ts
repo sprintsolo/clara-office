@@ -133,13 +133,13 @@ export const SLIDES_SURGICAL_SPECS: readonly SlidesSurgicalVerificationSpec[] = 
   },
   {
     id: 'master',
-    description: 'Add a shape to Slide Master in Master View',
+    description: 'Add a text box to Slide Master in Master View',
     allowedPartPattern: /^ppt\/slideMasters\/slideMaster1\.xml$/,
     expectedContent: [
       {
         part: 'ppt/slideMasters/slideMaster1.xml',
-        pattern: /<p:sp\b/,
-        label: 'modified slideMaster1.xml',
+        pattern: /Surgical Master Note/,
+        label: 'Surgical Master Note text box in slideMaster1.xml',
       },
     ],
   },
@@ -263,23 +263,18 @@ const SURGICAL_ACTIONS: Record<
     await session.sendCommand('slide-master')
     await session.page.waitForSelector('.master-view, .master-close-btn', { timeout: 5000 })
     await session.page.waitForTimeout(200)
-    await session.page.evaluate(async () => {
-      const api = (
-        window as {
-          slidesApi?: {
-            masterAddElement(op: unknown): Promise<unknown>
-          }
-        }
-      ).slidesApi
-      await api?.masterAddElement({
-        kind: 'rect',
-        xPx: 120,
-        yPx: 120,
-        wPx: 160,
-        hPx: 80,
-        fitWidthPx: 960,
-      })
-    })
+    const textBoxTool = session.page.locator('.master-tools button.master-tool').first()
+    await textBoxTool.click()
+    await session.page.waitForTimeout(120)
+    const stageBox = await session.page.locator('.master-stage .stage-rel').first().boundingBox()
+    if (!stageBox) throw new Error('MasterView stage not visible')
+    await session.page.mouse.move(stageBox.x + 120, stageBox.y + 120)
+    await session.page.mouse.down()
+    await session.page.mouse.move(stageBox.x + 320, stageBox.y + 200, { steps: 4 })
+    await session.page.mouse.up()
+    await session.page.waitForSelector('.slide-text-editor', { timeout: 3000 })
+    await session.page.keyboard.type('Surgical Master Note')
+    await session.page.keyboard.press('Escape')
     await session.page.waitForTimeout(250)
     await session.page.locator('.master-close-btn').first().click()
     await session.page.waitForTimeout(250)
@@ -314,10 +309,7 @@ export function evaluateSlidesSurgicalSave(
   const disallowedDesktop = desktopChangedParts.filter((p) => !spec.allowedPartPattern.test(p))
   const disallowedBrowser = browserChangedParts.filter((p) => !spec.allowedPartPattern.test(p))
   const untouchedPartsVerified = allParts.filter(
-    (p) =>
-      !spec.allowedPartPattern.test(p) &&
-      !desktopChangedParts.includes(p) &&
-      !browserChangedParts.includes(p),
+    (p) => !desktopChangedParts.includes(p) && !browserChangedParts.includes(p),
   )
 
   const reasons: string[] = []

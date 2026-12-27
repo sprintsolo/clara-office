@@ -525,22 +525,6 @@ export async function useOpenSlidesDialog({
       if (!btn) cancelled = true
       break
     }
-    case 'chart-type': {
-      const choice = target.locator('.ct-card, .chart-type-card, .ct-option').nth(1)
-      if ((await choice.count()) > 0) await choice.click()
-      const btn = await clickModalButton(target, /^(OK|Apply)$/i)
-      usedAction = btn ? `picked chart type & clicked ${btn}` : 'missing OK'
-      if (!btn) cancelled = true
-      break
-    }
-    case 'rename-section': {
-      const input = target.locator('input[type="text"], input:not([type])').first()
-      if ((await input.count()) > 0) await input.fill('Renamed Section')
-      const btn = await clickModalButton(target, /^(Rename|OK|Save)$/i)
-      usedAction = btn ? `renamed section & clicked ${btn}` : 'missing Rename'
-      if (!btn) cancelled = true
-      break
-    }
     case 'new-from-template': {
       const browse = target.locator('button.template-browse').first()
       if ((await browse.count()) > 0) {
@@ -636,12 +620,6 @@ export async function useOpenSlidesDialog({
         usedAction = 'no desktop window list available'
         cancelled = true
       }
-      break
-    }
-    case 'about': {
-      const btn = await clickModalButton(target, /^(OK|Close)$/i)
-      usedAction = btn ? `clicked ${btn}` : 'no close button'
-      if (!btn) cancelled = true
       break
     }
     default: {

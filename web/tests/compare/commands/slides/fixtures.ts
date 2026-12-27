@@ -14,7 +14,6 @@ export interface SlidesParityFixtures {
   sampleWav: string
   sampleMp4: string
   sampleGlb: string
-  sampleObjectTxt: string
 }
 
 function crc32(buf: Uint8Array): number {
@@ -40,8 +39,8 @@ function createLargeCompressiblePng(width = 1280, height = 800): Buffer {
   const ihdr = Buffer.alloc(13)
   ihdr.writeUInt32BE(width, 0)
   ihdr.writeUInt32BE(height, 4)
-  ihdr[8] = 8 // bit depth
-  ihdr[9] = 2 // RGB
+  ihdr[8] = 8
+  ihdr[9] = 2
   const stride = 1 + width * 3
   const raw = Buffer.alloc(stride * height)
   for (let y = 0; y < height; y++) {
@@ -175,7 +174,7 @@ const SLIDE1_SHAPES_XML = `
       <p:sp>
         <p:nvSpPr><p:cNvPr id="10" name="Shape Alpha"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
         <p:spPr>
-          <a:xfrm><a:off x="914400" y="4572000"/><a:ext cx="2286000" cy="1143000"/></a:xfrm>
+          <a:xfrm><a:off x="914400" y="3900000"/><a:ext cx="1900000" cy="800000"/></a:xfrm>
           <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
           <a:solidFill><a:srgbClr val="4472C4"/></a:solidFill>
           <a:ln w="12700"><a:solidFill><a:srgbClr val="2F5597"/></a:solidFill></a:ln>
@@ -189,7 +188,7 @@ const SLIDE1_SHAPES_XML = `
       <p:sp>
         <p:nvSpPr><p:cNvPr id="11" name="Shape Beta"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
         <p:spPr>
-          <a:xfrm><a:off x="3657600" y="4572000"/><a:ext cx="2286000" cy="1143000"/></a:xfrm>
+          <a:xfrm><a:off x="3200000" y="4350000"/><a:ext cx="2286000" cy="950000"/></a:xfrm>
           <a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom>
           <a:solidFill><a:srgbClr val="ED7D31"/></a:solidFill>
           <a:ln w="12700"><a:solidFill><a:srgbClr val="C55A11"/></a:solidFill></a:ln>
@@ -203,7 +202,7 @@ const SLIDE1_SHAPES_XML = `
       <p:sp>
         <p:nvSpPr><p:cNvPr id="12" name="Shape Gamma"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
         <p:spPr>
-          <a:xfrm><a:off x="6400800" y="4572000"/><a:ext cx="2286000" cy="1143000"/></a:xfrm>
+          <a:xfrm><a:off x="6600000" y="5500000"/><a:ext cx="2100000" cy="1100000"/></a:xfrm>
           <a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>
           <a:solidFill><a:srgbClr val="70AD47"/></a:solidFill>
           <a:ln w="12700"><a:solidFill><a:srgbClr val="548235"/></a:solidFill></a:ln>
@@ -310,21 +309,21 @@ const SLIDE2_TABLE_XML = `
             <a:tbl>
               <a:tblPr firstRow="1" bandRow="1"/>
               <a:tblGrid>
-                <a:gridCol w="1828800"/>
-                <a:gridCol w="1828800"/>
-                <a:gridCol w="1828800"/>
+                <a:gridCol w="1100000"/>
+                <a:gridCol w="2500000"/>
+                <a:gridCol w="1886400"/>
               </a:tblGrid>
-              <a:tr h="800000">
-                <a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1400" b="1"/><a:t>Metric</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>
-                <a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1400" b="1"/><a:t>Q1</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>
-                <a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1400" b="1"/><a:t>Q2</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>
+              <a:tr h="500000">
+                <a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1400" b="1"/><a:t>Metric</a:t></a:r></a:p></a:txBody><a:tcPr anchor="ctr"/></a:tc>
+                <a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1400" b="1"/><a:t>Q1</a:t></a:r></a:p></a:txBody><a:tcPr anchor="ctr"/></a:tc>
+                <a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1400" b="1"/><a:t>Q2</a:t></a:r></a:p></a:txBody><a:tcPr anchor="ctr"/></a:tc>
               </a:tr>
-              <a:tr h="800000">
+              <a:tr h="1200000">
                 <a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1400"/><a:t>Users</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>
                 <a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1400"/><a:t>120</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>
                 <a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1400"/><a:t>180</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>
               </a:tr>
-              <a:tr h="800000">
+              <a:tr h="700000">
                 <a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1400"/><a:t>Revenue</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>
                 <a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1400"/><a:t>450</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>
                 <a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1400"/><a:t>620</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>
@@ -466,9 +465,6 @@ export function createSlidesFixtures(dir: string): SlidesParityFixtures {
   const sampleGlb = join(dir, 'sample.glb')
   writeFileSync(sampleGlb, createMinimalGlb())
 
-  const sampleObjectTxt = join(dir, 'sample-object.txt')
-  writeFileSync(sampleObjectTxt, 'Embedded text document content.\n', 'utf8')
-
   return {
     dir,
     mainPptx,
@@ -479,6 +475,5 @@ export function createSlidesFixtures(dir: string): SlidesParityFixtures {
     sampleWav,
     sampleMp4,
     sampleGlb,
-    sampleObjectTxt,
   }
 }

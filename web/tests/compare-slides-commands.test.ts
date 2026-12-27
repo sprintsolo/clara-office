@@ -100,6 +100,11 @@ describe('PowerPoint command parity harness', () => {
     expect(
       SLIDES_EXTRA_CONTROLS.find((e) => e.id === 'app-menu:settings')?.outOfScope?.bucket,
     ).toBe('browser-cannot')
+    expect(SLIDES_EXTRA_CONTROLS.find((e) => e.id === 'ctx:ai-translate')?.outOfScope?.bucket).toBe(
+      'built-in-ai',
+    )
+    expect(SLIDES_EXTRA_CONTROLS.some((e) => e.id === 'ctx:path-point')).toBe(true)
+    expect(SLIDES_EXTRA_CONTROLS.some((e) => e.id === 'ctx:slide-show')).toBe(true)
   })
 
   it('rejects vacuous no-op, cancelled dialogs, usedAction mismatches, unclosed modals, rejection toasts, and saved-part diffs', () => {
@@ -239,6 +244,40 @@ describe('PowerPoint command parity harness', () => {
     )
     expect(savedDiff.verdict).toBe('different')
     expect(savedDiff.reason).toContain('saved .pptx parts differ')
+
+    const tabOnlyExtra = judgeSlidesRow(
+      {
+        id: 'ribbon:contextual-shape-format',
+        surface: 'ribbon',
+        category: 'ribbon',
+        label: 'Shape Format tab',
+        spec: {},
+      },
+      emptyObs('desktop', {
+        controlPresent: true,
+        uiDiff: { activeTab: { before: 'Home', after: 'Shape Format' } },
+      }),
+      emptyObs('browser', {
+        controlPresent: true,
+        uiDiff: { activeTab: { before: 'Home', after: 'Shape Format' } },
+      }),
+    )
+    expect(tabOnlyExtra.verdict).toBe('different')
+    expect(tabOnlyExtra.reason).toContain('vacuous no-op')
+
+    const missingControl = judgeSlidesRow(
+      {
+        id: 'ribbon:home-font-bold-color',
+        surface: 'ribbon',
+        category: 'ribbon',
+        label: 'Home font controls',
+        spec: {},
+      },
+      emptyObs('desktop', { controlPresent: false }),
+      emptyObs('browser', { controlPresent: false }),
+    )
+    expect(missingControl.verdict).toBe('different')
+    expect(missingControl.reason).toContain('UI control not found')
   })
 
   it('flags expectedAbsent controls that still appear in browser', () => {
@@ -321,6 +360,34 @@ describe('PowerPoint command parity harness', () => {
     const missingRes = evaluateSlidesSurgicalSave(textSpec, baseZip, missingXml, missingXml)
     expect(missingRes.verdict).toBe('different')
     expect(missingRes.reason).toContain('missing expected edit')
+
+    const layoutSpec = SLIDES_SURGICAL_SPECS.find((s) => s.id === 'layout')!
+    const layoutBase = zipSync(
+      {
+        'ppt/slides/_rels/slide1.xml.rels': strToU8(
+          '<Relationship Target="../slideLayouts/slideLayout1.xml"/>',
+        ),
+        'ppt/slides/slide1.xml': strToU8('<p:sld/>'),
+        'customXml/item1.xml': strToU8('<claraSentinel/>'),
+      },
+      { level: 0 },
+    )
+    const layoutEdit = zipSync(
+      {
+        'ppt/slides/_rels/slide1.xml.rels': strToU8(
+          '<Relationship Target="../slideLayouts/slideLayout2.xml"/>',
+        ),
+        'ppt/slides/slide1.xml': strToU8('<p:sld/>'),
+        'customXml/item1.xml': strToU8('<claraSentinel/>'),
+      },
+      { level: 0 },
+    )
+    const layoutRes = evaluateSlidesSurgicalSave(layoutSpec, layoutBase, layoutEdit, layoutEdit)
+    expect(layoutRes.verdict).toBe('same')
+    expect(layoutRes.untouchedPartsVerified).toEqual([
+      'customXml/item1.xml',
+      'ppt/slides/slide1.xml',
+    ])
   })
 
   it('diffs deck snapshots and UI fields accurately', () => {
@@ -329,11 +396,9 @@ describe('PowerPoint command parity harness', () => {
     expect(summarizeDeckDiff(before, after).changed).toBe(true)
 
     const base: SlidesStateSnapshot = {
-      hasDoc: true,
       dirty: false,
       deckModel: null,
       currentSlide: 0,
-      selectedElements: [],
       selectedTypes: [],
       activeTab: 'Home',
       visibleTabs: ['Home', 'Insert'],
@@ -344,7 +409,6 @@ describe('PowerPoint command parity harness', () => {
       presenterOpen: false,
       reorderOpen: false,
       cropActive: false,
-      editPointsActive: false,
       inkTool: 'select',
       inkHidden: false,
       showRuler: false,
@@ -363,12 +427,8 @@ describe('PowerPoint command parity harness', () => {
       statusSlideText: 'Slide 1 of 3',
       statusMessage: '',
       openPanes: [],
-      modalTitle: null,
-      modalButtons: [],
-      hasContextMenu: false,
       hasFindBar: false,
       textEditing: false,
-      tableEditing: false,
       toastMessages: [],
     }
     const ui = diffSlidesUi(base, { ...base, viewMode: 'sorter', notesOpen: true })
@@ -379,7 +439,8 @@ describe('PowerPoint command parity harness', () => {
     const dir = mkdtempSync(join(tmpdir(), 'slides-parity-fixtures-'))
     try {
       const f = createSlidesFixtures(dir)
-      const parts = Object.keys(unzipSync(readFileSync(f.surgicalPptx)))
+      const surgicalUnzipped = unzipSync(readFileSync(f.surgicalPptx))
+      const parts = Object.keys(surgicalUnzipped)
       expect(parts).toContain('ppt/slides/slide1.xml')
       expect(parts).toContain('ppt/slides/slide2.xml')
       expect(parts).toContain('ppt/slides/slide3.xml')
@@ -390,6 +451,16 @@ describe('PowerPoint command parity harness', () => {
       expect(parts).toContain('ppt/slideMasters/slideMaster1.xml')
       expect(parts).toContain('ppt/slideLayouts/slideLayout1.xml')
       expect(parts).toContain('customXml/item1.xml')
+      for (const spec of SLIDES_SURGICAL_SPECS) {
+        for (const check of spec.expectedContent) {
+          const raw = surgicalUnzipped[check.part]
+          const xml = raw ? Buffer.from(raw).toString('utf8') : ''
+          expect(
+            check.pattern.test(xml),
+            `surgical:${spec.id} expectedContent "${check.label}" must not already match unmodified surgical.pptx`,
+          ).toBe(false)
+        }
+      }
       expect(readFileSync(f.samplePng).subarray(1, 4).toString()).toBe('PNG')
       expect(readFileSync(f.sampleWav).subarray(0, 4).toString()).toBe('RIFF')
       expect(readFileSync(f.sampleGlb).subarray(0, 4).toString()).toBe('glTF')

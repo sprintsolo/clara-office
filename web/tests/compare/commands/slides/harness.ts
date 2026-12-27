@@ -151,8 +151,6 @@ function resolveFixtureForNative(
       return { filePaths: [fixtures.sampleMp4], isSave: false }
     case 'model3d':
       return { filePaths: [fixtures.sampleGlb], isSave: false }
-    case 'object-file':
-      return { filePaths: [fixtures.sampleObjectTxt], isSave: false }
     case 'export-dir': {
       const dir = join(outDir, `export-${seq}`)
       mkdirSync(dir, { recursive: true })
@@ -254,7 +252,7 @@ async function cleanupSlidesUiBeforeReset(page: Page): Promise<void> {
       )
       if (homeTab) {
         const ribbon = document.querySelector<HTMLElement>('.ribbon')
-        if (ribbon?.classList.contains('collapsed')) {
+        if (ribbon?.classList.contains('ribbon-collapsed')) {
           homeTab.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
         }
         if (!homeTab.classList.contains('active')) homeTab.click()
@@ -401,18 +399,55 @@ export async function launchSlidesDesktopSession(
       .catch(() => {})
     await waitForSlidesReady(page)
 
-    // Reset desktop React UI state that persists across slides:menu 'open'.
-    const needsRulerOff = await page.evaluate(() => Boolean(document.querySelector('.ruler-h')))
-    if (needsRulerOff) {
-      await app.evaluate(({ BrowserWindow }) => {
-        BrowserWindow.getAllWindows()[0]?.webContents.send(
-          'slides:menu',
-          'toggle-ruler',
-          undefined,
-          false,
-        )
-      })
-      await page.waitForTimeout(80)
+    // Reset desktop React view toggles that persist across slides:menu 'open'.
+    const viewFlags = await page.evaluate(async () => {
+      const api = (
+        window as {
+          slidesApi?: {
+            getViewSettings(): Promise<{
+              showRuler?: boolean
+              showGrid?: boolean
+              showGuides?: boolean
+              smartGuides?: boolean
+              snapToGrid?: boolean
+            } | null>
+          }
+        }
+      ).slidesApi
+      const vs = await api?.getViewSettings().catch(() => null)
+      return {
+        ruler: Boolean(vs?.showRuler || document.querySelector('.ruler-h')),
+        grid: Boolean(vs?.showGrid || document.querySelector('.grid-overlay')),
+        guides: Boolean(vs?.showGuides || document.querySelector('.guide-line')),
+        snap: Boolean(vs?.snapToGrid),
+      }
+    })
+    const smartGuidesOff = await app.evaluate(({ Menu }) => {
+      const find = (items: Electron.MenuItem[]): boolean | undefined => {
+        for (const item of items) {
+          if (/Smart Guides$/i.test(item.label)) return item.checked
+          if (item.submenu) {
+            const sub = find(item.submenu.items)
+            if (sub !== undefined) return sub
+          }
+        }
+        return undefined
+      }
+      const checked = find(Menu.getApplicationMenu()?.items ?? [])
+      return checked === false
+    })
+    const togglesToReset: string[] = []
+    if (viewFlags.ruler) togglesToReset.push('toggle-ruler')
+    if (viewFlags.grid) togglesToReset.push('toggle-gridlines')
+    if (viewFlags.guides) togglesToReset.push('toggle-guides')
+    if (viewFlags.snap) togglesToReset.push('toggle-snap-to-grid')
+    if (smartGuidesOff) togglesToReset.push('toggle-smart-guides')
+    if (togglesToReset.length > 0) {
+      await app.evaluate(({ BrowserWindow }, cmds) => {
+        const wc = BrowserWindow.getAllWindows()[0]?.webContents
+        for (const cmd of cmds) wc?.send('slides:menu', cmd, undefined, false)
+      }, togglesToReset)
+      await page.waitForTimeout(100)
     }
     await page
       .evaluate(() => {
@@ -602,6 +637,7 @@ export async function launchSlidesBrowserSession(
     ;(window as { __parityBrowserEvents?: string[] }).__parityBrowserEvents = events
     window.print = () => {
       events.push('called-print')
+      queueMicrotask(() => window.dispatchEvent(new Event('afterprint')))
     }
     const origContentWindow = Object.getOwnPropertyDescriptor(
       HTMLIFrameElement.prototype,
@@ -616,6 +652,7 @@ export async function launchSlidesBrowserSession(
               ;(win as { __parityPrintHooked?: boolean }).__parityPrintHooked = true
               win.print = () => {
                 events.push('called-print')
+                queueMicrotask(() => win.dispatchEvent(new Event('afterprint')))
               }
             } catch {}
           }
@@ -792,7 +829,7 @@ export async function ensureRibbonTab(page: Page, name: RegExp): Promise<boolean
   if ((await tab.count()) === 0) return false
   const isActive = await tab.evaluate((el) => el.classList.contains('active'))
   const isCollapsed = await page.evaluate(() =>
-    Boolean(document.querySelector('.ribbon.collapsed')),
+    Boolean(document.querySelector('.ribbon.ribbon-collapsed')),
   )
   if (!isActive || isCollapsed) {
     await tab.click()
@@ -1009,14 +1046,6 @@ export async function prepareSlidesContext(
       await clickNodeOnStage(page, 1, { type: 'table' })
       await page.waitForTimeout(180)
       break
-    case 'slide-table-editing':
-      await selectSlideAndElement(page, 1, { type: 'table' })
-      await page.waitForTimeout(150)
-      await clickNodeOnStage(page, 1, { type: 'table' }, { dblclick: true })
-      await page.waitForSelector('.slide-text-editor', { timeout: 3000 }).catch(() => {})
-      await page.keyboard.press('ControlOrMeta+a')
-      await page.waitForTimeout(150)
-      break
     case 'slide-chart':
       await selectSlideAndElement(page, 2, { type: 'chart' })
       await page.waitForTimeout(200)
@@ -1134,23 +1163,6 @@ export async function prepareSlidesContext(
       await session.sendCommand('undo')
       await page.waitForTimeout(200)
       break
-    case 'slide-notes': {
-      await selectSlideAndElement(page, 0)
-      const notesBtn = page.locator('.status-notes-btn').first()
-      if ((await notesBtn.count()) > 0 && !(await page.locator('.notes-pane').isVisible())) {
-        await notesBtn.click()
-        await page.waitForTimeout(150)
-      }
-      await session.sendCommand('zoom-reset')
-      for (let i = 0; i < 15; i++) {
-        const z = await page.evaluate(
-          () => document.querySelector<HTMLElement>('.zoom-value')?.textContent?.trim() ?? '',
-        )
-        if (z === '100%') break
-        await page.waitForTimeout(80)
-      }
-      break
-    }
     case 'slide-model3d':
       await selectSlideAndElement(page, 0)
       await session.queueNativeFile('model3d')
@@ -1168,8 +1180,64 @@ export async function prepareSlidesContext(
   await session.drainSideEffects()
 }
 
+export async function drawInkStrokeOnSlide(page: Page, slideIndex: number): Promise<void> {
+  await selectSlideAndElement(page, slideIndex)
+  await ensureRibbonTab(page, /^Draw$/i)
+  await page.locator('.ribbon-body .ink-pen-slot').first().click()
+  await page.waitForTimeout(150)
+  const box = await page.locator('.stage-rel').first().boundingBox()
+  if (box) {
+    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.35, { steps: 6 })
+    await page.mouse.up()
+    await page.waitForTimeout(350)
+  }
+  await page
+    .locator('.ribbon-body .rb-big')
+    .first()
+    .click()
+    .catch(() => {})
+  await page.waitForTimeout(150)
+}
+
 export async function captureSlidesSnapshot(page: Page): Promise<SlidesStateSnapshot> {
   return page.evaluate(async () => {
+    type RawRun = {
+      text: string
+      bold?: boolean
+      italic?: boolean
+      underline?: boolean
+      strike?: boolean
+      baselinePct?: number
+      fontSizePx?: number
+      color?: string
+      noProof?: boolean
+      lang?: string
+      cap?: string
+      srcFontFamily?: string
+      letterSpacingPt?: number
+      equation?: unknown
+    }
+    type RawText = {
+      anchor?: string
+      vert?: string
+      columns?: { count: number; gapEmu: number }
+      insets?: { l: number; t: number; r: number; b: number }
+      lines?: Array<{
+        align?: string
+        para?: unknown
+        runs?: RawRun[]
+      }>
+    }
+    type RawCell = {
+      row: number
+      col: number
+      gridSpan?: number
+      rowSpan?: number
+      fill?: unknown
+      text?: RawText
+    }
     type RawNode = {
       type: string
       name?: string
@@ -1177,18 +1245,24 @@ export async function captureSlidesSnapshot(page: Page): Promise<SlidesStateSnap
       durableId?: string
       decoration?: boolean
       background?: boolean
-      box: { x: number; y: number; w: number; h: number; rotationDeg?: number }
+      box: {
+        x: number
+        y: number
+        w: number
+        h: number
+        rotationDeg?: number
+        flipH?: boolean
+        flipV?: boolean
+      }
       locked?: boolean
       hidden?: boolean
-      text?: {
-        lines?: Array<{
-          align?: string
-          runs?: Array<{ text: string; bold?: boolean; equation?: unknown }>
-        }>
-      }
+      text?: RawText
       fill?: unknown
       stroke?: unknown
-      cells?: Array<Array<{ text?: { lines?: Array<{ runs?: Array<{ text: string }> }> } }>>
+      gridX?: number[]
+      gridY?: number[]
+      styleFlags?: { firstRow: boolean; bandRow: boolean }
+      cells?: RawCell[]
       styleInfo?: { presetKind?: string; kind?: string }
       smartArt?: {
         layout?: string
@@ -1253,6 +1327,30 @@ export async function captureSlidesSnapshot(page: Page): Promise<SlidesStateSnap
         .join('\n')
         .trim()
 
+    const extractRuns = (t?: RawText) => {
+      const out = []
+      for (const line of t?.lines ?? []) {
+        for (const r of line.runs ?? []) {
+          if (!r.text) continue
+          out.push({
+            bold: Boolean(r.bold),
+            italic: Boolean(r.italic),
+            underline: Boolean(r.underline),
+            ...(r.strike ? { strike: true } : {}),
+            ...(r.baselinePct ? { baselinePct: r.baselinePct } : {}),
+            fontSizePx: Math.round(r.fontSizePx ?? 0),
+            color: r.color ?? '',
+            ...(r.noProof ? { noProof: true } : {}),
+            ...(r.lang ? { lang: r.lang } : {}),
+            ...(r.cap ? { cap: r.cap } : {}),
+            ...(r.srcFontFamily ? { srcFontFamily: r.srcFontFamily } : {}),
+            ...(r.letterSpacingPt !== undefined ? { letterSpacingPt: r.letterSpacingPt } : {}),
+          })
+        }
+      }
+      return out
+    }
+
     let deckModel: SlidesDeckModel | null = null
     let dirty = false
     let viewSettings: {
@@ -1297,6 +1395,7 @@ export async function captureSlidesSnapshot(page: Page): Promise<SlidesStateSnap
               const hasEquation = Boolean(
                 n.text?.lines?.some((l) => l.runs?.some((r) => Boolean(r.equation))),
               )
+              const textRuns = extractRuns(n.text)
               return {
                 type: n.type,
                 ...(n.name ? { name: n.name } : {}),
@@ -1305,17 +1404,45 @@ export async function captureSlidesSnapshot(page: Page): Promise<SlidesStateSnap
                 w: hasEquation ? 0 : Math.round(n.box.w),
                 h: Math.round(n.box.h),
                 rotationDeg: Math.round(n.box.rotationDeg ?? 0),
+                ...(n.box.flipH ? { flipH: true } : {}),
+                ...(n.box.flipV ? { flipV: true } : {}),
                 locked: Boolean(n.locked),
                 hidden: Boolean(n.hidden),
                 text: extractText(n.text),
                 ...(n.text?.lines?.[0]?.align ? { align: n.text.lines[0].align } : {}),
+                ...(n.text?.anchor ? { textAnchor: n.text.anchor } : {}),
+                ...(n.text?.vert ? { textVert: n.text.vert } : {}),
+                ...(n.text?.columns ? { textColumns: n.text.columns } : {}),
+                ...(n.text?.lines?.[0]?.para ? { textPara: n.text.lines[0].para } : {}),
+                ...(textRuns.length > 0 ? { textRuns } : {}),
                 ...(n.fill ? { fill: n.fill } : {}),
                 ...(n.stroke ? { stroke: n.stroke } : {}),
                 ...(n.cells
                   ? {
-                      rows: n.cells.length,
-                      cols: n.cells[0]?.length ?? 0,
-                      cellText: n.cells.flat().map((c) => extractText(c.text)),
+                      rows: n.gridY ? Math.max(0, n.gridY.length - 1) : 0,
+                      cols: n.gridX ? Math.max(0, n.gridX.length - 1) : 0,
+                      ...(n.gridX ? { gridX: n.gridX.map((v) => Math.round(v)) } : {}),
+                      ...(n.gridY ? { gridY: n.gridY.map((v) => Math.round(v)) } : {}),
+                      ...(n.styleFlags ? { tableStyleFlags: n.styleFlags } : {}),
+                      cells: n.cells.map((c) => ({
+                        row: c.row,
+                        col: c.col,
+                        ...(c.gridSpan && c.gridSpan > 1 ? { gridSpan: c.gridSpan } : {}),
+                        ...(c.rowSpan && c.rowSpan > 1 ? { rowSpan: c.rowSpan } : {}),
+                        text: extractText(c.text),
+                        ...(c.text?.anchor ? { anchor: c.text.anchor } : {}),
+                        ...(c.text?.insets
+                          ? {
+                              insets: {
+                                l: Math.round(c.text.insets.l),
+                                t: Math.round(c.text.insets.t),
+                                r: Math.round(c.text.insets.r),
+                                b: Math.round(c.text.insets.b),
+                              },
+                            }
+                          : {}),
+                        ...(c.fill ? { fill: c.fill } : {}),
+                      })),
                     }
                   : {}),
                 ...(n.styleInfo ? { chartKind: n.styleInfo.presetKind ?? n.styleInfo.kind } : {}),
@@ -1388,7 +1515,6 @@ export async function captureSlidesSnapshot(page: Page): Promise<SlidesStateSnap
 
     const selRes = ctrl ? await Promise.resolve(ctrl({ cmd: 'selection' })).catch(() => null) : null
     const currentSlide = selRes?.status === 'ok' ? (selRes.result?.slide ?? 0) : 0
-    const selectedElements = selRes?.status === 'ok' ? (selRes.result?.elements ?? []) : []
     const selectedTypes = selRes?.status === 'ok' ? (selRes.result?.types ?? []) : []
 
     const activeTab =
@@ -1397,7 +1523,7 @@ export async function captureSlidesSnapshot(page: Page): Promise<SlidesStateSnap
       .filter((el) => el.getClientRects().length > 0)
       .map((el) => el.textContent?.trim() ?? '')
       .filter(Boolean)
-    const ribbonCollapsed = Boolean(document.querySelector('.ribbon.collapsed'))
+    const ribbonCollapsed = Boolean(document.querySelector('.ribbon.ribbon-collapsed'))
 
     const viewMode: SlidesStateSnapshot['viewMode'] = document.querySelector('.sorter-view')
       ? 'sorter'
@@ -1419,28 +1545,14 @@ export async function captureSlidesSnapshot(page: Page): Promise<SlidesStateSnap
       .filter(Boolean)
       .sort()
 
-    const modal = document.querySelector<HTMLElement>('.modal, dialog.co-dialog[open]')
-    const modalTitle =
-      modal
-        ?.querySelector<HTMLElement>('h2, h3, .modal-title, .co-dialog-title')
-        ?.textContent?.trim() ?? null
-    const modalButtons = modal
-      ? [...modal.querySelectorAll<HTMLButtonElement>('button')]
-          .filter((b) => b.getClientRects().length > 0)
-          .map((b) => b.textContent?.trim() ?? '')
-          .filter(Boolean)
-      : []
-
     const toastMessages = [...document.querySelectorAll<HTMLElement>('.toast, .toast-item')]
       .map((el) => el.textContent?.trim() ?? '')
       .filter(Boolean)
 
     return {
-      hasDoc: Boolean(deckModel && deckModel.slideCount > 0),
       dirty,
       deckModel,
       currentSlide,
-      selectedElements,
       selectedTypes,
       activeTab,
       visibleTabs,
@@ -1451,7 +1563,6 @@ export async function captureSlidesSnapshot(page: Page): Promise<SlidesStateSnap
       presenterOpen: Boolean(document.querySelector('.presenter')),
       reorderOpen: Boolean(document.querySelector('.reorder-view')),
       cropActive: Boolean(document.querySelector('.crop-overlay, .crop-bar')),
-      editPointsActive: Boolean(document.querySelector('.edit-points-overlay')),
       inkTool: document.querySelector('.ink-pen-slot.armed')
         ? 'pen'
         : (document.querySelector<HTMLElement>('.ribbon-body .rb-big.armed')?.textContent?.trim() ??
@@ -1498,12 +1609,8 @@ export async function captureSlidesSnapshot(page: Page): Promise<SlidesStateSnap
           ?.textContent?.replace(/^\s*—\s*/, '')
           .trim() ?? '',
       openPanes,
-      modalTitle,
-      modalButtons,
-      hasContextMenu: Boolean(document.querySelector('.ctx-menu')),
       hasFindBar: Boolean(document.querySelector('.find-panel, .find-bar')),
       textEditing: Boolean(document.querySelector('.slide-text-editor')),
-      tableEditing: Boolean(document.querySelector('.slide-text-editor[data-table-cell]')),
       toastMessages,
     }
   })

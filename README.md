@@ -99,7 +99,7 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 - Showing HTML fragments (`altChunk`) embedded in a Word document. They are not drawn on the page and are kept unchanged when the file is saved.
 - Zotero. The fields of a document are kept, and its tab is hidden.
 - A picture of the first page in the gallery for a template that you save from the Word editor.
-- Compressing or converting pictures inside a presentation when they are in formats the browser cannot decode (such as EMF, WMF, or TIFF); PNG and JPEG pictures are compressed in the browser.
+- Compressing or converting pictures inside a presentation when they are in formats other than PNG and JPEG (such as EMF, WMF, or TIFF); PNG and JPEG pictures are compressed in the browser.
 - AutoSave in the stand-alone page, where every save is a download. In an embedded editor it saves to the application.
 - Recovery copies are lost when the tab closes, and the Word editor makes none. The page asks before it closes with unsaved changes.
 

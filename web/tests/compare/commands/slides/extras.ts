@@ -251,6 +251,32 @@ export const SLIDES_EXTRA_CONTROLS: readonly SlidesExtraSpec[] = [
     context: 'slide-chart',
     action: 'ctx-chart',
   },
+  {
+    id: 'ctx:path-point',
+    surface: 'context-menu',
+    label: 'Motion path Edit Points right-click menu',
+    context: 'slide-shape',
+    action: 'ctx-path-point',
+  },
+  {
+    id: 'ctx:slide-show',
+    surface: 'context-menu',
+    label: 'Slide Show right-click menu',
+    context: 'slide-canvas',
+    action: 'ctx-slide-show',
+  },
+  {
+    id: 'ctx:ai-translate',
+    surface: 'context-menu',
+    label: 'Context menu Translate… (built-in AI)',
+    context: 'slide-shape',
+    action: 'ctx-ai-translate',
+    expectedAbsent: true,
+    outOfScope: oos(
+      'built-in-ai',
+      'built-in AI Translate context menu entry is removed in browser',
+    ),
+  },
 
   {
     id: 'status:slide-counter',
@@ -443,7 +469,7 @@ async function clickRibbonTab(session: SlidesParitySession, name: RegExp): Promi
   if ((await tab.count()) === 0) return false
   const isActive = await tab.evaluate((el) => el.classList.contains('active'))
   const isCollapsed = await session.page.evaluate(() =>
-    Boolean(document.querySelector('.ribbon.collapsed')),
+    Boolean(document.querySelector('.ribbon.ribbon-collapsed')),
   )
   if (!isActive || isCollapsed) {
     await tab.click()
@@ -452,7 +478,10 @@ async function clickRibbonTab(session: SlidesParitySession, name: RegExp): Promi
   return true
 }
 
-async function readContextMenuLabels(session: SlidesParitySession): Promise<string[]> {
+async function readContextMenuLabels(
+  session: SlidesParitySession,
+  opts: { includeBuiltInAi?: boolean } = {},
+): Promise<string[]> {
   const menu = session.page.locator('.ctx-menu').first()
   const visible = await menu.waitFor({ state: 'visible', timeout: 2500 }).then(
     () => true,
@@ -468,7 +497,8 @@ async function readContextMenuLabels(session: SlidesParitySession): Promise<stri
   )
   await session.page.keyboard.press('Escape')
   await session.page.waitForTimeout(100)
-  return labels.filter((l) => !/Translate/i.test(l))
+  // General ctx:* rows exclude Translate… because that built-in-ai entry is tracked in ctx:ai-translate.
+  return opts.includeBuiltInAi ? labels : labels.filter((l) => !/Translate/i.test(l))
 }
 
 export async function runSlidesExtraAction(
@@ -509,7 +539,7 @@ export async function runSlidesExtraAction(
       return { controlPresent: visible, controlEnabled: visible }
     }
     case 'ribbon-tab-switch': {
-      const ok = await clickRibbonTab(page ? session : session, /^Insert$/i)
+      const ok = await clickRibbonTab(session, /^Insert$/i)
       if (!ok) return { controlPresent: false }
       const tab = page
         .locator('.ribbon-tab')
@@ -526,6 +556,15 @@ export async function runSlidesExtraAction(
         .first()
       if ((await bold.count()) === 0) return { controlPresent: false }
       await bold.click()
+      await page.waitForTimeout(120)
+      const grow = page
+        .locator(
+          '.ribbon-body button[data-tip*="Increase Font Size"], .ribbon-body button[aria-label*="Increase Font Size"]',
+        )
+        .first()
+      if ((await grow.count()) > 0 && !(await grow.isDisabled())) {
+        await grow.click()
+      }
       await page.waitForTimeout(200)
       return { controlPresent: true, controlEnabled: true }
     }
@@ -589,6 +628,14 @@ export async function runSlidesExtraAction(
         .first()
       if ((await preset.count()) === 0) return { controlPresent: false }
       await preset.click()
+      await page.waitForTimeout(150)
+      const applyAll = page
+        .locator('.ribbon-body button')
+        .filter({ hasText: /Apply to All/i })
+        .first()
+      if ((await applyAll.count()) > 0 && !(await applyAll.isDisabled())) {
+        await applyAll.click()
+      }
       await page.waitForTimeout(250)
       return { controlPresent: true, controlEnabled: true }
     }
@@ -670,12 +717,16 @@ export async function runSlidesExtraAction(
     }
     case 'ribbon-ctx-shape-format': {
       if (!(await clickRibbonTab(session, /^Shape Format$/i))) return { controlPresent: false }
-      const btn = page
+      const fillBtn = page
         .locator('.ribbon-body button')
-        .filter({ hasText: /Selection Pane/i })
+        .filter({ hasText: /Shape Fill/i })
         .first()
-      if ((await btn.count()) === 0) return { controlPresent: false }
-      await btn.click()
+      if ((await fillBtn.count()) === 0) return { controlPresent: false }
+      await fillBtn.click()
+      await page.waitForTimeout(150)
+      const swatch = page.locator('.gcp-swatch').nth(4)
+      if ((await swatch.count()) === 0) return { controlPresent: false }
+      await swatch.click()
       await page.waitForTimeout(200)
       return { controlPresent: true, controlEnabled: true }
     }
@@ -883,6 +934,71 @@ export async function runSlidesExtraAction(
         note: `items:${labels.join('|')}`,
       }
     }
+    case 'ctx-path-point': {
+      if (!(await clickRibbonTab(session, /^Animations$/i))) return { controlPresent: false }
+      const pathBtn = page.locator('.ribbon-body button[data-anim-more="path"]').first()
+      if ((await pathBtn.count()) === 0) return { controlPresent: false }
+      await pathBtn.click()
+      await page.waitForTimeout(150)
+      const preset = page
+        .locator('[data-anim-gallery="path"] button:not([data-anim-path-draw])')
+        .first()
+      if ((await preset.count()) === 0) return { controlPresent: false }
+      await preset.click()
+      await page.waitForTimeout(250)
+      const effBtn = page
+        .locator('.ribbon-body button')
+        .filter({ hasText: /Effect Options/i })
+        .first()
+      if ((await effBtn.count()) === 0) return { controlPresent: false }
+      await effBtn.click()
+      await page.waitForTimeout(150)
+      const editPts = page.locator('button[data-anim-path-edit]').first()
+      if ((await editPts.count()) === 0) return { controlPresent: false }
+      await editPts.click()
+      await page.waitForTimeout(200)
+      await clickNodeOnStage(page, 0, { name: 'Shape Alpha' }, { right: true })
+      const labels = await readContextMenuLabels(session)
+      return {
+        controlPresent: labels.length > 0,
+        controlEnabled: true,
+        note: `items:${labels.join('|')}`,
+      }
+    }
+    case 'ctx-slide-show': {
+      await session.sendCommand('play-from-start')
+      const show = page.locator('.slideshow').first()
+      const visible = await show.waitFor({ state: 'visible', timeout: 4000 }).then(
+        () => true,
+        () => false,
+      )
+      if (!visible) return { controlPresent: false }
+      await page.waitForTimeout(250)
+      const box = await show.boundingBox()
+      if (!box) return { controlPresent: false }
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' })
+      let labels = await readContextMenuLabels(session)
+      if (labels.length === 0) {
+        await page.waitForTimeout(250)
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' })
+        labels = await readContextMenuLabels(session)
+      }
+      return {
+        controlPresent: labels.length > 0,
+        controlEnabled: true,
+        note: `items:${labels.join('|')}`,
+      }
+    }
+    case 'ctx-ai-translate': {
+      await clickNodeOnStage(page, 0, { name: 'Shape Alpha' }, { right: true })
+      const labels = await readContextMenuLabels(session, { includeBuiltInAi: true })
+      const found = labels.some((l) => /Translate/i.test(l))
+      return {
+        controlPresent: found,
+        controlEnabled: found,
+        note: found ? 'Translate present' : 'Translate absent',
+      }
+    }
 
     case 'status-slide-counter': {
       const item = page.locator('.status-bar .status-item').first()
@@ -914,15 +1030,28 @@ export async function runSlidesExtraAction(
       return { controlPresent: true, controlEnabled: true }
     }
 
-    case 'pane-format-shape':
-      await session.sendCommand('format-object')
+    case 'pane-format-shape': {
+      if (!(await clickRibbonTab(session, /^Shape Format$/i))) return { controlPresent: false }
+      const btn = page
+        .locator('.ribbon-body button')
+        .filter({ hasText: /Format Pane/i })
+        .first()
+      if ((await btn.count()) === 0) return { controlPresent: false }
+      await btn.click()
       await page.waitForTimeout(250)
       return {
         controlPresent: (await page.locator('aside.format-pane').count()) > 0,
         controlEnabled: true,
       }
-    case 'pane-format-background':
-      await session.sendCommand('slide-background')
+    }
+    case 'pane-format-background': {
+      if (!(await clickRibbonTab(session, /^Design$/i))) return { controlPresent: false }
+      const btn = page
+        .locator('.ribbon-body button')
+        .filter({ hasText: /Format Background/i })
+        .first()
+      if ((await btn.count()) === 0) return { controlPresent: false }
+      await btn.click()
       await page.waitForTimeout(250)
       return {
         controlPresent:
@@ -932,6 +1061,7 @@ export async function runSlidesExtraAction(
             .count()) > 0,
         controlEnabled: true,
       }
+    }
     case 'pane-animation': {
       if (!(await clickRibbonTab(session, /^Animations$/i))) return { controlPresent: false }
       const btn = page
@@ -946,43 +1076,101 @@ export async function runSlidesExtraAction(
         controlEnabled: true,
       }
     }
-    case 'pane-comments':
-      await session.sendCommand('new-comment')
+    case 'pane-comments': {
+      if (!(await clickRibbonTab(session, /^Review$/i))) return { controlPresent: false }
+      const btn = page
+        .locator('.ribbon-body button')
+        .filter({ hasText: /New Comment/i })
+        .first()
+      if ((await btn.count()) === 0) return { controlPresent: false }
+      await btn.click()
       await page.waitForTimeout(250)
       return {
         controlPresent: (await page.locator('.comments-pane:not(.thesaurus-pane)').count()) > 0,
         controlEnabled: true,
       }
-    case 'pane-selection':
-      await session.sendCommand('selection-pane')
+    }
+    case 'pane-selection': {
+      if (!(await clickRibbonTab(session, /^Home$/i))) return { controlPresent: false }
+      const arrBtn = page
+        .locator('.ribbon-body button')
+        .filter({ hasText: /^Arrange$/i })
+        .first()
+      if ((await arrBtn.count()) === 0) return { controlPresent: false }
+      await arrBtn.click()
+      await page.waitForTimeout(150)
+      const selItem = page
+        .locator('.rb-drop button, .rb-menu button')
+        .filter({ hasText: /Selection Pane/i })
+        .first()
+      if ((await selItem.count()) === 0) return { controlPresent: false }
+      await selItem.click()
       await page.waitForTimeout(250)
       return {
         controlPresent: (await page.locator('.sel-pane, .selection-pane').count()) > 0,
         controlEnabled: true,
       }
-    case 'pane-reuse-slides':
+    }
+    case 'pane-reuse-slides': {
+      if (!(await clickRibbonTab(session, /^Home$/i))) return { controlPresent: false }
+      const caret = page
+        .locator('.ribbon-body .rb-split')
+        .filter({ hasText: /New Slide/i })
+        .locator('button')
+        .last()
+      if ((await caret.count()) > 0) {
+        await caret.click()
+        await page.waitForTimeout(150)
+        const reuseBtn = page
+          .locator('.rb-drop button, .rb-menu button')
+          .filter({ hasText: /Reuse Slides/i })
+          .first()
+        if ((await reuseBtn.count()) > 0) {
+          await reuseBtn.click()
+          await page.waitForTimeout(400)
+          return {
+            controlPresent: (await page.locator('.reuse-pane, .reuse-slides-pane').count()) > 0,
+            controlEnabled: true,
+          }
+        }
+      }
       await session.sendCommand('reuse-slides')
       await page.waitForTimeout(400)
       return {
         controlPresent: (await page.locator('.reuse-pane, .reuse-slides-pane').count()) > 0,
         controlEnabled: true,
       }
-    case 'pane-smartart-text':
+    }
+    case 'pane-smartart-text': {
       await session.sendCommand('insert-smartart', 'list')
       await page.waitForTimeout(350)
-      await session.sendCommand('smartart-text-pane')
+      if (!(await clickRibbonTab(session, /^SmartArt Design$/i))) return { controlPresent: false }
+      const btn = page
+        .locator('.ribbon-body button')
+        .filter({ hasText: /Text Pane/i })
+        .first()
+      if ((await btn.count()) === 0) return { controlPresent: false }
+      await btn.click()
       await page.waitForTimeout(250)
       return {
         controlPresent: (await page.locator('.smartart-pane').count()) > 0,
         controlEnabled: true,
       }
-    case 'pane-thesaurus':
-      await session.sendCommand('thesaurus')
+    }
+    case 'pane-thesaurus': {
+      if (!(await clickRibbonTab(session, /^Review$/i))) return { controlPresent: false }
+      const btn = page
+        .locator('.ribbon-body button')
+        .filter({ hasText: /Thesaurus/i })
+        .first()
+      if ((await btn.count()) === 0) return { controlPresent: false }
+      await btn.click()
       await page.waitForTimeout(250)
       return {
         controlPresent: (await page.locator('.thesaurus-pane').count()) > 0,
         controlEnabled: true,
       }
+    }
 
     case 'app-menu-new-presentation': {
       const hit = menuEntries.find((m) => /File > New Presentation$/i.test(m.label))

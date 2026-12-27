@@ -21,7 +21,6 @@ const cmd = (
     ...(payload !== undefined ? { payload } : {}),
     category,
     context,
-    trigger: 'menu',
     ...extra,
   }
 }
@@ -221,7 +220,7 @@ export const SLIDES_COMMAND_SPECS: readonly SlidesCommandSpec[] = [
   cmd('ungroup', 'Arrange', 'slide-group'),
   cmd('regroup', 'Arrange', 'slide-ungrouped', {
     allowNoOp: true,
-    note: 'Upstream GenOffice #31 keeps Regroup disabled on desktop and browser alike',
+    note: 'Upstream GenOffice keeps Regroup disabled on desktop and browser (arrange-actions.ts / appendRawElements)',
   }),
   cmd('selection-pane', 'Arrange', 'slide-canvas'),
   cmd('rotate-left', 'Arrange', 'slide-shape'),

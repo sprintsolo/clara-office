@@ -27,7 +27,6 @@ export type SlidesContextId =
   | 'slide-ungrouped'
   | 'slide-picture'
   | 'slide-table'
-  | 'slide-table-editing'
   | 'slide-chart'
   | 'slide-smartart'
   | 'slide-smartart-org'
@@ -40,7 +39,6 @@ export type SlidesContextId =
   | 'slide-format-copied'
   | 'slide-undo-ready'
   | 'slide-redo-ready'
-  | 'slide-notes'
   | 'slide-model3d'
 
 export type SlidesNativeFileKind =
@@ -51,7 +49,6 @@ export type SlidesNativeFileKind =
   | 'audio'
   | 'video'
   | 'model3d'
-  | 'object-file'
   | 'save-pptx'
   | 'save-potx'
   | 'save-pdf'
@@ -64,10 +61,7 @@ export interface SlidesCommandSpec {
   payload?: string
   category: string
   context: SlidesContextId
-  trigger?: 'menu' | 'shortcut'
-  shortcut?: string
   dialog?: string
-  dialogReadOnly?: boolean
   nativeFile?: SlidesNativeFileKind
   outOfScope?: OutOfScopeReason
   expectedAbsent?: boolean
@@ -83,12 +77,37 @@ export interface SlidesExtraSpec {
   context: SlidesContextId
   action: string
   dialog?: string
-  dialogReadOnly?: boolean
   nativeFile?: SlidesNativeFileKind
   outOfScope?: OutOfScopeReason
   expectedAbsent?: boolean
   allowNoOp?: boolean
   note?: string
+}
+
+export interface SlidesTextRunSnapshot {
+  bold: boolean
+  italic: boolean
+  underline: boolean
+  strike?: boolean
+  baselinePct?: number
+  fontSizePx: number
+  color: string
+  noProof?: boolean
+  lang?: string
+  cap?: string
+  srcFontFamily?: string
+  letterSpacingPt?: number
+}
+
+export interface SlidesTableCellSnapshot {
+  row: number
+  col: number
+  gridSpan?: number
+  rowSpan?: number
+  text: string
+  anchor?: string
+  insets?: { l: number; t: number; r: number; b: number }
+  fill?: unknown
 }
 
 export interface SlidesNodeSnapshot {
@@ -99,15 +118,25 @@ export interface SlidesNodeSnapshot {
   w: number
   h: number
   rotationDeg: number
+  flipH?: boolean
+  flipV?: boolean
   locked: boolean
   hidden: boolean
   text: string
   align?: string
+  textAnchor?: string
+  textVert?: string
+  textColumns?: { count: number; gapEmu: number }
+  textPara?: unknown
+  textRuns?: SlidesTextRunSnapshot[]
   fill?: unknown
   stroke?: unknown
   rows?: number
   cols?: number
-  cellText?: string[]
+  gridX?: number[]
+  gridY?: number[]
+  tableStyleFlags?: { firstRow: boolean; bandRow: boolean }
+  cells?: SlidesTableCellSnapshot[]
   chartKind?: string
   smartArtLayout?: string
   smartArtRtl?: boolean
@@ -147,11 +176,9 @@ export interface SlidesDeckModel {
 }
 
 export interface SlidesStateSnapshot {
-  hasDoc: boolean
   dirty: boolean
   deckModel: SlidesDeckModel | null
   currentSlide: number
-  selectedElements: string[]
   selectedTypes: string[]
   activeTab: string
   visibleTabs: string[]
@@ -162,7 +189,6 @@ export interface SlidesStateSnapshot {
   presenterOpen: boolean
   reorderOpen: boolean
   cropActive: boolean
-  editPointsActive: boolean
   inkTool: string
   inkHidden: boolean
   showRuler: boolean
@@ -181,12 +207,8 @@ export interface SlidesStateSnapshot {
   statusSlideText: string
   statusMessage: string
   openPanes: string[]
-  modalTitle: string | null
-  modalButtons: string[]
-  hasContextMenu: boolean
   hasFindBar: boolean
   textEditing: boolean
-  tableEditing: boolean
   toastMessages: string[]
 }
 
