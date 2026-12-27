@@ -18,7 +18,7 @@ import {
   type Handler,
   type WebContents,
 } from '../runtime/electron-main'
-import { isEmbedded } from '../runtime/host'
+import { isEmbedded, untilSavesEnd } from '../runtime/host'
 import { basename } from '../runtime/node/path'
 import { oneAtATime } from '../runtime/one-at-a-time'
 import {
@@ -28,7 +28,6 @@ import {
   openDroppedFiles,
   reportOpenFailure,
   sleep,
-  untilSavesEnd,
   type OpenEvent,
 } from '../runtime/open-files'
 import { filesOf } from './office-open'

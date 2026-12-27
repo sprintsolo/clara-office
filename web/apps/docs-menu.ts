@@ -2,9 +2,14 @@ import type { WebContents } from 'electron'
 import { buildDocsMenu, setActiveDocsResolver } from '../../apps/docs/src/main/docs-main'
 import type { CommandId } from '../../apps/docs/src/shared/commands'
 import { DOCS_MENU, type MenuSlot } from '../../apps/docs/src/shared/menu-layout'
-import { idleWhileTypingInTextFields, leaveOut } from '../runtime/application-menu'
+import {
+  greyWhileViewing,
+  idleWhileTypingInTextFields,
+  leaveOut,
+} from '../runtime/application-menu'
 import { isEmbedded } from '../runtime/host'
 import { AI_COMMANDS } from './docs-ai-commands'
+import { COMMANDS_WHILE_VIEWING } from './docs-viewing-commands'
 
 const NEEDS_THE_DESKTOP: (CommandId | MenuSlot)[] = [
   'close',
@@ -35,6 +40,9 @@ const FORMATS_LETTERS: CommandId[] = [
   'format-fit-text',
 ]
 idleWhileTypingInTextFields(FORMATS_LETTERS.map((id) => `docs-cmd:${id}`))
+
+const idsWhileViewing = COMMANDS_WHILE_VIEWING.map((id) => `docs-cmd:${id}`)
+greyWhileViewing(({ id }) => id !== undefined && !idsWhileViewing.includes(id))
 
 const ANOTHER_DOCUMENT: (CommandId | MenuSlot)[] = [
   'new',

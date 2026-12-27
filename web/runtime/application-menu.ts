@@ -4,11 +4,14 @@ import { app, ipcMain, post } from './electron-main'
 import {
   acceleratorsOfApplicationMenu,
   chooseFromApplicationMenu,
+  holdBack,
   offerApplicationMenu,
   onApplicationMenuSet,
   pressInApplicationMenu,
   type Menu,
+  type MenuItem,
 } from './electron-menu'
+import { isViewing } from './host'
 
 type LayoutNode =
   | string
@@ -35,6 +38,9 @@ export function leaveOut(
     })
   for (const top of layout as { items: readonly LayoutNode[] }[]) top.items = rest(top.items)
 }
+
+export const greyWhileViewing = (changesTheDocument: (item: MenuItem) => boolean): void =>
+  holdBack((item) => isViewing() && changesTheDocument(item))
 
 const entriesOfTheShell: (keyof AppMenuLabels)[] = ['checkUpdates']
 /** For entries that the editor puts into the menu itself, outside a layout. */

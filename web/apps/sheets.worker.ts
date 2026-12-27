@@ -3,22 +3,25 @@ import engineUrl from '../engine/dist/xlsx-engine.wasm?url'
 import {
   configureSheetsRuntime,
   createSheetsView,
+  installSheetsMenu,
   requestSheetsClose,
+  sheetsFileRenamed,
   sheetsPendingEditCount,
 } from '../../apps/sheets/src/main/sheets-main'
 import { loadEngine } from '../runtime/engine'
-import { serve, WORK } from '../runtime/host'
+import { moveFileIfThere, serve, WORK } from '../runtime/host'
 import { newWorkbook } from './new-workbook'
 import { ENGINE_PATH } from '../runtime/node/child_process'
-import type { WebContents } from '../runtime/electron-main'
+import { WebContents } from '../runtime/electron-main'
 import { showSheetsMenu } from './sheets-menu'
 import { openWorkbooks } from './sheets-open'
 
 await loadEngine(engineUrl)
 configureSheetsRuntime({ preloadPath: '', rendererFile: '', sidecarPath: ENGINE_PATH })
+let workbook: string
 serve({
   async open(path) {
-    const workbook = path ?? (await newWorkbook(WORK))
+    workbook = path ?? (await newWorkbook(WORK))
     const { webContents } = createSheetsView({ includeAiHandlers: false, openingWorkbook: true })
     openWorkbooks(webContents as unknown as WebContents, workbook, () =>
       requestSheetsClose(webContents),
@@ -27,4 +30,13 @@ serve({
     return webContents as unknown as WebContents
   },
   hasUnsavedEdits: (id) => sheetsPendingEditCount(id) > 0,
+  drawMenu: installSheetsMenu,
+  rename(id, from, to) {
+    const present = from ?? workbook
+    const path = to(present)
+    moveFileIfThere(present, path)
+    const view = WebContents.fromId(id) as unknown as Parameters<typeof sheetsFileRenamed>[0]
+    sheetsFileRenamed(view, present, path)
+    return path
+  },
 })

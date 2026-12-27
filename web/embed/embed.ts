@@ -54,12 +54,34 @@ export class EmbedError extends Error {
   }
 }
 
+export interface EditorSettings {
+  /**
+   * While `viewing`, nothing changes the document, and the person cannot end that state. Edits made
+   * before are kept and can be saved.
+   */
+  mode: 'editing' | 'viewing'
+  /** The name on the comments and tracked changes that are made from now on. */
+  author: string
+  /** The language of the interface as a tag, such as `ko` or `pt-BR`. */
+  language: string
+  theme: 'light' | 'dark' | 'system'
+  /** Inches, centimeters, millimeters, points or picas. Without it the language decides. */
+  measurementUnit: 'in' | 'cm' | 'mm' | 'pt' | 'pi'
+}
+
 export interface EmbedOptions {
   editor: EditorName
   /** The folder that holds `docs.html`, `sheets.html` and `slides.html`. */
   from: string | URL
   /** The document to open, or `new` for an empty one. */
   document: OfficeFile | 'new'
+  /** How the editor starts. What is left out is as in the stand-alone page. */
+  settings?: Partial<EditorSettings>
+  /**
+   * Called with `true` when the document has edits that are not stored, and with `false` when it
+   * has none any more. The editor starts without any.
+   */
+  onUnsavedChange?(unsaved: boolean): void
   /**
    * Stores a file. Return, or let the promise resolve, once it is stored. Throw, or let it reject,
    * when it is not: the editor then says so with the message of the error and keeps the edits as
@@ -72,6 +94,16 @@ export interface EmbeddedEditor {
   readonly frame: HTMLIFrameElement
   /** Resolves when the document is on the screen. Rejects with an `EmbedError` when it cannot be opened. */
   readonly opened: Promise<void>
+  /**
+   * Changes settings while the editor is open, and leaves the others as they are. Resolves when the
+   * change is in effect. A call before the document is open waits for it.
+   */
+  set(settings: Partial<EditorSettings>): Promise<void>
+  /**
+   * Gives the open document another name, and resolves with it. The extension stays as it is and can
+   * be left out. The next save uses the name.
+   */
+  rename(name: string): Promise<string>
   /** Takes the editor off the page, with everything that was not saved. */
   remove(): void
 }
@@ -89,12 +121,23 @@ export type Connect = {
   type: 'clara-office:connect'
   version: number
   document: { name: string; bytes: ArrayBuffer } | 'new'
+  settings?: Partial<EditorSettings>
 }
 export type SaveRequest = { type: 'save'; id: number } & SavedFile
 export type ToApplication =
-  { type: 'opened' } | { type: 'open-failed'; code: EmbedErrorCode; message: string } | SaveRequest
+  | { type: 'opened' }
+  | { type: 'open-failed'; code: EmbedErrorCode; message: string }
+  | { type: 'unsaved'; unsaved: boolean }
+  | { type: 'done'; id: number; name?: string }
+  | { type: 'not-done'; id: number; message: string }
+  | SaveRequest
+export type EditorRequest =
+  | { type: 'set'; id: number; settings: Partial<EditorSettings> }
+  | { type: 'rename'; id: number; name: string }
 export type ToEditor =
-  { type: 'stored'; id: number } | { type: 'not-stored'; id: number; message: string }
+  | { type: 'stored'; id: number }
+  | { type: 'not-stored'; id: number; message: string }
+  | EditorRequest
 
 const PAGES: Record<EditorName, string> = {
   word: 'docs.html',
@@ -108,11 +151,12 @@ const WAIT_FOR_HELLO_MS = 10_000
 const copyOf = (bytes: OfficeFile['bytes']): ArrayBuffer => new Uint8Array(bytes).slice().buffer
 
 export function embedEditor(container: Element, options: EmbedOptions): EmbeddedEditor {
-  const { editor, from, document: given, onSave } = options
+  const { editor, from, document: given, settings, onSave, onUnsavedChange } = options
   const folder = new URL(from, window.location.href)
   if (!folder.pathname.endsWith('/')) folder.pathname += '/'
   const address = new URL(PAGES[editor], folder)
   address.searchParams.set('embed', String(CONTRACT_VERSION))
+  if (settings?.language) address.searchParams.set('lang', settings.language)
   const toOpen = given === 'new' ? given : { name: given.name, bytes: copyOf(given.bytes) }
 
   const frame = document.createElement('iframe')
@@ -142,6 +186,19 @@ export function embedEditor(container: Element, options: EmbedOptions): Embedded
     }
     to.postMessage(answer)
   }
+  const waiting = new Map<number, (answer: ToApplication) => void>()
+  let nextId = 0
+  type Request<T = EditorRequest> = T extends EditorRequest ? Omit<T, 'id'> : never
+  async function ask(request: Request): Promise<string | undefined> {
+    await opened
+    const id = ++nextId
+    const answer = await new Promise<ToApplication>((resolve) => {
+      waiting.set(id, resolve)
+      port!.postMessage({ ...request, id })
+    })
+    if (answer.type === 'not-done') throw new Error(answer.message)
+    return answer.type === 'done' ? answer.name : undefined
+  }
   function connect(): void {
     const { port1, port2 } = new MessageChannel()
     port = port1
@@ -149,11 +206,17 @@ export function embedEditor(container: Element, options: EmbedOptions): Embedded
       if (data.type === 'opened') settle.resolve()
       else if (data.type === 'open-failed') fail(data.code, data.message)
       else if (data.type === 'save') void store(port1, data)
+      else if (data.type === 'unsaved') onUnsavedChange?.(data.unsaved)
+      else if (data.type === 'done' || data.type === 'not-done') {
+        waiting.get(data.id)?.(data)
+        waiting.delete(data.id)
+      }
     }
     const message: Connect = {
       type: 'clara-office:connect',
       version: CONTRACT_VERSION,
       document: toOpen,
+      ...(settings && { settings }),
     }
     const transfer = toOpen === 'new' ? [port2] : [port2, toOpen.bytes]
     frame.contentWindow!.postMessage(message, address.origin, transfer)
@@ -179,6 +242,8 @@ export function embedEditor(container: Element, options: EmbedOptions): Embedded
   return {
     frame,
     opened,
+    set: async (changes) => void (await ask({ type: 'set', settings: changes })),
+    rename: async (name) => (await ask({ type: 'rename', name }))!,
     remove() {
       window.removeEventListener('message', onGreeting)
       clearTimeout(giveUp)

@@ -1,17 +1,20 @@
 import '../runtime/globals'
 import {
   createSlidesView,
+  installSlidesMenu,
   requestSlidesClose,
+  slidesFileRenamed,
   slidesIsDirty,
 } from '../../apps/slides/src/main/slides-main'
-import { serve, WORK } from '../runtime/host'
+import { moveFileIfThere, serve, WORK } from '../runtime/host'
 import { askBeforeReplacing } from '../runtime/replace-document'
 import { sessions } from '../../apps/slides/src/main/session-state'
 import { prepareFonts } from './slides-fonts'
-import type { WebContents } from '../runtime/electron-main'
+import { WebContents } from '../runtime/electron-main'
 import { leaveOutWrites } from '../runtime/left-out-writes'
 import { handOverPicturesAsOneFile } from './slides-export'
 import { enableSlidesMedia } from './slides-media'
+import { keepDeckAsItIsWhileViewing, setViewing } from './slides-viewing'
 import { showSlidesMenu } from './slides-menu'
 import { openDecks } from './slides-open'
 import { enableSlidesPresentation } from './slides-present-worker'
@@ -38,8 +41,21 @@ serve({
     shareCopiesWithOtherTabs()
     enableSlidesPresentation()
     enableSlidesMedia()
+    keepDeckAsItIsWhileViewing()
     return webContents as unknown as WebContents
   },
   isOpenDocumentOutsideWork: (_id, path) => isOpenDocument(path),
   hasUnsavedEdits: slidesIsDirty,
+  drawMenu: installSlidesMenu,
+  rename(id, _from, to) {
+    const session = sessions.get(id)!
+    const from = session.path
+    const path = to(from ?? `${WORK}/untitled.pptx`)
+    if (from) moveFileIfThere(from, path)
+    session.path = path
+    const view = WebContents.fromId(id) as unknown as Parameters<typeof slidesFileRenamed>[0]
+    slidesFileRenamed(view, path, path)
+    return path
+  },
+  setViewing,
 })

@@ -1,0 +1,52 @@
+/** GenOffice's Read Mode, which here only the application around the editor ends. */
+import { EditorState, type Transaction } from '@tiptap/pm/state'
+import { MENU_COMMAND_HANDLERS } from '../../apps/docs/src/renderer/commands/menu-commands'
+import { ANCHOR_REBASE_META } from '../../apps/docs/src/renderer/editor/anchor-rebase'
+import type { ActionCommandId } from '../../apps/docs/src/shared/commands'
+import { ipcRenderer } from '../runtime/electron-renderer'
+import { isViewing } from '../runtime/viewing'
+import './docs-viewing.css'
+import { COMMANDS_WHILE_VIEWING } from './docs-viewing-commands'
+
+const ENTER = '\0clara-enter'
+const LEAVE = '\0clara-leave'
+const readMode = MENU_COMMAND_HANDLERS['read-mode']
+for (const [id, run] of Object.entries(MENU_COMMAND_HANDLERS) as [
+  ActionCommandId,
+  typeof readMode,
+][])
+  MENU_COMMAND_HANDLERS[id] = (host, payload) => {
+    if (!isViewing() || (COMMANDS_WHILE_VIEWING as string[]).includes(id)) run(host, payload)
+  }
+const readModeOfThePerson = MENU_COMMAND_HANDLERS['read-mode']
+MENU_COMMAND_HANDLERS['read-mode'] = (host, payload) => {
+  if (payload === ENTER || payload === LEAVE) host.view.setReadMode(payload === ENTER)
+  else readModeOfThePerson(host, payload)
+}
+
+/** GenOffice's own changes, such as page numbers in fields, leave no step to undo. Those that load a document say so. */
+const isOfTheEditor = (transaction: Transaction) =>
+  transaction.getMeta('addToHistory') === false ||
+  transaction.getMeta(ANCHOR_REBASE_META) !== undefined
+const states = EditorState.prototype as unknown as {
+  filterTransaction(transaction: Transaction, ignore?: number): boolean
+}
+const { filterTransaction } = states
+states.filterTransaction = function (transaction, ignore) {
+  if (isViewing() && transaction.docChanged && !isOfTheEditor(transaction)) return false
+  return filterTransaction.call(this, transaction, ignore)
+}
+
+const isInReadMode = () => document.querySelector('.app.read-mode') !== null
+const POLL_MS = 20
+
+export async function showWordViewing(viewing: boolean): Promise<void> {
+  while (isInReadMode() !== viewing) {
+    ipcRenderer.emit('menu:command', {}, 'read-mode', viewing ? ENTER : LEAVE)
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS))
+  }
+}
+
+new MutationObserver(() => {
+  if (isViewing() && document.querySelector('.app:not(.read-mode)')) void showWordViewing(true)
+}).observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true })

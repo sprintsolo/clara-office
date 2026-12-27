@@ -1,0 +1,6 @@
+[data-viewing] :is(.read-exit, .status-views, .status-track) {
+  display: none;
+}
+[data-viewing] .status-page {
+  pointer-events: none;
+}

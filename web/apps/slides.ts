@@ -2,12 +2,13 @@ import { OPENABLE_DECK_EXTENSIONS } from '../../apps/slides/src/shared/deck-open
 import { isChildWindow } from '../runtime/child-windows'
 import { installDomSpelling } from '../runtime/dom-spell'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
-import { language, workerName } from '../runtime/language'
+import { workerName } from '../runtime/language'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { startPage } from '../runtime/page'
 import { getWordSuggestions, isWordMisspelled } from '../runtime/spell'
 import { isPainted, startOfficeSpellingAfterFirstPaint } from './office-spelling'
 import { refusalsIn } from './refusals'
+import './slides-viewing.css'
 import { connectSlidesClipboard } from './slides-clipboard'
 import { enableSlidesImeInput } from './slides-ime'
 import './slides-local-fonts'
@@ -55,7 +56,7 @@ if (!isChildWindow()) {
   connectSlidesClipboard()
   ipcRenderer.answerInPage('slides:set-spell-languages', async () => {})
   setSpellBackend({ isWordMisspelled, getWordSuggestions })
-  const domSpelling = installDomSpelling({ language })
+  const domSpelling = installDomSpelling()
   startOfficeSpellingAfterFirstPaint({
     isReady: () =>
       isPainted('.stage-wrap canvas') && document.querySelectorAll('.thumb').length > 0,
@@ -80,6 +81,8 @@ void startPage({
   renderer: () => import('./slides-renderer'),
   mediaScheme: 'genoffice-slide-media:',
   editsUnknownToWorker: isTextUnfinished,
+  isEdited: isTextUnfinished,
+  finishTyping,
   openableExtensions: OPENABLE_DECK_EXTENSIONS,
   refusals: refusalsIn('PowerPoint'),
   showsGivenOrEmptyDocument: () => document.querySelector('.stage-wrap canvas') !== null,

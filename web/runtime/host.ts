@@ -1,6 +1,6 @@
 /** The worker side of the page connection: what the desktop shell does around an editor tab. */
 import { defaultAiSettings } from '@genoffice/ai-provider'
-import { setUiLang, normalizeLang } from '@genoffice/i18n'
+import type { EditorSettings } from '../embed/embed'
 import {
   app,
   answered,
@@ -12,13 +12,16 @@ import {
   ipcMain,
   post,
   readScheme,
+  untilCallsInProgressEnd,
   wrapHandlers,
   type WebContents,
 } from './electron-main'
 import { makeDirs } from './fs-tree'
-import { onBeforeLanding, placeFile, readFileSync } from './node/fs'
+import { existsSync, onBeforeLanding, placeFile, readFileSync, renameSync } from './node/fs'
+import { basename, dirname, extname } from './node/path'
 import { oneAtATime } from './one-at-a-time'
-import type { SavedFile, ToPage, ToWorker } from './protocol'
+import { RENAME, SET, type SavedFile, type ToPage, type ToWorker } from './protocol'
+import { applySettings, speak } from './settings'
 
 /** Worker-only; TypeScript's DOM and worker libraries cannot be loaded together. */
 declare class FileReaderSync {
@@ -36,6 +39,12 @@ export interface Editor {
   open(path: string | null, untitled: ArrayBuffer | null): Promise<WebContents>
   isOpenDocumentOutsideWork?(webContentsId: number, path: string): boolean
   hasUnsavedEdits?(webContentsId: number): boolean
+  drawMenu(webContentsId: number): void
+  /** Gives the document at `path`, or the untitled one, the path that `to` makes of its present one. */
+  rename(webContentsId: number, path: string | null, to: (path: string) => string): string
+  setViewing?(webContentsId: number, viewing: boolean): Promise<void>
+  /** The commands of `runAgentCommand` that leave the document as it is. */
+  commandsThatRead?: readonly string[]
   runAgentCommand?(webContentsId: number, command: string, payload: unknown): Promise<unknown>
 }
 
@@ -62,6 +71,7 @@ const isWork = (path: string): boolean => path.startsWith(`${WORK}/`) && !path.e
 
 const SAVES = /:(save(-as|-new|-to)?|update-password)$/
 const WRITES_FILES_LIKE_A_DOCUMENT = /:(merge-output|organizer-save|export-csv)$/
+const EXTENSION = /\.(docx|xls[xm]?|csv|tsv|ots|ods|pptx?|odp|otp)$/i
 const DOCUMENT = /\.(docx|xlsx|xlsm|csv|pptx)$/i
 let writing: string | null = null
 
@@ -90,13 +100,45 @@ export const handOverWritesTo = (path: string): void => void writesNotHandedOver
 
 export const unreadFiles = new Map<string, File>()
 
+export function moveFileIfThere(from: string, to: string): void {
+  if (existsSync(from)) renameSync(from, to)
+}
+
+export const untilSavesEnd = () =>
+  untilCallsInProgressEnd((channel) => /:save(-as)?$/.test(channel))
+
+let viewing = false
+export const isViewing = (): boolean => viewing
+
 export function serve({
   open,
   isOpenDocumentOutsideWork,
   hasUnsavedEdits,
   runAgentCommand,
+  commandsThatRead,
+  drawMenu,
+  rename,
+  setViewing,
 }: Editor): void {
   let sender: WebContents | null = null
+  let documentPath: string | null = null
+  ipcMain.handle(SET, async (_event, settings) => {
+    const { mode, ...rest } = settings as Partial<EditorSettings>
+    const { id } = sender!
+    await applySettings(rest, () => drawMenu(id))
+    if (mode === undefined || (mode === 'viewing') === viewing) return
+    viewing = mode === 'viewing'
+    await setViewing?.(id, viewing)
+    drawMenu(id)
+  })
+  ipcMain.handle(RENAME, async (_event, name) => {
+    const stem = String(name).trim().replace(/[/\\]/g, '-').replace(EXTENSION, '')
+    if (!stem || stem.startsWith('.')) throw new Error('a document needs a name')
+    await untilSavesEnd()
+    const renamed = (path: string) => `${dirname(path)}/${stem}${extname(path)}`
+    documentPath = rename(sender!.id, documentPath, renamed)
+    return basename(documentPath)
+  })
   let unsaved = false
   const reportUnsaved = (): void => {
     if (!sender || !hasUnsavedEdits || hasUnsavedEdits(sender.id) === unsaved) return
@@ -106,11 +148,9 @@ export function serve({
   onBeforeLanding(async (path, copyBytes) => {
     if (writesNotHandedOver.delete(path)) return
     if (!sender || !(isWork(path) || isOpenDocumentOutsideWork?.(sender.id, path))) return
-    await moveToPageAndStore({
-      kind: kindOf(path),
-      name: path.slice(path.lastIndexOf('/') + 1),
-      bytes: copyBytes(),
-    })
+    const kind = kindOf(path)
+    await moveToPageAndStore({ kind, name: basename(path), bytes: copyBytes() })
+    if (kind === 'document') documentPath = path
   })
   const handleWindowMessage = async (
     wc: WebContents,
@@ -143,11 +183,11 @@ export function serve({
   const onMessage = async (message: ToWorker): Promise<void> => {
     switch (message.type) {
       case 'open': {
-        app.language = message.language
+        await speak(message.language)
         app.systemLocale = message.systemLocale ?? message.language
-        setUiLang(normalizeLang(message.language))
         const path = message.bytes && message.name ? `${WORK}/${message.name}` : null
         if (path) placeFile(path, message.bytes!)
+        documentPath = path
         embedded = message.embedded ?? false
         sender = await open(path, path ? null : message.bytes)
         tellDocumentsFromExports()
@@ -186,6 +226,8 @@ export function serve({
         try {
           if (!runAgentCommand) throw new Error('this editor takes no commands from agents')
           if (!sender) throw new Error('the document is not open yet')
+          if (viewing && !commandsThatRead?.includes(message.command))
+            throw new Error('the document is open for viewing only')
           const value = await runAgentCommand(sender.id, message.command, message.payload)
           return post({ type: 'agent-result', id: message.id, value })
         } catch (error) {

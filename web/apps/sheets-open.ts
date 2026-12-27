@@ -2,14 +2,13 @@ import { OPENABLE_FAMILIES } from '@genoffice/electron-utils/openable-files'
 import { queueWorkbookForView } from '../../apps/sheets/src/main/sheets-main'
 import { IPC_CHANNELS } from '../../apps/sheets/src/shared/ipc-channels'
 import { dialog, post, wrapHandler, type WebContents } from '../runtime/electron-main'
-import { isEmbedded } from '../runtime/host'
+import { isEmbedded, untilSavesEnd } from '../runtime/host'
 import { oneAtATime } from '../runtime/one-at-a-time'
 import {
   askAboutEdits,
   discard,
   openDroppedFiles,
   sleep,
-  untilSavesEnd,
   type OpenEvent,
 } from '../runtime/open-files'
 import { filesOf } from './office-open'

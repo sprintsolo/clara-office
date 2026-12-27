@@ -1,0 +1,20 @@
+[data-viewing]
+  :is(
+    .excel-header,
+    .view-switch,
+    .status-msg,
+    .chart-format-pane,
+    .pivot-fields-pane,
+    .note-pictures-pane,
+    .slicer-panel,
+    .streamed-filter-panel,
+    .tc-link,
+    .tc-thread :is(textarea, input),
+    [data-u-comp='sheet-bar-append-button'],
+    [data-u-comp='formula-bar'] div:has(> span > svg)
+  ) {
+  display: none;
+}
+[data-viewing] .sheet-body {
+  grid-row: 1 / -1;
+}

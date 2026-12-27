@@ -19,6 +19,7 @@ import {
   setSpellLanguages,
   updateSpellWord,
 } from '../runtime/spell'
+import { isViewing } from '../runtime/viewing'
 import { connectDocsClipboard, copyPicture } from './docs-clipboard'
 import { printSheetsOnOwnPaper } from './docs-print'
 import { NO_PICTURE_FROM_ANOTHER_SITE } from './docs-refusals-to-agents'
@@ -32,6 +33,8 @@ let respellFrame = 0
 let respellAttempts = 0
 let respellChannel: { payload: string; consume(): boolean } | null = null
 let isStreaming: (() => boolean) | null = null
+let isEdited = () => false
+let showViewing: ((viewing: boolean) => Promise<void>) | undefined
 
 function flushRespell(): void {
   respellFrame = 0
@@ -114,11 +117,11 @@ ipcRenderer.answerInPage('ai:fetch-image', async (address: string) => {
 })
 ipcRenderer.answerInPage('docs:print', printSheetsOnOwnPaper)
 
-const RESULT = language.startsWith('ko') ? '비교 결과.docx' : 'Comparison result.docx'
 const neverSayThatItOpened = () => new Promise<never>(() => {})
 const openResult = async (result: Uint8Array) => {
   const bytes = (await ipcRenderer.invoke('docs:put-pictures-in', result)) as Uint8Array
-  const outcome = await openInNewTabOrDownload({ kind: 'untitled', bytes }, RESULT)
+  const name = language.startsWith('ko') ? '비교 결과.docx' : 'Comparison result.docx'
+  const outcome = await openInNewTabOrDownload({ kind: 'untitled', bytes }, name)
   if (outcome === 'downloaded') await neverSayThatItOpened()
 }
 ipcRenderer.answerInPage('docs:open-result-tab', openResult)
@@ -135,6 +138,10 @@ window.addEventListener(
   },
   { capture: true },
 )
+window.addEventListener('keydown', (event) => {
+  const closesDialog = document.querySelector('.modal-backdrop:not([data-suspended])') !== null
+  if (event.key === 'Escape' && isViewing() && !closesDialog) event.stopImmediatePropagation()
+})
 runApplicationMenuFromUnusedKeys()
 openOnlyWebAndMailLinks()
 ;(OPENABLE_EXTENSIONS as string[]).push('dotx')
@@ -152,6 +159,8 @@ void startPage({
       consume: renderer.consumeRespellHandled,
     }
     isStreaming = renderer.isStreamingContent
+    isEdited = renderer.isWordDocumentEdited
+    showViewing = renderer.showWordViewing
     if (respellPending && !respellFrame) respellFrame = requestAnimationFrame(flushRespell)
     return renderer
   },
@@ -159,6 +168,12 @@ void startPage({
   openableExtensions: ['docx'],
   refusals: REFUSALS,
   showsGivenOrEmptyDocument: doesWordShowDocument,
+  isEdited: () => isEdited(),
+  async finishTyping() {
+    finishTypingInTables()
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  },
+  showViewing: async (viewing) => showViewing?.(viewing),
   editsUnknownToWorker() {
     const state = ipcRenderer.askSync('docs:close-check', 'docs:close-check-result')
     return (state as { dirty: boolean } | undefined)?.dirty ?? false

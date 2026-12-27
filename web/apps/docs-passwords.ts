@@ -3,14 +3,16 @@ import { ipcMain, wrapHandler, type WebContents } from '../runtime/electron-main
 
 type Saved = { ok: boolean; path?: string }
 
+let openPath: string | null = null
+export const documentHasPath = (path: string | null): void => void (openPath = path)
+
 /**
  * GenOffice finds a password by the path that the page names. After a save under another name the page names the old one
  * until it has read the file again, and for an agent it names none. Either way the file would lose its password.
  */
 export function keepPasswordsWithTheirDocument(): void {
-  let openPath: string | null = null
   ipcMain.handle('docs:document-replaced', (_event: unknown, path: string | null) => {
-    openPath = path
+    documentHasPath(path)
   })
   const follow = async (save: unknown): Promise<Saved> => {
     const saved = (await save) as Saved

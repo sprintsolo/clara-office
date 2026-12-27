@@ -300,6 +300,11 @@ const REPLACED_MODULES = [
     importer: 'apps/sheets/src/renderer/App.tsx',
     stub: 'stub/sheets-paste-special.ts',
   },
+  ...['doc-dirty', 'review-actions'].map((name) => ({
+    id: `./${name}`,
+    importer: 'apps/docs/src/renderer/App.tsx',
+    stub: `stub/docs-${name}.ts`,
+  })),
   ...['edit-journal', 'formula-view'].map((name) => ({
     id: `./${name}`,
     importer: 'apps/sheets/src/renderer/App.tsx',

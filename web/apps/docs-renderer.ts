@@ -3,6 +3,7 @@ import './docs-font-aliases'
 import './docs-pictures-left-out'
 import './docs-without-links-to-files.css'
 import '../../apps/docs/src/renderer/main'
+import './docs-language'
 import './docs-embedded'
 import { MENU_COMMAND_HANDLERS } from '../../apps/docs/src/renderer/commands/menu-commands'
 import { isPhasedContentPending } from '../../apps/docs/src/renderer/phased-content'
@@ -52,3 +53,6 @@ MENU_COMMAND_HANDLERS['spell-next'] = (host, payload) => {
     else if (settled.status === 'failed') host.checkSpelling()
   })
 }
+
+export { isWordDocumentEdited } from './docs-edited'
+export { showWordViewing } from './docs-viewing'

@@ -1,8 +1,10 @@
 import '../runtime/globals'
 import imageCodecUrl from '../engine/dist/image-codec.wasm?url'
 import {
+  buildDocsMenu,
   configureDocsRuntime,
   createDocsView,
+  docsFileRenamed,
   queueDocsResultDoc,
   registerDocsIpc,
   registerProjectIpc,
@@ -10,12 +12,11 @@ import {
 import { SAVE_AS_EXPORT_FILTERS } from '../../apps/docs/src/shared/save-as-format'
 import { runAgentCommand, takeAgentCommands } from './docs-agent'
 import { showDocsMenu } from './docs-menu'
-import { answerMeasurementUnit } from './docs-measurement-unit'
 import { openTabsAndHandOverExports } from './docs-new-tabs'
 import { openOtherFiles } from './docs-open'
-import { keepPasswordsWithTheirDocument } from './docs-passwords'
-import { app, dialog, post, wrapHandler, type WebContents } from '../runtime/electron-main'
-import { serve, WORK } from '../runtime/host'
+import { documentHasPath, keepPasswordsWithTheirDocument } from './docs-passwords'
+import { app, dialog, post, WebContents, wrapHandler } from '../runtime/electron-main'
+import { moveFileIfThere, serve, WORK } from '../runtime/host'
 import { loadImageCodec } from '../runtime/image-codec'
 import { placeFile } from '../runtime/node/fs'
 
@@ -42,7 +43,6 @@ registerProjectIpc()
 registerDocsIpc()
 openOtherFiles()
 openTabsAndHandOverExports()
-answerMeasurementUnit()
 takeAgentCommands()
 keepPasswordsWithTheirDocument()
 for (const channel of ['docs:save-template', 'docs:copy-image-to-clipboard']) {
@@ -81,5 +81,15 @@ serve({
     showDocsMenu(webContents)
     return webContents as unknown as WebContents
   },
+  drawMenu: buildDocsMenu,
+  rename(id, from, to) {
+    const path = to(from ?? `${WORK}/untitled.docx`)
+    if (from) moveFileIfThere(from, path)
+    const view = WebContents.fromId(id) as unknown as Parameters<typeof docsFileRenamed>[0]
+    docsFileRenamed(view, from as string, path)
+    documentHasPath(path)
+    return path
+  },
   runAgentCommand,
+  commandsThatRead: ['read_document', 'read_blocks'],
 })
