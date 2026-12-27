@@ -46,7 +46,7 @@ export interface Editor {
   drawMenu(webContentsId: number): void
   rename(webContentsId: number, path: string | null, to: (path: string) => string): string
   setViewing?(webContentsId: number, viewing: boolean): Promise<void>
-  commandsThatRead?: readonly string[]
+  commandsThatRead?: readonly string[] | (() => Promise<readonly string[]>)
   runAgentCommand?(
     webContentsId: number,
     command: string,
@@ -204,8 +204,12 @@ export function serve({
       throw new Error('the application does not allow agents to use this document')
     if (!runAgentCommand) throw new Error('this editor takes no commands from agents')
     if (!sender) throw new Error('the document is not open yet')
-    if (viewing && !commandsThatRead?.includes(command))
-      throw new Error('the document is open for viewing only, so it cannot be changed or saved')
+    if (viewing) {
+      const readable =
+        typeof commandsThatRead === 'function' ? await commandsThatRead() : commandsThatRead
+      if (!readable?.includes(command))
+        throw new Error('the document is open for viewing only, so it cannot be changed or saved')
+    }
     return runAgentCommand(sender.id, command, input, documentPath)
   })
   let unsaved = false

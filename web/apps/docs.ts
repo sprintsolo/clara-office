@@ -31,29 +31,60 @@ import { declareFontsOfOtherNames } from './second-names'
 
 let respellPending = false
 let respellFrame = 0
+let respellTimer: ReturnType<typeof setTimeout> | null = null
 let respellAttempts = 0
+let lastScrollAt = 0
+const RESPELL_AFTER_SCROLL_MS = 250
 let respellChannel: { payload: string; consume(): boolean } | null = null
 let isStreaming: (() => boolean) | null = null
 let isEdited = () => false
 let showViewing: (() => Promise<void>) | undefined
 let answersToAgent: AnswersToAgent
 
+document.addEventListener(
+  'scroll',
+  ({ target }) => {
+    if (
+      target instanceof Element &&
+      (target.classList.contains('editor-scroll') || target.classList.contains('split-pane-scroll'))
+    ) {
+      lastScrollAt = performance.now()
+    }
+  },
+  { capture: true, passive: true },
+)
+
+function scheduleRespell(): void {
+  if (respellPending && !respellFrame) respellFrame = requestAnimationFrame(flushRespell)
+}
+
 function flushRespell(): void {
   respellFrame = 0
   if (!respellPending) return
-  if (respellChannel && document.querySelector('.doc-page')) {
+  if (lastScrollAt > 0) {
+    const remaining = RESPELL_AFTER_SCROLL_MS - (performance.now() - lastScrollAt)
+    if (remaining > 0) {
+      if (respellTimer === null) {
+        respellTimer = setTimeout(() => {
+          respellTimer = null
+          scheduleRespell()
+        }, remaining)
+      }
+      return
+    }
+  }
+  if (!respellChannel) return
+  if (document.querySelector('.doc-page')) {
     ipcRenderer.emit('menu:command', {}, 'spell-add-word', respellChannel.payload)
     if (respellChannel.consume()) {
       respellPending = false
       respellAttempts = 0
       return
     }
-    if (++respellAttempts >= 60) {
-      respellPending = false
-      respellAttempts = 0
-      return
-    }
-  } else if (!respellChannel) {
+  }
+  if (++respellAttempts >= 60) {
+    respellPending = false
+    respellAttempts = 0
     return
   }
   respellFrame = requestAnimationFrame(flushRespell)
@@ -62,7 +93,7 @@ function flushRespell(): void {
 function triggerRespell(): void {
   respellPending = true
   respellAttempts = 0
-  if (respellChannel && !respellFrame) respellFrame = requestAnimationFrame(flushRespell)
+  if (respellChannel) scheduleRespell()
 }
 
 setSpellBackend({
@@ -164,7 +195,7 @@ void startPage({
     isEdited = renderer.isWordDocumentEdited
     showViewing = renderer.showWordViewing
     answersToAgent = renderer.answersToAgent
-    if (respellPending && !respellFrame) respellFrame = requestAnimationFrame(flushRespell)
+    scheduleRespell()
     return renderer
   },
   mediaScheme: `${LAZY_MEDIA_SCHEME}:`,

@@ -14,6 +14,7 @@ export default defineConfig({
     alias: [
       { find: /^buffer$/, replacement: local('node_modules/buffer/index.js') },
       { find: /^events$/, replacement: local('node_modules/events/events.js') },
+      { find: /^jszip-real$/, replacement: local('../node_modules/jszip/dist/jszip.min.js') },
     ],
   },
 })

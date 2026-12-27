@@ -323,3 +323,25 @@ test('while viewing, an agent reads and does not write', async () => {
   await invoke(sender, SET, [{ mode: 'editing' }])
   expect(await command('apply_ops')).toMatchObject({ value: 'apply_ops' })
 })
+
+test('while viewing, commandsThatRead can be resolved asynchronously', async () => {
+  listeners.length = 0
+  let lookups = 0
+  serve({
+    open: async () => sender,
+    drawMenu() {},
+    rename: (_id, _from, to) => to(`${WORK}/a.docx`),
+    runAgentCommand: async (_id, name) => name,
+    commandsThatRead: async () => {
+      lookups++
+      return ['read_document']
+    },
+  })
+  await send({ type: 'open', name: 'a.docx', bytes: new ArrayBuffer(0), language: 'en' })
+  await invoke(sender, SET, [{ mode: 'viewing', agents: true }])
+  expect(await command('read_document')).toMatchObject({ value: 'read_document' })
+  expect(await command('apply_ops')).toMatchObject({ error: expect.stringMatching(/viewing/) })
+  expect(lookups).toBe(2)
+  await invoke(sender, SET, [{ mode: 'editing' }])
+  expect(await command('apply_ops')).toMatchObject({ value: 'apply_ops' })
+})
