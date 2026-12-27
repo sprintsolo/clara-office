@@ -16,6 +16,13 @@ const drawnPicture = () => {
 
 export async function anotherApplication(page: Page) {
   const context = await page.context().browser()!.newContext()
+  let closed = false
+  const close = () => {
+    if (closed) return Promise.resolve()
+    closed = true
+    return context.close().catch(() => {})
+  }
+  page.context().once('close', () => void close())
   await permit(context)
   const other = await context.newPage()
   const address = new URL('/another-application', page.url()).href
@@ -119,7 +126,7 @@ export async function anotherApplication(page: Page) {
       await page.bringToFront()
       return size
     },
-    close: () => context.close(),
+    close,
   }
 }
 
