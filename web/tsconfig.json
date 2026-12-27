@@ -41,6 +41,7 @@
     "runtime/stub/slides-engine.ts",
     "runtime/stub/slides-file-actions.ts",
     "runtime/stub/slides-fonts.ts",
+    "tests/docs-file-actions.test.ts",
     "tests/docs-questions.test.ts",
     "tests/slides-copies.test.ts",
     "tests/without-ai-text.test.ts"

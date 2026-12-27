@@ -22,9 +22,10 @@ beforeEach(() => {
     contents.set(url, blob as Blob)
     return url
   })
-  vi.useFakeTimers({ toFake: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 })
 afterEach(() => {
+  vi.runAllTimers()
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -50,4 +51,23 @@ test('a save that ended late does not hand over the files of the next one', asyn
   second()
   handOver(file('other.csv', 'at once'))
   await expect.poll(() => received).toEqual(['book.xlsx: second', 'other.csv: at once'])
+})
+
+test('repeated saves revoke superseded URLs at once and clear the last one after the grace window', () => {
+  const revoked: string[] = []
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => void revoked.push(url))
+
+  handOver(file('doc.docx', 'first'))
+  handOver(file('other.csv', 'separate'))
+  expect(revoked).toEqual([])
+
+  vi.advanceTimersByTime(1_000)
+  handOver(file('doc.docx', 'second'))
+  expect(revoked).toEqual(['blob:0'])
+
+  vi.advanceTimersByTime(9_000)
+  expect(revoked).toEqual(['blob:0', 'blob:1'])
+
+  vi.advanceTimersByTime(1_000)
+  expect(revoked).toEqual(['blob:0', 'blob:1', 'blob:2'])
 })
