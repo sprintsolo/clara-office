@@ -134,7 +134,6 @@ export function createChildWindowHost(
     }
   }
   window.addEventListener('pagehide', closeAll)
-  window.addEventListener('unload', closeAll)
 
   return {
     open(id, url, width, height) {
@@ -200,7 +199,6 @@ export function takeChildWindowPort(query: URLSearchParams): Promise<MessagePort
     }
   }
   window.addEventListener('pagehide', notifyClose)
-  window.addEventListener('unload', notifyClose)
 
   return new Promise((resolve) => {
     const finish = (port: MessagePort | null): void => {

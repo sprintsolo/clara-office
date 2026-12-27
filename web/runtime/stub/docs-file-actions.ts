@@ -2,6 +2,7 @@ import { USER_IS_TYPING, wouldInterruptTheUser } from '../../apps/docs-refusals-
 import { isDocDirty } from '../../../apps/docs/src/renderer/doc-dirty'
 import { ipcRenderer } from '../electron-renderer'
 import * as original from '../../../apps/docs/src/renderer/file-actions'
+import { holdParseWorker } from '../parse-worker-hold'
 
 export * from '../../../apps/docs/src/renderer/file-actions'
 
@@ -12,8 +13,13 @@ export * from '../../../apps/docs/src/renderer/file-actions'
 export const writeRecoveryCopy = async (): Promise<void> => {}
 
 let saving: Promise<unknown> = Promise.resolve()
+let writing: Promise<unknown> = Promise.resolve()
 let settingPassword: Promise<unknown> = Promise.resolve()
 let pendingPasswords = 0
+let documentGeneration = 0
+const pendingWrites: (() => void)[] = []
+
+const SAVE_WRITE_CHANNELS = new Set(['docs:save', 'docs:save-as', 'docs:save-new', 'docs:save-to'])
 
 async function saveUnchangedDocument(args: Parameters<typeof original.save>): Promise<boolean> {
   const [{ editor, dirtyRef, saveIncompleteRef }] = args
@@ -27,14 +33,29 @@ async function saveUnchangedDocument(args: Parameters<typeof original.save>): Pr
 }
 
 type Context = Parameters<typeof original.newFile>[0]
-const keepDirtyWhilePasswordPending = (ctx: Context): Context => ({
+const guardRef = <T>(ref: { current: T }, gen: number): { current: T } => ({
+  get current() {
+    return ref.current
+  },
+  set current(value: T) {
+    if (documentGeneration === gen) ref.current = value
+  },
+})
+
+const guardSaveContext = (ctx: Context, gen: number): Context => ({
   ...ctx,
+  dirtyRef: guardRef(ctx.dirtyRef, gen),
+  saveIncompleteRef: guardRef(ctx.saveIncompleteRef, gen),
+  setDoc(next) {
+    if (documentGeneration === gen) ctx.setDoc(next)
+  },
   setStatus(status) {
+    if (documentGeneration !== gen) return
     if (pendingPasswords > 0) ctx.dirtyRef.current = true
     ctx.setStatus(status)
   },
   settleFontSettings: ctx.settleFontSettings
-    ? async () => keepDirtyWhilePasswordPending(await ctx.settleFontSettings!())
+    ? async () => guardSaveContext(await ctx.settleFontSettings!(), gen)
     : undefined,
 })
 
@@ -44,19 +65,45 @@ export const save: typeof original.save = (...args) => {
     agentTarget.onError?.(USER_IS_TYPING)
     return Promise.resolve(false)
   }
+  const gen = documentGeneration
+  const releaseParseWorker = holdParseWorker()
   const waitPassword = settingPassword
-  const nextArgs = [keepDirtyWhilePasswordPending(ctx), ...args.slice(1)] as Parameters<
+  let resolveWrite!: () => void
+  const writeFinished = new Promise<void>((resolve) => {
+    resolveWrite = resolve
+  })
+  const finishWrite = () => {
+    const idx = pendingWrites.indexOf(finishWrite)
+    if (idx >= 0) pendingWrites.splice(idx, 1)
+    resolveWrite()
+  }
+  pendingWrites.push(finishWrite)
+  writing = Promise.allSettled([writing, writeFinished])
+  const nextArgs = [guardSaveContext(ctx, gen), ...args.slice(1)] as Parameters<
     typeof original.save
   >
-  const saved = waitPassword.then(() =>
-    agentTarget && !isDocDirty(ctx) ? saveUnchangedDocument(nextArgs) : original.save(...nextArgs),
-  )
+  const saved = waitPassword
+    .then(() =>
+      agentTarget && !isDocDirty(ctx)
+        ? saveUnchangedDocument(nextArgs)
+        : original.save(...nextArgs),
+    )
+    .finally(() => {
+      finishWrite()
+      releaseParseWorker()
+    })
   saving = Promise.allSettled([saving, saved])
   return saved
 }
 
 const sendInvoke = ipcRenderer.invoke.bind(ipcRenderer)
 ipcRenderer.invoke = (channel: string, ...args: unknown[]) => {
+  if (SAVE_WRITE_CHANNELS.has(channel)) {
+    const result = sendInvoke(channel, ...args)
+    return result?.finally(() => {
+      pendingWrites[0]?.()
+    })
+  }
   if (channel !== 'docs:set-password') return sendInvoke(channel, ...args)
   pendingPasswords++
   const waitSave = saving
@@ -84,11 +131,18 @@ const tellingOfReplacement = (ctx: Context): Context => ({
 
 /** GenOffice ends a save by giving the open document the name of the saved file. */
 export const loadFile: typeof original.loadFile = async (ctx, result) => {
-  await Promise.allSettled([saving, settingPassword])
-  return original.loadFile(tellingOfReplacement(ctx), result)
+  const releaseParseWorker = holdParseWorker()
+  try {
+    await Promise.allSettled([writing, settingPassword])
+    documentGeneration++
+    return await original.loadFile(tellingOfReplacement(ctx), result)
+  } finally {
+    releaseParseWorker()
+  }
 }
 export const newFile: typeof original.newFile = async (ctx) => {
   await Promise.allSettled([saving, settingPassword])
+  documentGeneration++
   return original.newFile(tellingOfReplacement(ctx))
 }
 
