@@ -69,21 +69,39 @@ export const eventFrom = (sender: WebContents) => ({
   reply: sender.send.bind(sender),
 })
 
+interface PostTarget {
+  postMessage(message: ToPage, transfer?: Transferable[]): void
+}
+
 const contents = new Map<number, WebContents>()
 let nextId = 0
 export class WebContents extends EventEmitter {
   readonly id = ++nextId
   readonly mainFrame = { url: 'app://editor', frameTreeNodeId: 1 }
   readonly session = session.defaultSession
-  constructor() {
+  private target: PostTarget | null
+  private destroyed = false
+  constructor(target: PostTarget | null = scope) {
     super()
+    this.target = target
     contents.set(this.id, this)
   }
+  attachPort(port: MessagePort): void {
+    if (!this.destroyed) this.target = port
+  }
+  destroy(): void {
+    if (this.destroyed) return
+    this.destroyed = true
+    this.target = null
+    contents.delete(this.id)
+    this.emit('destroyed')
+  }
   send(channel: string, ...args: unknown[]): void {
-    post({ type: 'event', channel, args })
+    if (this.destroyed || !this.target) return
+    this.target.postMessage({ type: 'event', channel, args })
   }
   isDestroyed(): boolean {
-    return false
+    return this.destroyed
   }
   isCrashed(): boolean {
     return false
@@ -92,7 +110,7 @@ export class WebContents extends EventEmitter {
     return false
   }
   isFocused(): boolean {
-    return true
+    return !this.destroyed
   }
   setWindowOpenHandler(): void {}
   async loadURL(): Promise<void> {}
@@ -109,7 +127,9 @@ export class WebContents extends EventEmitter {
   setZoomFactor(): void {}
   setIgnoreMenuShortcuts(): void {}
   replaceMisspelling(_word: string): void {}
-  focus(): void {}
+  focus(): void {
+    if (!this.destroyed && this.target === scope) post({ type: 'focus-window' })
+  }
   static fromId = (id: number): WebContents | undefined => contents.get(id)
   static getAllWebContents = (): WebContents[] => [...contents.values()]
   static getFocusedWebContents = (): WebContents | null => [...contents.values()][0] ?? null
@@ -122,15 +142,146 @@ export class WebContentsView {
   setBounds(): void {}
   setVisible(): void {}
 }
+
+export interface WindowBounds {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+interface BrowserWindowOptions {
+  x?: number
+  y?: number
+  width?: number
+  height?: number
+  webPreferences?: { javascript?: boolean; [key: string]: unknown }
+}
+
+const windows = new Map<number, BrowserWindow>()
+let nextWindowId = 0
+
 export class BrowserWindow extends EventEmitter {
-  constructor() {
+  readonly id = ++nextWindowId
+  readonly webContents: WebContents
+  private destroyed = false
+  private fullScreen = false
+  private simpleFullScreen = false
+  private bounds: WindowBounds
+  private port: MessagePort | null = null
+  private opening: Promise<boolean> | null = null
+  private resolveOpening: ((ok: boolean) => void) | null = null
+
+  constructor(options: BrowserWindowOptions = {}) {
     super()
-    throw new Error('a second window is not available in the browser')
+    if (options.webPreferences?.javascript === false) {
+      throw new Error('a second window is not available in the browser')
+    }
+    this.bounds = {
+      x: options.x ?? 0,
+      y: options.y ?? 0,
+      width: options.width ?? 1280,
+      height: options.height ?? 720,
+    }
+    this.webContents = new WebContents(null)
+    windows.set(this.id, this)
   }
-  static fromWebContents = (): null => null
-  static getAllWindows = (): BrowserWindow[] => []
-  static getFocusedWindow = (): null => null
-  static fromId = (): null => null
+  async loadURL(url: string): Promise<void> {
+    if (this.destroyed) return
+    this.opening = new Promise<boolean>((resolve) => {
+      this.resolveOpening = resolve
+    })
+    post({
+      type: 'open-window',
+      id: this.id,
+      url,
+      width: this.bounds.width,
+      height: this.bounds.height,
+    })
+  }
+  waitForOpen(): Promise<boolean> {
+    return this.opening ?? Promise.resolve(!this.destroyed && this.port !== null)
+  }
+  receiveOpenResult(ok: boolean, port?: MessagePort): WebContents | null {
+    if (this.destroyed || !ok || !port) {
+      port?.close()
+      this.finishClose()
+      return null
+    }
+    this.port = port
+    this.webContents.attachPort(port)
+    this.resolveOpening?.(true)
+    this.resolveOpening = null
+    this.emit('ready-to-show')
+    return this.webContents
+  }
+  finishClose(): void {
+    if (this.destroyed) return
+    this.destroyed = true
+    windows.delete(this.id)
+    this.resolveOpening?.(false)
+    this.resolveOpening = null
+    this.port?.close()
+    this.port = null
+    this.webContents.destroy()
+    this.emit('closed')
+  }
+  isDestroyed(): boolean {
+    return this.destroyed
+  }
+  getBounds(): WindowBounds {
+    return { ...this.bounds }
+  }
+  setBounds(bounds: WindowBounds): void {
+    this.bounds = { ...bounds }
+  }
+  show(): void {}
+  showInactive(): void {}
+  focus(): void {}
+  isFullScreen(): boolean {
+    return this.fullScreen
+  }
+  setFullScreen(flag: boolean): void {
+    const was = this.fullScreen
+    this.fullScreen = flag
+    if (was && !flag) this.emit('leave-full-screen')
+  }
+  isSimpleFullScreen(): boolean {
+    return this.simpleFullScreen
+  }
+  setSimpleFullScreen(flag: boolean): void {
+    this.simpleFullScreen = flag
+  }
+  setFullScreenable(_flag: boolean): void {}
+  close(): void {
+    if (this.destroyed) return
+    post({ type: 'close-window', id: this.id })
+    this.finishClose()
+  }
+  destroy(): void {
+    this.close()
+  }
+  static fromWebContents = (wc: WebContents): BrowserWindow | null =>
+    [...windows.values()].find((window) => window.webContents === wc) ?? null
+  static getAllWindows = (): BrowserWindow[] => [...windows.values()]
+  static getFocusedWindow = (): BrowserWindow | null => null
+  static fromId = (id: number): BrowserWindow | null => windows.get(id) ?? null
+}
+
+export function handleWindowOpenResult(
+  id: number,
+  ok: boolean,
+  port?: MessagePort,
+): WebContents | null {
+  const window = windows.get(id)
+  if (!window) {
+    port?.close()
+    return null
+  }
+  return window.receiveOpenResult(ok, port)
+}
+
+export function handleWindowClosed(id: number): void {
+  windows.get(id)?.finishClose()
 }
 
 declare const __CLARA_OFFICE_VERSION__: string | undefined
@@ -230,10 +381,25 @@ export const net = {
     return handler({ url })
   },
 }
+const PRIMARY_DISPLAY = {
+  id: 1,
+  bounds: { x: 0, y: 0, width: 1440, height: 900 },
+  workArea: { x: 0, y: 0, width: 1440, height: 900 },
+  scaleFactor: 1,
+}
+const SECOND_DISPLAY = {
+  id: 2,
+  bounds: { x: 1440, y: 0, width: 1280, height: 720 },
+  workArea: { x: 1440, y: 0, width: 1280, height: 720 },
+  scaleFactor: 1,
+}
 export const screen = Object.assign(new EventEmitter(), {
-  getAllDisplays: () => [],
-  getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 }, scaleFactor: 1 }),
-  getDisplayMatching: () => null,
+  getAllDisplays: () => [PRIMARY_DISPLAY, SECOND_DISPLAY],
+  getPrimaryDisplay: () => PRIMARY_DISPLAY,
+  getDisplayMatching: (rect?: { x?: number }) =>
+    rect && typeof rect.x === 'number' && rect.x >= SECOND_DISPLAY.bounds.x
+      ? SECOND_DISPLAY
+      : PRIMARY_DISPLAY,
 })
 export const systemPreferences = {
   /** The browser asks for the microphone itself, at the first use. */

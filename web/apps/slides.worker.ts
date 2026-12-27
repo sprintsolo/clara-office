@@ -11,6 +11,7 @@ import type { WebContents } from '../runtime/electron-main'
 import { handOverPicturesAsOneFile } from './slides-export'
 import { showSlidesMenu } from './slides-menu'
 import { openDecks } from './slides-open'
+import { enableSlidesPresentation } from './slides-present-worker'
 
 const mayReplace = (view: WebContents) =>
   requestSlidesClose(view as unknown as Parameters<typeof requestSlidesClose>[0])
@@ -23,6 +24,7 @@ serve({
     askBeforeReplacing('slides:new-from-template', mayReplace, ([, name]) => name !== undefined)
     handOverPicturesAsOneFile()
     showSlidesMenu()
+    enableSlidesPresentation()
     return webContents as unknown as WebContents
   },
   hasUnsavedEdits: slidesIsDirty,

@@ -1,28 +1,59 @@
 /**
  * The standalone page around an editor: opens `?file=<same-origin url>`, or a new document where the editor can.
  */
+import {
+  createChildWindowHost,
+  isChildWindow,
+  takeChildWindowPort,
+  type ChildWindowCallbacks,
+} from './child-windows'
 import { askFileName, pickFiles, showMessage, type Filter, type MessageOptions } from './dialog'
-import { connect, sendFile } from './electron-renderer'
+import { connect, connectPort, sendFile } from './electron-renderer'
 import { guardImeEnter } from './ime-enter'
 import { language } from './language'
 import { takeHandover, type HandedDocument } from './new-tab'
 import { handOver } from './saved-files'
 
 const LABELS = {
-  en: { title: 'Save as', save: 'Save', cancel: 'Cancel' },
-  ko: { title: '다른 이름으로 저장', save: '저장', cancel: '취소' },
+  en: {
+    title: 'Save as',
+    save: 'Save',
+    cancel: 'Cancel',
+    lostWindow: 'This window is no longer connected',
+    lostWindowDetail: 'Open it again from the editor window.',
+  },
+  ko: {
+    title: '다른 이름으로 저장',
+    save: '저장',
+    cancel: '취소',
+    lostWindow: '이 창의 연결이 끊어졌습니다',
+    lostWindowDetail: '편집기 창에서 다시 열어 주세요.',
+  },
 }
 
 export interface EditorPage {
-  worker: Worker
+  worker: Worker | (() => Worker)
   preload(): Promise<unknown>
   renderer(): Promise<unknown>
   mediaScheme?: `${string}:`
   editsUnknownToWorker?(): boolean
+  childWindows?: ChildWindowCallbacks
 }
 
 export async function startPage(page: EditorPage): Promise<void> {
   const query = new URLSearchParams(location.search)
+  if (isChildWindow(query)) {
+    const labels = LABELS[language.startsWith('ko') ? 'ko' : 'en']
+    const port = await takeChildWindowPort(query)
+    if (!port) {
+      await showMessage({ message: labels.lostWindow, detail: labels.lostWindowDetail })
+      return
+    }
+    connectPort(port, page.mediaScheme)
+    await page.preload()
+    await page.renderer()
+    return
+  }
   const handover = takeHandover(query)
   try {
     await openPage(page, query, handover?.document)
@@ -64,8 +95,13 @@ async function openPage(
     : handed.kind === 'file'
       ? handed.name
       : ''
+  const worker = typeof page.worker === 'function' ? page.worker() : page.worker
+  const childWindows = createChildWindowHost(
+    (message, transfer = []) => worker.postMessage(message, transfer),
+    page.childWindows,
+  )
   await connect(
-    page.worker,
+    worker,
     {
       saved: handOver,
       unsaved(value) {
@@ -73,6 +109,15 @@ async function openPage(
       },
       openFailed({ file, title, detail }) {
         void showMessage({ message: title, detail: `${file}: ${detail}` })
+      },
+      openWindow({ id, url, width, height }) {
+        childWindows.open(id, url, width, height)
+      },
+      closeWindow(id) {
+        childWindows.close(id)
+      },
+      focusWindow() {
+        window.focus()
       },
       message: (options) => showMessage(options as MessageOptions),
       async open(options) {

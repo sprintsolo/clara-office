@@ -2,12 +2,17 @@
 import EventEmitter from 'events'
 import type { OpenFailure, Question, ToPage, ToWorker } from './protocol'
 
-let worker: Worker
+interface MessageEndpoint {
+  postMessage(message: ToWorker, transfer?: Transferable[]): void
+  addEventListener(type: 'message', listener: (event: MessageEvent<ToPage>) => void): void
+}
+
+let endpoint: MessageEndpoint
 const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>()
 const mediaPending = new Map<number, (media: { body: Uint8Array | null; mime: string }) => void>()
 let nextId = 0
 const send = (message: ToWorker, transfer: Transferable[] = []): void =>
-  worker.postMessage(message, transfer)
+  endpoint.postMessage(message, transfer)
 
 type PageAnswer = (...args: never[]) => Promise<unknown> | undefined
 
@@ -232,14 +237,47 @@ export type PageHost = Record<Question, (options: unknown) => Promise<unknown>> 
   saved(file: SavedFile): void
   unsaved(unsaved: boolean): void
   openFailed(failure: OpenFailure): void
+  openWindow?(options: { id: number; url: string; width?: number; height?: number }): void
+  closeWindow?(id: number): void
+  focusWindow?(): void
 }
+function handleSharedMessage(message: ToPage): boolean {
+  switch (message.type) {
+    case 'result': {
+      const waiter = pending.get(message.id)
+      pending.delete(message.id)
+      if (message.error === undefined) waiter?.resolve(message.value)
+      else waiter?.reject(new Error(message.error))
+      return true
+    }
+    case 'event':
+      ipcRenderer.emit(message.channel, {}, ...message.args)
+      return true
+    case 'media':
+      mediaPending.get(message.id)?.(message)
+      mediaPending.delete(message.id)
+      return true
+    default:
+      return false
+  }
+}
+
+export function connectPort(port: MessagePort, mediaScheme?: string): void {
+  endpoint = port
+  if (mediaScheme) installMediaScheme(mediaScheme)
+  port.addEventListener('message', (event: MessageEvent<ToPage>) => {
+    handleSharedMessage(event.data)
+  })
+  port.start()
+}
+
 export function connect(
   target: Worker,
   host: PageHost,
   file: { name: string; bytes: ArrayBuffer | null; language: string; systemLocale?: string },
   mediaScheme?: string,
 ): Promise<void> {
-  worker = target
+  endpoint = target
   if (mediaScheme) installMediaScheme(mediaScheme)
   return new Promise((resolve, reject) => {
     target.addEventListener('error', (event) =>
@@ -247,6 +285,7 @@ export function connect(
     )
     target.addEventListener('message', (event: MessageEvent<ToPage>) => {
       const message = event.data
+      if (handleSharedMessage(message)) return
       switch (message.type) {
         case 'ready':
           return send({ type: 'open', ...file }, file.bytes ? [file.bytes] : [])
@@ -254,18 +293,6 @@ export function connect(
           return resolve()
         case 'failed':
           return reject(new Error(message.message))
-        case 'result': {
-          const waiter = pending.get(message.id)
-          pending.delete(message.id)
-          return message.error === undefined
-            ? waiter?.resolve(message.value)
-            : waiter?.reject(new Error(message.error))
-        }
-        case 'event':
-          return void ipcRenderer.emit(message.channel, {}, ...message.args)
-        case 'media':
-          mediaPending.get(message.id)?.(message)
-          return void mediaPending.delete(message.id)
         case 'ask':
           return void host[message.what](message.options).then((value) =>
             send({ type: 'answer', id: message.id, value }),
@@ -278,6 +305,12 @@ export function connect(
           return host.unsaved(message.unsaved)
         case 'spell-word':
           return spellBackend.onWordChange?.(message.word, message.known, Boolean(message.persist))
+        case 'open-window':
+          return host.openWindow?.(message)
+        case 'close-window':
+          return host.closeWindow?.(message.id)
+        case 'focus-window':
+          return host.focusWindow?.()
       }
     })
   })
