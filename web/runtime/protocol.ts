@@ -1,3 +1,7 @@
+import type { EmbedErrorCode, SavedFile } from '../embed/embed'
+
+export type { SavedFile }
+
 /** Messages between the page (the renderer) and the worker (the main process). */
 export type ToWorker =
   | {
@@ -6,6 +10,7 @@ export type ToWorker =
       bytes: ArrayBuffer | null
       language: string
       systemLocale?: string
+      embedded?: boolean
     }
   | { type: 'invoke'; id: number; channel: string; args: unknown[] }
   | { type: 'send'; channel: string; args: unknown[] }
@@ -16,7 +21,14 @@ export type ToWorker =
   | { type: 'window-open-result'; id: number; ok: boolean; port?: MessagePort }
   | { type: 'window-closed'; id: number }
 
+export type Refusal = Extract<
+  EmbedErrorCode,
+  'unsupported-type' | 'damaged' | 'too-large' | 'password-protected' | 'canceled'
+>
+
 export interface OpenFailure {
+  /** Missing for a file that was left alone and not read. */
+  reason?: Refusal
   file: string
   title: string
   detail: string
@@ -28,13 +40,16 @@ export type Question = 'message' | 'open' | 'save' | 'external'
 export type ToPage =
   | { type: 'ready' }
   | { type: 'opened' }
+  /** The worker has read the file that the page was opened with. */
+  | { type: 'document-read' }
   | { type: 'failed'; message: string }
   | ({ type: 'open-failed' } & OpenFailure)
   | { type: 'result'; id: number; value?: unknown; error?: string }
   | { type: 'event'; channel: string; args: unknown[] }
   | { type: 'media'; id: number; body: Uint8Array | null; mime: string }
   | { type: 'ask'; id: number; what: Question; options: unknown }
-  | { type: 'saved'; name: string; bytes: Uint8Array }
+  /** Waits for an answer: `{}`, or `{ error }` when the file was not stored. */
+  | ({ type: 'saved'; id: number } & SavedFile)
   | { type: 'unsaved'; unsaved: boolean }
   | { type: 'agent-result'; id: number; value?: unknown; error?: string }
   | { type: 'spell-word'; word: string; known: boolean; persist?: boolean }

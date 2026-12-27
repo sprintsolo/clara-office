@@ -41,10 +41,15 @@ const entriesOfTheShell: (keyof AppMenuLabels)[] = ['checkUpdates']
 export const hideEntries = (...names: (keyof AppMenuLabels)[]): void =>
   void entriesOfTheShell.push(...names)
 
+const hiddenKeys: string[] = []
+/** For an entry whose label only the editor knows. */
+export const hideEntryWithKey = (accelerator: string): void => void hiddenKeys.push(accelerator)
+
 function prepare(menu: Menu, hidden: string[], aboutLabel: string): void {
   for (const item of menu.items) {
     if (item.submenu) prepare(item.submenu, hidden, aboutLabel)
-    else if (hidden.includes(item.label)) item.visible = false
+    else if (hidden.includes(item.label) || hiddenKeys.includes(item.accelerator ?? ''))
+      item.visible = false
     else if (item.label === aboutLabel && item.role === undefined)
       item.click = () =>
         post({ type: 'event', channel: 'application-menu:about', args: [app.getVersion()] })

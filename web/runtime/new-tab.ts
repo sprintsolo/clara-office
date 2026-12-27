@@ -97,7 +97,7 @@ export async function openInNewTabOrDownload(
   name: string,
 ): Promise<'opened' | 'downloaded'> {
   if (await openUnlessDeclined(document, labels.download)) return 'opened'
-  handOver({ name, bytes: document.bytes })
+  await handOver({ kind: 'export', name, bytes: document.bytes })
   return 'downloaded'
 }
 

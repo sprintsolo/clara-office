@@ -12,7 +12,7 @@ It runs GenOffice's Word, Excel and PowerPoint editors in the browser as static 
 | ----------------------- | ----------- | ----------- | ----------- |
 | Opens in the browser    | yes         | yes         | yes         |
 | Edit one place and save | yes         | yes         | yes         |
-| Embedding API           | not started | not started | not started |
+| Embedding API           | yes         | yes         | yes         |
 | Agents change files     | yes         | yes         | yes         |
 | Agents in an open page  | not started | not started | not started |
 
@@ -41,6 +41,25 @@ A browser limits what a page can put on the clipboard and take from it:
 - A picture that is on the clipboard only by its web address is left out, with a message, because the page loads nothing from other sites. The same goes for the pictures inside a text copied from Microsoft Word, which it names by a file on your disk.
 - Copies of slides or objects over about 200 MB can be pasted only in their own tab, and pictures inside a copied Word passage reach another tab or application up to 50 MB in all.
 - The picture of a copied object, and the pictures inside a copied Word passage, are added a moment after the copy. If you switch to another window at once, they are missing there.
+
+## Embedding
+
+A page of another site can hold an editor. It hands over a document, receives what the person saves, and tells the editor when it could not store a file.
+
+```js
+import { embedEditor } from './embed.js'
+
+embedEditor(document.querySelector('#editor'), {
+  editor: 'word',
+  from: 'https://office.example.com/',
+  document: { name: 'report.docx', bytes },
+  onSave: async ({ kind, name, bytes }) => {
+    /* Store the file. Throw if that fails. */
+  },
+})
+```
+
+The sites that may do this are listed in a file beside the editors. [docs/embedding.md](docs/embedding.md) describes every option, event and error.
 
 ## Command line
 

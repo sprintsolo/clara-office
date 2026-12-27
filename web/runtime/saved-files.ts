@@ -1,24 +1,44 @@
-import type { SavedFile } from './electron-renderer'
+import type { SavedFile } from './protocol'
 
-function download({ name, bytes }: SavedFile): void {
+type Deliver = (file: SavedFile) => Promise<void>
+
+const download: Deliver = async ({ name, bytes }) => {
   const url = URL.createObjectURL(new Blob([bytes as BlobPart]))
   Object.assign(document.createElement('a'), { href: url, download: name }).click()
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
-let held: Map<string, SavedFile> | null = null
+let deliver = download
+/** `to` takes every file from now on, in the place of a download, and rejects when it did not store one. */
+export const deliverFiles = (to: Deliver): void => void (deliver = to)
 
-export function handOver(file: SavedFile): void {
-  if (held) held.set(file.name, file)
-  else download(file)
+let held: Map<string, SavedFile> | null = null
+/** Counted as stored when it was held, and then on its way or refused. */
+let undelivered: SavedFile | null = null
+export const hasUndeliveredFile = (): boolean => undelivered !== null
+
+async function deliverHeld(file: SavedFile): Promise<void> {
+  undelivered = file
+  await deliver(file)
+  undelivered = null
 }
 
-export function holdSavedFiles(): () => void {
+export async function handOver(file: SavedFile): Promise<void> {
+  if (held && file.kind === 'document') held.set(file.name, file)
+  else await deliver(file)
+}
+
+/** Keeps documents back and counts them as stored. What it returns delivers them, and rejects when that failed. */
+export function holdSavedFiles(): () => Promise<void> {
   const files = new Map<string, SavedFile>()
   held = files
-  return () => {
+  return async () => {
     if (held !== files) return
     held = null
-    for (const file of files.values()) download(file)
+    for (const file of files.values()) await deliverHeld(file)
   }
+}
+
+export async function deliverAgain(): Promise<void> {
+  if (undelivered) await deliverHeld(undelivered)
 }

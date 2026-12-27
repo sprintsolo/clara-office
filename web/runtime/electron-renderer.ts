@@ -1,6 +1,6 @@
 /** Electron's preload-side API over the worker connection. */
 import EventEmitter from 'events'
-import type { OpenFailure, Question, ToPage, ToWorker } from './protocol'
+import type { OpenFailure, Question, SavedFile, ToPage, ToWorker } from './protocol'
 
 interface MessageEndpoint {
   postMessage(message: ToWorker, transfer?: Transferable[]): void
@@ -228,13 +228,11 @@ function installMediaScheme(scheme: string): void {
   }
 }
 
-export interface SavedFile {
-  name: string
-  bytes: Uint8Array
-}
 /** What the page answers when the main process asks for something only a window can do. */
 export type PageHost = Record<Question, (options: unknown) => Promise<unknown>> & {
-  saved(file: SavedFile): void
+  /** Rejects when the file was not stored. */
+  saved(file: SavedFile): Promise<void>
+  documentRead(): void
   unsaved(unsaved: boolean): void
   openFailed(failure: OpenFailure): void
   openWindow?(options: { id: number; url: string; width?: number; height?: number }): void
@@ -274,7 +272,7 @@ export function connectPort(port: MessagePort, mediaScheme?: string): void {
 export function connect(
   target: Worker,
   host: PageHost,
-  file: { name: string; bytes: ArrayBuffer | null; language: string; systemLocale?: string },
+  file: Omit<Extract<ToWorker, { type: 'open' }>, 'type'>,
   mediaScheme?: string,
 ): Promise<void> {
   endpoint = target
@@ -298,7 +296,15 @@ export function connect(
             send({ type: 'answer', id: message.id, value }),
           )
         case 'saved':
-          return host.saved({ name: message.name, bytes: message.bytes })
+          return void host
+            .saved({ kind: message.kind, name: message.name, bytes: message.bytes })
+            .then(
+              () => ({}),
+              (error: Error) => ({ error: error.message }),
+            )
+            .then((value) => send({ type: 'answer', id: message.id, value }))
+        case 'document-read':
+          return host.documentRead()
         case 'open-failed':
           return host.openFailed(message)
         case 'unsaved':

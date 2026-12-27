@@ -1,11 +1,12 @@
 import { OPENABLE_FAMILIES } from '@genoffice/electron-utils/openable-files'
 import { queueWorkbookForView } from '../../apps/sheets/src/main/sheets-main'
 import { IPC_CHANNELS } from '../../apps/sheets/src/shared/ipc-channels'
-import { dialog, wrapHandler, type WebContents } from '../runtime/electron-main'
+import { dialog, post, wrapHandler, type WebContents } from '../runtime/electron-main'
+import { isEmbedded } from '../runtime/host'
+import { oneAtATime } from '../runtime/one-at-a-time'
 import {
   askAboutEdits,
   discard,
-  oneAtATime,
   openDroppedFiles,
   sleep,
   untilSavesEnd,
@@ -53,18 +54,26 @@ export function openWorkbooks(
   }
 
   wrapHandler(IPC_CHANNELS.selectWorkbook, (open) => async (event) => {
-    const path = first ?? (await nextWorkbook())
+    const isFirst = first !== null
+    const path = first ?? (isEmbedded() ? null : await nextWorkbook())
     first = null
     if (path === null) return null
     try {
-      const opened = await open(event)
+      const opened = (await open(event)) as object | null
       if (!opened) discard(path)
+      else if (isFirst && !('passwordRequired' in opened)) post({ type: 'document-read' })
       return opened
     } catch (error) {
       workbooks.refuseBecauseOf(path, error)
       discard(path)
       throw error
     }
+  })
+
+  wrapHandler(IPC_CHANNELS.openEncryptedWorkbook, (open) => async (...args) => {
+    const opened = await open(...args)
+    if (opened) post({ type: 'document-read' })
+    return opened
   })
 
   /** The page asks for the workbook when it is told to open one, and does not listen while it still loads another. */
@@ -77,5 +86,5 @@ export function openWorkbooks(
       await sleep(RETRY_MS)
     }
   })
-  openDroppedFiles(workbooks.isOwn, openDropped, workbooks.leftOut)
+  openDroppedFiles(workbooks.isOwn, openDropped, workbooks)
 }

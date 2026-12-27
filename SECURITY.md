@@ -13,6 +13,7 @@ Only the latest release gets security fixes.
 ## What the design guarantees
 
 - A document is parsed, edited and saved inside the browser tab. The page requests nothing but its own static files. Its content security policy limits connections to its own origin, and the worker refuses any other address.
+- An embedded editor takes a document only from the window around it, and only when that window is of the editors' own site or of one that `embed-sites.json` lists. It hands files to that window alone. [docs/embedding.md](docs/embedding.md) says how.
 - The command line contains no network code. It writes only the output file, its call record, and a new file beside the output that then takes its place. `CLARA_OFFICE_ALLOWED_ROOTS` limits the folders it reads and writes.
 - Document content never runs as code. VBA macros are kept in the file and are never executed.
 - The built-in AI, sign-in, statistics and updater of GenOffice cannot reach their servers. Some of their code is still in the bundle.

@@ -1,0 +1,385 @@
+import { readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { expect, test, type FrameLocator, type Page } from '@playwright/test'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import type { EditorName, EmbeddedEditor, EmbedOptions, SavedFile } from '../../embed/embed'
+import { changedParts, collectDownloads, sample } from './editor'
+
+/** The editors are on `localhost`. For a browser the number of this computer is another site. */
+const PAGES: Record<string, [type: string, file: string]> = {
+  '/': ['text/html', 'embedding.html'],
+  '/embed.js': ['text/javascript', '../../dist/embed.js'],
+}
+const application = createServer(({ url }, response) => {
+  const page = PAGES[url!]
+  if (!page) return response.writeHead(404).end()
+  const [type, file] = page
+  response
+    .writeHead(200, { 'Content-Type': type })
+    .end(readFileSync(new URL(file, import.meta.url)))
+})
+let site: string
+test.beforeAll(async () => {
+  await new Promise<void>((resolve) => application.listen(0, '127.0.0.1', resolve))
+  site = `http://127.0.0.1:${(application.address() as AddressInfo).port}`
+})
+test.afterAll(() => application.close())
+
+declare global {
+  interface Window {
+    embedEditor(container: Element, options: EmbedOptions): EmbeddedEditor
+    editor: EmbeddedEditor
+    outcome: Promise<string>
+    received: { kind: string; name: string; bytes: number[] }[]
+    answer: (file: SavedFile) => void | Promise<void>
+  }
+}
+
+async function visit(page: Page, sites: unknown = { sites: [site] }) {
+  const problems: string[] = []
+  page.on('pageerror', (error) => problems.push(error.message))
+  page.on('request', (request) => {
+    const { protocol, hostname } = new URL(request.url())
+    if (/^(https?|wss?):$/.test(protocol) && !['localhost', '127.0.0.1'].includes(hostname))
+      problems.push(request.url())
+  })
+  await page.route('**/embed-sites.json', (route) => route.fulfill({ json: sites }))
+  await page.goto(site)
+  await page.evaluate(async () => {
+    const address = '/embed.js'
+    Object.assign(window, await import(address))
+    window.received = []
+    window.answer = () => {}
+  })
+  return problems
+}
+
+async function embed(
+  page: Page,
+  baseURL: string,
+  editor: EditorName,
+  document: { name: string; bytes: Buffer } | 'new',
+): Promise<FrameLocator> {
+  const given = document === 'new' ? document : { ...document, bytes: [...document.bytes] }
+  await page.evaluate(
+    ([from, editor, given]) => {
+      window.editor = window.embedEditor(window.document.querySelector('#editor')!, {
+        from,
+        editor,
+        document: given === 'new' ? given : { ...given, bytes: new Uint8Array(given.bytes) },
+        async onSave(file) {
+          await window.answer(file)
+          window.received.push({ ...file, bytes: [...file.bytes] })
+        },
+      })
+      window.outcome = window.editor.opened.then(
+        () => 'opened',
+        (error) => `${error.code}: ${error.message}`,
+      )
+    },
+    [baseURL, editor, given] as const,
+  )
+  return page.frameLocator('iframe')
+}
+const outcome = (page: Page) => page.evaluate(() => window.outcome)
+const received = async (page: Page) =>
+  (await page.evaluate(() => window.received)).map((file) => ({
+    ...file,
+    bytes: Buffer.from(file.bytes),
+  }))
+const refuseWith = (page: Page, reason: string) =>
+  page.evaluate((reason) => {
+    window.answer = () => {
+      throw new Error(reason)
+    }
+  }, reason)
+const accept = (page: Page) =>
+  page.evaluate(() => {
+    window.answer = () => {}
+  })
+const press = (page: Page, key: string) => page.keyboard.press(`ControlOrMeta+${key}`)
+const asksBeforeLeaving = async (page: Page) => {
+  const frame = page.frames().find((each) => each.url().includes('embed='))!
+  return frame.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })))
+}
+
+const SHEET = 'xl/worksheets/sheet1.xml'
+const EDITORS = {
+  word: {
+    name: 'report.docx',
+    file: sample('report.docx'),
+    part: 'word/document.xml',
+    changed: /^word\/|^docProps\//,
+    ready: (frame: FrameLocator) => frame.locator('.ProseMirror.doc-page').first(),
+    async type(page: Page, frame: FrameLocator, text: string) {
+      await frame.locator('.ProseMirror.doc-page p').first().click()
+      await page.keyboard.type(text)
+    },
+    damaged: /damaged/,
+  },
+  excel: {
+    name: 'sales.xlsx',
+    file: sample('sales.xlsx'),
+    part: SHEET,
+    changed: /^xl\/(styles|worksheets\/sheet1)\.xml$/,
+    ready: (frame: FrameLocator) => frame.locator('canvas[id^=univer-sheet-main-canvas]'),
+    async type(page: Page, frame: FrameLocator, text: string) {
+      const grid = frame.locator('canvas[id^=univer-sheet-main-canvas]')
+      await grid.click({ position: { x: 110, y: 97 } })
+      await page.keyboard.type(text)
+      await page.keyboard.press('Enter')
+    },
+    damaged: /damaged/,
+  },
+  powerpoint: {
+    name: 'plan.pptx',
+    file: sample('plan.pptx'),
+    part: 'ppt/slides/slide1.xml',
+    changed: /^ppt\/slides\/slide1\.xml$/,
+    ready: (frame: FrameLocator) => frame.locator('.thumb').first(),
+    async type(page: Page, frame: FrameLocator, text: string) {
+      const slide = frame.locator('.stage-wrap canvas').last()
+      const { width, height } = (await slide.boundingBox())!
+      await slide.dblclick({ position: { x: width / 2, y: height * 0.38 } })
+      await expect(frame.locator('.slide-text-editor')).toBeVisible()
+      await page.keyboard.type(text)
+    },
+    damaged: /damaged/,
+  },
+}
+const NAMES = Object.keys(EDITORS) as (keyof typeof EDITORS)[]
+
+for (const editor of NAMES) {
+  const { name, file, part, changed, ready, type, damaged } = EDITORS[editor]
+
+  test(`${editor}: another site opens a file, and a save waits for its answer`, async ({
+    page,
+    baseURL,
+  }) => {
+    const problems = await visit(page)
+    const downloads = collectDownloads(page)
+    const frame = await embed(page, baseURL!, editor, { name, bytes: file })
+    expect(await outcome(page)).toBe('opened')
+    await expect(ready(frame)).toBeVisible()
+
+    await type(page, frame, 'refused ')
+    await refuseWith(page, 'The shelf is full')
+    await press(page, 's')
+    await expect(frame.getByText(/The shelf is full/).first()).toBeVisible()
+    expect(await received(page)).toEqual([])
+    expect(await asksBeforeLeaving(page)).toBe(true)
+
+    await accept(page)
+    await press(page, 's')
+    await expect.poll(async () => (await received(page)).length).toBe(1)
+    await expect.poll(() => asksBeforeLeaving(page)).toBe(false)
+    const [saved] = await received(page)
+    expect(saved).toMatchObject({ kind: 'document', name })
+    const parts = changedParts(file, saved!.bytes)
+    expect(parts.after(part)).toContain('refused')
+    expect(parts.changed.filter((each) => !changed.test(each))).toEqual([])
+    expect(downloads).toEqual([])
+    expect(problems).toEqual([])
+  })
+
+  test(`${editor}: another site starts a new document`, async ({ page, baseURL }) => {
+    await visit(page)
+    const downloads = collectDownloads(page)
+    const frame = await embed(page, baseURL!, editor, 'new')
+    expect(await outcome(page)).toBe('opened')
+    if (editor === 'powerpoint') {
+      await frame.locator('.stage-wrap canvas').last().click()
+      await press(page, 'm')
+    } else await type(page, frame, 'begun')
+    await refuseWith(page, 'The shelf is full')
+    await press(page, 's')
+    if (editor === 'excel') await frame.locator('.co-dialog button.primary').click()
+    await expect(frame.getByText(/The shelf is full/).first()).toBeVisible()
+    expect(await asksBeforeLeaving(page)).toBe(true)
+    await accept(page)
+    await press(page, 's')
+    await expect.poll(async () => (await received(page)).length).toBe(1)
+    const [saved] = await received(page)
+    expect(saved!.kind).toBe('document')
+    expect(saved!.name).toMatch(new RegExp(`\\.${name.split('.')[1]}$`))
+    if (editor !== 'powerpoint') {
+      const texts = Object.values(unzipSync(saved!.bytes)).map((bytes) => strFromU8(bytes))
+      expect(texts.some((text) => text.includes('begun'))).toBe(true)
+    }
+    expect(downloads).toEqual([])
+  })
+
+  test(`${editor}: a file that cannot be opened is reported, and nothing takes its place`, async ({
+    page,
+    baseURL,
+  }) => {
+    await visit(page)
+    const frame = await embed(page, baseURL!, editor, { name, bytes: Buffer.from('not a zip') })
+    expect(await outcome(page)).toMatch(/^damaged: ./)
+    await expect(frame.locator('.co-dialog')).toContainText(damaged)
+    await press(page, 's')
+    await page.keyboard.press('Escape')
+    await expect(frame.locator('.co-dialog')).toBeVisible()
+    expect(await received(page)).toEqual([])
+  })
+
+  test(`${editor}: the document stays the one the application gave`, async ({ page, baseURL }) => {
+    await visit(page)
+    const frame = await embed(page, baseURL!, editor, { name, bytes: file })
+    expect(await outcome(page)).toBe('opened')
+    await ready(frame).click()
+    let choosers = 0
+    page.on('filechooser', () => void choosers++)
+    await press(page, 'o')
+    await frame.getByRole('button', { name: 'Menu', exact: true }).click()
+    const menu = frame.getByRole('menu')
+    await menu.last().getByRole('menuitem', { name: 'File', exact: true }).click()
+    const entries = await menu.last().getByRole('menuitem').allInnerTexts()
+    expect(entries.join()).toMatch(/Save/)
+    expect(entries.filter((entry) => /^(New|Open)/.test(entry))).toEqual([])
+    expect(choosers).toBe(0)
+  })
+}
+
+test('a file of another kind is refused before the editor starts', async ({ page, baseURL }) => {
+  await visit(page)
+  await embed(page, baseURL!, 'word', { name: 'notes.pdf', bytes: Buffer.from('%PDF') })
+  expect(await outcome(page)).toMatch(/^unsupported-type: ./)
+})
+
+test('an address without an editor is reported', async ({ page, baseURL }) => {
+  await visit(page)
+  await embed(page, `${baseURL}/nowhere/`, 'word', 'new')
+  expect(await outcome(page)).toMatch(/^no-editor: ./)
+})
+
+test('Excel: a workbook that is saved in two steps is stored once, or not at all', async ({
+  page,
+  baseURL,
+}) => {
+  const BOOK = 'xl/workbook.xml'
+  const parts = unzipSync(sample('sales.xlsx'))
+  const book = strFromU8(parts[BOOK]!).replace(
+    '</definedNames>',
+    `<definedName name="Branches">'매출'!$B$2:$B$37</definedName></definedNames>`,
+  )
+  const bytes = Buffer.from(zipSync({ ...parts, [BOOK]: strToU8(book) }))
+  await page.addInitScript(() => Object.assign(window, { __genofficeDebugHooks: true }))
+  await visit(page)
+  const frame = await embed(page, baseURL!, 'excel', { name: 'sales.xlsx', bytes })
+  expect(await outcome(page)).toBe('opened')
+  await expect(frame.getByText(/fully loaded|loaded/i).first()).toBeVisible({ timeout: 30_000 })
+  const editor = page.frames().find((each) => each.url().includes('embed='))!
+  await editor.evaluate(() => {
+    const { univerAPI } = (window as unknown as { __genofficeDebug: { univerAPI: any } })
+      .__genofficeDebug
+    univerAPI.getActiveWorkbook().getActiveSheet().insertRowsBefore(4, 1)
+  })
+  await refuseWith(page, 'The shelf is full')
+  await press(page, 's')
+  await expect(frame.getByText('The shelf is full').first()).toBeVisible()
+  expect(await asksBeforeLeaving(page)).toBe(true)
+  await expect(frame.getByRole('button', { name: /^Save ?\(/ })).toBeEnabled()
+  expect(await received(page)).toEqual([])
+
+  await accept(page)
+  await press(page, 's')
+  await expect.poll(async () => (await received(page)).length).toBe(1)
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(false)
+  const [saved] = await received(page)
+  expect(strFromU8(unzipSync(saved!.bytes)[BOOK]!)).toMatch(
+    /name="Branches"[^>]*>'?매출'?!\$B\$2:\$B\$38</,
+  )
+})
+
+test('Excel: an export beside a save that is waiting does not pass for the document', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const { name, file, type } = EDITORS.excel
+  const frame = await embed(page, baseURL!, 'excel', { name, bytes: file })
+  expect(await outcome(page)).toBe('opened')
+  await expect(frame.getByText(/loaded/i).first()).toBeVisible({ timeout: 30_000 })
+  await page.evaluate(() => {
+    window.answer = ({ kind }) =>
+      kind === 'document' ? new Promise((resolve) => setTimeout(resolve, 3_000)) : undefined
+  })
+  await type(page, frame, 'typed')
+  await press(page, 's')
+  await frame.getByRole('button', { name: 'Menu', exact: true }).click()
+  const menu = frame.getByRole('menu')
+  await menu.last().getByRole('menuitem', { name: 'File', exact: true }).click()
+  await menu.last().getByRole('menuitem', { name: /CSV/ }).click()
+  await frame.getByRole('button', { name: 'Continue as CSV' }).click()
+  await frame.locator('.co-dialog button.primary').click()
+  await expect.poll(async () => (await received(page)).length, { timeout: 15_000 }).toBe(2)
+  const kinds = (await received(page)).map(({ kind, name }) => `${kind} ${name}`).sort()
+  expect(kinds).toEqual(['document sales.xlsx', expect.stringMatching(/^export .*\.csv$/)])
+})
+
+test.describe('only the page around the editor, and only from a listed site', () => {
+  const { name, file } = EDITORS.excel
+
+  for (const [title, sites] of [
+    ['a site that is not on the list', { sites: ['https://example.com'] }],
+    ['a list with a mistake in it', { sites: ['*'] }],
+    ['a list without sites', {}],
+  ] as const)
+    test(`${title} is refused`, async ({ page, baseURL }) => {
+      await visit(page, sites)
+      const frame = await embed(page, baseURL!, 'excel', { name, bytes: file })
+      expect(await outcome(page)).toMatch(/^site-not-allowed: ./)
+      await expect(frame.locator('.co-dialog')).toBeVisible()
+      await expect(frame.locator('canvas')).toHaveCount(0)
+    })
+
+  test('another frame of the same page is not heard', async ({ page, baseURL }) => {
+    await visit(page)
+    await page.evaluate((from) => {
+      const editor = document.createElement('iframe')
+      editor.src = `${from}/sheets.html?embed=1`
+      const stranger = document.createElement('iframe')
+      stranger.srcdoc = `<script>
+        setInterval(() => {
+          const { port2 } = new MessageChannel()
+          parent.frames[0].postMessage(
+            { type: 'clara-office:connect', version: 1, document: 'new' }, '*', [port2])
+        }, 100)
+      <\/script>`
+      document.body.append(editor, stranger)
+    }, baseURL!)
+    await page.waitForTimeout(4_000)
+    const editor = page.frames().find((each) => each.url().includes('embed='))!
+    expect(await editor.locator('canvas, .co-dialog').count()).toBe(0)
+  })
+
+  test('an editor that nothing embeds says so', async ({ page }) => {
+    await page.goto('/slides.html?embed=1')
+    await expect(page.locator('.co-dialog')).toBeVisible()
+  })
+
+  test('another version of the contract is refused', async ({ page, baseURL }) => {
+    await visit(page)
+    const answer = await page.evaluate(
+      (from) =>
+        new Promise((resolve) => {
+          const editor = document.createElement('iframe')
+          editor.src = `${from}/docs.html?embed=2`
+          addEventListener('message', ({ data }) => {
+            if (data.type === 'clara-office:refused') return resolve(data.code)
+            const { port2 } = new MessageChannel()
+            editor.contentWindow!.postMessage(
+              { type: 'clara-office:connect', version: 2, document: 'new' },
+              from,
+              [port2],
+            )
+          })
+          document.body.append(editor)
+        }),
+      baseURL!,
+    )
+    expect(answer).toBe('version-not-supported')
+  })
+})

@@ -1,6 +1,16 @@
+import { REFUSALS } from '../../apps/docs-refusals'
 import { USER_IS_TYPING, wouldInterruptTheUser } from '../../apps/docs-refusals-to-agents'
 import { isDocDirty } from '../../../apps/docs/src/renderer/doc-dirty'
+import { t } from '../../../apps/docs/src/renderer/i18n/locale'
 import { ipcRenderer } from '../electron-renderer'
+import { isEmbedded } from '../embedded'
+import {
+  documentFailed,
+  documentIsThere,
+  documentWasRead,
+  isDocumentThere,
+  wasDocumentRead,
+} from '../given-document'
 import * as original from '../../../apps/docs/src/renderer/file-actions'
 import { holdParseWorker } from '../parse-worker-hold'
 
@@ -129,21 +139,54 @@ const tellingOfReplacement = (ctx: Context): Context => ({
   },
 })
 
+const { title, tooLarge, unreadable } = REFUSALS
+/** GenOffice tells its caller only that a file did not open. The reason is in the status line. */
+function reportFailure(file: string, status: string): void {
+  const [beforeAnError = ''] = t('appOpenFailed', { error: '\0' }).split('\0')
+  const isOverTheLimits = !status.startsWith(beforeAnError) || status.includes(tooLarge)
+  const reason = isOverTheLimits ? 'too-large' : 'damaged'
+  documentFailed({ reason, file, title, detail: status })
+}
+
+let hasAskedForPassword = false
+
 /** GenOffice ends a save by giving the open document the name of the saved file. */
 export const loadFile: typeof original.loadFile = async (ctx, result) => {
   const releaseParseWorker = holdParseWorker()
   try {
     await Promise.allSettled([writing, settingPassword])
     documentGeneration++
-    return await original.loadFile(tellingOfReplacement(ctx), result)
+    let status = ''
+    const outcome = await original.loadFile(
+      {
+        ...tellingOfReplacement(ctx),
+        setStatus(next) {
+          status = next
+          ctx.setStatus(next)
+        },
+      },
+      result,
+    )
+    if (outcome === 'ok') {
+      documentWasRead()
+      documentIsThere()
+    } else if (outcome === 'failed') reportFailure(result!.name, status)
+    else if (outcome === 'password') hasAskedForPassword = true
+    return outcome
   } finally {
     releaseParseWorker()
   }
 }
 export const newFile: typeof original.newFile = async (ctx) => {
+  if (isEmbedded && isDocumentThere()) return
   await Promise.allSettled([saving, settingPassword])
   documentGeneration++
-  return original.newFile(tellingOfReplacement(ctx))
+  // An empty document takes the place of a file that the worker could not read at all.
+  if (!wasDocumentRead() && !hasAskedForPassword)
+    documentFailed({ reason: 'damaged', file: '', title, detail: unreadable })
+  const made = await original.newFile(tellingOfReplacement(ctx))
+  documentIsThere()
+  return made
 }
 
 /** A page cannot write a PDF file, but the browser's print dialog can. */

@@ -9,7 +9,7 @@ import type {
   ExportImagesResult,
   ExportPdfOp,
 } from '../../apps/slides/src/shared/ipc'
-import { app, ipcMain, post, wrapHandler } from '../runtime/electron-main'
+import { app, handToPage, ipcMain, wrapHandler } from '../runtime/electron-main'
 import { WORK } from '../runtime/host'
 import { mkdtempSync, readFileSync, rmSync } from '../runtime/node/fs'
 import { tmpdir } from '../runtime/node/os'
@@ -40,7 +40,7 @@ export function handOverPicturesAsOneFile(): void {
         readFileSync(path) as Uint8Array,
       ])
       const bytes = zipSync(Object.fromEntries(pictures), { level: 0 })
-      post({ type: 'saved', name: `${op.baseName}.zip`, bytes }, [bytes.buffer])
+      await handToPage({ kind: 'export', name: `${op.baseName}.zip`, bytes })
       return result
     } finally {
       rmSync(folder, { recursive: true })

@@ -58,6 +58,15 @@ const REPLACED_MODULES = [
     importer: 'apps/docs/src/main/docs-main.ts',
     stub: 'stub/docs-updater.ts',
   },
+  ...[
+    'apps/docs/src/main/atomic-write.ts',
+    'apps/sheets/src/main/atomic-write.ts',
+    'apps/slides/src/main/slides-main.ts',
+  ].map((importer) => ({
+    id: '@genoffice/electron-utils/atomic-write',
+    importer,
+    stub: 'stub/atomic-write.ts',
+  })),
   { id: './font-scan', importer: 'apps/slides/src/main/fonts.ts', stub: 'stub/font-scan.ts' },
   { id: 'opentype.js', importer: 'apps/slides/src/main/fonts.ts', stub: 'stub/opentype.ts' },
   {
@@ -155,6 +164,11 @@ const REPLACED_MODULES = [
     id: './save-actions',
     importer: 'apps/sheets/src/renderer/App.tsx',
     stub: 'stub/sheets-save-actions.ts',
+  },
+  {
+    id: './toast-bus',
+    importer: 'apps/sheets/src/renderer/save-actions.ts',
+    stub: 'stub/sheets-save-toasts.ts',
   },
   {
     id: './temp-files',

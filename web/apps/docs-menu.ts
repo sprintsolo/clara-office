@@ -3,6 +3,7 @@ import { buildDocsMenu, setActiveDocsResolver } from '../../apps/docs/src/main/d
 import type { CommandId } from '../../apps/docs/src/shared/commands'
 import { DOCS_MENU, type MenuSlot } from '../../apps/docs/src/shared/menu-layout'
 import { idleWhileTypingInTextFields, leaveOut } from '../runtime/application-menu'
+import { isEmbedded } from '../runtime/host'
 import { AI_COMMANDS } from './docs-ai-commands'
 
 const NEEDS_THE_DESKTOP: (CommandId | MenuSlot)[] = [
@@ -35,7 +36,16 @@ const FORMATS_LETTERS: CommandId[] = [
 ]
 idleWhileTypingInTextFields(FORMATS_LETTERS.map((id) => `docs-cmd:${id}`))
 
+const ANOTHER_DOCUMENT: (CommandId | MenuSlot)[] = [
+  'new',
+  'file-new-from-template',
+  'open',
+  'open-recent',
+  'new-window',
+]
+
 export function showDocsMenu(view: WebContents): void {
+  if (isEmbedded()) leaveOut(DOCS_MENU, ANOTHER_DOCUMENT)
   setActiveDocsResolver(() => view)
   buildDocsMenu()
 }

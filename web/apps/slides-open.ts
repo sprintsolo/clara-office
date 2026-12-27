@@ -4,6 +4,7 @@ import {
   scheduleHistoryNotify,
   sessions,
 } from '../../apps/slides/src/main/session-state'
+import { tm } from '../../apps/slides/src/main/i18n-main'
 import { slidesIsDirty } from '../../apps/slides/src/main/slides-main'
 import { FIT_WIDTH } from '../../apps/slides/src/renderer/app-constants'
 import { OPENABLE_DECK_EXTENSIONS } from '../../apps/slides/src/shared/deck-open-formats'
@@ -11,17 +12,19 @@ import type { AddMediaBytesOp, OpenResult } from '../../apps/slides/src/shared/i
 import {
   dialog,
   ipcMain,
+  post,
   untilCallsInProgressEnd,
   wrapHandler,
   type Handler,
   type WebContents,
 } from '../runtime/electron-main'
+import { isEmbedded } from '../runtime/host'
 import { basename } from '../runtime/node/path'
+import { oneAtATime } from '../runtime/one-at-a-time'
 import {
   askAboutEdits,
   discard,
   keepConvertedCopy,
-  oneAtATime,
   openDroppedFiles,
   reportOpenFailure,
   sleep,
@@ -44,6 +47,7 @@ dialog.showMessageBox = async (...args) => {
   const refusal = args.at(-1) as { message: string; detail?: string; buttons?: string[] }
   if (opening === null || (refusal.buttons?.length ?? 0) > 1) return showMessageBox(...args)
   reportOpenFailure({
+    reason: refusal.message === tm('encryptedPptxTitle') ? 'password-protected' : 'damaged',
     file: basename(opening),
     title: refusal.message,
     detail: refusal.detail ?? '',
@@ -142,6 +146,7 @@ export function openDecks(
   })
   wrapHandler('slides:open', () => {
     const pickAndOpen: OpenDeck = async (event, fitWidthPx) => {
+      if (isEmbedded()) return null
       const { filePaths } = await dialog.showOpenDialog({
         filters: [{ name: 'PowerPoint', extensions: OPENABLE_DECK_EXTENSIONS }],
       })
@@ -153,7 +158,10 @@ export function openDecks(
     wrapHandler('slides:consume-pending-open', (open) => {
       const openInitial: OpenDeck = async (event, fitWidthPx) => {
         const opened = await readOrSayWhyNot(initial, () => (open as OpenDeck)(event, fitWidthPx))
-        if (opened) countCopyAsUnsaved(event, initial, opened)
+        if (opened) {
+          countCopyAsUnsaved(event, initial, opened)
+          post({ type: 'document-read' })
+        }
         return opened
       }
       return openInitial as Handler
@@ -164,7 +172,7 @@ export function openDecks(
       const opened = await openDeck(event, path, FIT_WIDTH)
       if (opened) event.sender.send('slides:opened', opened)
     },
-    decks.leftOut,
+    decks,
   )
 
   wrapHandler('slides:add-media-bytes', (add) => async (event, op) => {

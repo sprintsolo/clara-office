@@ -1,4 +1,5 @@
 import './docs-without-ai'
+import './docs-embedded'
 import './docs-font-aliases'
 import './docs-pictures-left-out'
 import './docs-without-links-to-files.css'

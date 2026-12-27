@@ -1,6 +1,10 @@
 import { installSheetsMenu } from '../../apps/sheets/src/main/sheets-main'
-import { hideEntries } from '../runtime/application-menu'
+import { hideEntries, hideEntryWithKey } from '../runtime/application-menu'
+import { isEmbedded } from '../runtime/host'
 
 hideEntries('settings', 'minimize', 'closeWindow')
 
-export const showSheetsMenu = installSheetsMenu
+export function showSheetsMenu(): void {
+  if (isEmbedded()) hideEntryWithKey('CmdOrCtrl+O')
+  installSheetsMenu()
+}

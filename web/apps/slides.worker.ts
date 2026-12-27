@@ -6,6 +6,7 @@ import {
 } from '../../apps/slides/src/main/slides-main'
 import { serve } from '../runtime/host'
 import { askBeforeReplacing } from '../runtime/replace-document'
+import { sessions } from '../../apps/slides/src/main/session-state'
 import { prepareFonts } from './slides-fonts'
 import type { WebContents } from '../runtime/electron-main'
 import { handOverPicturesAsOneFile } from './slides-export'
@@ -29,5 +30,6 @@ serve({
     enableSlidesPresentation()
     return webContents as unknown as WebContents
   },
+  isOpenDocument: (id, path) => sessions.get(id)?.path === path,
   hasUnsavedEdits: slidesIsDirty,
 })

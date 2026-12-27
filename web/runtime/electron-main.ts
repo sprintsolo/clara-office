@@ -3,7 +3,7 @@ import EventEmitter from 'events'
 import { Menu } from './electron-menu'
 import { clipboard, createNativeImage } from './image'
 import { readFileSync } from './node/fs'
-import type { Question, ToPage } from './protocol'
+import type { Question, SavedFile, ToPage } from './protocol'
 import { unavailable } from './unavailable'
 
 const scope = self as unknown as { postMessage(message: ToPage, transfer?: Transferable[]): void }
@@ -12,12 +12,23 @@ export const post = (message: ToPage, transfer: Transferable[] = []): void =>
 
 let nextAsk = 0
 const asks = new Map<number, (value: unknown) => void>()
-const ask = <T>(what: Question, options: unknown): Promise<T> =>
+const untilAnswered = <T>(send: (id: number) => void): Promise<T> =>
   new Promise((resolve) => {
     const id = ++nextAsk
     asks.set(id, resolve as (value: unknown) => void)
-    post({ type: 'ask', id, what, options: JSON.parse(JSON.stringify(options ?? {})) })
+    send(id)
   })
+const ask = <T>(what: Question, options: unknown): Promise<T> =>
+  untilAnswered((id) =>
+    post({ type: 'ask', id, what, options: JSON.parse(JSON.stringify(options ?? {})) }),
+  )
+/** Takes the bytes along. Rejects when whoever keeps the file did not store it. */
+export async function handToPage(file: SavedFile): Promise<void> {
+  const { error } = await untilAnswered<{ error?: string }>((id) =>
+    post({ type: 'saved', id, ...file }, [file.bytes.buffer]),
+  )
+  if (error !== undefined) throw new Error(error)
+}
 export function answered(id: number, value: unknown): void {
   asks.get(id)?.(value)
   asks.delete(id)
@@ -38,6 +49,13 @@ export function wrapHandler(channel: string, wrap: (handler: Handler) => Handler
   const handler = handlers.get(channel)
   if (!handler) throw new Error(`No handler registered for '${channel}'`)
   handlers.set(channel, wrap(handler))
+}
+export function wrapHandlers(
+  isMeant: (channel: string) => boolean,
+  wrap: (channel: string, handler: Handler) => Handler,
+): void {
+  for (const channel of [...handlers.keys()].filter(isMeant))
+    wrapHandler(channel, (handler) => wrap(channel, handler))
 }
 const callsInProgress = new Map<Promise<unknown>, string>()
 export async function invoke(
