@@ -155,7 +155,7 @@ function injectStyle(): void {
   border-style: solid;
   white-space: pre-wrap;
   overflow-wrap: break-word;
-  z-index: 950;
+  z-index: 0;
   user-select: none;
 }
 .clara-spell-mirror-inner {
@@ -216,6 +216,55 @@ interface MirrorEntry {
   observer: ResizeObserver
 }
 
+function isStackingContext(el: HTMLElement, style: CSSStyleDeclaration): boolean {
+  if (style.position === 'fixed' || style.position === 'sticky') return true
+  if (style.zIndex !== 'auto') {
+    if (style.position !== 'static') return true
+    const parentDisplay = el.parentElement ? getComputedStyle(el.parentElement).display : ''
+    if (
+      parentDisplay === 'flex' ||
+      parentDisplay === 'inline-flex' ||
+      parentDisplay === 'grid' ||
+      parentDisplay === 'inline-grid'
+    ) {
+      return true
+    }
+  }
+  if (Number(style.opacity) < 1) return true
+  if (style.transform !== 'none') return true
+  if (style.filter !== 'none') return true
+  if (style.isolation === 'isolate') return true
+  if (style.mixBlendMode !== 'normal') return true
+  if (
+    style.contain === 'layout' ||
+    style.contain === 'paint' ||
+    style.contain === 'strict' ||
+    style.contain === 'content'
+  ) {
+    return true
+  }
+  return false
+}
+
+function mirrorZIndex(el: HTMLElement): number {
+  const chain: HTMLElement[] = []
+  for (
+    let cur: HTMLElement | null = el;
+    cur && cur !== document.body && cur !== document.documentElement;
+    cur = cur.parentElement
+  ) {
+    chain.push(cur)
+  }
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const node = chain[i]!
+    const style = getComputedStyle(node)
+    if (!isStackingContext(node, style)) continue
+    const z = Number.parseInt(style.zIndex, 10)
+    return Number.isFinite(z) ? z : 0
+  }
+  return 0
+}
+
 function syncMirrorGeometry(ta: HTMLTextAreaElement, entry: MirrorEntry): boolean {
   const rect = ta.getBoundingClientRect()
   if (rect.width <= 0 || rect.height <= 0) return false
@@ -225,6 +274,7 @@ function syncMirrorGeometry(ta: HTMLTextAreaElement, entry: MirrorEntry): boolea
     top: `${rect.top}px`,
     width: `${rect.width}px`,
     height: `${rect.height}px`,
+    zIndex: String(mirrorZIndex(ta)),
     boxSizing: style.boxSizing,
     paddingTop: style.paddingTop,
     paddingRight: style.paddingRight,
