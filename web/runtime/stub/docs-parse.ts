@@ -1,5 +1,6 @@
 import { inPlainWords } from '../../apps/docs-refusals'
 import * as original from '../../../apps/docs/src/renderer/parse-off-thread'
+import { isParseWorkerHeld, registerParseWorkerIdle } from '../parse-worker-hold'
 
 export * from '../../../apps/docs/src/renderer/parse-off-thread'
 
@@ -36,13 +37,14 @@ function createIdleWorkerProxy(
   }
 
   const scheduleIdle = () => {
-    if (inFlight > 0 || !real) return
+    if (inFlight > 0 || isParseWorkerHeld() || !real) return
     clearIdle()
     idleTimer = setTimeout(() => {
       idleTimer = null
-      if (inFlight === 0) dropReal()
+      if (inFlight === 0 && !isParseWorkerHeld()) dropReal()
     }, IDLE_TERMINATE_MS)
   }
+  const unregisterIdle = registerParseWorkerIdle(scheduleIdle)
 
   const ensureWorker = (): Worker => {
     clearIdle()
@@ -104,6 +106,7 @@ function createIdleWorkerProxy(
     },
     terminate() {
       inFlight = 0
+      unregisterIdle()
       dropReal()
     },
   } as unknown as Worker
