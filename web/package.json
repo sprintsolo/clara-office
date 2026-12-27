@@ -21,6 +21,7 @@
     "compare": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/compare/run.ts",
     "compare:commands": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/compare/commands/run.ts",
     "compare:commands:sheets": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/compare/commands/sheets/run.ts",
+    "compare:commands:slides": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/compare/commands/slides/run.ts",
     "test:upstream": "cd .. && playwright test -c web/tests/upstream"
   },
   "dependencies": {

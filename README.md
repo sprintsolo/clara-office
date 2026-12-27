@@ -87,9 +87,9 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 ## Not working yet
 
 - Starting the Word page with a file in another format. The address has to end in `.docx`. From inside the editor, Open and dropping a file on the window also take `.doc`, `.dot`, `.dotx`, `.odt` and `.ott`.
-- The presenter window.
 - Setting a password on a workbook that has none, and opening password-protected presentations, `.doc`, `.xls` and OpenDocument files. GenOffice does not do that either.
 - Writing a PDF file directly, or choosing a printer, copy count, collation or duplex mode inside the Excel Print dialog. Both commands open the browser's print dialog, which handles printer options and saving as PDF.
+- Exporting presentation slides as images into a chosen folder on disk (`File > Export > Images`); the browser downloads all slide images together as a ZIP archive instead.
 - Refreshing external web query connections in Excel (`Data > Queries & Connections`). The page makes no outbound network requests.
 - Capturing desktop OS window thumbnails in Excel and PowerPoint (`Insert > Screenshot`). The browser uses its screen-sharing permission prompt instead of listing OS windows.
 - Exporting the pages of a Word document as pictures. GenOffice turns the document into a PDF and draws the pages from that. A browser keeps the PDF of its print dialog to itself and gives a page no picture of what it shows.
@@ -99,7 +99,7 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 - Showing HTML fragments (`altChunk`) embedded in a Word document. They are not drawn on the page and are kept unchanged when the file is saved.
 - Zotero. The fields of a document are kept, and its tab is hidden.
 - A picture of the first page in the gallery for a template that you save from the Word editor.
-- Compressing or converting pictures inside a presentation.
+- Compressing or converting pictures inside a presentation when they are in formats the browser cannot decode (such as EMF, WMF, or TIFF); PNG and JPEG pictures are compressed in the browser.
 - AutoSave in the stand-alone page, where every save is a download. In an embedded editor it saves to the application.
 - Recovery copies are lost when the tab closes, and the Word editor makes none. The page asks before it closes with unsaved changes.
 
