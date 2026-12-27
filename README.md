@@ -89,11 +89,13 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 - Starting the Word page with a file in another format. The address has to end in `.docx`. From inside the editor, Open and dropping a file on the window also take `.doc`, `.dot`, `.dotx`, `.odt` and `.ott`.
 - The presenter window.
 - Setting a password on a workbook that has none, and opening password-protected presentations, `.doc`, `.xls` and OpenDocument files. GenOffice does not do that either.
-- Writing a PDF file directly. The commands for it open the print dialog of the browser, which can save a PDF.
+- Writing a PDF file directly, or choosing a printer, copy count, collation or duplex mode inside the Excel Print dialog. Both commands open the browser's print dialog, which handles printer options and saving as PDF.
+- Refreshing external web query connections in Excel (`Data > Queries & Connections`). The page makes no outbound network requests.
+- Capturing desktop OS window thumbnails in Excel and PowerPoint (`Insert > Screenshot`). The browser uses its screen-sharing permission prompt instead of listing OS windows.
 - Exporting the pages of a Word document as pictures. GenOffice turns the document into a PDF and draws the pages from that. A browser keeps the PDF of its print dialog to itself and gives a page no picture of what it shows.
 - Linking a Word document to another file: a picture, the text of a document, the target of a hyperlink, or a pasted link (`Edit > Links…`). The options for it are hidden or greyed out. The content itself goes in.
 - Moving or renaming the open file on disk (`File > Move`, `File > Rename`), or reopening files from `Open Recent`. A page cannot open a file of your disk again, so that menu is there only when an application that embeds the editor supplies the list.
-- Arranging, merging, minimising or switching desktop editor windows (`Arrange All`, `Merge All Windows`, `Switch Tabs`, `Close`). Opening a new window opens a new browser tab, and browser-owned shortcuts (`Cmd/Ctrl+N`, `W`, `T`) are handled by the browser.
+- Arranging, merging, minimising or switching desktop editor windows (`Arrange All`, `Merge All Windows`, `Switch Tabs`, `Minimize`, `Close`), and the desktop `Settings` window. Opening a new window opens a new browser tab, and browser-owned shortcuts (`Cmd/Ctrl+N`, `W`, `T`) are handled by the browser.
 - Showing HTML fragments (`altChunk`) embedded in a Word document. They are not drawn on the page and are kept unchanged when the file is saved.
 - Zotero. The fields of a document are kept, and its tab is hidden.
 - A picture of the first page in the gallery for a template that you save from the Word editor.
@@ -121,7 +123,7 @@ npm run preview
 - PDF, Markdown and HTML editing, and Hancom (`.hwp`) documents. GenOffice has these; this port does not cover them.
 - Real-time co-editing.
 - GenOffice's built-in AI (including AI proofreading/grammar, thesaurus/synonyms and translation), account sign-in, usage statistics, updater and font downloads. They cannot work here, because the page and its worker reach no other site.
-- Features that GenOffice itself does not build: inserting OLE objects, online pictures, dictation and screenshots.
+- Features that GenOffice itself does not build: inserting OLE objects, online pictures, dictation and Word screenshots.
 
 ## Relationship to GenOffice
 
