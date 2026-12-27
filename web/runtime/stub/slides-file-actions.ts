@@ -1,6 +1,56 @@
+import { hasOpenEdit } from '../../../apps/slides/src/renderer/active-edit'
 import * as original from '../../../apps/slides/src/renderer/file-actions'
 
 export * from '../../../apps/slides/src/renderer/file-actions'
+
+type GetContext = Parameters<typeof original.save>[0]
+
+/**
+ * A finished save hands the slides back, and GenOffice draws them anew. That fills an open text box with the stored
+ * text again. The save keeps the ids of the elements, so the slides on the screen stay valid without it.
+ */
+const keepingOpenEdit =
+  (getCtx: GetContext): GetContext =>
+  () => {
+    const ctx = getCtx()
+    const unlessEditing =
+      <A extends unknown[]>(set: (...args: A) => void) =>
+      (...args: A): void => {
+        if (!hasOpenEdit(getCtx())) set(...args)
+      }
+    return {
+      ...ctx,
+      setSelectedIds: unlessEditing(ctx.setSelectedIds),
+      setEnteredGroupId: unlessEditing(ctx.setEnteredGroupId),
+      setEditing: unlessEditing(ctx.setEditing),
+      setEditingCell: unlessEditing(ctx.setEditingCell),
+      setSlides: unlessEditing(ctx.setSlides),
+    }
+  }
+
+let running = 0
+async function saving<T>(
+  getCtx: GetContext,
+  write: (getCtx: GetContext) => Promise<T>,
+): Promise<T> {
+  running++
+  try {
+    const result = await write(keepingOpenEdit(getCtx))
+    if (await window.slidesApi.isDirty()) getCtx().setDirty(true)
+    return result
+  } finally {
+    running--
+  }
+}
+
+/**
+ * GenOffice puts an AutoSave behind a save that is running, and counts the deck as saved after each. On the desktop a
+ * save takes milliseconds. An application can take long. The AutoSave would then store the same deck twice and end the
+ * typing in a text box that was opened meanwhile.
+ */
+export const save: typeof original.save = async (getCtx, quiet) =>
+  quiet && running > 0 ? false : saving(getCtx, (ctx) => original.save(ctx, quiet))
+export const saveAs: typeof original.saveAs = (getCtx) => saving(getCtx, original.saveAs)
 
 /** The browser's print dialog asks for the name of the file, and does not say whether one was written. */
 export const exportPdf: typeof original.exportPdf = async (ctx, outPath) => {

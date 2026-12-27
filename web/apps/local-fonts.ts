@@ -1,4 +1,5 @@
 import { CJK_FAMILY_ALIASES } from '@genoffice/i18n'
+import { FONT_NAMES } from '../runtime/kept'
 import { familyNamesInBlob } from './font-names'
 
 export interface LocalFont {
@@ -33,11 +34,10 @@ function byFamily(fonts: readonly LocalFont[]): Map<string, LocalFont[]> {
   return families
 }
 
-const CACHE_KEY = 'clara-office:font-names'
 let read: Promise<Map<string, string>> | undefined
 async function readNames(fonts: Map<string, LocalFont[]>): Promise<Map<string, string>> {
   const families = [...fonts.keys()].join('\n')
-  const kept = JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null')
+  const kept = JSON.parse(localStorage.getItem(FONT_NAMES) ?? 'null')
   if (kept?.families === families) return new Map(kept.names)
   const names = new Map<string, string>()
   let isComplete = true
@@ -51,7 +51,7 @@ async function readNames(fonts: Map<string, LocalFont[]>): Promise<Map<string, s
       console.warn(`the names of ${family} cannot be read`, error)
     }
   }
-  if (isComplete) localStorage.setItem(CACHE_KEY, JSON.stringify({ families, names: [...names] }))
+  if (isComplete) localStorage.setItem(FONT_NAMES, JSON.stringify({ families, names: [...names] }))
   return names
 }
 

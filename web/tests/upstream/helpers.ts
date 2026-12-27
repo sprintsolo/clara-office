@@ -520,7 +520,7 @@ async function installWorkerHook(
                   file: new File([text], name),
                 } satisfies ToWorker)
             if (data.type === 'opened') document.documentElement.dataset.opened = ''
-            if (syncSaved && data.type === 'saved' && host.__upstreamSaved) {
+            if (syncSaved && data.type === 'saved' && !('files' in data) && host.__upstreamSaved) {
               event.stopImmediatePropagation()
               const next = (pendingSaved ?? Promise.resolve()).then(() =>
                 host.__upstreamSaved!(data.name, toBase64(data.bytes)),

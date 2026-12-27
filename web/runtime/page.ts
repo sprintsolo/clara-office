@@ -7,7 +7,6 @@ import {
   type ChildWindowCallbacks,
 } from './child-windows'
 import {
-  askFileName,
   pickFiles,
   showMessage,
   coverPageForGood,
@@ -18,14 +17,24 @@ import { connect, connectPort, ipcRenderer, sendFile, untilReady } from './elect
 import { isEmbedded, untilApplicationConnects, type Application } from './embedded'
 import {
   didApplicationTakeFailure,
+  documentIsNew,
   documentWasRead,
   onDocumentFailure,
   wasDocumentRead,
 } from './given-document'
 import { guardImeEnter } from './ime-enter'
-import { changeLanguage, inChosenLanguage, language } from './language'
+import {
+  keepInApplication,
+  readKeptFiles,
+  readKeptText,
+  writeKeptFile,
+  writeKeptText,
+} from './kept'
+import { askToForgetEverything, askWhereToSave } from './kept-dialogs'
+import { APP_SETTINGS, KEYBOARDS, type KeptFolder } from './kept-names'
+import { changeLanguage, inChosenLanguage, language, onMac } from './language'
 import { takeHandover, type HandedDocument } from './new-tab'
-import { RENAME, SET } from './protocol'
+import { FORGET, KEPT_ELSEWHERE, OPEN_RECENT, RENAME, SET } from './protocol'
 import {
   deliverInsteadOfDownloading,
   handOver,
@@ -38,16 +47,10 @@ import { lockDocument, unlockDocument } from './viewing'
 
 const LABELS = {
   en: {
-    title: 'Save as',
-    save: 'Save',
-    cancel: 'Cancel',
     lostWindow: 'This window is no longer connected',
     lostWindowDetail: 'Open it again from the editor window.',
   },
   ko: {
-    title: '다른 이름으로 저장',
-    save: '저장',
-    cancel: '취소',
     lostWindow: '이 창의 연결이 끊어졌습니다',
     lostWindowDetail: '편집기 창에서 다시 열어 주세요.',
   },
@@ -77,6 +80,7 @@ interface Start {
   name: string
   bytes: ArrayBuffer | null
   settings?: Partial<EditorSettings>
+  recentFiles?: string[]
 }
 
 let unsaved = false
@@ -127,6 +131,7 @@ async function startOf(
   }
 }
 
+const HELD_BY_WORKER: string[] = [onMac ? KEYBOARDS.mac : KEYBOARDS.other, APP_SETTINGS]
 const POLL_MS = 50
 const UNSAVED_POLL_MS = 200
 
@@ -154,8 +159,9 @@ async function openForApplication(
   page: EditorPage,
   main: MainProcess,
   query: URLSearchParams,
-  { document: given, settings: givenSettings, opened, openFailed, store, unsaved }: Application,
+  application: Application,
 ): Promise<void> {
+  const { document: given, opened, openFailed, store, unsaved } = application
   const { refusals } = page
   let isSettled = false
   /** An empty document in the place of the given one could be saved over it, so the editor ends. */
@@ -181,13 +187,17 @@ async function openForApplication(
   main.worker.addEventListener('error', ({ message }) =>
     fail('failed', refusals.title, message || 'worker failed'),
   )
-  if (given !== 'new')
-    onDocumentFailure(({ reason = 'damaged', title, detail }) => fail(reason, title, detail))
+  if (given === 'new') documentIsNew()
+  else onDocumentFailure(({ reason = 'damaged', title, detail }) => fail(reason, title, detail))
   let settings: Partial<EditorSettings>
   try {
-    settings = givenSettings()
+    settings = application.settings()
+    const personal = application.personal()
+    if (personal) application.onKeptElsewhere(keepInApplication(personal, application.keep))
+    ipcRenderer.on(OPEN_RECENT, (_event: unknown, index: number) => application.openRecent(index))
     if (settings.language) await changeLanguage(settings.language)
-    await openPage(page, main, query, { name, bytes, settings })
+    const recentFiles = application.recent()
+    await openPage(page, main, query, { name, bytes, settings, recentFiles })
   } catch (error) {
     fail('failed', refusals.title, String(error))
     throw error
@@ -221,9 +231,8 @@ async function openPage(
   page: EditorPage,
   { worker, ready }: MainProcess,
   query: URLSearchParams,
-  { name, bytes, settings }: Start,
+  { name, bytes, settings, recentFiles = [] }: Start,
 ): Promise<void> {
-  const labels = inChosenLanguage(LABELS)
   // The renderer reads these the way it does inside a tab of GenOffice's shell.
   query.set('mode', 'tab')
   query.set('openingWorkbook', '1')
@@ -239,6 +248,9 @@ async function openPage(
     (message, transfer = []) => worker.postMessage(message, transfer),
     page.childWindows,
   )
+  const readTextsOfWorker = () =>
+    Object.fromEntries(HELD_BY_WORKER.map((each) => [each, readKeptText(each)]))
+  const kept = readTextsOfWorker()
   await connect(
     worker,
     ready,
@@ -281,17 +293,46 @@ async function openPage(
           defaultPath?: string
           filters?: Filter[]
         }
-        const chosen = await askFileName(defaultPath.split('/').pop() ?? '', filters, labels)
-        return { canceled: chosen === null, filePath: chosen === null ? '' : `/work/${chosen}` }
+        const path = await askWhereToSave(defaultPath, filters)
+        return { canceled: path === null, filePath: path ?? '' }
       },
       async external(options) {
         window.open((options as { url: string }).url, '_blank', 'noopener,noreferrer')
       },
       'video-poster': (options) => extractVideoPoster(options as VideoPosterRequest),
+      async keep(options) {
+        const { name, value } = options as { name: string; value: string | Uint8Array | null }
+        try {
+          if (HELD_BY_WORKER.includes(name)) writeKeptText(name, value as string | null)
+          else await writeKeptFile(name, value as Uint8Array | null)
+          return {}
+        } catch (error) {
+          console.error(error)
+          return { error: error instanceof Error ? error.message : String(error) }
+        }
+      },
+      'kept-files': (folder) => readKeptFiles(folder as KeptFolder),
     },
-    { name, bytes, language, systemLocale: navigator.language, embedded: isEmbedded },
+    {
+      name,
+      bytes,
+      language,
+      systemLocale: navigator.language,
+      embedded: isEmbedded,
+      kept,
+      recentFiles,
+    },
     page.mediaScheme,
   )
+  const tellWorker = (name: string, text: string | null) =>
+    void ipcRenderer.invoke(KEPT_ELSEWHERE, name, text)
+  window.addEventListener('storage', ({ key }) => {
+    for (const each of HELD_BY_WORKER)
+      if (key === null || key === each) tellWorker(each, readKeptText(each))
+  })
+  for (const [name, text] of Object.entries(readTextsOfWorker()))
+    if (text !== kept[name]) tellWorker(name, text)
+  ipcRenderer.on(FORGET, () => void askToForgetEverything())
   if (settings)
     await applySettings(settings, async (viewing) => {
       if (viewing) lockDocument()

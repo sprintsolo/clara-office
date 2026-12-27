@@ -29,9 +29,9 @@ This describes version 1 of the contract. The editors are GenOffice's, ported to
     editor: 'word',
     from: 'https://office.example.com/',
     document: { name: 'report.docx', bytes: await response.arrayBuffer() },
-    async onSave({ kind, name, bytes }) {
-      if (kind === 'export') return offerToThePerson(name, bytes)
-      const stored = await fetch('/files/report.docx', { method: 'PUT', body: bytes })
+    async onSave(saved) {
+      if (saved.kind !== 'document') return offerToThePerson(saved)
+      const stored = await fetch('/files/report.docx', { method: 'PUT', body: saved.bytes })
       if (!stored.ok) throw new Error('The server did not take the file.')
     },
   })
@@ -55,6 +55,8 @@ Adds an iframe to `container` and fills it. One iframe shows one document. For a
 | `document`        | `{ name, bytes }` to open a file, or `'new'` for an empty document. `name` needs the extension, because it decides how the file is read. `bytes` is an `ArrayBuffer` or a `Uint8Array` |
 | `onSave`          | Called with every file that the editor writes. See below                                                                                                                               |
 | `settings`        | How the editor starts. See [Settings](#settings). Optional                                                                                                                             |
+| `personal`        | Keeps what the person sets up, in the place of the browser. See [What a person sets up](#what-a-person-sets-up). Optional                                                              |
+| `recent`          | The list under Open Recent. See [Recent files](#recent-files). Optional                                                                                                                |
 | `onUnsavedChange` | Called with `true` when the document has edits that are not stored, and with `false` when it has none any more. Optional                                                               |
 
 It returns:
@@ -77,40 +79,74 @@ Which files can be opened:
 
 ## Saving
 
-The editor calls `onSave({ kind, name, bytes })` and waits.
+The editor calls `onSave({ kind, name, bytes })` and waits. For an export of several files it calls `onSave({ kind: 'export', name, files })`, see [Several files at once](#several-files-at-once).
 
 - **Stored.** Return, or let the promise resolve, once the file is stored. Only then does the editor say that it saved.
 - **Not stored.** Throw, or let the promise reject. The save has failed: the editor shows the message of the error, the document still counts as edited, and the next save sends everything again. Write the message for the person who reads it.
-- **Always answer.** The editor waits as long as it takes, and does not save the document again before it has an answer. The person can go on working, and what they change meanwhile stays unsaved. An export can arrive while a document waits.
+- **Always answer.** The editor waits as long as it takes, and does not save the document again before it has an answer. The person can go on working, and what they change meanwhile stays unsaved. An export can arrive while a document waits. While you store the documents of a mail merge, the open document is not saved.
 
-`kind` is `'document'` for the open document. It is `'export'` for something made from it: a picture, a web page, a template, a `.csv` file of a sheet, the documents of a mail merge, another document that the Organizer changed. **Do not store an export in the document's place.**
+`kind` is `'document'` for the open document. It is `'export'` for something made from it: a picture, a web page, a template, a `.csv` file of a sheet, another document that the Organizer changed. **Do not store an export in the document's place.**
 
 `name` can differ from the name you gave, and the editor goes on under the new name:
 
 - With Save As the person chose another name. Decide whether that makes another file on your side. The example above writes over the first one.
 - A file of another format is saved in the present one: `.xls`, `.ods`, `.ots` and `.tsv` as `.xlsx`, and `.ppt`, `.odp` and `.otp` as `.pptx`. Store it with the new extension, or it will not open again.
-- A new document has a name that the editor chose. Excel asks the person for one at the first save.
+- A new document has a name that the editor chose. Excel asks the person for one at the first save, unless AutoSave stored the workbook before.
 - When you refuse a file that has a new name, Excel keeps that name, and the next save offers the workbook under it. Word and PowerPoint keep the old one.
 
 A file that was opened with a password is saved with it, so the bytes stay locked. The password is not handed over.
+
+### Several files at once
+
+A command that makes several files hands them over in one call, with `files` in the place of `bytes`:
+
+```js
+{
+  kind: 'export',
+  name: 'report',
+  files: [
+    { name: 'report_files/image1.png', bytes },
+    { name: 'report.md', bytes },
+  ],
+}
+```
+
+| Command                                          | Files                                                                                                                                           |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Export as Markdown, for a document with pictures | The text, and its pictures in a folder beside it. The text refers to them by these names, percent-encoded as in an address, so a space is `%20` |
+| A mail merge with one document for each record   | A `.docx` file for each record                                                                                                                  |
+| Export as pictures, for a deck of several slides | A `.png` or `.jpg` file for each slide, numbered in their order                                                                                 |
+
+`name` is a name for all of them, without an extension. The names in `files` are all different, but two can differ only in capital letters. A `/` stands between a folder and a file. No name begins with one, and no folder is called `..`. Your answer counts for the whole set: when you refuse it, the command has failed. A command that ends up with one file hands it over like any other export, with `bytes`.
+
+### AutoSave
+
+With the setting `autoSave` the editor saves by itself, and calls `onSave` with the document as after a save by the person. It does so as in GenOffice:
+
+- **When.** Every 30 seconds, and when the person leaves the editor, for example for a button of your page. Nothing comes when everything is stored, or while text is being typed into a cell, a table or a text box. PowerPoint counts the 30 seconds anew when the person begins or ends typing in a text box.
+- **One at a time.** The editor does not save the document again before you have answered. What the person changes meanwhile comes with the next save.
+- **Not stored.** The editor says so, in the status bar or in a message. The document stays unsaved, and the next AutoSave tries again.
+- **A new document.** Word hands it over after the first 30 seconds with edits, and Excel like any other, under a name that the editor chose. Excel then does not ask the person for one any more. PowerPoint waits until the presentation has a name: from the first save by the person, or from `rename`.
+- **Files that are converted.** A workbook in another format than `.xlsx` or `.xlsm` waits for the first save by the person, and a `.csv` file is never saved by itself, because it would lose what the format cannot hold. A `.ppt`, `.odp` or `.otp` file counts as unsaved from the start, so its new form comes with the first AutoSave, also without an edit.
 
 ## Unsaved edits
 
 `onUnsavedChange(true)` comes shortly after an edit, and `onUnsavedChange(false)` after your application stored the document. It is only called when the answer changes, and the first call is with `true`. For a `.ppt`, `.odp` or `.otp` file that call comes without an edit, because no file of yours holds its new form.
 
-Taking an edit back does not always take the `true` back. The editors decide this as in GenOffice.
+Taking an edit back does not always take the `true` back. The editors decide this as in GenOffice. In PowerPoint it can also be missing: when the person takes back the last edit that was stored, the presentation counts as stored until the next edit, although your file still has it.
 
 ## Settings
 
 Give settings with the option `settings`, or later with `editor.set(settings)`. Both take any part of these, and what you leave out stays as it is:
 
-| Setting           | Value                                                                                                                                 | At the start, when you leave it out                   |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `mode`            | `'editing'` or `'viewing'`                                                                                                            | `'editing'`                                           |
-| `author`          | The name on the comments and tracked changes that the person makes from then on. Names that are in the document already do not change | A general name, such as `User`                        |
-| `language`        | The language of the interface, such as `'ko'` or `'pt-BR'`. One that the editors do not have becomes English                          | The language of the browser                           |
-| `theme`           | `'light'`, `'dark'` or `'system'`                                                                                                     | `'system'`                                            |
-| `measurementUnit` | The unit of rulers and lengths: `'in'`, `'cm'`, `'mm'`, `'pt'` or `'pi'`                                                              | Inches in English, and centimeters in other languages |
+| Setting           | Value                                                                                                                                 | At the start, when you leave it out                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `mode`            | `'editing'` or `'viewing'`                                                                                                            | `'editing'`                                                         |
+| `author`          | The name on the comments and tracked changes that the person makes from then on. Names that are in the document already do not change | A general name, such as `User`                                      |
+| `language`        | The language of the interface, such as `'ko'` or `'pt-BR'`. One that the editors do not have becomes English                          | The language of the browser                                         |
+| `theme`           | `'light'`, `'dark'` or `'system'`                                                                                                     | `'system'`                                                          |
+| `autoSave`        | Whether the editor saves by itself: `true` or `false`. See [AutoSave](#autosave)                                                      | `false`, or what the person chose in an editor without this setting |
+| `measurementUnit` | The unit of rulers and lengths: `'in'`, `'cm'`, `'mm'`, `'pt'` or `'pi'`                                                              | Inches in English, and centimeters in other languages               |
 
 ```js
 await editor.set({ mode: 'viewing', theme: 'dark' })
@@ -118,7 +154,7 @@ await editor.set({ mode: 'viewing', theme: 'dark' })
 
 `set` returns a promise. It resolves when the change is in effect, and rejects when the editor does not know a setting or its value, or cannot fetch the text of a language. Nothing has changed then. An unknown setting at the start ends the opening with the error `failed`, so an editor never goes on without something that you asked for. A call before the document is open waits for it.
 
-The person can still choose another unit in the preferences of the Word editor. Nothing else in the table is offered to them.
+The person can still choose another unit in the preferences of the Word editor, and switch AutoSave at the top of each editor. Your next change of the setting counts for more. Nothing else in the table is offered to them. Both choices are kept as [what a person sets up](#what-a-person-sets-up), and a setting that your application gives at the start goes before them.
 
 ### Viewing
 
@@ -131,6 +167,52 @@ While `mode` is `'viewing'`, no command, shortcut, paste or drop changes the doc
 Edits that were made before stay in the document. The person can still save them, print, and export. Text that is being typed when the state begins is put into the document first, and an open dialog waits, out of sight, until editing is allowed again.
 
 This decides what the person can do in the editor. It is not a protection of the file: whoever has your page open also has the bytes that you handed over.
+
+## What a person sets up
+
+Keyboard shortcuts, the dictionary, templates, themes, AutoText and options stay in the browser, for the site of the editors. No document is kept, and nothing you give in `settings`.
+
+- A browser may keep things apart for each site that embeds the editors. What a person sets up in your application is then not there in another application or in the stand-alone page. Where it does not keep them apart, all of them share it.
+- A browser can also be set to keep nothing for a frame of another site. The editor works, but the person starts again each time, and a theme cannot be saved into the gallery.
+
+With `personal` your application keeps all of this instead, and it follows the person to another computer. The browser then keeps only the names of the installed fonts, which are of no use on another computer.
+
+```js
+const personal = {
+  items: await loadItemsOf(person),
+  async onChange(name, value) {
+    const address = `/people/me/office/${encodeURIComponent(name)}`
+    const stored = await fetch(
+      address,
+      value === null ? { method: 'DELETE' } : { method: 'PUT', body: value },
+    )
+    if (!stored.ok) throw new Error('The server did not take it.')
+    if (value === null) delete personal.items[name]
+    else personal.items[name] = value
+  },
+}
+embedEditor(container, { editor: 'word', from, document, onSave, personal })
+```
+
+- **`items`** is an object with everything that `onChange` handed over, by name. A value is a string, or an `ArrayBuffer` or `Uint8Array`. You may give a string back as its bytes in UTF-8. The editor reads `items` when it starts, so keep it up to date for the next one.
+- **`onChange(name, value)`** stores one item, or deletes it when `value` is `null`. Calls for the same name come one after the other. For a template or a theme the editor waits for the promise, and tells the person when it rejects. For everything else a rejection only goes to the console of the browser, and the editor goes on with the new value. Settle the promise in every case, because the next call for that name waits for it.
+- **Names and values belong to the editors.** Do not change them. An editor ignores a name that it does not know. Templates and themes have the names `Templates/….dotx`, `Templates/….potx` and `Themes/….thmx`, and are ordinary files. A template can be as large as a document.
+- **Keyboard shortcuts** are kept apart for a Mac and for other computers, because their keys differ. All other items are the same everywhere.
+- **One object for all editors on the page.** Editors that get the same `personal` object tell each other of changes. Word lists the themes when it starts, so a theme that another editor saved shows in the next one.
+- **New from Template** is not in an embedded editor. A template that a person saves arrives in `onChange`, for your own list of templates. Without `personal` it arrives in `onSave` as an `export`.
+
+A person clears all of it with Forget My Settings… in the menu. With `personal` that calls `onChange` with `null` for each item.
+
+## Recent files
+
+```js
+recent: {
+  files: [{ name: 'Plan.docx', id: 7 }, { name: 'Report.docx', id: 3 }],
+  onOpen: (file) => openInMyApplication(file.id),
+}
+```
+
+Word and PowerPoint then have Open Recent in the File menu, with the first ten names. `onOpen` gets the object from your list. The editor goes on showing its document: ask about unsaved edits if you need to, remove the editor and embed a new one. Without `recent`, or with an empty list, the menu is not there. GenOffice's Excel editor has no such menu, so nothing shows in Excel.
 
 ## Another name
 
@@ -158,8 +240,9 @@ After an error the editor shows the reason and nothing else. An empty document i
 
 ## What is different in an embedded editor
 
-- New, Open, Open Recent, New from Template and New Window are not there, and a document dropped on the window is not opened. Your application decides which document the editor shows.
-- Comparing two documents in Word opens the result in a browser tab of its own. That tab is a stand-alone editor: what is saved there is downloaded.
+- New, Open, New from Template and New Window are not there, Open Recent shows only what your application supplies, and a document dropped on the window is not opened. Your application decides which document the editor shows.
+- Comparing two documents in Word opens the result in a browser tab of its own. That tab is a stand-alone editor: what is saved there is downloaded, and what the person sets up there stays in the browser.
+- AutoSave is offered. The stand-alone page has none, because every save would be another download.
 - Everything else is as in the stand-alone page.
 
 ## What your page needs
@@ -183,7 +266,7 @@ After an error the editor shows the reason and nothing else. An empty document i
 
 1. The application loads `docs.html`, `sheets.html` or `slides.html` with `?embed=1` in an iframe.
 2. The editor posts `{ type: 'clara-office:hello', version }` to the window around it.
-3. The application answers with `{ type: 'clara-office:connect', version, document, settings }` and a `MessagePort`. `document` is `{ name, bytes }`, with `bytes` as an `ArrayBuffer`, or `'new'`. `settings` can be left out. `embed.js` also puts the language into the address as `lang`, so that the page does not load another one first. If the editor refuses, it posts `{ type: 'clara-office:refused', code, message }`.
+3. The application answers with `{ type: 'clara-office:connect', version, document, settings, personal, recent }` and a `MessagePort`. `document` is `{ name, bytes }`, with `bytes` as an `ArrayBuffer`, or `'new'`. `personal` is the object with the items, and `recent` a list of names. These two and `settings` can be left out. `embed.js` also puts the language into the address as `lang`, so that the page does not load another one first. If the editor refuses, it posts `{ type: 'clara-office:refused', code, message }`.
 4. Everything else goes through the port:
 
 | From        | Message                                   | Meaning                                                                              |
@@ -191,7 +274,11 @@ After an error the editor shows the reason and nothing else. An empty document i
 | Editor      | `{ type: 'opened' }`                      | The document is on the screen                                                        |
 | Editor      | `{ type: 'open-failed', code, message }`  | It cannot be opened                                                                  |
 | Editor      | `{ type: 'save', id, kind, name, bytes }` | Store this file and answer with the same `id`                                        |
+| Editor      | `{ type: 'save', id, kind, name, files }` | Store these files together, and answer in the same way                               |
 | Editor      | `{ type: 'unsaved', unsaved }`            | The document has edits that are not stored, or has none any more                     |
+| Editor      | `{ type: 'keep', id, name, value }`       | Keep this item, or delete it when `value` is `null`, and answer with the same `id`   |
+| Editor      | `{ type: 'open-recent', index }`          | The person chose this entry of `recent`                                              |
+| Application | `{ type: 'kept', name, value }`           | Another editor changed this item, or deleted it when `value` is `null`               |
 | Application | `{ type: 'set', id, settings }`           | Change these settings                                                                |
 | Application | `{ type: 'rename', id, name }`            | Give the document this name                                                          |
 | Editor      | `{ type: 'done', id, name }`              | The request with this `id` is carried out. `name` is the whole name after a `rename` |

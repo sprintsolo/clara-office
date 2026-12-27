@@ -70,7 +70,7 @@ const SITUATIONS: Situations = {
 everyEntryDoesSomething('PowerPoint', openPlan, SITUATIONS, 24, ['정렬 ▸ 다시 그룹화'])
 
 const ABSENT = [
-  ...['name-with-ai', 'spelling', 'translate', 'file-move', 'file-rename'],
+  ...['name-with-ai', 'spelling', 'translate', 'file-move', 'file-rename', 'open-recent'],
   ...['open-new-window', 'close', 'settings', 'dev-tools', 'window-items', 'extra-file-items'],
 ]
 const count = (nodes: readonly MenuNode[]): number =>

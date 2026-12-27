@@ -1,4 +1,5 @@
 /** The worker side of the page connection: what the desktop shell does around an editor tab. */
+import { zipSync } from 'fflate'
 import { defaultAiSettings } from '@genoffice/ai-provider'
 import type { EditorSettings } from '../embed/embed'
 import {
@@ -17,10 +18,13 @@ import {
   type WebContents,
 } from './electron-main'
 import { makeDirs } from './fs-tree'
-import { existsSync, onBeforeLanding, placeFile, readFileSync, renameSync } from './node/fs'
+import { keepFile, keepWhatThePersonSetsUp, takeWhatIsKept } from './kept-files'
+import { nameOfKeptFile } from './kept-names'
+import { existsSync, onBeforeLanding, placeFile, readFileSync, renameSync, rmSync } from './node/fs'
 import { basename, dirname, extname } from './node/path'
 import { oneAtATime } from './one-at-a-time'
 import { RENAME, SET, type SavedFile, type ToPage, type ToWorker } from './protocol'
+import { refuseRecentFiles, supplyRecentFiles } from './recent-files'
 import { applySettings, speak } from './settings'
 
 /** Worker-only; TypeScript's DOM and worker libraries cannot be loaded together. */
@@ -96,6 +100,57 @@ const writesNotHandedOver = new Set<string>()
 export const doNotHandOverNextWrite = (path: string): void => void writesNotHandedOver.add(path)
 export const handOverWritesTo = (path: string): void => void writesNotHandedOver.delete(path)
 
+interface Written {
+  path: string
+  replaced: Uint8Array | null
+  bytes: Uint8Array<ArrayBuffer>
+}
+let together: Written[] | null = null
+
+export interface Outcome {
+  ok: boolean
+  error?: string
+  path?: string
+}
+/** Of several downloads in a row a browser lets the first through and holds the others back until the user agrees. */
+async function storeTogether(name: string, written: Written[]): Promise<string | undefined> {
+  const files = written.map(({ path, bytes }) => ({ name: path.slice(WORK.length + 1), bytes }))
+  if (files.length === 1) await moveToPageAndStore({ kind: 'export', ...files[0]! })
+  else if (embedded) await moveToPageAndStore({ kind: 'export', name, files })
+  else {
+    const bytes = zipSync(Object.fromEntries(files.map((each) => [each.name, each.bytes])), {
+      level: 0,
+    })
+    await moveToPageAndStore({ kind: 'export', name: `${name}.zip`, bytes })
+    return `${WORK}/${name}.zip`
+  }
+  return undefined
+}
+const collectWrites = oneAtATime(async (write: () => Promise<Outcome>) => {
+  const written: Written[] = (together = [])
+  try {
+    return { outcome: await write(), written }
+  } finally {
+    together = null
+    for (const { path, replaced } of written)
+      if (replaced) placeFile(path, replaced)
+      else rmSync(path, { force: true })
+  }
+})
+export async function handOverTogether(
+  write: () => Promise<Outcome>,
+  name: (outcome: Outcome) => string,
+): Promise<Outcome> {
+  try {
+    const { outcome, written } = await collectWrites(write)
+    if (!outcome.ok || written.length === 0) return outcome
+    const path = await storeTogether(name(outcome), written)
+    return path ? { ...outcome, path } : outcome
+  } catch (error) {
+    return { ok: false, error: String(error) }
+  }
+}
+
 export const unreadFiles = new Map<string, File>()
 
 export function moveFileIfThere(from: string, to: string): void {
@@ -144,9 +199,16 @@ export function serve({
     post({ type: 'unsaved', unsaved })
   }
   onBeforeLanding(async (path, copyBytes) => {
+    refuseRecentFiles(path)
+    const kept = nameOfKeptFile(path)
+    if (kept) return keepFile(kept, copyBytes())
     if (writesNotHandedOver.delete(path)) return
     if (!sender || !(isWork(path) || isOpenDocumentOutsideWork?.(sender.id, path))) return
     const kind = kindOf(path)
+    if (together && kind === 'export') {
+      const replaced = existsSync(path) ? (readFileSync(path) as Uint8Array) : null
+      return void together.push({ path, replaced, bytes: copyBytes() })
+    }
     await moveToPageAndStore({ kind, name: basename(path), bytes: copyBytes() })
     if (kind === 'document') documentPath = path
   })
@@ -187,8 +249,11 @@ export function serve({
         if (path) placeFile(path, message.bytes!)
         documentPath = path
         embedded = message.embedded ?? false
+        takeWhatIsKept(message.kept ?? {})
+        supplyRecentFiles(message.recentFiles ?? [])
         sender = await open(path, path ? null : message.bytes)
         tellDocumentsFromExports()
+        keepWhatThePersonSetsUp()
         return post({ type: 'opened' })
       }
       case 'invoke':

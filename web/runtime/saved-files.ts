@@ -1,6 +1,6 @@
-import type { SavedFile } from './protocol'
+import type { SavedFile, SavedFiles } from './protocol'
 
-type Deliver = (file: SavedFile) => Promise<void>
+type Deliver = (saved: SavedFile | SavedFiles) => Promise<void>
 
 const REVOKE_AFTER_MS = 10_000
 const pendingUrls = new Map<string, { url: string; timer: ReturnType<typeof setTimeout> }>()
@@ -13,7 +13,9 @@ function revoke(name: string): void {
   URL.revokeObjectURL(current.url)
 }
 
-const download: Deliver = async ({ name, bytes }) => {
+const download: Deliver = async (saved) => {
+  if ('files' in saved) throw new Error('a download is one file')
+  const { name, bytes } = saved
   revoke(name)
   const url = URL.createObjectURL(new Blob([bytes as BlobPart]))
   const entry = {
@@ -39,10 +41,10 @@ async function deliverHeld(file: SavedFile): Promise<void> {
   heldFileNotStored = null
 }
 
-export async function handOver(file: SavedFile): Promise<void> {
-  if (held && file.kind === 'document') return void held.set(file.name, file)
-  await deliver(file)
-  if (file.kind === 'document') heldFileNotStored = null
+export async function handOver(saved: SavedFile | SavedFiles): Promise<void> {
+  if (held && saved.kind === 'document') return void held.set(saved.name, saved)
+  await deliver(saved)
+  if (saved.kind === 'document') heldFileNotStored = null
 }
 
 export function holdDocuments(): () => Promise<void> {

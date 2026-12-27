@@ -42,9 +42,13 @@ A browser limits what a page can put on the clipboard and take from it:
 - Copies of slides or objects over about 200 MB can be pasted only in their own tab, and pictures inside a copied Word passage reach another tab or application up to 50 MB in all.
 - The picture of a copied object, and the pictures inside a copied Word passage, are added a moment after the copy. If you switch to another window at once, they are missing there.
 
+## What the browser remembers
+
+Your keyboard shortcuts, dictionary, templates, themes, AutoText and options are there the next time you open an editor in the same browser. `Forget My Settings…`, beside `About Clara Office` in the menu, deletes all of it. Saving a template or a theme puts it into the gallery, and `Save as File` in the same dialog downloads it instead. No document is kept. A browser can delete what it keeps, for example when you clear the data of the site, so keep a file of a template that you cannot lose.
+
 ## Embedding
 
-A page of another site can hold an editor. It hands over a document, receives what the person saves, and tells the editor when it could not store a file. It also knows whether there are unsaved edits, lets the person edit or only view, and sets the author's name, the language, the theme and the unit.
+A page of another site can hold an editor. It hands over a document, receives what the person saves, and tells the editor when it could not store a file. It also knows whether there are unsaved edits, lets the person edit or only view, can keep what the person sets up, and sets the author's name, the language, the theme and the unit.
 
 ```js
 import { embedEditor } from './embed.js'
@@ -54,8 +58,8 @@ embedEditor(document.querySelector('#editor'), {
   from: 'https://office.example.com/',
   document: { name: 'report.docx', bytes },
   settings: { mode: 'editing', author: 'Kim Haneul', language: 'en', theme: 'system' },
-  onSave: async ({ kind, name, bytes }) => {
-    /* Store the file. Throw if that fails. */
+  onSave: async (saved) => {
+    /* Store saved.bytes, or each of saved.files. Throw if that fails. */
   },
 })
 ```
@@ -89,15 +93,14 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 - Refreshing external web query connections in Excel (`Data > Queries & Connections`). The page makes no outbound network requests.
 - Capturing desktop OS window thumbnails in Excel and PowerPoint (`Insert > Screenshot`). The browser uses its screen-sharing permission prompt instead of listing OS windows.
 - Exporting the pages of a Word document as pictures. GenOffice turns the document into a PDF and draws the pages from that. A browser keeps the PDF of its print dialog to itself and gives a page no picture of what it shows.
-- Pictures in a Markdown export. The message after the export says how many were left out.
 - Linking a Word document to another file: a picture, the text of a document, the target of a hyperlink, or a pasted link (`Edit > Links…`). The options for it are hidden or greyed out. The content itself goes in.
-- Moving or renaming the open file on disk (`File > Move`, `File > Rename`), or reopening local files from `Open Recent` after a tab closes.
+- Moving or renaming the open file on disk (`File > Move`, `File > Rename`), or reopening files from `Open Recent`. A page cannot open a file of your disk again, so that menu is there only when an application that embeds the editor supplies the list.
 - Arranging, merging, minimising or switching desktop editor windows (`Arrange All`, `Merge All Windows`, `Switch Tabs`, `Minimize`, `Close`), and the desktop `Settings` window. Opening a new window opens a new browser tab, and browser-owned shortcuts (`Cmd/Ctrl+N`, `W`, `T`) are handled by the browser.
 - Showing HTML fragments (`altChunk`) embedded in a Word document. They are not drawn on the page and are kept unchanged when the file is saved.
 - Zotero. The fields of a document are kept, and its tab is hidden.
-- Remembering the measurement unit chosen in Preferences, customised keyboard shortcuts, saved templates (`.dotx`) and saved themes (`.thmx`) after the tab closes. Saving a template downloads the `.dotx` without a page thumbnail, and saving a theme downloads the `.thmx` file.
+- A picture of the first page in the gallery for a template that you save from the Word editor.
 - Compressing or converting pictures inside a presentation.
-- AutoSave hands you a new download each time it saves. It is off by default.
+- AutoSave in the stand-alone page, where every save is a download. In an embedded editor it saves to the application.
 - Recovery copies are lost when the tab closes, and the Word editor makes none. The page asks before it closes with unsaved changes.
 
 ## Build

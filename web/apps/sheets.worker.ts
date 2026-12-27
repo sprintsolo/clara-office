@@ -9,8 +9,8 @@ import {
   sheetsPendingEditCount,
 } from '../../apps/sheets/src/main/sheets-main'
 import { loadEngine } from '../runtime/engine'
-import { moveFileIfThere, serve, WORK } from '../runtime/host'
-import { newWorkbook } from './new-workbook'
+import { isEmbedded, moveFileIfThere, serve, WORK } from '../runtime/host'
+import { newWorkbook, newWorkbookWithName } from './new-workbook'
 import { ENGINE_PATH } from '../runtime/node/child_process'
 import { WebContents } from '../runtime/electron-main'
 import { showSheetsMenu } from './sheets-menu'
@@ -21,7 +21,7 @@ configureSheetsRuntime({ preloadPath: '', rendererFile: '', sidecarPath: ENGINE_
 let workbook: string
 serve({
   async open(path) {
-    workbook = path ?? (await newWorkbook(WORK))
+    workbook = path ?? (await (isEmbedded() ? newWorkbookWithName : newWorkbook)(WORK))
     const { webContents } = createSheetsView({ includeAiHandlers: false, openingWorkbook: true })
     openWorkbooks(webContents as unknown as WebContents, workbook, () =>
       requestSheetsClose(webContents),

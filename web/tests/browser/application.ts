@@ -5,9 +5,10 @@ import { expect, type FrameLocator, type Page } from '@playwright/test'
 import type {
   EditorName,
   EditorSettings,
+  embedEditor,
   EmbeddedEditor,
-  EmbedOptions,
   SavedFile,
+  SavedFiles,
 } from '../../embed/embed'
 import { sample } from './editor'
 
@@ -33,12 +34,15 @@ const site = new Promise<string>((resolve) => {
 
 declare global {
   interface Window {
-    embedEditor(container: Element, options: EmbedOptions): EmbeddedEditor
+    embedEditor: typeof embedEditor
     editor: EmbeddedEditor
     outcome: Promise<string>
     received: { kind: string; name: string; bytes: number[] }[]
+    receivedSets: { name: string; files: { name: string; bytes: number[] }[] }[]
+    atOnce: number
+    mostAtOnce: number
     unsaved: boolean[]
-    answer: (file: SavedFile) => void | Promise<void>
+    answer: (saved: SavedFile | SavedFiles) => void | Promise<void>
     finishStoring: () => void
   }
 }
@@ -61,6 +65,8 @@ export async function visit(page: Page, sites?: unknown) {
     Object.assign(window, await import(script))
     window.received = []
     window.unsaved = []
+    window.receivedSets = []
+    window.atOnce = window.mostAtOnce = 0
     window.answer = () => {}
   })
   return problems
@@ -82,9 +88,17 @@ export async function embed(
         document: given === 'new' ? given : { ...given, bytes: new Uint8Array(given.bytes) },
         settings,
         onUnsavedChange: (unsaved) => void window.unsaved.push(unsaved),
-        async onSave(file) {
-          await window.answer(file)
-          window.received.push({ ...file, bytes: [...file.bytes] })
+        async onSave(saved) {
+          window.mostAtOnce = Math.max(window.mostAtOnce, ++window.atOnce)
+          try {
+            await window.answer(saved)
+          } finally {
+            window.atOnce--
+          }
+          if ('files' in saved) {
+            const files = saved.files.map(({ name, bytes }) => ({ name, bytes: [...bytes] }))
+            window.receivedSets.push({ name: saved.name, files })
+          } else window.received.push({ ...saved, bytes: [...saved.bytes] })
         },
       })
       window.outcome = window.editor.opened.then(

@@ -1,9 +1,12 @@
-import type { EmbedErrorCode, SavedFile } from '../embed/embed'
+import type { EmbedErrorCode, SavedFile, SavedFiles } from '../embed/embed'
 
-export type { SavedFile }
+export type { SavedFile, SavedFiles }
 
 export const SET = 'embedded:set'
 export const RENAME = 'embedded:rename'
+export const KEPT_ELSEWHERE = 'kept:elsewhere'
+export const OPEN_RECENT = 'embedded:open-recent'
+export const FORGET = 'application-menu:forget'
 
 /** Messages between the page (the renderer) and the worker (the main process). */
 export type ToWorker =
@@ -14,6 +17,8 @@ export type ToWorker =
       language: string
       systemLocale?: string
       embedded?: boolean
+      kept?: Record<string, string | null>
+      recentFiles?: string[]
     }
   | { type: 'invoke'; id: number; channel: string; args: unknown[] }
   | { type: 'send'; channel: string; args: unknown[] }
@@ -37,7 +42,8 @@ export interface OpenFailure {
 }
 
 /** What only a window can do for the main process. */
-export type Question = 'message' | 'open' | 'save' | 'external' | 'video-poster'
+export type Question =
+  'message' | 'open' | 'save' | 'external' | 'video-poster' | 'keep' | 'kept-files'
 
 export type ToPage =
   | { type: 'ready' }
@@ -49,7 +55,7 @@ export type ToPage =
   | { type: 'event'; channel: string; args: unknown[] }
   | { type: 'media'; id: number; body: Uint8Array | null; mime: string }
   | { type: 'ask'; id: number; what: Question; options: unknown }
-  | ({ type: 'saved'; id: number } & SavedFile)
+  | ({ type: 'saved'; id: number } & (SavedFile | SavedFiles))
   | { type: 'unsaved'; unsaved: boolean }
   | { type: 'agent-result'; id: number; value?: unknown; error?: string }
   | { type: 'spell-word'; word: string; known: boolean; persist?: boolean }

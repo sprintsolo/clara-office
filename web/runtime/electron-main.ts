@@ -2,8 +2,9 @@
 import EventEmitter from 'events'
 import { Menu } from './electron-menu'
 import { clipboard, createNativeImage } from './image'
+import { USER_DATA } from './kept-names'
 import { readFileSync } from './node/fs'
-import type { Question, SavedFile, ToPage } from './protocol'
+import type { Question, SavedFile, SavedFiles, ToPage } from './protocol'
 import { unavailable } from './unavailable'
 
 const scope = self as unknown as { postMessage(message: ToPage, transfer?: Transferable[]): void }
@@ -18,7 +19,7 @@ const untilAnswered = <T>(send: (id: number) => void): Promise<T> =>
     asks.set(id, resolve as (value: unknown) => void)
     send(id)
   })
-const ask = <T>(what: Question, options: unknown, raw = false): Promise<T> =>
+export const ask = <T>(what: Question, options: unknown, raw = false): Promise<T> =>
   untilAnswered((id) =>
     post({
       type: 'ask',
@@ -27,9 +28,13 @@ const ask = <T>(what: Question, options: unknown, raw = false): Promise<T> =>
       options: raw ? options : JSON.parse(JSON.stringify(options ?? {})),
     }),
   )
-export async function moveToPageAndStore(file: SavedFile): Promise<void> {
+export async function moveToPageAndStore(saved: SavedFile | SavedFiles): Promise<void> {
+  const files = 'files' in saved ? saved.files : [saved]
   const { error } = await untilAnswered<{ error?: string }>((id) =>
-    post({ type: 'saved', id, ...file }, [file.bytes.buffer]),
+    post(
+      { type: 'saved', id, ...saved },
+      files.map(({ bytes }) => bytes.buffer),
+    ),
   )
   if (error !== undefined) throw Object.assign(new Error(error), { name: '' })
 }
@@ -49,6 +54,7 @@ class IpcMain extends EventEmitter {
   }
 }
 export const ipcMain = new IpcMain()
+export const hasHandler = (channel: string): boolean => handlers.has(channel)
 export function wrapHandler(channel: string, wrap: (handler: Handler) => Handler): void {
   const handler = handlers.get(channel)
   if (!handler) throw new Error(`No handler registered for '${channel}'`)
@@ -330,7 +336,7 @@ class App extends EventEmitter {
   getPath = (name: string) =>
     ({ temp: '/tmp', home: '/home', documents: '/home/Documents', downloads: '/home/Downloads' })[
       name
-    ] ?? '/home/.app'
+    ] ?? USER_DATA
   setPath() {}
   whenReady = async () => {}
   isReady = () => true

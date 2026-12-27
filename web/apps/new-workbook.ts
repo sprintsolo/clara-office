@@ -31,10 +31,20 @@ const UNTITLED: Record<Lang, string> = {
   'zh-TW': '未命名試算表',
 }
 
+const untitled = () => `${UNTITLED[getUiLang()]}.xlsx`
+
+/** GenOffice opens a workbook without a name again after every AutoSave, and loses what is typed at that moment. */
+export async function newWorkbookWithName(folder: string): Promise<string> {
+  const path = `${folder}/${untitled()}`
+  makeDirs(folder)
+  placeFile(path, await blankXlsxBuffer())
+  return path
+}
+
 /** Writes the blank workbook the engine edits. Its first save asks for a name. */
 export async function newWorkbook(saveFolder: string): Promise<string> {
   const folder = `/tmp/genoffice-imports/${crypto.randomUUID()}`
-  const name = `${UNTITLED[getUiLang()]}.xlsx`
+  const name = untitled()
   makeDirs(folder)
   placeFile(`${folder}/${name}`, await blankXlsxBuffer())
   markSheetsUnsavedNew(`${folder}/${name}`, `${saveFolder}/${name}`, folder)
