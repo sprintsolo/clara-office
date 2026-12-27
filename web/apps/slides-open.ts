@@ -114,10 +114,6 @@ export function openDecks(
       if (answer === 'discard' || !slidesIsDirty(event.sender.id)) return true
     }
   }
-  async function reopenPresentDeck(event: OpenEvent, path: string, fitWidthPx: number): Opened {
-    if (!(await maybeReplaceWith(path, event))) return null
-    return readOrSayWhyNot(path, () => openPath(event, path, fitWidthPx))
-  }
   async function openAnotherDeck(event: OpenEvent, path: string, fitWidthPx: number): Opened {
     const next = await readBesideThePresentDeck(event, path, fitWidthPx)
     if (!next || !(await maybeReplaceWith(path, event))) return null
@@ -132,9 +128,7 @@ export function openDecks(
       return null
     }
     await untilFirstDeckIsShown(event)
-    const isPresent = sessions.get(event.sender.id)!.path === path
-    const open = isPresent ? reopenPresentDeck : openAnotherDeck
-    const opened = await open(event, path, fitWidthPx)
+    const opened = await openAnotherDeck(event, path, fitWidthPx)
     if (opened) event.sender.send(DECK_REPLACED)
     return opened
   })

@@ -4,6 +4,9 @@ export type { SavedFile, SavedFiles }
 
 export const SET = 'embedded:set'
 export const RENAME = 'embedded:rename'
+export const KEPT_ELSEWHERE = 'kept:elsewhere'
+export const OPEN_RECENT = 'embedded:open-recent'
+export const FORGET = 'application-menu:forget'
 
 /** Messages between the page (the renderer) and the worker (the main process). */
 export type ToWorker =
@@ -14,6 +17,8 @@ export type ToWorker =
       language: string
       systemLocale?: string
       embedded?: boolean
+      kept?: Record<string, string | null>
+      recentFiles?: string[]
     }
   | { type: 'invoke'; id: number; channel: string; args: unknown[] }
   | { type: 'send'; channel: string; args: unknown[] }
@@ -37,7 +42,8 @@ export interface OpenFailure {
 }
 
 /** What only a window can do for the main process. */
-export type Question = 'message' | 'open' | 'save' | 'external' | 'video-poster'
+export type Question =
+  'message' | 'open' | 'save' | 'external' | 'video-poster' | 'keep' | 'kept-files'
 
 export type ToPage =
   | { type: 'ready' }

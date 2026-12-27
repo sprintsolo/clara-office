@@ -83,7 +83,28 @@ export interface EditorSettings {
   autoSave: boolean
 }
 
-export interface EmbedOptions {
+/** Text or bytes. Text may be given back as its bytes in UTF-8. */
+export type PersonalValue = string | ArrayBuffer | Uint8Array
+
+/** What a person set up in the editors: options, keyboard, dictionary, templates and themes. */
+export interface PersonalSettings {
+  /** Everything that `onChange` handed over for this person, by its name. */
+  items: Record<string, PersonalValue>
+  /**
+   * Stores one item under its name, or deletes it when the value is `null`. Calls for the same name
+   * come one after the other. A template or a theme counts as saved when the promise resolves.
+   */
+  onChange(name: string, value: string | Uint8Array | null): void | Promise<void>
+}
+
+export interface RecentFiles<File extends { name: string } = { name: string }> {
+  /** The latest first. The menu shows the first ten. */
+  files: readonly File[]
+  /** The person chose one of `files`. The editor goes on showing its document. */
+  onOpen(file: File): void
+}
+
+export interface EmbedOptions<File extends { name: string } = { name: string }> {
   editor: EditorName
   /** The folder that holds `docs.html`, `sheets.html` and `slides.html`. */
   from: string | URL
@@ -91,6 +112,13 @@ export interface EmbedOptions {
   document: OfficeFile | 'new'
   /** How the editor starts. What is left out is as in the stand-alone page. */
   settings?: Partial<EditorSettings>
+  /**
+   * Keeps what the person sets up, in the place of the browser. Give the same object to all editors
+   * on the page, and they tell each other of changes.
+   */
+  personal?: PersonalSettings
+  /** The list under Open Recent in Word and PowerPoint. Without it that menu is not there. */
+  recent?: RecentFiles<File>
   /**
    * Called with `true` when the document has edits that are not stored, and with `false` when it
    * has none any more. The first call is with `true`.
@@ -136,21 +164,32 @@ export type Connect = {
   version: number
   document: { name: string; bytes: ArrayBuffer } | 'new'
   settings?: Partial<EditorSettings>
+  personal?: Record<string, PersonalValue>
+  recent?: string[]
 }
 export type SaveRequest = { type: 'save'; id: number } & (SavedFile | SavedFiles)
+export type KeepRequest = {
+  type: 'keep'
+  id: number
+  name: string
+  value: string | Uint8Array | null
+}
 export type ToApplication =
   | { type: 'opened' }
   | { type: 'open-failed'; code: EmbedErrorCode; message: string }
   | { type: 'unsaved'; unsaved: boolean }
   | { type: 'done'; id: number; name?: string }
   | { type: 'not-done'; id: number; message: string }
+  | { type: 'open-recent'; index: number }
   | SaveRequest
+  | KeepRequest
 export type EditorRequest =
   | { type: 'set'; id: number; settings: Partial<EditorSettings> }
   | { type: 'rename'; id: number; name: string }
 export type ToEditor =
   | { type: 'stored'; id: number }
   | { type: 'not-stored'; id: number; message: string }
+  | { type: 'kept'; name: string; value: PersonalValue | null }
   | EditorRequest
 
 const PAGES: Record<EditorName, string> = {
@@ -164,8 +203,44 @@ const WAIT_FOR_HELLO_MS = 10_000
 
 const copyOf = (bytes: OfficeFile['bytes']): ArrayBuffer => new Uint8Array(bytes).slice().buffer
 
-export function embedEditor(container: Element, options: EmbedOptions): EmbeddedEditor {
-  const { editor, from, document: given, settings, onSave, onUnsavedChange } = options
+interface Sharing {
+  editors: Set<MessagePort>
+  lastCalls: Map<string, Promise<unknown>>
+}
+const sharing = new WeakMap<PersonalSettings, Sharing>()
+function sharingOf(personal: PersonalSettings): Sharing {
+  const known = sharing.get(personal) ?? { editors: new Set(), lastCalls: new Map() }
+  sharing.set(personal, known)
+  return known
+}
+async function keep(
+  personal: PersonalSettings,
+  from: MessagePort,
+  { name, value }: KeepRequest,
+): Promise<void> {
+  const { editors, lastCalls } = sharingOf(personal)
+  const before = lastCalls.get(name)
+  const call = (async () => {
+    await before?.catch(() => {})
+    await personal.onChange(name, value)
+  })()
+  lastCalls.set(name, call)
+  const tellTheOthers = () => {
+    const change: ToEditor = { type: 'kept', name, value }
+    for (const editor of editors) if (editor !== from) editor.postMessage(change)
+  }
+  if (typeof value === 'string') tellTheOthers()
+  await call
+  if (value instanceof Uint8Array || lastCalls.get(name) === call) tellTheOthers()
+}
+
+export function embedEditor<File extends { name: string }>(
+  container: Element,
+  options: EmbedOptions<File>,
+): EmbeddedEditor {
+  const { editor, from, document: given, settings, personal, recent } = options
+  const { onSave, onUnsavedChange } = options
+  const recentFiles = recent && [...recent.files]
   const folder = new URL(from, window.location.href)
   if (!folder.pathname.endsWith('/')) folder.pathname += '/'
   const address = new URL(PAGES[editor], folder)
@@ -187,10 +262,10 @@ export function embedEditor(container: Element, options: EmbedOptions): Embedded
     settle.reject(new EmbedError(code, message))
   }
 
-  async function store(to: MessagePort, { type: _, id, ...saved }: SaveRequest) {
+  async function answerAfter(store: () => unknown, to: MessagePort, id: number): Promise<void> {
     let answer: ToEditor = { type: 'stored', id }
     try {
-      await onSave(saved)
+      await store()
     } catch (error) {
       answer = {
         type: 'not-stored',
@@ -219,7 +294,12 @@ export function embedEditor(container: Element, options: EmbedOptions): Embedded
     port1.onmessage = ({ data }: MessageEvent<ToApplication>) => {
       if (data.type === 'opened') settle.resolve()
       else if (data.type === 'open-failed') fail(data.code, data.message)
-      else if (data.type === 'save') void store(port1, data)
+      else if (data.type === 'save') {
+        const { type: _, id, ...saved } = data
+        void answerAfter(() => onSave(saved), port1, id)
+      } else if (data.type === 'keep')
+        void answerAfter(() => personal && keep(personal, port1, data), port1, data.id)
+      else if (data.type === 'open-recent') recent?.onOpen(recentFiles![data.index]!)
       else if (data.type === 'unsaved') onUnsavedChange?.(data.unsaved)
       else if (data.type === 'done' || data.type === 'not-done') {
         waiting.get(data.id)?.(data)
@@ -231,9 +311,16 @@ export function embedEditor(container: Element, options: EmbedOptions): Embedded
       version: CONTRACT_VERSION,
       document: toOpen,
       ...(settings && { settings }),
+      ...(personal && { personal: { ...personal.items } }),
+      ...(recentFiles && { recent: recentFiles.map(({ name }) => name) }),
     }
+    if (personal) sharingOf(personal).editors.add(port1)
     const transfer = toOpen === 'new' ? [port2] : [port2, toOpen.bytes]
-    frame.contentWindow!.postMessage(message, address.origin, transfer)
+    try {
+      frame.contentWindow!.postMessage(message, address.origin, transfer)
+    } catch (error) {
+      fail('failed', String(error))
+    }
   }
   function onGreeting({ source, origin, data }: MessageEvent<Greeting | null>): void {
     if (source !== frame.contentWindow || origin !== address.origin) return
@@ -261,6 +348,7 @@ export function embedEditor(container: Element, options: EmbedOptions): Embedded
     remove() {
       window.removeEventListener('message', onGreeting)
       clearTimeout(giveUp)
+      if (personal && port) sharingOf(personal).editors.delete(port)
       port?.close()
       frame.remove()
     },

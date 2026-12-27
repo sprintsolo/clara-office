@@ -9,6 +9,7 @@ import {
   MEASUREMENT_UNIT_CHANNELS,
   defaultMeasurementUnit,
   isMeasurementUnit,
+  type MeasurementUnit,
   type MeasurementUnitState,
 } from '@genoffice/ui/measurement'
 import {
@@ -23,22 +24,29 @@ import { changeLanguage } from './language'
 
 makeDirs(app.getPath('userData'))
 const settings = `${app.getPath('userData')}/app-settings.json`
+export { settings as APP_SETTINGS_FILE }
 const read = (name: string) => readAppSettings(settings)[name]
 
 function tellEditors(channel: string, value: unknown): void {
   for (const each of webContents.getAllWebContents()) each.send(channel, value)
 }
 
+/** Apart from the file, which holds what the person chose and is kept. */
+let unitOfApplication: MeasurementUnit | undefined
+
 function unitState(): MeasurementUnitState {
-  const chosen = read('measurementUnit')
+  const chosen = unitOfApplication ?? read('measurementUnit')
   return isMeasurementUnit(chosen)
     ? { unit: chosen, explicit: true }
     : { unit: defaultMeasurementUnit(getUiLang()), explicit: false }
 }
+export const tellEditorsOfUnit = (): void =>
+  tellEditors(MEASUREMENT_UNIT_CHANNELS.changed, unitState())
 function setUnit(unit: unknown): MeasurementUnitState {
   if (unit === null || isMeasurementUnit(unit)) {
+    unitOfApplication = undefined
     writeAppSetting(settings, 'measurementUnit', unit)
-    tellEditors(MEASUREMENT_UNIT_CHANNELS.changed, unitState())
+    tellEditorsOfUnit()
   }
   return unitState()
 }
@@ -64,7 +72,7 @@ export async function applySettings(
     await speak(language)
     drawMenu()
     tellEditors('app:language-changed', getUiLang())
-    tellEditors(MEASUREMENT_UNIT_CHANNELS.changed, unitState())
+    tellEditorsOfUnit()
   }
   if (theme !== undefined) {
     writeAppSetting(settings, 'theme', theme)
@@ -74,7 +82,10 @@ export async function applySettings(
     writeAppSetting(settings, AUTHOR_NAME_KEY, sanitizeAuthorName(author))
     tellEditors('app:author-name-changed', readAuthorNameSetting(settings))
   }
-  if (measurementUnit !== undefined) setUnit(measurementUnit)
+  if (measurementUnit !== undefined) {
+    unitOfApplication = measurementUnit
+    tellEditorsOfUnit()
+  }
   if (autoSave !== undefined) {
     const autoSaveDefaultUpdatedAt = Date.now()
     writeAppSettings(settings, { autoSaveDefault: autoSave, autoSaveDefaultUpdatedAt })

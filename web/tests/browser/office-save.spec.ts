@@ -171,23 +171,6 @@ for (const [
 
 const question = (page: Page) => page.getByRole('dialog').filter({ hasText: '저장하지 않은 변경' })
 
-test('PowerPoint: a recent file asks about unsaved edits, and discards them when told to', async ({
-  page,
-}) => {
-  await openDeck(page)
-  const files = collectDownloads(page)
-  await sendSlidesCommand(page, 'new-slide')
-  await expect(page.locator('.thumb')).toHaveCount(4)
-  await choose(page, '파일', '최근 문서 열기', 'plan.pptx')
-  await question(page).getByRole('button', { name: '취소' }).click()
-  await expect(page.locator('.thumb')).toHaveCount(4)
-  await choose(page, '파일', '최근 문서 열기', 'plan.pptx')
-  await question(page).getByRole('button', { name: '저장 안 함' }).click()
-  await expect(page.locator('.thumb')).toHaveCount(3)
-  await expect(saveButton(page)).toBeDisabled()
-  expect(files).toEqual([])
-})
-
 test('PowerPoint: a new presentation opens in a tab of its own', async ({ page }) => {
   await openDeck(page)
   await sendSlidesCommand(page, 'new-slide')

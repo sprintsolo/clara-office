@@ -3,9 +3,9 @@ import { fileURLToPath } from 'node:url'
 import { beforeAll, describe, expect, test, vi } from 'vitest'
 import createModule from 'hunspell-wasm/wasm/hunspell.js'
 import { findSpellWords, wordAtOffset } from '../runtime/dom-spell'
+import { SPELL_DICTIONARY } from '../runtime/kept-names'
 import {
   createSpellCheckerFromImage,
-  DEFAULT_STORAGE_KEY,
   getLearnedWords,
   isWordMisspelled,
   updateSpellWord,
@@ -123,7 +123,7 @@ describe('Shared custom dictionary across editors', () => {
       expect(loadLearnedWords()).toContain('ClaraTerm')
 
       saveLearnedWords(['claraterm', 'sheetsuniq', '클라라사전어'])
-      const persisted = JSON.parse(store.get(DEFAULT_STORAGE_KEY) ?? '[]') as string[]
+      const persisted = JSON.parse(store.get(SPELL_DICTIONARY) ?? '[]') as string[]
       expect(persisted).toContain('ClaraTerm')
       expect(persisted).toContain('sheetsuniq')
       expect(persisted).toContain('클라라사전어')

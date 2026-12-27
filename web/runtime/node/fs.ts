@@ -231,7 +231,12 @@ export function renameSync(from: unknown, to: unknown): void {
   source.dir.contents.delete(source.name)
   target.dir.contents.set(target.name, node)
   if (replaced && replaced !== node) freeUnlessOpen(replaced)
+  afterReplacing(text(to))
 }
+let afterReplacing = (_path: string): void => {}
+/** Hears of a file that was put in its place whole, as GenOffice writes its settings. */
+export const onReplaced = (listener: typeof afterReplacing): void =>
+  void (afterReplacing = listener)
 export function copyFileSync(from: unknown, to: unknown, mode = 0): void {
   put(text(to), needFile(text(from), 'copyfile').data, (mode & constants.COPYFILE_EXCL) !== 0)
 }

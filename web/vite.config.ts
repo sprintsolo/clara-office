@@ -331,6 +331,7 @@ function desktop(side: 'main' | 'renderer'): Plugin {
       if (id === 'electron') return at(`electron-${side}.ts`)
       if (id === 'jszip-real') return resolve(repo, 'node_modules/jszip/dist/jszip.min.js')
       if (OFF.includes(id)) return at('stub/off.ts')
+      if (id === 'localforage') return at('stub/localforage.ts')
       const replaced = REPLACED_MODULES.find(
         (r) => r.id === id && importer === resolve(repo, r.importer),
       )

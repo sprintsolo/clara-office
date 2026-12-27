@@ -18,10 +18,13 @@ import {
   type WebContents,
 } from './electron-main'
 import { makeDirs } from './fs-tree'
+import { keepFile, keepWhatThePersonSetsUp, takeWhatIsKept } from './kept-files'
+import { nameOfKeptFile } from './kept-names'
 import { existsSync, onBeforeLanding, placeFile, readFileSync, renameSync, rmSync } from './node/fs'
 import { basename, dirname, extname } from './node/path'
 import { oneAtATime } from './one-at-a-time'
 import { RENAME, SET, type SavedFile, type ToPage, type ToWorker } from './protocol'
+import { refuseRecentFiles, supplyRecentFiles } from './recent-files'
 import { applySettings, speak } from './settings'
 
 /** Worker-only; TypeScript's DOM and worker libraries cannot be loaded together. */
@@ -196,6 +199,9 @@ export function serve({
     post({ type: 'unsaved', unsaved })
   }
   onBeforeLanding(async (path, copyBytes) => {
+    refuseRecentFiles(path)
+    const kept = nameOfKeptFile(path)
+    if (kept) return keepFile(kept, copyBytes())
     if (writesNotHandedOver.delete(path)) return
     if (!sender || !(isWork(path) || isOpenDocumentOutsideWork?.(sender.id, path))) return
     const kind = kindOf(path)
@@ -243,8 +249,11 @@ export function serve({
         if (path) placeFile(path, message.bytes!)
         documentPath = path
         embedded = message.embedded ?? false
+        takeWhatIsKept(message.kept ?? {})
+        supplyRecentFiles(message.recentFiles ?? [])
         sender = await open(path, path ? null : message.bytes)
         tellDocumentsFromExports()
+        keepWhatThePersonSetsUp()
         return post({ type: 'opened' })
       }
       case 'invoke':
