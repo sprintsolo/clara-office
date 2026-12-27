@@ -1,3 +1,4 @@
+import { inChosenLanguage } from './language'
 import { getWordSuggestions, isWordMisspelled, subscribeSpellDictionary } from './spell'
 
 export interface SpellToken {
@@ -34,10 +35,10 @@ const HIGHLIGHT_NAME = 'clara-spelling'
 const STYLE_ID = 'clara-dom-spell-style'
 const BLOCK_TAGS = new Set(['DIV', 'P', 'LI'])
 
-const labelsFor = (lang: string) =>
-  lang.startsWith('ko')
-    ? { cut: '잘라내기', copy: '복사', paste: '붙여넣기', selectAll: '모두 선택' }
-    : { cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select All' }
+const labels = inChosenLanguage({
+  en: { cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select All' },
+  ko: { cut: '잘라내기', copy: '복사', paste: '붙여넣기', selectAll: '모두 선택' },
+})
 
 interface SegmentPiece {
   node: Text
@@ -311,7 +312,6 @@ function replaceEditableRange(root: HTMLElement, range: Range, replacement: stri
 }
 
 export interface DomSpellingOptions {
-  language?: string
   shouldCheck?: (element: HTMLElement) => boolean
   isEnabled?: () => boolean
 }
@@ -322,7 +322,6 @@ export interface DomSpellingController {
 
 export function installDomSpelling(options: DomSpellingOptions = {}): DomSpellingController {
   injectStyle()
-  const labels = labelsFor(options.language ?? 'en')
 
   const managed = new Set<HTMLElement>()
   const ignored = new WeakSet<HTMLElement>()

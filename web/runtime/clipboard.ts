@@ -1,6 +1,6 @@
 import { showMessage, type MessageOptions } from './dialog'
 import { ipcRenderer } from './electron-renderer'
-import { language, onMac } from './language'
+import { inChosenLanguage, language, onMac } from './language'
 
 const PASTE_KEY = onMac ? '⌘V' : 'Ctrl+V'
 const MESSAGES = {
@@ -54,14 +54,14 @@ const MESSAGES = {
     },
   },
 } satisfies Record<string, Record<string, MessageOptions>>
-const messages = MESSAGES[language.startsWith('ko') ? 'ko' : 'en']
-const buttons = language.startsWith('ko') ? ['확인'] : ['OK']
+const messages = inChosenLanguage(MESSAGES)
 
 const shown = new Set<keyof typeof messages>()
 export function say(what: keyof typeof messages): void {
   if (shown.has(what)) return
   shown.add(what)
   // The dialog takes the focus, and without the focus the Excel editor ignores the paste that is under way.
+  const buttons = language.startsWith('ko') ? ['확인'] : ['OK']
   setTimeout(
     () => void showMessage({ ...messages[what], buttons }).finally(() => shown.delete(what)),
   )

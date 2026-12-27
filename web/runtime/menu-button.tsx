@@ -4,9 +4,8 @@ import { language } from './language'
 import { openApplicationMenuOnF10, toggleApplicationMenu } from './menu'
 import './menu-button.css'
 
-const label = language.startsWith('ko') ? '메뉴' : 'Menu'
-
 export function ApplicationMenuButton() {
+  const label = language.startsWith('ko') ? '메뉴' : 'Menu'
   const buttonRef = useRef<HTMLButtonElement>(null)
   const appRef = useRef<HTMLElement | null>(null)
   const [focusMode, setFocusMode] = useState(false)

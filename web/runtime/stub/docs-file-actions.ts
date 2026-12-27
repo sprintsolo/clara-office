@@ -169,13 +169,12 @@ const tellingOfReplacement = (ctx: Context): Context => ({
   },
 })
 
-const { title, tooLarge, unreadable } = REFUSALS
 /** GenOffice tells its caller only that a file did not open. The reason is in the status line. */
 function reportFailure(file: string, status: string): void {
   const [beforeAnError = ''] = t('appOpenFailed', { error: '\0' }).split('\0')
-  const isOverTheLimits = !status.startsWith(beforeAnError) || status.includes(tooLarge)
+  const isOverTheLimits = !status.startsWith(beforeAnError) || status.includes(REFUSALS.tooLarge)
   const reason = isOverTheLimits ? 'too-large' : 'damaged'
-  didApplicationTakeFailure({ reason, file, title, detail: status })
+  didApplicationTakeFailure({ reason, file, title: REFUSALS.title, detail: status })
 }
 
 let hasAskedForPassword = false
@@ -213,7 +212,12 @@ export const newFile: typeof original.newFile = async (ctx) => {
   documentGeneration++
   const replacesUnreadFile = !wasDocumentRead() && !hasAskedForPassword
   if (replacesUnreadFile)
-    didApplicationTakeFailure({ reason: 'damaged', file: '', title, detail: unreadable })
+    didApplicationTakeFailure({
+      reason: 'damaged',
+      file: '',
+      title: REFUSALS.title,
+      detail: REFUSALS.unreadable,
+    })
   const made = await original.newFile(tellingOfReplacement(ctx))
   wordShowsDocument()
   return made

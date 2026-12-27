@@ -1,5 +1,5 @@
 import { showMessage } from './dialog'
-import { language } from './language'
+import { inChosenLanguage, language } from './language'
 import { openBrowserTab } from './links'
 import { handOver } from './saved-files'
 
@@ -23,7 +23,7 @@ const LABELS = {
     cancel: '취소',
   },
 }
-const labels = LABELS[language.startsWith('ko') ? 'ko' : 'en']
+const labels = inChosenLanguage(LABELS)
 
 export type HandedDocument =
   { kind: 'blank' } | { kind: 'file'; name: string; bytes: Uint8Array } | UntitledDocument

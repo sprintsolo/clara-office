@@ -2,6 +2,7 @@
 import { appStrings } from '../../apps/docs/src/renderer/i18n/strings-app'
 import { SHORTCUTS, type ShortcutDef } from '../../apps/docs/src/renderer/shortcuts'
 import { COMMANDS, type CommandDef } from '../../apps/docs/src/shared/commands'
+import { changeText } from '../runtime/changed-text'
 import { AI_COMMANDS } from './docs-ai-commands'
 import './docs-without-ai.css'
 import { statements } from './statements'
@@ -17,7 +18,7 @@ shortcuts.splice(
     .map((row) => (row.id === 'tools-spelling' ? { ...row, win: `${row.win} / F7` } : row)),
 )
 
-for (const strings of Object.values(appStrings)) {
+changeText(appStrings, (strings) => {
   strings.appNewDocCreated = statements(strings.appNewDocCreated).first
   strings.redactDialogScope = statements(strings.redactDialogScope).rest
-}
+})
