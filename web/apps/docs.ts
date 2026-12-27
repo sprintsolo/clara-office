@@ -12,6 +12,7 @@ import { openOnlyWebAndMailLinks } from '../runtime/links'
 import { isPasteOfTextOnly, runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { openInNewTab, openInNewTabOrDownload, type HandedDocument } from '../runtime/new-tab'
 import { startPage } from '../runtime/page'
+import type { AnswersToAgent } from '../runtime/protocol'
 import {
   getSpellLanguages,
   getWordSuggestions,
@@ -35,7 +36,7 @@ let respellChannel: { payload: string; consume(): boolean } | null = null
 let isStreaming: (() => boolean) | null = null
 let isEdited = () => false
 let showViewing: (() => Promise<void>) | undefined
-let answerAgent: typeof import('./docs-renderer').answerAgent
+let answersToAgent: AnswersToAgent
 
 function flushRespell(): void {
   respellFrame = 0
@@ -162,7 +163,7 @@ void startPage({
     isStreaming = renderer.isStreamingContent
     isEdited = renderer.isWordDocumentEdited
     showViewing = renderer.showWordViewing
-    answerAgent = renderer.answerAgent
+    answersToAgent = renderer.answersToAgent
     if (respellPending && !respellFrame) respellFrame = requestAnimationFrame(flushRespell)
     return renderer
   },
@@ -176,7 +177,7 @@ void startPage({
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
   },
   showViewing: async () => showViewing?.(),
-  answerAgent: (command, input) => answerAgent(command, input),
+  answersToAgent: () => answersToAgent,
   editsUnknownToWorker() {
     const state = ipcRenderer.askSync('docs:close-check', 'docs:close-check-result')
     return (state as { dirty: boolean } | undefined)?.dirty ?? false

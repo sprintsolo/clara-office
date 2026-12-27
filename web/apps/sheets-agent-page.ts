@@ -1,10 +1,19 @@
 import { IUndoRedoService, type IUndoRedoItem } from '@univerjs/core'
-import { parseRange } from '@genoffice/xlsx-gateway/domain/cell-address'
+import { formatAddress, parseRange } from '@genoffice/xlsx-gateway/domain/cell-address'
 import { placeholderSource, type RedactionIndex } from '../../apps/sheets/src/renderer/ai/redact'
 import type { WorkbookReadContext } from '../../apps/sheets/src/renderer/ai/workbook-readers'
 import { readCells } from '../../apps/sheets/src/renderer/ai/workbook-readers'
 import { goTo, selection } from '../runtime/genoffice-control'
-import { whyOpsAreRefused, type Op } from './sheets-hidden-cells'
+import type { AnswersToAgent } from '../runtime/protocol'
+import { isViewing } from '../runtime/viewing'
+import {
+  boundsOf,
+  followFormulas,
+  whyOpsAreRefused,
+  type Op,
+  type WorkbookWithHiddenCells,
+} from './sheets-hidden-cells'
+import { keepingTheSelection } from './sheets-agent-selection'
 
 const NOT_READY = 'the workbook is still being read: retry in a moment'
 const USER_IS_TYPING =
@@ -14,7 +23,15 @@ const NOTHING_OF_YOURS =
 const USER_EDITED_SINCE =
   'the user has edited since your last change, or while you made it, and undoing would take that back too. ' +
   'Nothing was undone. Read the cells again and correct your change with another one.'
-const MOST_CELLS_TO_SEARCH = 20_000
+const NO_PICTURES =
+  'a picture cannot be put into a workbook by you, because the page loads none from another site and has no files of this computer. ' +
+  'Ask the user to insert it.'
+const USER_IS_HIDING =
+  'the user is about to hide cells from you, and this command could change which. Read the cells again and retry in a moment.'
+const SWITCHED_TO_VIEWING =
+  'the workbook was switched to viewing during this command, so not all of it was carried out. Read the cells again.'
+const FROM_HIDDEN_CELLS = placeholderSource('a result of what the user hides')
+const MOST_CELLS_TO_SEARCH = 200_000
 
 let context: WorkbookReadContext | undefined
 export const readWorkbookThrough = (given: WorkbookReadContext): void => void (context = given)
@@ -27,33 +44,68 @@ function openWorkbook() {
   if (!univer || !workbook || !hidden) throw new Error(NOT_READY)
   return { univer, workbook, hidden }
 }
+export const idOfActiveSheet = (): string => openWorkbook().workbook.getActiveSheet().getSheetId()
 export const untilHiddenCellsAreKnown = (): void => void openWorkbook()
 
-export function refuseWhileTyping(): void {
-  const { workbook } = openWorkbook()
-  if (workbook.isCellEditing()) throw new Error(USER_IS_TYPING)
+function whyChangesWait(): string | undefined {
+  if (openWorkbook().workbook.isCellEditing()) return USER_IS_TYPING
+  if (document.querySelector('.redact-dialog')) return USER_IS_HIDING
+  return undefined
 }
+export function refuseWhileUserIsAtIt(): void {
+  const reason = whyChangesWait()
+  if (reason) throw new Error(reason)
+}
+export function whyNothingCanChange(): { ok: false; reason: string } | null {
+  const reason = isViewing() ? SWITCHED_TO_VIEWING : whyChangesWait()
+  return reason === undefined ? null : { ok: false, reason }
+}
+export const afterSwitchToViewing = <T>(outcome: T) =>
+  isViewing() ? { ok: false as const, reason: SWITCHED_TO_VIEWING } : outcome
 
-export function refuseWhatShowsHiddenCells(ops: readonly Op[]): void {
+function workbookWithHiddenCells(): WorkbookWithHiddenCells {
   const { workbook, hidden } = openWorkbook()
-  const reason = whyOpsAreRefused(ops, {
+  const formulas = new Map<string, string[][] | null>()
+  const allOf = (sheetId: string) => {
+    const sheet = workbook.getSheetBySheetId(sheetId)!
+    const [rows, columns] = [sheet.getLastRow() + 1, sheet.getLastColumn() + 1]
+    if (rows * columns > MOST_CELLS_TO_SEARCH) return null
+    return rows * columns > 0 ? sheet.getRange(0, 0, rows, columns).getFormulas() : []
+  }
+  const hasAllFormulas = context!.lazyWorkbookRef.current?.formulaMode === true
+  return {
     hidden,
     sheets: workbook.getSheets().map((sheet) => ({
       id: sheet.getSheetId(),
       name: sheet.getSheetName(),
     })),
-    hasFormula(sheetId, { startRow, endRow, startColumn, endColumn }) {
-      const cells = workbook.getSheetBySheetId(sheetId)!
-      if ((endRow - startRow + 1) * (endColumn - startColumn + 1) > MOST_CELLS_TO_SEARCH)
-        return true
-      const addresses: string[] = []
-      for (let row = startRow; row <= endRow; row++)
-        for (let column = startColumn; column <= endColumn; column++)
-          addresses.push(cells.getRange(row, column).getA1Notation())
-      return Object.values(readCells(context!, addresses, sheetId)).some(({ formula }) => formula)
+    formulasIn(sheetId, { startRow, endRow, startColumn, endColumn }) {
+      if (!formulas.has(sheetId)) formulas.set(sheetId, hasAllFormulas ? allOf(sheetId) : null)
+      const rows = formulas.get(sheetId)
+      return (
+        rows &&
+        rows
+          .slice(startRow, endRow + 1)
+          .flatMap((row) => row.slice(startColumn, endColumn + 1).filter((each) => each !== ''))
+      )
     },
-  })
+  }
+}
+
+export function refuseOps(ops: readonly Op[]): void {
+  if (ops.some(({ op }) => op === 'add_image')) throw new Error(NO_PICTURES)
+  const reason = whyOpsAreRefused(ops, workbookWithHiddenCells())
   if (reason) throw new Error(reason)
+}
+
+type Cell = { value: unknown; formula?: string }
+export function withoutResultsOfHiddenCells(): <C extends Cell>(cell: C, sheetId: string) => C {
+  if (openWorkbook().hidden.isEmpty) return (cell) => cell
+  const showsHidden = followFormulas(workbookWithHiddenCells())
+  return (cell, sheetId) =>
+    cell.formula && showsHidden(cell.formula, sheetId)
+      ? { ...cell, value: FROM_HIDDEN_CELLS, display: undefined }
+      : cell
 }
 
 /** GenOffice copies the steps when it opens a saved workbook again, with what it does not know on them. */
@@ -70,7 +122,7 @@ const batchesOfAgent = new WeakSet<object>()
 export const noteBatchOfAgent = (batch: object): void => void batchesOfAgent.add(batch)
 export const isFromAgent = (batch: object): boolean => batchesOfAgent.has(batch)
 
-const INPUT = ['keydown', 'pointerdown', 'paste', 'cut', 'drop'] as const
+const INPUT = ['keydown', 'pointerdown', 'pointerup', 'paste', 'cut', 'drop'] as const
 /** Univer puts everything that happens until the batch ends into one step, what the user does too. */
 export function watchStepOfAgent(): () => void {
   const before = undoableSteps().at(-1)
@@ -84,33 +136,65 @@ export function watchStepOfAgent(): () => void {
   }
 }
 
+export function keepSelectionOfUser<T>(change: () => Promise<T>): Promise<T> {
+  return keepingTheSelection(openWorkbook().univer.univer.__getInjector(), change)
+}
+
 async function undo(): Promise<{ undone: true }> {
-  refuseWhileTyping()
+  refuseWhileUserIsAtIt()
   const steps = undoableSteps()
-  if (steps.at(-1)?.by !== 'agent')
+  const latest = steps.at(-1)
+  if (latest?.by !== 'agent')
     throw new Error(steps.some(({ by }) => by) ? USER_EDITED_SINCE : NOTHING_OF_YOURS)
-  await openWorkbook().univer.univerAPI.undo()
+  await keepSelectionOfUser(() => openWorkbook().univer.univerAPI.undo())
+  delete latest.by
   return { undone: true }
 }
 
 async function visibleSelection(): Promise<unknown> {
-  const { workbook, hidden } = openWorkbook()
+  const { workbook } = openWorkbook()
   const selected = (await selection()) as { range?: string; values?: unknown[][] }
   if (!selected.values) return selected
   const sheetId = workbook.getActiveSheet().getSheetId()
-  const { startRow, startColumn } = parseRange(selected.range!)
+  const { startRow, startColumn } = boundsOf(selected.range!)
+  const asAgentSees = withoutResultsOfHiddenCells()
   const values = selected.values.map((cells, row) =>
     cells.map((value, column) => {
-      const label = hidden.labelAt(sheetId, startRow + row, startColumn + column)
-      return label === null ? value : placeholderSource(label)
+      const address = formatAddress(startRow + row, startColumn + column)
+      const cell = readCells(context!, [address], sheetId)[address]!
+      const isHidden = openWorkbook().hidden.labelAt(sheetId, startRow + row, startColumn + column)
+      const seen = asAgentSees(cell, sheetId)
+      return isHidden === null && seen === cell ? value : seen.value
     }),
   )
   return { ...selected, values }
 }
 
-export async function answerAgent(command: string, input: unknown): Promise<unknown> {
-  if (command === 'undo') return undo()
-  if (command === 'selection') return visibleSelection()
-  refuseWhileTyping()
-  return goTo(input)
+function refuseOutsideOfTheSheet(input: unknown): void {
+  const { range: given, sheet: name } = input as { range: string; sheet?: string }
+  const [, named, range] = /^(?:(.*)!)?([^!]*)$/.exec(given)!
+  const wanted = name ?? named?.replace(/^'(.*)'$/, '$1')
+  const { workbook } = openWorkbook()
+  const sheet = wanted
+    ? workbook
+        .getSheets()
+        .find((each) => each.getSheetName().toLowerCase() === wanted.toLowerCase())
+    : workbook.getActiveSheet()
+  if (!sheet || !/^\$?[a-z]{1,3}\$?\d+(:\$?[a-z]{1,3}\$?\d+)?$/i.test(range!)) return
+  const { endRow, endColumn } = parseRange(range!.replaceAll('$', ''))
+  const [rows, columns] = [sheet.getMaxRows(), sheet.getMaxColumns()]
+  if (endRow >= rows || endColumn >= columns)
+    throw new Error(
+      `${given} is outside of the sheet, which has ${rows} rows and ${columns} columns`,
+    )
+}
+
+export const answersToAgent: AnswersToAgent = {
+  undo,
+  selection: visibleSelection,
+  async goTo(input) {
+    refuseWhileUserIsAtIt()
+    refuseOutsideOfTheSheet(input)
+    return goTo(input)
+  },
 }

@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/react'
 import { asStepOfAgent } from '../../apps/docs-agent-undo'
 import {
+  BLOCKS_MAY_BE_RENUMBERED,
   HIDDEN_TEXT_WOULD_BE_COPIED,
   HIDDEN_TEXT_WOULD_BE_LOST,
   HIDDEN_TEXT_WOULD_BE_SEARCHED,
@@ -23,6 +24,24 @@ const OPS_THAT_COULD_SHOW_HIDDEN_TEXT = [
   'insertBookmark',
   'updateFields',
 ]
+const OPS_THAT_KEEP_THE_WORDS = [
+  'applyStyle',
+  'clearList',
+  'insertTableColumn',
+  'insertTableRow',
+  'moveBlocks',
+  'setFont',
+  'setHeadingLevel',
+  'setImageProperties',
+  'setList',
+  'setOutlineLevel',
+  'setParagraphAttrs',
+  'setParagraphFormat',
+  'setTableCellFormat',
+  'setTableStyle',
+  'stepHangingIndent',
+  'stepIndent',
+]
 const LONGEST_PREVIEW = 60
 
 interface Op {
@@ -31,8 +50,7 @@ interface Op {
   text?: unknown
   target?: { blockIndexes?: unknown; containsText?: unknown }
 }
-/** What was found, and how often, would tell a guessed word from a wrong one. */
-const searches = ({ find, text, target }: Op) =>
+const tellsAGuessFromAMiss = ({ find, text, target }: Op) =>
   find !== undefined || text !== undefined || target?.containsText !== undefined
 
 type Block = Editor['state']['doc']
@@ -43,30 +61,40 @@ const cannotBeMarked = ({ type, attrs }: Block): boolean =>
 
 const read = new WeakSet<Editor>()
 
+function whyOpsAreRefused(ops: readonly Op[], blocks: readonly Block[]): string | undefined {
+  if (!blocks.some(isMarked)) return undefined
+  const mayReachHiddenText = ({ target }: Op) => {
+    const named = target?.blockIndexes
+    const reached = Array.isArray(named)
+      ? blocks.filter((_block, index) => named.includes(index))
+      : blocks
+    return reached.some((block) => isMarked(block) || cannotBeMarked(block))
+  }
+  for (const op of ops) {
+    if (OPS_THAT_COULD_SHOW_HIDDEN_TEXT.includes(op.op ?? '')) return HIDDEN_TEXT_WOULD_BE_COPIED
+    const search = tellsAGuessFromAMiss(op)
+    if (!search && OPS_THAT_KEEP_THE_WORDS.includes(op.op ?? '')) continue
+    if (ops.length > 1) return BLOCKS_MAY_BE_RENUMBERED
+    if (mayReachHiddenText(op))
+      return search ? HIDDEN_TEXT_WOULD_BE_SEARCHED : HIDDEN_TEXT_WOULD_BE_LOST
+  }
+  return undefined
+}
+
 function whyRefused(editor: Editor, { name, input }: Call): string | undefined {
   if (!REWRITES.includes(name)) return undefined
   const blocks = editor.state.doc.children
-  const hidesText = blocks.some(isMarked)
-  const hideText = (some: typeof blocks) =>
-    hidesText && some.some((block) => isMarked(block) || cannotBeMarked(block))
   const ops = (Array.isArray(input.ops) ? (input.ops as (Op | null)[]) : []).filter((op) => !!op)
-  const mayReachHiddenText = ({ target }: Op) =>
-    Array.isArray(target?.blockIndexes)
-      ? hideText(
-          blocks.filter((_block, index) => (target.blockIndexes as unknown[]).includes(index)),
-        )
-      : hideText(blocks)
-  if (ops.some((op) => OPS_THAT_COULD_SHOW_HIDDEN_TEXT.includes(op.op ?? '')) && hideText(blocks))
-    return HIDDEN_TEXT_WOULD_BE_COPIED
-  if (ops.some((op) => searches(op) && mayReachHiddenText(op))) return HIDDEN_TEXT_WOULD_BE_SEARCHED
-  if (ops.some((op) => op.op === 'deleteBlocks' && mayReachHiddenText(op)))
-    return HIDDEN_TEXT_WOULD_BE_LOST
+  const reason = whyOpsAreRefused(ops, blocks)
+  if (reason) return reason
   if (input.dryRun === true) return undefined
   if (wouldLoseTypedText(editor)) return USER_IS_TYPING
   if (!read.has(editor)) return NOT_READ_YET
   const { startBlockIndex, endBlockIndex } = input
   const replaced = blocks.slice(Number(startBlockIndex), Number(endBlockIndex) + 1)
-  return name === 'replace_blocks' && hideText(replaced) ? HIDDEN_TEXT_WOULD_BE_LOST : undefined
+  return name === 'replace_blocks' && replaced.some(isMarked)
+    ? HIDDEN_TEXT_WOULD_BE_LOST
+    : undefined
 }
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()

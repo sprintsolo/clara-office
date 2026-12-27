@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import { buildRedactionIndex } from '../../apps/sheets/src/renderer/ai/redact'
+import { shiftMarksThroughOps } from '../../apps/sheets/src/renderer/redact-marks-shift'
 import {
+  followFormulas,
   mayReadHidden,
   whyOpsAreRefused,
   type Op,
@@ -27,21 +29,27 @@ const hidden = {
   labelsFor: () => [label],
   marksFor: (id: string) => ({ s1: [at(4, 1)], s2: [at(4, 1)], s3: [at(4, 1)] })[id] ?? [],
 } satisfies ReturnType<typeof buildRedactionIndex>
-const formulasAt = new Set(['s1:2:2'])
+const formulas = [
+  { sheetId: 's1', row: 2, column: 2, formula: '=A1' },
+  { sheetId: 's1', row: 0, column: 5, formula: '=G1*2' },
+  { sheetId: 's1', row: 0, column: 6, formula: '=SUM(B1:B9)' },
+  { sheetId: 's1', row: 1, column: 5, formula: '=F2+G2' },
+  { sheetId: 's1', row: 1, column: 6, formula: '=F2' },
+]
 const workbook: WorkbookWithHiddenCells = {
   hidden,
   sheets,
-  hasFormula: (id, { startRow, endRow, startColumn, endColumn }) =>
-    [...formulasAt].some((each) => {
-      const [sheet, row, column] = each.split(':')
-      return (
-        sheet === id &&
-        +row! >= startRow &&
-        +row! <= endRow &&
-        +column! >= startColumn &&
-        +column! <= endColumn
+  formulasIn: (id, { startRow, endRow, startColumn, endColumn }) =>
+    formulas
+      .filter(
+        ({ sheetId, row, column }) =>
+          sheetId === id &&
+          row >= startRow &&
+          row <= endRow &&
+          column >= startColumn &&
+          column <= endColumn,
       )
-    }),
+      .map(({ formula }) => formula),
 }
 
 describe('a formula that reads B5, which is hidden,', () => {
@@ -68,6 +76,8 @@ describe('a formula that reads B5, which is hidden,', () => {
     '=CELL("contents",B5)',
     '=(A5):(C5)',
     '=A5#',
+    '=SUMIF(A1:A9,"x",C1)',
+    '=LOOKUP("x",A1:A9,C1:C4)',
   ])('%s is found', (formula) => {
     expect(mayReadHidden(formula, 's1', workbook)).toBe(true)
   })
@@ -80,9 +90,43 @@ describe('a formula that reads B5, which is hidden,', () => {
     '=IF(A1>=2,TRUE,"no ""B5"" here")',
     "='급여'!A1&급여!C5",
     '=SUM(C:D)-SUM(6:7)',
+    '=SUMIFS(A1:A9,C1:C9,"x")',
   ])('%s is no such formula', (formula) => {
     expect(mayReadHidden(formula, 's1', workbook)).toBe(false)
   })
+})
+
+test('a formula shows a hidden cell also by way of others', () => {
+  const showsHidden = followFormulas(workbook)
+  const shows = (formula: string) => showsHidden(formula, 's1')
+  expect(shows('=F1')).toBe(true)
+  expect(shows('=SUM(F1:F9)')).toBe(true)
+  expect(shows('=C3')).toBe(false)
+  expect(shows('=F2')).toBe(false)
+  expect(shows('=F1')).toBe(true)
+  expect(followFormulas({ ...workbook, formulasIn: () => null })('=C3', 's1')).toBe(true)
+})
+
+test('what is left of a hidden range stays hidden when its first and last rows are deleted', () => {
+  const range = { ...at(4, 1), endRow: 8 }
+  const remove = (index: number) => ({ kind: 'remove-rows' as const, index, count: 1 })
+  expect(shiftMarksThroughOps([range], [remove(4), remove(7)])).toEqual([
+    { ...range, startRow: 4, endRow: 6 },
+  ])
+  expect(shiftMarksThroughOps([at(4, 1)], [remove(4)])).toEqual([])
+})
+
+test('a long chain of formulas is followed once, not for each of its cells', () => {
+  let looks = 0
+  const showsHidden = followFormulas({
+    ...workbook,
+    formulasIn(sheetId, { startRow }) {
+      looks++
+      return sheetId === 's2' && startRow > 0 ? [`=A${startRow}`] : []
+    },
+  })
+  for (let row = 2_000; row <= 2_100; row++) expect(showsHidden(`=A${row}`, 's2')).toBe(false)
+  expect(looks).toBeLessThan(2_300)
 })
 
 describe('while cells are hidden', () => {
@@ -96,8 +140,13 @@ describe('while cells are hidden', () => {
     { op: 'copy_range', sheetId: 's1', source: 'C3', target: 'C5' },
     { op: 'fill_range', sheetId: 's1', source: 'C3', target: 'C3:C9' },
     { op: 'sort_range', sheetId: 's1', range: 'C1:C9' },
+    { op: 'move_range', sheetId: 's1', source: 'C3', target: 'C5' },
+    { op: 'convert_to_values', sheetId: 's1', range: 'F1' },
+    { op: 'set_filter_criteria', sheetId: 's1', column: 'A', values: ['east'] },
     { op: 'delete_rows', sheetId: 's1', row: 1, count: 1 },
     { op: 'insert_cols', sheetId: 's1', column: 'A', count: 1 },
+    { op: 'insert_rows', sheetId: 's1', row: 5, count: 1 },
+    { op: 'set_filter_criteria', sheetId: 's1', column: 'B', values: ['4200'] },
     { op: 'delete_sheet', sheetId: 's1' },
     { op: 'duplicate_sheet', sheetId: 's1' },
     { op: 'add_pivot', sheetId: 's1', source: 'A1:B9' },
@@ -114,9 +163,22 @@ describe('while cells are hidden', () => {
     { op: 'copy_range', sheetId: 's1', source: 'A1:A9', target: 'D1' },
     { op: 'delete_rows', sheetId: 's1', row: 6, count: 1 },
     { op: 'format_range', sheetId: 's1', range: 'A1:B9', format: { bold: true } },
+    { op: 'insert_rows', sheetId: 's1', row: 6, count: 1 },
+    { op: 'convert_to_values', sheetId: 's1', range: 'C3' },
+    { op: 'rename_sheet', sheetId: 's1', name: 'Wages' },
     { op: 'add_sheet', name: 'New' },
   ])('an agent may send %j', (op) => {
     expect(refused(op)).toBeUndefined()
+  })
+  test('rows do not move inside of a hidden range', () => {
+    const range = { ...hidden, marksFor: () => [{ ...at(4, 1), endRow: 8 }] }
+    const insert = { op: 'insert_rows', sheetId: 's1', row: 7, count: 1 }
+    expect(whyOpsAreRefused([insert], { ...workbook, hidden: range })).toContain('insert_rows')
+  })
+  test('a sheet does not get the name of another one in front of a formula', () => {
+    const rename = { op: 'rename_sheet', sheetId: 's3', name: 'Pay' }
+    const read = { op: 'set_formula', sheetId: 's2', address: 'A1', formula: '=Pay!A1' }
+    expect(refused(rename, read)).toContain('a batch of its own')
   })
   test('a formula is not written and copied in the same batch', () => {
     const write = { op: 'set_cell', sheetId: 's1', address: 'D4', value: '=B4' }

@@ -208,7 +208,9 @@ export async function untilApplicationConnects(): Promise<Application> {
       })
     }
   }
-  const setInTurn = oneAtATime(answer)
+  let earlierSettings: Promise<unknown> = Promise.resolve()
+  const answerAll = oneAtATime(answer)
+  const setInTurn = (request: EditorRequest) => (earlierSettings = answerAll(request))
   /** A rename waits for a save, and a save for the application, which may set something before it answers. */
   const renameInTurn = oneAtATime(answer)
   port.onmessage = ({ data }: MessageEvent<ToEditor | null>) => {
@@ -218,7 +220,7 @@ export async function untilApplicationConnects(): Promise<Application> {
     } else if (data?.type === 'kept') {
       const { name, value } = data
       if (value === null || isPersonalValue(value)) takeKeptElsewhere(name, value)
-    } else if (data?.type === 'agent') void answer(data)
+    } else if (data?.type === 'agent') void earlierSettings.then(() => answer(data))
     else if (typeof data?.id === 'number')
       void (data.type === 'rename' ? renameInTurn(data) : setInTurn(data))
   }

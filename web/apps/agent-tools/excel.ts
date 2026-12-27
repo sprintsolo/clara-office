@@ -3,6 +3,7 @@ import {
   createSheetsTools,
   type SheetsControl,
 } from '../../../apps/shell/src/main/mcp/tools/sheets-tools'
+import { unavailable } from '../../runtime/unavailable'
 import { ONLY_DOCUMENT, saveTool, toolsOfGenOffice, undoTool, type AgentTool } from './tool'
 
 export interface ExcelControl {
@@ -19,7 +20,7 @@ export function excelTools({ runCommand, inPage, save }: ExcelControl): AgentToo
       defaultSaveDir: () => '',
       background: false,
       sheets: {
-        openBlankTab: async () => 0,
+        openBlankTab: unavailable('openBlankTab'),
         runCommand: (_id, command, input) => runCommand(command, input),
       },
     },
@@ -30,7 +31,7 @@ export function excelTools({ runCommand, inPage, save }: ExcelControl): AgentToo
     throw new Error('GenOffice describes apply_sheet_ops in other words')
   return [
     ...toolsOfGenOffice(tools, {
-      read_sheet: { reads: true },
+      read_sheet: { worksWhileViewing: true },
       apply_sheet_ops: {
         description: description.replace(
           MOVES_THE_VIEW,
@@ -44,7 +45,7 @@ export function excelTools({ runCommand, inPage, save }: ExcelControl): AgentToo
       description:
         'What the user has selected in the open workbook: the sheet, the range and, up to 200 cells, the values.',
       input: {},
-      reads: true,
+      worksWhileViewing: true,
       run: () => inPage('selection'),
     },
     {
@@ -55,7 +56,7 @@ export function excelTools({ runCommand, inPage, save }: ExcelControl): AgentToo
         range: z.string().describe('an A1 range such as B2:D5 or Sheet1!B2:D5'),
         sheet: z.string().optional().describe('worksheet name; default is the active sheet'),
       },
-      reads: true,
+      worksWhileViewing: true,
       run: (input) => inPage('goTo', { kind: 'range', ...input }),
     },
     saveTool('save_sheet', 'workbook', save),

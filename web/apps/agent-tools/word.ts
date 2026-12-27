@@ -3,6 +3,7 @@ import {
   createDocumentTools,
   type McpEditorCommandName,
 } from '../../../apps/shell/src/main/mcp/tools/document-tools'
+import { unavailable } from '../../runtime/unavailable'
 import { ONLY_DOCUMENT, saveTool, toolsOfGenOffice, undoTool, type AgentTool } from './tool'
 
 export interface WordControl {
@@ -22,7 +23,7 @@ export function wordTools({ runCommand, inPage, save }: WordControl): AgentTool[
       defaultSaveDir: () => '',
       background: false,
       docs: {
-        openBlankTab: async () => 0,
+        openBlankTab: unavailable('openBlankTab'),
         runCommand: (_id, command, input) => runCommand(command, input),
       },
     },
@@ -30,8 +31,8 @@ export function wordTools({ runCommand, inPage, save }: WordControl): AgentTool[
   )
   return [
     ...toolsOfGenOffice(tools, {
-      read_document: { reads: true },
-      read_blocks: { reads: true },
+      read_document: { worksWhileViewing: true },
+      read_blocks: { worksWhileViewing: true },
       insert_content: {},
       replace_blocks: {},
       apply_ops: {},
@@ -55,7 +56,7 @@ export function wordTools({ runCommand, inPage, save }: WordControl): AgentTool[
         'What the user has selected in the open Word document: the first and last block index, and the selected text. ' +
         '`collapsed` is true when it is only a caret.',
       input: {},
-      reads: true,
+      worksWhileViewing: true,
       run: () => inPage('selection'),
     },
     {
@@ -63,7 +64,7 @@ export function wordTools({ runCommand, inPage, save }: WordControl): AgentTool[
       description:
         'Show the user a block of the open Word document: scroll to it and select it. Use read_document for block indexes.',
       input: { block: z.number().int().describe('the block index (0-based)') },
-      reads: true,
+      worksWhileViewing: true,
       run: (input) => inPage('goTo', { kind: 'block', ...input }),
     },
     {
@@ -73,7 +74,7 @@ export function wordTools({ runCommand, inPage, save }: WordControl): AgentTool[
           .string()
           .optional()
           .describe(
-            'another file name that ends in .docx, without a folder; default is its own name',
+            'another file name that ends in .docx, without a folder, under which the document goes on; default is its own name',
           ),
         overwrite: z
           .boolean()

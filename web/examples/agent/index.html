@@ -65,8 +65,9 @@
     }
 
     async function carryOut({ editor, name, input }) {
+      const value = await editors[editor].runAgentCommand(name, input)
       if (name.startsWith('go_to_')) show(editor)
-      return editors[editor].runAgentCommand(name, input)
+      return value
     }
 
     allowed.onchange = () =>

@@ -2120,7 +2120,11 @@ export function App({
   function rebuildRedactionIndex(): void {
     const journal = lazyWorkbookRef.current?.editJournal
     if (!journal) return
-    const sheets = getActiveSheetInfo().sheets
+    // Modified by clara-office: a mark names its sheet as the file does, also after a rename
+    const sheets = [
+      ...getActiveSheetInfo().sheets,
+      ...(lazyWorkbookRef.current?.file.sheets ?? []).map(({ id, name }) => ({ id, name })),
+    ]
     const idByName = new Map(sheets.map((sheet) => [sheet.name, sheet.id]))
     const onScreen = statesOnScreen(redactionStatesRef.current, (name) => {
       const id = idByName.get(name)
@@ -2147,8 +2151,11 @@ export function App({
     const api = univerRef.current?.univerAPI
     if (!api) return
     api.onCommandExecuted((command: { id?: string }) => {
-      if (!command?.id || !STRUCTURAL_EDIT_COMMAND_PATTERN.test(command.id)) return
-      rebuildRedactionIndex()
+      // Modified by clara-office: undo and redo move rows and columns too
+      const movesCells =
+        STRUCTURAL_EDIT_COMMAND_PATTERN.test(command?.id ?? '') ||
+        /^univer\.command\.(undo|redo)$/.test(command?.id ?? '')
+      if (movesCells) rebuildRedactionIndex()
     })
   }
 

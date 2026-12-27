@@ -6,7 +6,7 @@ import { WORK } from '../runtime/host'
 import { readdirSync, statSync } from '../runtime/node/fs'
 import { basename } from '../runtime/node/path'
 import { unavailable } from '../runtime/unavailable'
-import { namesOfReadingTools, runTool } from './agent-tools/tool'
+import { namesThatWorkWhileViewing, runTool } from './agent-tools/tool'
 import { wordTools } from './agent-tools/word'
 import { saveWithoutMovingThePictures } from './docs-lazy-pictures'
 
@@ -67,7 +67,7 @@ const toolsFor = (webContentsId: number, documentPath: string | null) =>
     inPage: askPageForAgent,
     save: (input) => save(webContentsId, documentPath, input),
   })
-export const commandsThatRead = namesOfReadingTools(toolsFor(0, null))
+export const commandsThatRead = namesThatWorkWhileViewing(toolsFor(0, null))
 export const runAgentCommand = (
   webContentsId: number,
   command: string,

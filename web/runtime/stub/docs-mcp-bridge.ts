@@ -5,13 +5,13 @@ import {
   wouldLoseTypedText,
 } from '../../apps/docs-refusals-to-agents'
 import { asLaterStepOfAgent } from '../../apps/docs-agent-undo'
-import { useEditorOf } from '../../apps/docs-agent-page'
+import { takeEditorFrom } from '../../apps/docs-agent-page'
 import * as original from '../../../apps/docs/src/renderer/mcp-bridge'
 
 export * from '../../../apps/docs/src/renderer/mcp-bridge'
 
 export const installMcpBridge: typeof original.installMcpBridge = (deps) => {
-  useEditorOf(() => deps.getCtx().editor)
+  takeEditorFrom(() => deps.getCtx().editor)
   return original.installMcpBridge({
     ...deps,
     async insertPictureAtSelection(editor, address) {

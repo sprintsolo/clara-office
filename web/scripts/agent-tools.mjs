@@ -9,7 +9,6 @@ const require = createRequire(import.meta.url)
 const HEADER =
   '/** Generated from the tools of GenOffice (https://github.com/genspark-ai/genoffice). Apache-2.0. */\n'
 
-/** The same definitions as the editors check a call against. */
 async function agentTools() {
   const { outputFiles } = await build({
     entryPoints: [join(web, 'apps/agent-tools/definitions.ts')],

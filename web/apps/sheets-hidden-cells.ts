@@ -1,4 +1,3 @@
-/** Keeps what the user hides from AI out of the reach of an agent that may write formulas and copy cells. */
 import { columnIndex, parseRange } from '@genoffice/xlsx-gateway/domain/cell-address'
 import type { RedactionIndex } from '../../apps/sheets/src/renderer/ai/redact'
 import { redactGuardForOps } from '../../apps/sheets/src/renderer/ai/redact-guard'
@@ -8,7 +7,8 @@ export type Op = Record<string, unknown> & { op: string }
 export interface WorkbookWithHiddenCells {
   hidden: RedactionIndex
   sheets: readonly { id: string; name: string }[]
-  hasFormula(sheetId: string, bounds: Bounds): boolean
+  /** `null` when there are too many cells to look at, or when the page does not have them all. */
+  formulasIn(sheetId: string, bounds: Bounds): readonly string[] | null
 }
 
 const CHECKED_BY_GENOFFICE = [
@@ -46,7 +46,6 @@ const SHOW_NO_VALUE = [
   'protect_sheet',
   'set_filter',
   'clear_filter',
-  'set_filter_criteria',
   'add_conditional_format',
   'clear_conditional_formats',
   'set_data_validation',
@@ -60,18 +59,17 @@ const SHOW_NO_VALUE = [
   'unmerge_cells',
   'set_row_height',
   'set_col_width',
-  'rename_sheet',
   'delete_visual',
   'delete_table',
 ]
-/** A formula that lands in another row or column refers to other cells there. */
-const MOVE_FORMULAS = ['copy_range', 'fill_range', 'sort_range']
+const CHECKED_HERE = ['rename_sheet']
+const SHIFT_THE_REFERENCES_OF_FORMULAS = ['copy_range', 'fill_range', 'move_range', 'sort_range']
 
 const HIDDEN = 'the user hides some cells of this workbook from you, shown as {{...}}'
 const REFUSALS = {
   formula: (formula: string) =>
     `${HIDDEN}, and the formula ${formula} reads one of them or could. ` +
-    'Name the cells it reads as A1 references that leave them out. Defined names, table names, INDIRECT and OFFSET do not work here.',
+    'Name the cells it reads as A1 references that leave them out. Defined names, table names, INDIRECT and OFFSET do not work here, and SUMIF, AVERAGEIF and LOOKUP not on this sheet: use SUMIFS, AVERAGEIFS or XLOOKUP.',
   operation: (op: string) =>
     `${HIDDEN}, and ${op} could show them or lose them. Ask the user to do it.`,
   alone: (op: string) => `${HIDDEN}. While they do, send ${op} in a batch of its own.`,
@@ -94,9 +92,11 @@ const PART_OF_FORMULA = new RegExp(
   'iuy',
 )
 const READ_ANY_CELL = ['INDIRECT', 'OFFSET']
+const READ_BESIDE_THEIR_RANGES = ['AVERAGEIF', 'LOOKUP', 'SUMIF']
 
 const LAST = Number.MAX_SAFE_INTEGER
-function boundsOf(cells: string): Bounds {
+const WHOLE_SHEET: Bounds = { startRow: 0, endRow: LAST, startColumn: 0, endColumn: LAST }
+export function boundsOf(cells: string): Bounds {
   const [first, last = first] = cells.replaceAll('$', '').toUpperCase().split(':') as [
     string,
     string?,
@@ -134,29 +134,91 @@ function reachesHidden(sheetId: string, bounds: Bounds, { hidden }: WorkbookWith
     )
 }
 
-/** What cannot be read as plain references counts as reading everything. */
-export function mayReadHidden(
+type Reference = { sheetId: string; bounds: Bounds }
+
+function cellsReadBy(
   formula: string,
   ownSheetId: string,
-  workbook: WorkbookWithHiddenCells,
-): boolean {
+  sheets: WorkbookWithHiddenCells['sheets'],
+): Reference[] | 'unknown' {
+  const references: Reference[] = []
+  let readsBeside = false
   let at = 0
   while (at < formula.length) {
     PART_OF_FORMULA.lastIndex = at
     const part = PART_OF_FORMULA.exec(formula)
-    if (!part) return true
+    if (!part) return 'unknown'
     at = PART_OF_FORMULA.lastIndex
     const { quoted, plain, cells, called } = part.groups!
-    if (called && READ_ANY_CELL.includes(called.toUpperCase())) return true
+    if (called && READ_ANY_CELL.includes(called.toUpperCase())) return 'unknown'
+    if (called && READ_BESIDE_THEIR_RANGES.includes(called.toUpperCase())) readsBeside = true
     if (!cells) continue
     const name = quoted?.replaceAll("''", "'") ?? plain
     const sheetId =
       name === undefined
         ? ownSheetId
-        : workbook.sheets.find((each) => each.name.toLowerCase() === name.toLowerCase())?.id
-    if (sheetId === undefined || reachesHidden(sheetId, boundsOf(cells), workbook)) return true
+        : sheets.find((each) => each.name.toLowerCase() === name.toLowerCase())?.id
+    if (sheetId === undefined) return 'unknown'
+    references.push({ sheetId, bounds: boundsOf(cells) })
   }
-  return false
+  return readsBeside ? references.map((each) => ({ ...each, bounds: WHOLE_SHEET })) : references
+}
+
+export function mayReadHidden(
+  formula: string,
+  ownSheetId: string,
+  workbook: WorkbookWithHiddenCells,
+): boolean {
+  const references = cellsReadBy(formula, ownSheetId, workbook.sheets)
+  return (
+    references === 'unknown' ||
+    references.some(({ sheetId, bounds }) => reachesHidden(sheetId, bounds, workbook))
+  )
+}
+
+interface Followed {
+  formula: string
+  sheetId: string
+  readBy?: Followed
+}
+
+/** Says whether what a formula shows may come from a hidden cell, also by way of other formulas. */
+export function followFormulas(
+  workbook: WorkbookWithHiddenCells,
+): (formula: string, sheetId: string) => boolean {
+  const { sheets, formulasIn: formulasAt } = workbook
+  const showHidden = new Set<string>()
+  const showNothingHidden = new Set<string>()
+  const keyOf = ({ formula, sheetId }: Followed) => `${sheetId}${formula}`
+
+  return (formula, sheetId) => {
+    const toFollow: Followed[] = [{ formula, sheetId }]
+    const met = new Set(toFollow.map(keyOf))
+    const ranges = new Set<string>()
+    for (const each of toFollow) {
+      if (showNothingHidden.has(keyOf(each))) continue
+      let shows = showHidden.has(keyOf(each)) || mayReadHidden(each.formula, each.sheetId, workbook)
+      const read = shows ? [] : cellsReadBy(each.formula, each.sheetId, sheets)
+      for (const reference of read as Reference[]) {
+        const range = JSON.stringify(reference)
+        if (ranges.has(range)) continue
+        ranges.add(range)
+        const formulas = formulasAt(reference.sheetId, reference.bounds)
+        shows ||= formulas === null
+        for (const formula of formulas ?? []) {
+          const next = { formula, sheetId: reference.sheetId, readBy: each }
+          if (met.has(keyOf(next))) continue
+          met.add(keyOf(next))
+          toFollow.push(next)
+        }
+      }
+      if (!shows) continue
+      for (let on: Followed | undefined = each; on; on = on.readBy) showHidden.add(keyOf(on))
+      return true
+    }
+    for (const key of met) showNothingHidden.add(key)
+    return false
+  }
 }
 
 const isFormula = (value: unknown): value is string =>
@@ -165,8 +227,8 @@ const formulasIn = ({ formula, value, values }: Op): string[] =>
   [formula, value, ...(Array.isArray(values) ? values.flat() : [])].filter(isFormula)
 
 function whyOpIsRefused(op: Op, alone: boolean, workbook: WorkbookWithHiddenCells) {
-  const { hidden, hasFormula } = workbook
-  if (!CHECKED_BY_GENOFFICE.includes(op.op) && !SHOW_NO_VALUE.includes(op.op))
+  const { hidden, formulasIn: formulasAt } = workbook
+  if (![...CHECKED_BY_GENOFFICE, ...SHOW_NO_VALUE, ...CHECKED_HERE].includes(op.op))
     return REFUSALS.operation(op.op)
   const sheetId = String(op.sheetId ?? '')
   const formula = formulasIn(op).find((each) => mayReadHidden(each.trimStart(), sheetId, workbook))
@@ -174,20 +236,27 @@ function whyOpIsRefused(op: Op, alone: boolean, workbook: WorkbookWithHiddenCell
   if (op.op === 'edit_chart' && op.seriesData !== undefined) return REFUSALS.operation(op.op)
   if (op.op === 'add_chart' && reachesHidden(sheetId, parseRange(String(op.dataRange)), workbook))
     return REFUSALS.operation(op.op)
-  if (op.op === 'delete_rows' || op.op === 'delete_cols') {
+  if (op.op === 'rename_sheet' && !alone) return REFUSALS.alone(op.op)
+  if (/^(delete|insert)_(rows|cols)$/.test(op.op)) {
     const moved = hidden
       .marksFor(sheetId)
       .some((mark) =>
-        op.op === 'delete_rows'
+        op.op.endsWith('rows')
           ? mark.endRow >= Number(op.row) - 1
           : mark.endColumn >= columnIndex(String(op.column)),
       )
     if (moved) return REFUSALS.operation(op.op)
   }
-  if (MOVE_FORMULAS.includes(op.op)) {
+  if (op.op === 'convert_to_values') {
+    const written = formulasAt(sheetId, parseRange(String(op.range)))
+    const showsHidden = followFormulas(workbook)
+    if (!written || written.some((each) => showsHidden(each, sheetId)))
+      return REFUSALS.operation(op.op)
+  }
+  if (SHIFT_THE_REFERENCES_OF_FORMULAS.includes(op.op)) {
     if (!alone) return REFUSALS.alone(op.op)
     const from = String(op.sourceSheetId ?? sheetId)
-    if (hasFormula(from, parseRange(String(op.source ?? op.range))))
+    if (formulasAt(from, parseRange(String(op.source ?? op.range)))?.length !== 0)
       return REFUSALS.movesFormulas(op.op)
   }
   return undefined

@@ -3,6 +3,7 @@ import {
   createSlidesTools,
   type SlidesTxnRequest,
 } from '../../../apps/shell/src/main/mcp/tools/slides-tools'
+import { unavailable } from '../../runtime/unavailable'
 import { ONLY_DOCUMENT, saveTool, toolsOfGenOffice, undoTool, type AgentTool } from './tool'
 
 export interface PowerPointControl {
@@ -20,16 +21,16 @@ export function powerPointTools(control: PowerPointControl): AgentTool[] {
       defaultSaveDir: () => '',
       background: false,
       slides: {
-        openBlankTab: async () => 0,
+        openBlankTab: unavailable('openBlankTab'),
         readDeck: () => control.readDeck(),
         runTxn: (_id, request) => control.applyOps(request),
-        saveDeck: async (_id, path) => ({ path }),
+        saveDeck: unavailable('saveDeck'),
       },
     },
     ONLY_DOCUMENT,
   )
   return [
-    ...toolsOfGenOffice(tools, { read_deck: { reads: true }, apply_slide_ops: {} }),
+    ...toolsOfGenOffice(tools, { read_deck: { worksWhileViewing: true }, apply_slide_ops: {} }),
     undoTool('undo_deck', 'presentation', undo),
     {
       name: 'get_deck_selection',
@@ -37,7 +38,7 @@ export function powerPointTools(control: PowerPointControl): AgentTool[] {
         'What the user has selected in the open presentation: the slide index (0-based), and the ids and types of the ' +
         'selected objects.',
       input: {},
-      reads: true,
+      worksWhileViewing: true,
       run: () => inPage('selection'),
     },
     {
@@ -49,7 +50,7 @@ export function powerPointTools(control: PowerPointControl): AgentTool[] {
         slide: z.number().int().describe('the slide index (0-based)'),
         el: z.string().optional().describe('the id of an object on that slide'),
       },
-      reads: true,
+      worksWhileViewing: true,
       run: (input) => inPage('goTo', { kind: 'slide', ...input }),
     },
     saveTool('save_deck', 'presentation', save),

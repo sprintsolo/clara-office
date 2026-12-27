@@ -78,6 +78,8 @@ test('an agent outside the browser changes the documents that a page has open', 
 
     const elsewhere = { method: 'POST', headers: { Origin: 'https://example.com' } }
     expect((await fetch(`${origin}/mcp`, elsewhere)).status).toBe(403)
+    const picture = { headers: { 'Sec-Fetch-Site': 'cross-site' } }
+    expect((await fetch(`${origin}/calls`, picture)).status).toBe(403)
     await agent.close()
   } finally {
     server.kill()

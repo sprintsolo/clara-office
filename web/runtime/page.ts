@@ -41,7 +41,15 @@ import { askToForgetEverything, askWhereToSave } from './kept-dialogs'
 import { APP_SETTINGS, KEYBOARDS, type KeptFolder } from './kept-names'
 import { changeLanguage, inChosenLanguage, language, onMac } from './language'
 import { takeHandover, type HandedDocument } from './new-tab'
-import { FORGET, KEPT_ELSEWHERE, OPEN_RECENT, RENAME, SET } from './protocol'
+import {
+  FORGET,
+  KEPT_ELSEWHERE,
+  OPEN_RECENT,
+  RENAME,
+  SET,
+  type AnswersToAgent,
+  type CommandInPage,
+} from './protocol'
 import {
   deliverInsteadOfDownloading,
   handOver,
@@ -72,8 +80,7 @@ export interface EditorPage {
   isEdited(): boolean
   finishTyping?(): Promise<void>
   showViewing?(viewing: boolean): Promise<void>
-  /** What a command of an agent needs from the window. */
-  answerAgent?(command: string, input: unknown): Promise<unknown>
+  answersToAgent(): AnswersToAgent
   childWindows?: ChildWindowCallbacks
   openableExtensions: readonly string[]
   refusals: ReturnType<typeof refusalsIn>
@@ -323,9 +330,9 @@ async function openPage(
       },
       'kept-files': (folder) => readKeptFiles(folder as KeptFolder),
       async agent(options) {
-        const { command, input } = options as { command: string; input: unknown }
+        const { command, input } = options as { command: CommandInPage; input: unknown }
         try {
-          return { value: await page.answerAgent!(command, input) }
+          return { value: await page.answersToAgent()[command]!(input) }
         } catch (error) {
           return { error: error instanceof Error ? error.message : String(error) }
         }

@@ -7,7 +7,7 @@ import { askPageForAgent } from '../runtime/agent-in-page'
 import { basename } from '../runtime/node/path'
 import { unavailable } from '../runtime/unavailable'
 import { excelTools } from './agent-tools/excel'
-import { namesOfReadingTools, runTool } from './agent-tools/tool'
+import { namesThatWorkWhileViewing, runTool } from './agent-tools/tool'
 
 const bridge = createSheetsControl({
   openBlankTab: unavailable('openBlankTab'),
@@ -30,7 +30,7 @@ const toolsFor = (webContentsId: number, path: string) =>
     inPage: askPageForAgent,
     save: () => save(webContentsId, path),
   })
-export const commandsThatRead = namesOfReadingTools(toolsFor(0, ''))
+export const commandsThatRead = namesThatWorkWhileViewing(toolsFor(0, ''))
 export const runAgentCommand = (
   webContentsId: number,
   command: string,

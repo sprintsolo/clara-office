@@ -10,7 +10,7 @@ import { invoke, WebContents } from '../runtime/electron-main'
 import { basename } from '../runtime/node/path'
 import { unavailable } from '../runtime/unavailable'
 import { powerPointTools } from './agent-tools/powerpoint'
-import { namesOfReadingTools, runTool } from './agent-tools/tool'
+import { namesThatWorkWhileViewing, runTool } from './agent-tools/tool'
 import { slidesAsAgentSees, whyOpsAreRefused } from './slides-hidden-elements'
 
 const USER_IS_EDITING =
@@ -48,12 +48,15 @@ async function readDeck(webContentsId: number): Promise<unknown> {
   const session = sessionOf(webContentsId)
   const { opened } = session
   const slides = slidesAsAgentSees(opened.deck.slides)
-  const seen = -webContentsId
-  sessions.set(seen, { ...session, opened: { ...opened, deck: { ...opened.deck, slides } } })
+  const copyForAgent = -webContentsId
+  sessions.set(copyForAgent, {
+    ...session,
+    opened: { ...opened, deck: { ...opened.deck, slides } },
+  })
   try {
-    return await bridge.readDeck(seen)
+    return bridge.readDeck(copyForAgent)
   } finally {
-    sessions.delete(seen)
+    sessions.delete(copyForAgent)
   }
 }
 
@@ -81,6 +84,7 @@ async function undo(webContentsId: number): Promise<unknown> {
     )
   const view = WebContents.fromId(webContentsId)!
   const slides = await invoke(view, 'slides:undo', [])
+  stepsOfAgent.delete(latest)
   const { cx, cy } = session.opened.deck.size
   view.send('slides:deck-changed', { slides, size: { cx, cy } })
   return { undone: true }
@@ -105,7 +109,7 @@ const toolsFor = (webContentsId: number) =>
     inPage: askPageForAgent,
     save: () => save(webContentsId),
   })
-export const commandsThatRead = namesOfReadingTools(toolsFor(0))
+export const commandsThatRead = namesThatWorkWhileViewing(toolsFor(0))
 export const runAgentCommand = (
   webContentsId: number,
   command: string,

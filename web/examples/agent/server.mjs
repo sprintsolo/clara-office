@@ -1,4 +1,3 @@
-/** An application with an MCP server: what an agent asks for is carried out in the editors of the open page. */
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { basename, extname, join, resolve, sep } from 'node:path'
@@ -33,15 +32,15 @@ if (paths.length === 0 || documents.size < paths.length || documents.has(undefin
 }
 const tools = [...documents.keys()].flatMap((editor) => agentTools[editor])
 
-let page
+let pages = []
 let calls = 0
 const waiting = new Map()
 function connectPage(response) {
-  page = response
+  pages.push(response)
   response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' })
   response.write(': connected\n\n')
   response.on('close', () => {
-    if (page === response) page = undefined
+    pages = pages.filter((page) => page !== response)
     for (const [id, call] of waiting)
       if (call.page === response) {
         waiting.delete(id)
@@ -51,6 +50,7 @@ function connectPage(response) {
 }
 const askPage = (name, input) =>
   new Promise((resolve, reject) => {
+    const page = pages.at(-1)
     if (!page) throw new Error('No page has the documents open. Ask the user to open it.')
     const id = ++calls
     const editor = [...documents.keys()].find((each) =>
@@ -129,9 +129,11 @@ async function serveRequest(request, response) {
 let origin
 const http = createServer((request, response) => {
   const { host, origin: from } = request.headers
-  // A page of another site must not reach this server through the browser of the user.
-  if (`http://${host}` !== origin || (from !== undefined && from !== origin))
-    return response.writeHead(403).end()
+  const isFromAnotherSite =
+    `http://${host}` !== origin ||
+    (from !== undefined && from !== origin) ||
+    ['cross-site', 'same-site'].includes(request.headers['sec-fetch-site'])
+  if (isFromAnotherSite) return response.writeHead(403).end()
   serveRequest(request, response).catch((error) => {
     console.error(error)
     if (!response.headersSent) response.writeHead(500)

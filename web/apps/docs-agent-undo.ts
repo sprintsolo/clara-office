@@ -3,6 +3,8 @@ import type { EditorState, Selection, Transaction } from '@tiptap/pm/state'
 import type { Editor } from '@tiptap/react'
 import {
   NOTHING_OF_YOURS,
+  READ_AGAIN,
+  refuseWhileNothingMayChange,
   USER_EDITED_SINCE,
   USER_IS_TYPING,
   wouldLoseTypedText,
@@ -34,8 +36,8 @@ function remember(editor: Editor, before: StartOfStep | undefined): void {
   endStep(editor)
 }
 
-/** Nothing that the user types before or after may join the step. */
 export function asStepOfAgent<T>(editor: Editor, write: () => T): T {
+  refuseWhileNothingMayChange()
   endStep(editor)
   const before = latestStep(editor)
   const result = write()
@@ -48,24 +50,29 @@ const isEdit = (transaction: Transaction) =>
   transaction.getMeta('addToHistory') !== false &&
   !transaction.getMeta('appendedTransaction')
 
-/** For a write that waits first. When the user types meanwhile, the change counts as shared. */
-export async function asLaterStepOfAgent<T>(editor: Editor, write: () => Promise<T>): Promise<T> {
+export async function asLaterStepOfAgent(
+  editor: Editor,
+  write: () => Promise<boolean>,
+): Promise<boolean> {
+  refuseWhileNothingMayChange()
   endStep(editor)
   const before = latestStep(editor)
-  let edits = 0
+  let editsOfAgentAndUser = 0
   const count = ({ transaction }: { transaction: Transaction }) =>
-    void (isEdit(transaction) && edits++)
+    void (isEdit(transaction) && editsOfAgentAndUser++)
   editor.on('transaction', count)
   try {
-    const result = await write()
-    if (edits === 1) remember(editor, before)
-    return result
+    const isWritten = await write()
+    if (editsOfAgentAndUser === 0) refuseWhileNothingMayChange()
+    if (isWritten && editsOfAgentAndUser === 1) remember(editor, before)
+    return isWritten
   } finally {
     editor.off('transaction', count)
   }
 }
 
-export function undoForAgent(editor: Editor): { undone: true } {
+export function undoForAgent(editor: Editor): { undone: true; note: string } {
+  refuseWhileNothingMayChange()
   if (wouldLoseTypedText(editor)) throw new Error(USER_IS_TYPING)
   const [latest, ...earlier] = undoableSteps(editor.state)
   if (!latest || !stepsOfAgent.has(latest))
@@ -76,5 +83,6 @@ export function undoForAgent(editor: Editor): { undone: true } {
     const caret = editor.state.selection.map(undo.doc, undo.mapping)
     editor.view.dispatch(undo.setSelection(caret))
   })
-  return { undone: true }
+  stepsOfAgent.delete(latest)
+  return { undone: true, note: READ_AGAIN }
 }

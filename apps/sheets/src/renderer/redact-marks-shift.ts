@@ -30,15 +30,30 @@ export function shiftMarksThroughOps(
   if (relevant.length === 0) return [...marks]
   const out: CellMark[] = []
   for (const mark of marks) {
-    const startRow = fileToScreen(relevant, 'row' satisfies Axis, mark.startRow)
-    const endRow = fileToScreen(relevant, 'row' satisfies Axis, mark.endRow)
-    const startColumn = fileToScreen(relevant, 'column' satisfies Axis, mark.startColumn)
-    const endColumn = fileToScreen(relevant, 'column' satisfies Axis, mark.endColumn)
+    // Modified by clara-office: what is left of a mark stays when its first or last row was deleted
+    const [startRow, endRow] = whatIsLeft(relevant, 'row', mark.startRow, mark.endRow)
+    const [startColumn, endColumn] = whatIsLeft(
+      relevant,
+      'column',
+      mark.startColumn,
+      mark.endColumn,
+    )
     if (startRow === null || endRow === null) continue
     if (startColumn === null || endColumn === null) continue
     out.push({ ...mark, startRow, endRow, startColumn, endColumn })
   }
   return out
+}
+
+function whatIsLeft(
+  ops: Parameters<typeof fileToScreen>[0],
+  axis: Axis,
+  start: number,
+  end: number,
+): [number | null, number | null] {
+  while (start < end && fileToScreen(ops, axis, start) === null) start++
+  while (start < end && fileToScreen(ops, axis, end) === null) end--
+  return [fileToScreen(ops, axis, start), fileToScreen(ops, axis, end)]
 }
 
 /** True when any op would move a mark, so a caller can refuse instead of shifting. */

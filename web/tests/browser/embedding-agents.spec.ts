@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type FrameLocator, type Page } from '@playwright/test'
-import { strFromU8, unzipSync } from 'fflate'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import type { AgentTool } from '../../embed/agent-tools'
 import type { EditorName, EditorSettings } from '../../embed/embed'
 import { EDITORS, embed, NAMES, outcome, press, received, SHEET, visit } from './application'
@@ -31,6 +31,7 @@ async function open(
   baseURL: string,
   editor: EditorName,
   settings: Partial<EditorSettings> = {},
+  bytes?: Buffer,
 ): Promise<FrameLocator> {
   await visit(page)
   const { name, file, ready } = EDITORS[editor]
@@ -38,7 +39,7 @@ async function open(
     page,
     baseURL,
     editor,
-    { name, bytes: file },
+    { name, bytes: bytes ?? file },
     {
       agents: true,
       ...settings,
@@ -109,6 +110,8 @@ const CHANGED_WITH_IT = {
   powerpoint: ['ppt/slides/slide1.xml'],
 }
 const BY_AGENT = 'written by the agent'
+const PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
 const slideOf = (frame: FrameLocator) => frame.locator('.stage-wrap canvas').last()
 const finishTyping = async (page: Page, editor: EditorName) => {
@@ -231,6 +234,22 @@ for (const editor of NAMES) {
     expect(await readAll(page, editor)).not.toContain(BY_AGENT)
   })
 
+  test(`${editor}: an agent does not undo what the person brought back`, async ({
+    page,
+    baseURL,
+  }) => {
+    const frame = await open(page, baseURL!, editor)
+    await change(page, BY_AGENT)
+    const changed = await readAll(page, editor)
+    await ask(page, undo)
+    await page.locator('iframe').focus()
+    if (editor === 'word') await frame.locator('.doc-page p').first().click()
+    await press(page, 'Shift+z')
+    await expect.poll(() => readAll(page, editor)).toBe(changed)
+    expect(await refusal(page, undo)).toContain('there is no change of yours')
+    expect(await readAll(page, editor)).toBe(changed)
+  })
+
   test(`${editor}: an agent saves the document, and can still undo`, async ({ page, baseURL }) => {
     await open(page, baseURL!, editor)
     await change(page, BY_AGENT)
@@ -298,6 +317,58 @@ for (const editor of NAMES) {
   })
 }
 
+test('word: an agent undoes the change of every command that makes one', async ({
+  page,
+  baseURL,
+}) => {
+  await open(page, baseURL!, 'word')
+  const untouched = await readAll(page, 'word')
+  const html = `<p>${BY_AGENT}</p>`
+  const picture = `data:image/png;base64,${PNG}`
+  const commands: [name: string, input: object][] = [
+    ['insert_content', { html, afterBlockIndex: 3 }],
+    ['replace_blocks', { startBlockIndex: 3, endBlockIndex: 4, html }],
+    ['apply_ops', { ops: [{ op: 'deleteBlocks', target: { blockIndexes: [3] } }] }],
+    ['insert_picture', { url: picture, afterBlockIndex: 3 }],
+    ['insert_picture_at_selection', { dataUrl: picture }],
+  ]
+  for (const [name, input] of commands) {
+    await ask(page, name, input)
+    expect(await readAll(page, 'word'), name).not.toBe(untouched)
+    await ask(page, 'undo_document')
+    expect(await readAll(page, 'word'), name).toBe(untouched)
+  }
+})
+
+for (const editor of NAMES)
+  test(`${editor}: a change is not reported as done when the application switches to viewing first`, async ({
+    page,
+    baseURL,
+  }) => {
+    await open(page, baseURL!, editor)
+    const before = await readAll(page, editor)
+    const outcome = changes[editor](page, BY_AGENT).then(
+      () => 'done',
+      (error: Error) => error.message,
+    )
+    await page.evaluate(() => window.editor.set({ mode: 'viewing' }))
+    const [said, after] = [await outcome, await readAll(page, editor)]
+    if (said === 'done') expect(after).toContain(BY_AGENT)
+    else expect(after).toBe(before)
+  })
+
+test('commands settle when the editor is removed', async ({ page, baseURL }) => {
+  await open(page, baseURL!, 'word')
+  const said = await page.evaluate(async () => {
+    const { editor } = window
+    const during = editor.runAgentCommand('read_document').catch((error: Error) => error.message)
+    editor.remove()
+    const after = editor.set({ theme: 'dark' }).catch((error: Error) => error.message)
+    return [await during, await after]
+  })
+  expect(said).toEqual(['the editor was removed', 'the editor was removed'])
+})
+
 const KOREAN = { language: 'ko' }
 
 test('word: what the person hides reaches an agent neither by a selection nor by a search', async ({
@@ -333,7 +404,35 @@ test('word: what the person hides reaches an agent neither by a selection nor by
     await refusal(page, 'apply_ops', {
       ops: [{ op: 'deleteBlocks', target: { blockIndexes: [10] } }],
     }),
-  ).toContain('would delete it')
+  ).toContain('could delete it')
+})
+
+test('word: hidden text is not reached through the operations before it, nor deleted with its table', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word', KOREAN)
+  const cell = frame.locator('.doc-page td p', { hasText: '동부센터' }).first()
+  await cell.click({ clickCount: 3 })
+  await cell.click({ button: 'right' })
+  await frame.locator('.ctx-menu').getByRole('button', { name: HIDE_FROM_AI }).click()
+  await confirmHidingIn(frame, '센터')
+  await expect
+    .poll(() => readAll(page, 'word'))
+    .toContain('19|table|지점입고 건수평균 처리 시간오배송률담당{{센터}}')
+  const before = await readAll(page, 'word')
+  const refused = (...ops: object[]) => refusal(page, 'apply_ops', { ops })
+  const remove = (block: number) => ({ op: 'deleteBlocks', target: { blockIndexes: [block] } })
+  const guess = { op: 'setMatchedFont', text: '동부', bold: true, target: { blockIndexes: [18] } }
+  const target = { blockIndexes: [19] }
+  expect(await refused(remove(0), remove(18))).toContain('a batch of its own')
+  expect(await refused(remove(0), guess)).toContain('a batch of its own')
+  expect(await refused({ op: 'deleteTableRow', target, row: 1 })).toContain('could delete it')
+  expect(await refused({ op: 'deleteTableColumn', target, col: 0 })).toContain('could delete it')
+  expect(await readAll(page, 'word')).toBe(before)
+  const bold = { op: 'setFont', bold: true, target }
+  expect(await refused(bold, { op: 'setList', target: { blockIndexes: [3] } })).toBe('not refused')
+  expect(await refused(remove(3))).toBe('not refused')
 })
 
 test('word: a text box inside of what the person hides does not reach an agent', async ({
@@ -401,6 +500,83 @@ test('excel: what the person hides reaches an agent by no command', async ({ pag
   expect(all).toContain(`=B${row - 1}`)
   const parts = unzipSync(await save(page))
   expect(strFromU8(parts['xl/gxRedactions.json']!)).toContain('지점')
+})
+
+const HIDDEN_VALUE = '4820000'
+/** The sales of 매출!C5 are hidden. 요약!B2 adds up the ones of that branch. */
+const workbookThatHides = () => {
+  const parts = unzipSync(EDITORS.excel.file)
+  const marks = [{ startRow: 4, endRow: 4, startColumn: 2, endColumn: 2, label: 'sales' }]
+  const hidden = { version: 1, sheets: [{ name: '매출', marks }] }
+  parts['xl/gxRedactions.json'] = strToU8(JSON.stringify(hidden))
+  return Buffer.from(zipSync(parts))
+}
+const cellsNear = async (page: Page, column: string, row: number) => {
+  const addresses = [-2, -1, 0, 1, 2].map((by) => `${column}${row + by}`)
+  const sheet = JSON.parse(await read(page, 'read_sheet')).context.sheets[0].name as string
+  return read(page, 'read_sheet', { addresses, sheet })
+}
+
+test('excel: hidden cells stay hidden when rows move and when the sheet gets another name', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'excel', {}, workbookThatHides())
+  const apply = (...ops: object[]) => ask(page, 'apply_sheet_ops', { ops })
+  await expect.poll(() => cellsNear(page, 'C', 5)).toContain('{{sales}}')
+  await apply({ op: 'rename_sheet', sheet: '매출', name: 'Sales' })
+  await apply({ op: 'insert_rows', sheet: 'Sales', row: 200, count: 1 })
+  expect(await cellsNear(page, 'C', 5)).toContain('"C5":{"value":"{{sales}}"}')
+
+  await EDITORS.excel.ready(frame).click({ position: { x: 15, y: 52 }, button: 'right' })
+  await frame.getByText('Delete Selected Row').click()
+  await expect.poll(() => cellsNear(page, 'C', 5)).toContain('"C4":{"value":"{{sales}}"}')
+  await EDITORS.excel.ready(frame).focus()
+  await press(page, 'z')
+  await expect.poll(() => cellsNear(page, 'C', 5)).toContain('"C5":{"value":"{{sales}}"}')
+  expect(await cellsNear(page, 'C', 5)).not.toContain(HIDDEN_VALUE)
+})
+
+test('excel: a formula of the person does not show an agent what is hidden', async ({
+  page,
+  baseURL,
+}) => {
+  await open(page, baseURL!, 'excel', {}, workbookThatHides())
+  const readTotals = () => read(page, 'read_sheet', { addresses: ['B2', 'B3'], sheet: '요약' })
+  await expect.poll(readTotals).toContain('=SUMIF(')
+  await expect.poll(async () => (await readTotals()).match(/a result of what/g)?.length).toBe(2)
+  await ask(page, 'go_to_range', { range: '요약!A2:B3' })
+  expect(await read(page, 'get_sheet_selection')).toContain('a result of what the user hides')
+  const chain = { op: 'set_formula', sheet: '매출', address: 'H20', formula: '=요약!B2' }
+  expect(await read(page, 'apply_sheet_ops', { ops: [chain] })).toContain('a result of what')
+})
+
+test('excel: an agent waits while the person names what to hide', async ({ page, baseURL }) => {
+  const frame = await open(page, baseURL!, 'excel', KOREAN)
+  const position = { x: 110, y: 97 }
+  await EDITORS.excel.ready(frame).click({ position })
+  await EDITORS.excel.ready(frame).click({ position, button: 'right' })
+  await frame.getByText(HIDE_FROM_AI, { exact: true }).click()
+  await expect(frame.getByRole('dialog')).toBeVisible()
+  const insert = { op: 'insert_rows', sheet: '매출', row: 2, count: 1 }
+  expect(await refusal(page, 'apply_sheet_ops', { ops: [insert] })).toContain('about to hide')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => refusal(page, 'apply_sheet_ops', { ops: [insert] })).toBe('not refused')
+})
+
+test('excel: a whole row and a cell outside of the sheet', async ({ page, baseURL }) => {
+  const frame = await open(page, baseURL!, 'excel')
+  await EDITORS.excel.ready(frame).click({ position: { x: 15, y: 97 } })
+  await expect.poll(() => refusal(page, 'get_sheet_selection')).toBe('not refused')
+  expect(await read(page, 'get_sheet_selection')).toMatch(/"range":"(\d+):\1"/)
+  expect(await refusal(page, 'go_to_range', { range: 'ZZ99999' })).toContain('outside of the sheet')
+  const picture = {
+    op: 'add_image',
+    sheet: '매출',
+    path: 'https://example.com/a.png',
+    anchorCell: 'H1',
+  }
+  expect(await refusal(page, 'apply_sheet_ops', { ops: [picture] })).toContain('Ask the user')
 })
 
 test('powerpoint: words and a picture that the person hides are marked in the file and kept from an agent', async ({
@@ -517,6 +693,52 @@ test('excel: a person goes on typing while an agent works, and both keep everyth
   await page.keyboard.type(' word')
   await page.keyboard.press('Enter')
   await expect.poll(() => read(page, 'read_sheet', { addresses: ['H7'] })).toContain('half a word')
+})
+
+test('excel: the next number of the person lands where they were, whatever the agent changes', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'excel')
+  const at = { sheet: '매출' }
+  const changesAround: [change: object, cell: string][] = [
+    [{ op: 'insert_rows', ...at, row: 40, count: 1 }, 'H5'],
+    [{ op: 'insert_rows', ...at, row: 2, count: 2 }, 'H7'],
+    [{ op: 'delete_rows', ...at, row: 3, count: 1 }, 'H4'],
+    [{ op: 'insert_cols', ...at, column: 'H', count: 1 }, 'I5'],
+    [{ op: 'delete_cols', ...at, column: 'G', count: 1 }, 'G5'],
+    [{ op: 'set_rows_hidden', ...at, row: 2, count: 3, hidden: true }, 'H5'],
+    [{ op: 'set_cols_hidden', ...at, column: 'D', count: 1, hidden: true }, 'H5'],
+    [{ op: 'add_sheet', name: 'New' }, 'H5'],
+    [{ op: 'duplicate_sheet', sheet: '요약', name: 'Copy' }, 'H5'],
+    [{ op: 'set_cell', sheet: '요약', address: 'H20', value: 'x' }, 'H5'],
+  ]
+  const placeOfUser = async () => {
+    const { sheet, range } = (await ask(page, 'get_sheet_selection')) as unknown as {
+      sheet: string
+      range: string
+    }
+    return `${sheet}!${range}`
+  }
+  await ask(page, 'go_to_range', { range: 'H5', ...at })
+  for (const [change, cell] of changesAround) {
+    await ask(page, 'apply_sheet_ops', { ops: [change] })
+    expect(await placeOfUser(), JSON.stringify(change)).toBe(`매출!${cell}`)
+    if ('name' in change)
+      expect(JSON.stringify(await ask(page, 'read_sheet'))).toContain(`"name":"${change.name}"`)
+    await ask(page, 'undo_sheet')
+    expect(await placeOfUser(), `undo of ${JSON.stringify(change)}`).toBe('매출!H5')
+  }
+  const copyOfTable = { op: 'duplicate_sheet', ...at, name: 'Copy' }
+  expect(await refusal(page, 'apply_sheet_ops', { ops: [copyOfTable] })).toContain(
+    'cannot be copied',
+  )
+  expect(await read(page, 'read_sheet')).not.toContain('Copy')
+  await ask(page, 'apply_sheet_ops', { ops: [changesAround[5]![0]] })
+  await EDITORS.excel.ready(frame).focus()
+  await page.keyboard.type('111')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => read(page, 'read_sheet', { addresses: ['H5'] })).toContain('111')
 })
 
 test('powerpoint: an agent waits while a person types on a slide, and both keep everything', async ({

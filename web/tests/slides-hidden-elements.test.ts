@@ -55,6 +55,14 @@ describe('while something is hidden on the first slide', () => {
     ['a search of the whole deck', { op: 'findReplace', find: 'x', replace: 'y' }],
     ['a search of that slide', { op: 'findReplace', slideIndex: 0, find: 'x', replace: 'y' }],
     ['a search of that text', { op: 'findReplace', elementId: 'secret', find: 'x', replace: 'y' }],
+    [
+      'a search of a text without a name',
+      { op: 'findReplace', elementId: '', find: 'x', replace: 'y' },
+    ],
+    [
+      'a search of a slide by its id',
+      { op: 'findReplace', slideIndex: 's_2', find: 'x', replace: 'y' },
+    ],
     ['new text over it', { op: 'setText', target: { slide: 0, el: 'secret' }, text: 'x' }],
     ['new text over it in a group', { op: 'setText', target: { slide: 0, el: 'group' } }],
     [
@@ -77,6 +85,12 @@ describe('while something is hidden on the first slide', () => {
   test('a search gets the same answer whether or not the hidden words hold what it looks for', () => {
     const search = (find: string) => refused({ op: 'findReplace', find, replace: find })
     expect(search('010')).toBe(search('nowhere'))
+  })
+
+  test('what is hidden is not put into a new group that the next op deletes', () => {
+    const together = { op: 'groupElements', target: { slide: 0 }, els: ['open', 'secret'] }
+    expect(refused(together, { op: 'deleteElement', target: { slide: 0, el: 'e_9' } })).toBeTruthy()
+    expect(refused(together)).toBeUndefined()
   })
 
   test('slides are not renumbered in front of an op that names its slide by number', () => {

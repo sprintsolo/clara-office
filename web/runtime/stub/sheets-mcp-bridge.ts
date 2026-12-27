@@ -1,14 +1,21 @@
 import * as original from '../../../apps/sheets/src/renderer/mcp-bridge'
 import {
   noteBatchOfAgent,
-  refuseWhatShowsHiddenCells,
-  refuseWhileTyping,
+  idOfActiveSheet,
+  refuseOps,
+  refuseWhileUserIsAtIt,
   untilHiddenCellsAreKnown,
+  withoutResultsOfHiddenCells,
 } from '../../apps/sheets-agent-page'
 
 export * from '../../../apps/sheets/src/renderer/mcp-bridge'
 
+type Outcome = {
+  formulaValues?: { sheetId: string; value: unknown; formula?: string }[]
+}
 const NOT_SAVED = 'the workbook could not be saved'
+
+const keepWhatTheUserTypesOutOfTheCellsOfTheAgent = () => {}
 
 export const installSheetsMcpBridge: typeof original.installSheetsMcpBridge = (handlers) =>
   original.installSheetsMcpBridge({
@@ -19,18 +26,26 @@ export const installSheetsMcpBridge: typeof original.installSheetsMcpBridge = (h
     },
     readCells(addresses, sheetId) {
       untilHiddenCellsAreKnown()
-      return handlers.readCells(addresses, sheetId)
+      const asAgentSees = withoutResultsOfHiddenCells()
+      return Object.fromEntries(
+        Object.entries(handlers.readCells(addresses, sheetId)).map(([address, cell]) => [
+          address,
+          asAgentSees(cell, sheetId ?? idOfActiveSheet()),
+        ]),
+      )
     },
     async applyOps(steps, dryRun, batch) {
-      refuseWhileTyping()
-      refuseWhatShowsHiddenCells(batch)
+      refuseWhileUserIsAtIt()
+      refuseOps(batch)
       noteBatchOfAgent(batch)
-      return handlers.applyOps(steps, dryRun, batch)
+      const outcome = (await handlers.applyOps(steps, dryRun, batch)) as Outcome
+      const asAgentSees = withoutResultsOfHiddenCells()
+      const formulaValues = outcome.formulaValues?.map((cell) => asAgentSees(cell, cell.sheetId))
+      return { ...outcome, ...(formulaValues && { formulaValues }) }
     },
-    /** What the user types next goes where the selection is. An agent that moves it gets that into its own cells. */
-    focusSheet() {},
+    focusSheet: keepWhatTheUserTypesOutOfTheCellsOfTheAgent,
     async saveTo(path, overwrite) {
-      refuseWhileTyping()
+      refuseWhileUserIsAtIt()
       const outcome = await handlers.saveTo(path, overwrite)
       return outcome.ok || outcome.error ? outcome : { ok: false, error: NOT_SAVED }
     },

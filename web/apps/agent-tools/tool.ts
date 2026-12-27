@@ -6,8 +6,7 @@ export interface AgentTool {
   name: string
   description: string
   input: z.ZodRawShape
-  /** Leaves the document as it is, and so works while the person may only view it. */
-  reads?: true
+  worksWhileViewing?: true
   run(input: Input): Promise<unknown>
 }
 
@@ -44,8 +43,8 @@ export function toolsOfGenOffice(
   })
 }
 
-export const namesOfReadingTools = (tools: readonly AgentTool[]): string[] =>
-  tools.filter(({ reads }) => reads).map(({ name }) => name)
+export const namesThatWorkWhileViewing = (tools: readonly AgentTool[]): string[] =>
+  tools.filter(({ worksWhileViewing }) => worksWhileViewing).map(({ name }) => name)
 
 export async function runTool(
   tools: readonly AgentTool[],

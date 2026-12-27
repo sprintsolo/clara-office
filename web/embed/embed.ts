@@ -150,7 +150,7 @@ export interface EmbeddedEditor {
   rename(name: string): Promise<string>
   /**
    * Lets an agent work on the open document. `agent-tools.js` describes the commands and their input. Commands run
-   * one after the other. Rejects, and leaves the document as it is, with a reason that is meant for the agent.
+   * one after the other. Rejects with a reason that is meant for the agent. Nothing has changed then, unless it says so.
    */
   runAgentCommand(name: string, input?: object): Promise<unknown>
   /** Takes the editor off the page, with everything that was not saved. */
@@ -285,14 +285,20 @@ export function embedEditor<File extends { name: string }>(
   }
   const waiting = new Map<number, (answer: ToApplication) => void>()
   let nextId = 0
+  let endWaiting = () => {}
+  const removed = new Promise<void>((resolve) => (endWaiting = resolve))
   type Request<T = EditorRequest> = T extends EditorRequest ? Omit<T, 'id'> : never
   async function ask(request: Request): Promise<unknown> {
-    await opened
     const id = ++nextId
-    const answer = await new Promise<ToApplication>((resolve) => {
-      waiting.set(id, resolve)
-      port!.postMessage({ ...request, id })
-    })
+    const answered = opened.then(
+      () =>
+        new Promise<ToApplication>((resolve) => {
+          waiting.set(id, resolve)
+          port!.postMessage({ ...request, id })
+        }),
+    )
+    const answer = await Promise.race([answered, removed])
+    if (!answer) throw new Error('the editor was removed')
     if (answer.type === 'not-done') throw new Error(answer.message)
     return answer.type === 'done' ? answer.value : undefined
   }
@@ -355,6 +361,7 @@ export function embedEditor<File extends { name: string }>(
     rename: async (name) => (await ask({ type: 'rename', name })) as string,
     runAgentCommand: (name, input) => ask({ type: 'agent', name, ...(input && { input }) }),
     remove() {
+      endWaiting()
       window.removeEventListener('message', onGreeting)
       clearTimeout(giveUp)
       if (personal && port) sharingOf(personal).editors.delete(port)

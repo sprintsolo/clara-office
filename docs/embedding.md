@@ -68,7 +68,7 @@ It returns:
 | `set(settings)`                | Changes settings. See [Settings](#settings)                                                                                                                |
 | `runAgentCommand(name, input)` | Lets an agent read or change the document. See [Agents](#agents)                                                                                           |
 | `rename(name)`                 | Gives the document another name. See [Another name](#another-name)                                                                                         |
-| `remove()`                     | Takes the editor off the page. Edits that were not saved are lost, and `opened` stays pending if it was                                                    |
+| `remove()`                     | Takes the editor off the page. Edits that were not saved are lost, and `opened` stays pending if it was. Every other call, waiting or new, rejects         |
 
 Which files can be opened:
 
@@ -190,7 +190,7 @@ const answer = await editor.runAgentCommand('read_document', {})
 
 - **You allow it.** Without the setting `agents` every command is refused. You can switch it on and off at any time.
 - **`agent-tools.js`** and `agent-tools.d.ts` are in the build, beside `embed.js`. The file is plain data without dependencies, for a browser and for Node.js. Each tool has a `name`, a `description` and an `inputSchema` in JSON Schema, which is the form in which MCP servers and the APIs of language models take tools. No name occurs twice, so the tools of several editors fit into one list. Take the file again when you take a new build.
-- **`runAgentCommand(name, input)`** resolves with an answer that can be written as JSON. It rejects when the command is refused, and then nothing has changed. The one exception is a command that says it timed out, for example because your application took more than two minutes to store a file: it may still end well. Pass the message of the error on to the agent: it says why, and what to do instead. Commands run one after the other.
+- **`runAgentCommand(name, input)`** resolves with an answer that can be written as JSON. It rejects when the command is refused, and then nothing has changed. There are two exceptions, and the message names them: a batch of Excel operations of which one failed after others were applied, and a command that timed out, for example because your application took more than two minutes to store a file. Pass the message of the error on to the agent: it says why, and what to do instead. Commands run one after the other.
 
 | For                               | Word                                                                                             | Excel                 | PowerPoint           |
 | --------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------- | -------------------- |
@@ -206,10 +206,11 @@ Reading, changing and saving are the tools of GenOffice's MCP server, with their
 What an agent can count on, and what the person can:
 
 - **Undo takes back only what the agent did.** When the person has edited since, it is refused, and the edit of the person stays. Called again, it takes back the change before. The person can undo the changes of an agent like their own.
-- **The person can go on working.** An agent's change does not move their caret or their selection. While they type in a cell, in a text box or in another place whose text is not in the document yet, a command that could lose it is refused with that reason, and works a moment later.
-- **What the person hides from AI stays hidden.** The agent sees a placeholder such as `{{salary}}` in its place. While something is hidden, commands that could show it in a roundabout way are refused too: a search over it, a formula that reads it, a copy of it, and in Excel pivot tables and defined names. In Word the words in text boxes and fields are then left out as well, because they cannot be hidden one by one. An agent cannot hide or show anything itself.
+- **The person can go on working.** An agent's change does not move their caret or their selection. While they type in a cell, in a text box or in another place whose text is not in the document yet, a command that could lose it is refused with that reason, and works a moment later. So is a change while they are naming what to hide.
+- **What the person hides from AI stays hidden.** The agent sees a placeholder such as `{{salary}}` in its place. While something is hidden, commands that could show it in a roundabout way are refused too: a search over it, a formula that reads it, a copy of it, and in Excel a filter, a pivot table and a defined name. In Word the words in text boxes and fields are then left out as well, because they cannot be hidden one by one. An agent cannot hide or show anything itself. In Excel a cell whose formula reads a hidden one, also by way of others, comes with a placeholder in the place of its result. In a workbook that is too large for the editor to load whole, every formula does. The person sees all of it as before.
 - **While the document is only viewed,** an agent can read, hear the selection and show a place. Everything else is refused.
-- **Saving.** In Word the document still counts as unsaved after `save_document`, so that nothing the person can undo is lost. `save_sheet` saves only `.xlsx` workbooks, and `save_deck` a presentation that has a name. Leave these tools out of your list if the agent should not save.
+- **Pictures.** An agent has to send a picture itself, as a `data:` address, because the page loads nothing from another site. In Excel it cannot insert one.
+- **Saving.** In Word the document still counts as unsaved after `save_document`, so that nothing the person can undo is lost. With a `path` it goes on under that name, as after Save As. `save_sheet` saves only `.xlsx` workbooks, and `save_deck` a presentation that has a name. Leave these tools out of your list if the agent should not save.
 
 Whoever can call `runAgentCommand` can read the document and change it. Text in a document can also try to give an agent orders. Give the tools only to an agent that you would let do this, and let the person see when it is at work.
 

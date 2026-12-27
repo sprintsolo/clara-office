@@ -1,4 +1,4 @@
-/** Keeps what the user hides from AI on slides from an agent. GenOffice asks this only of its built-in AI. */
+/** GenOffice withholds what is hidden on slides from its built-in AI, and not from an agent outside of it. */
 import {
   matchesElementRef,
   slideDurableId,
@@ -50,14 +50,12 @@ function asAgentSees(element: SlideElement): SlideElement {
 export const slidesAsAgentSees = (slides: readonly Slide[]): Slide[] =>
   slides.map((slide) => ({ ...slide, elements: slide.elements.map(asAgentSees) }))
 
-/** They change how an element looks or where it is, and leave its words and its picture alone. */
 const LEAVE_THE_CONTENT = [
   'addAnimation',
   'alignElements',
   'distributeElements',
   'flipElements',
   'formatPicture',
-  'groupElements',
   'removeAnimation',
   'reorderAnimation',
   'reorderElement',
@@ -87,11 +85,12 @@ const LEAVE_THE_CONTENT = [
   'setTextBodyProps',
   'setTransform',
 ]
-const MOVE_SLIDES = [
+const GIVE_OTHER_NUMBERS_OR_NAMES = [
   'addBlankSlide',
   'addSlideWithLayout',
   'deleteSlide',
   'duplicateSlide',
+  'groupElements',
   'insertSlidePptx',
   'moveSlide',
   'pasteSlide',
@@ -111,17 +110,18 @@ function whyOpIsRefused(op: Op, slides: readonly Slide[], alone: boolean): strin
   if (op.op === 'findReplace') {
     const { slideIndex, elementId } = op
     const elements = slides
-      .filter((_slide, index) => slideIndex == null || slideIndex === index)
+      .filter((_slide, index) => typeof slideIndex !== 'number' || slideIndex === index)
       .flatMap((slide) => slide.elements)
-    const searched = elementId == null ? elements : elementsNamed([elementId], elements)
+    const named = elementsNamed([elementId], elements)
+    const searched = named.length > 0 ? named : elements
     return searched.some(hidesSomething) ? REFUSALS.search : undefined
   }
-  if (MOVE_SLIDES.includes(op.op) && !alone) return REFUSALS.alone(op.op)
+  if (GIVE_OTHER_NUMBERS_OR_NAMES.includes(op.op) && !alone) return REFUSALS.alone(op.op)
   const { slide: given, el } = (op.target ?? {}) as { slide?: unknown; el?: unknown }
   const slide = slides.find((each, index) => index === given || slideDurableId(each) === given)
   if (op.op === 'deleteSlide')
     return slide?.elements.some(hidesSomething) ? REFUSALS.slide : undefined
-  if (LEAVE_THE_CONTENT.includes(op.op)) return undefined
+  if (LEAVE_THE_CONTENT.includes(op.op) || op.op === 'groupElements') return undefined
   const named = [el, op.group, ...(Array.isArray(op.els) ? op.els : [])]
   return elementsNamed(named, slide?.elements ?? []).some(hidesSomething)
     ? REFUSALS.element(op.op)
