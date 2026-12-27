@@ -158,9 +158,10 @@ export function openDecks(
     wrapHandler('slides:consume-pending-open', (open) => {
       const openInitial: OpenDeck = async (event, fitWidthPx) => {
         const opened = await readOrSayWhyNot(initial, () => (open as OpenDeck)(event, fitWidthPx))
-        if (opened) {
+        if (opened?.slides.length === 0 && isEmbedded()) decks.refuseBecauseOf(initial, 'no slides')
+        else if (opened) {
           countCopyAsUnsaved(event, initial, opened)
-          post({ type: 'document-read' })
+          post({ type: 'given-document-read' })
         }
         return opened
       }

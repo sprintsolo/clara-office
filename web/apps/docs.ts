@@ -5,7 +5,7 @@ import {
   answerEditorsThatRead,
   watchPastesForPicturesLeftOut,
 } from '../runtime/clipboard'
-import { isDocumentThere } from '../runtime/given-document'
+import { doesWordShowDocument } from '../runtime/given-document'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
 import { language, workerName } from '../runtime/language'
 import { openOnlyWebAndMailLinks } from '../runtime/links'
@@ -156,9 +156,9 @@ void startPage({
     return renderer
   },
   mediaScheme: `${LAZY_MEDIA_SCHEME}:`,
-  extensions: ['docx'],
+  openableExtensions: ['docx'],
   refusals: REFUSALS,
-  isShown: isDocumentThere,
+  showsGivenOrEmptyDocument: doesWordShowDocument,
   editsUnknownToWorker() {
     const state = ipcRenderer.askSync('docs:close-check', 'docs:close-check-result')
     return (state as { dirty: boolean } | undefined)?.dirty ?? false

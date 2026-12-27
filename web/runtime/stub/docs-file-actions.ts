@@ -5,10 +5,10 @@ import { t } from '../../../apps/docs/src/renderer/i18n/locale'
 import { ipcRenderer } from '../electron-renderer'
 import { isEmbedded } from '../embedded'
 import {
-  documentFailed,
-  documentIsThere,
+  didApplicationTakeFailure,
+  wordShowsDocument,
   documentWasRead,
-  isDocumentThere,
+  doesWordShowDocument,
   wasDocumentRead,
 } from '../given-document'
 import * as original from '../../../apps/docs/src/renderer/file-actions'
@@ -46,6 +46,28 @@ async function saveUnchangedDocument(args: Parameters<typeof original.save>): Pr
 }
 
 type Context = Parameters<typeof original.newFile>[0]
+let latestContext: Context['settleFontSettings']
+let settingsChangedWhileWriting = 0
+const settingsDiffer = (one: Context, other: Context): boolean =>
+  (Object.keys(one) as (keyof Context)[]).some(
+    (name) =>
+      !['doc', 'pageCount'].includes(name) &&
+      typeof one[name] !== 'function' &&
+      one[name] !== other[name],
+  )
+
+/**
+ * GenOffice puts the settings of the saved file in the place of the present ones unless the text or the fonts changed
+ * meanwhile. An application can take long to store the file, so every setting counts as the fonts do.
+ */
+async function noticingChanges<T>(write: () => Promise<T>): Promise<T> {
+  const before = await latestContext?.()
+  const result = await write()
+  const after = await latestContext?.()
+  if (before && after && settingsDiffer(before, after)) settingsChangedWhileWriting++
+  return result
+}
+
 const guardRef = <T>(ref: { current: T }, gen: number): { current: T } => ({
   get current() {
     return ref.current
@@ -67,6 +89,11 @@ const guardSaveContext = (ctx: Context, gen: number): Context => ({
     if (pendingPasswords > 0) ctx.dirtyRef.current = true
     ctx.setStatus(status)
   },
+  fontSettingsVersionRef: {
+    get current() {
+      return (ctx.fontSettingsVersionRef?.current ?? 0) + settingsChangedWhileWriting
+    },
+  },
   settleFontSettings: ctx.settleFontSettings
     ? async () => guardSaveContext(await ctx.settleFontSettings!(), gen)
     : undefined,
@@ -78,6 +105,7 @@ export const save: typeof original.save = (...args) => {
     agentTarget.onError?.(USER_IS_TYPING)
     return Promise.resolve(false)
   }
+  latestContext = ctx.settleFontSettings
   const gen = documentGeneration
   const releaseParseWorker = holdParseWorker()
   const waitPassword = settingPassword
@@ -112,8 +140,7 @@ export const save: typeof original.save = (...args) => {
 const sendInvoke = ipcRenderer.invoke.bind(ipcRenderer)
 ipcRenderer.invoke = (channel: string, ...args: unknown[]) => {
   if (SAVE_WRITE_CHANNELS.has(channel)) {
-    const result = sendInvoke(channel, ...args)
-    return result?.finally(() => {
+    return noticingChanges(async () => sendInvoke(channel, ...args)).finally(() => {
       pendingWrites[0]?.()
     })
   }
@@ -148,7 +175,7 @@ function reportFailure(file: string, status: string): void {
   const [beforeAnError = ''] = t('appOpenFailed', { error: '\0' }).split('\0')
   const isOverTheLimits = !status.startsWith(beforeAnError) || status.includes(tooLarge)
   const reason = isOverTheLimits ? 'too-large' : 'damaged'
-  documentFailed({ reason, file, title, detail: status })
+  didApplicationTakeFailure({ reason, file, title, detail: status })
 }
 
 let hasAskedForPassword = false
@@ -172,7 +199,7 @@ export const loadFile: typeof original.loadFile = async (ctx, result) => {
     )
     if (outcome === 'ok') {
       documentWasRead()
-      documentIsThere()
+      wordShowsDocument()
     } else if (outcome === 'failed') reportFailure(result!.name, status)
     else if (outcome === 'password') hasAskedForPassword = true
     return outcome
@@ -181,14 +208,14 @@ export const loadFile: typeof original.loadFile = async (ctx, result) => {
   }
 }
 export const newFile: typeof original.newFile = async (ctx) => {
-  if (isEmbedded && isDocumentThere()) return
+  if (isEmbedded && doesWordShowDocument()) return
   await Promise.allSettled([saving, settingPassword])
   documentGeneration++
-  // An empty document takes the place of a file that the worker could not read at all.
-  if (!wasDocumentRead() && !hasAskedForPassword)
-    documentFailed({ reason: 'damaged', file: '', title, detail: unreadable })
+  const replacesUnreadFile = !wasDocumentRead() && !hasAskedForPassword
+  if (replacesUnreadFile)
+    didApplicationTakeFailure({ reason: 'damaged', file: '', title, detail: unreadable })
   const made = await original.newFile(tellingOfReplacement(ctx))
-  documentIsThere()
+  wordShowsDocument()
   return made
 }
 

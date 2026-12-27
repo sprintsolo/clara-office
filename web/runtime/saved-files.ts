@@ -27,27 +27,25 @@ const download: Deliver = async ({ name, bytes }) => {
 }
 
 let deliver = download
-/** `to` takes every file from now on, in the place of a download, and rejects when it did not store one. */
-export const deliverFiles = (to: Deliver): void => void (deliver = to)
+export const deliverInsteadOfDownloading = (to: Deliver): void => void (deliver = to)
 
 let held: Map<string, SavedFile> | null = null
-/** Counted as stored when it was held, and then on its way or refused. */
-let undelivered: SavedFile | null = null
-export const hasUndeliveredFile = (): boolean => undelivered !== null
+let heldFileNotStored: SavedFile | null = null
+export const hasUndeliveredFile = (): boolean => heldFileNotStored !== null
 
 async function deliverHeld(file: SavedFile): Promise<void> {
-  undelivered = file
+  heldFileNotStored = file
   await deliver(file)
-  undelivered = null
+  heldFileNotStored = null
 }
 
 export async function handOver(file: SavedFile): Promise<void> {
-  if (held && file.kind === 'document') held.set(file.name, file)
-  else await deliver(file)
+  if (held && file.kind === 'document') return void held.set(file.name, file)
+  await deliver(file)
+  if (file.kind === 'document') heldFileNotStored = null
 }
 
-/** Keeps documents back and counts them as stored. What it returns delivers them, and rejects when that failed. */
-export function holdSavedFiles(): () => Promise<void> {
+export function holdDocuments(): () => Promise<void> {
   const files = new Map<string, SavedFile>()
   held = files
   return async () => {
@@ -58,5 +56,5 @@ export function holdSavedFiles(): () => Promise<void> {
 }
 
 export async function deliverAgain(): Promise<void> {
-  if (undelivered) await deliverHeld(undelivered)
+  if (heldFileNotStored) await deliverHeld(heldFileNotStored)
 }

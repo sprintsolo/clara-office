@@ -168,7 +168,7 @@ const REPLACED_MODULES = [
   {
     id: './toast-bus',
     importer: 'apps/sheets/src/renderer/save-actions.ts',
-    stub: 'stub/sheets-save-toasts.ts',
+    stub: 'stub/sheets-toasts-without-success.ts',
   },
   {
     id: './temp-files',

@@ -7,7 +7,7 @@ import {
   eventFrom,
   handleWindowClosed,
   handleWindowOpenResult,
-  handToPage,
+  moveToPageAndStore,
   invoke,
   ipcMain,
   post,
@@ -29,14 +29,12 @@ declare class FileReaderSync {
 export const WORK = '/work'
 
 let embedded = false
-/** The application around the page decides which document the editor shows. Known once the page asks for one. */
 export const isEmbedded = (): boolean => embedded
 
 export interface Editor {
   /** Shows a document, or a new one, in an editor tab. */
   open(path: string | null, untitled: ArrayBuffer | null): Promise<WebContents>
-  /** For a document that has its place outside `WORK`, as the first save of a new presentation gives it. */
-  isOpenDocument?(webContentsId: number, path: string): boolean
+  isOpenDocumentOutsideWork?(webContentsId: number, path: string): boolean
   hasUnsavedEdits?(webContentsId: number): boolean
   runAgentCommand?(webContentsId: number, command: string, payload: unknown): Promise<unknown>
 }
@@ -92,7 +90,12 @@ export const handOverWritesTo = (path: string): void => void writesNotHandedOver
 
 export const unreadFiles = new Map<string, File>()
 
-export function serve({ open, isOpenDocument, hasUnsavedEdits, runAgentCommand }: Editor): void {
+export function serve({
+  open,
+  isOpenDocumentOutsideWork,
+  hasUnsavedEdits,
+  runAgentCommand,
+}: Editor): void {
   let sender: WebContents | null = null
   let unsaved = false
   const reportUnsaved = (): void => {
@@ -100,13 +103,13 @@ export function serve({ open, isOpenDocument, hasUnsavedEdits, runAgentCommand }
     unsaved = !unsaved
     post({ type: 'unsaved', unsaved })
   }
-  onBeforeLanding(async (path, bytes) => {
+  onBeforeLanding(async (path, copyBytes) => {
     if (writesNotHandedOver.delete(path)) return
-    if (!sender || !(isWork(path) || isOpenDocument?.(sender.id, path))) return
-    await handToPage({
+    if (!sender || !(isWork(path) || isOpenDocumentOutsideWork?.(sender.id, path))) return
+    await moveToPageAndStore({
       kind: kindOf(path),
       name: path.slice(path.lastIndexOf('/') + 1),
-      bytes: new Uint8Array(bytes()),
+      bytes: copyBytes(),
     })
   })
   const handleWindowMessage = async (

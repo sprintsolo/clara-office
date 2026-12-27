@@ -396,19 +396,15 @@ class FileHandle {
   async close() {
     const { path, file, written } = descriptor(this.fd)
     closeSync(this.fd)
-    if (written) await beforeLanding(path, () => file.data)
+    if (written) await beforeLanding(path, () => new Uint8Array(file.data))
   }
   [Symbol.asyncDispose]() {
     return this.close()
   }
 }
 
-type BeforeLanding = (path: string, bytes: () => Uint8Array) => Promise<void>
+type BeforeLanding = (path: string, copyBytes: () => Uint8Array<ArrayBuffer>) => Promise<void>
 let beforeLanding: BeforeLanding = async () => {}
-/**
- * Asked with the finished bytes before a file takes its place under a name, by a rename or an asynchronous write, and
- * when a file handle that wrote is closed. A rejection fails that call. The bytes belong to the disk and may only be read.
- */
 export const onBeforeLanding = (ask: BeforeLanding): void => void (beforeLanding = ask)
 
 const later =
@@ -420,7 +416,7 @@ export const promises = {
   appendFile: later(appendFileSync),
   chmod: later(chmodSync),
   async copyFile(from: unknown, to: unknown, mode?: number) {
-    await beforeLanding(text(to), () => needFile(text(from), 'copyfile').data)
+    await beforeLanding(text(to), () => new Uint8Array(needFile(text(from), 'copyfile').data))
     copyFileSync(from, to, mode)
   },
   lstat: later(statSync),
@@ -431,7 +427,7 @@ export const promises = {
   realpath: later(realpathSync),
   async rename(from: unknown, to: unknown) {
     const node = need(text(from), 'rename')
-    if (node instanceof File) await beforeLanding(text(to), () => node.data)
+    if (node instanceof File) await beforeLanding(text(to), () => new Uint8Array(node.data))
     renameSync(from, to)
   },
   rm: later(rmSync),
@@ -440,7 +436,10 @@ export const promises = {
   unlink: later(unlinkSync),
   async writeFile(path: unknown, data: Data, options?: Options) {
     if (typeof path !== 'number')
-      await beforeLanding(text(path), () => bytesOf(data, encodingOf(options) ?? 'utf8'))
+      await beforeLanding(
+        text(path),
+        () => new Uint8Array(bytesOf(data, encodingOf(options) ?? 'utf8')),
+      )
     writeFileSync(path, data, options)
   },
   open: async (path: unknown, flags?: string | number) => new FileHandle(openSync(path, flags)),

@@ -61,7 +61,7 @@ export function openWorkbooks(
     try {
       const opened = (await open(event)) as object | null
       if (!opened) discard(path)
-      else if (isFirst && !('passwordRequired' in opened)) post({ type: 'document-read' })
+      else if (isFirst && !('passwordRequired' in opened)) post({ type: 'given-document-read' })
       return opened
     } catch (error) {
       workbooks.refuseBecauseOf(path, error)
@@ -72,7 +72,7 @@ export function openWorkbooks(
 
   wrapHandler(IPC_CHANNELS.openEncryptedWorkbook, (open) => async (...args) => {
     const opened = await open(...args)
-    if (opened) post({ type: 'document-read' })
+    if (opened) post({ type: 'given-document-read' })
     return opened
   })
 

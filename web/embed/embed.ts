@@ -33,7 +33,7 @@ export type EmbedErrorCode =
   | 'too-large'
   /** The file has a password, and the editor cannot ask for the password of this kind of file. */
   | 'password-protected'
-  /** The person closed the question for the password. */
+  /** The person closed a question that came before the document, such as the one for its password. */
   | 'canceled'
   /** The editor could not start. */
   | 'failed'
@@ -124,13 +124,21 @@ export function embedEditor(container: Element, options: EmbedOptions): Embedded
   let giveUp: ReturnType<typeof setTimeout> | undefined
   let settle!: { resolve(): void; reject(error: EmbedError): void }
   const opened = new Promise<void>((resolve, reject) => (settle = { resolve, reject }))
+  function fail(code: EmbedErrorCode, message: string): void {
+    window.removeEventListener('message', onGreeting)
+    settle.reject(new EmbedError(code, message))
+  }
 
   async function store(to: MessagePort, { id, kind, name, bytes }: SaveRequest) {
     let answer: ToEditor = { type: 'stored', id }
     try {
       await onSave({ kind, name, bytes })
     } catch (error) {
-      answer = { type: 'not-stored', id, message: error instanceof Error ? error.message : '' }
+      answer = {
+        type: 'not-stored',
+        id,
+        message: error instanceof Error ? error.message : String(error ?? ''),
+      }
     }
     to.postMessage(answer)
   }
@@ -139,7 +147,7 @@ export function embedEditor(container: Element, options: EmbedOptions): Embedded
     port = port1
     port1.onmessage = ({ data }: MessageEvent<ToApplication>) => {
       if (data.type === 'opened') settle.resolve()
-      else if (data.type === 'open-failed') settle.reject(new EmbedError(data.code, data.message))
+      else if (data.type === 'open-failed') fail(data.code, data.message)
       else if (data.type === 'save') void store(port1, data)
     }
     const message: Connect = {
@@ -155,13 +163,12 @@ export function embedEditor(container: Element, options: EmbedOptions): Embedded
     if (data?.type === 'clara-office:hello' && !port) {
       clearTimeout(giveUp)
       connect()
-    } else if (data?.type === 'clara-office:refused')
-      settle.reject(new EmbedError(data.code, data.message))
+    } else if (data?.type === 'clara-office:refused') fail(data.code, data.message)
   }
   function onLoad(): void {
     if (port) return
     giveUp = setTimeout(
-      () => settle.reject(new EmbedError('no-editor', `No editor answers at ${address.href}`)),
+      () => fail('no-editor', `No editor answers at ${address.href}`),
       WAIT_FOR_HELLO_MS,
     )
   }

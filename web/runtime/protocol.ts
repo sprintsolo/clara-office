@@ -27,7 +27,6 @@ export type Refusal = Extract<
 >
 
 export interface OpenFailure {
-  /** Missing for a file that was left alone and not read. */
   reason?: Refusal
   file: string
   title: string
@@ -40,15 +39,13 @@ export type Question = 'message' | 'open' | 'save' | 'external' | 'video-poster'
 export type ToPage =
   | { type: 'ready' }
   | { type: 'opened' }
-  /** The worker has read the file that the page was opened with. */
-  | { type: 'document-read' }
+  | { type: 'given-document-read' }
   | { type: 'failed'; message: string }
   | ({ type: 'open-failed' } & OpenFailure)
   | { type: 'result'; id: number; value?: unknown; error?: string }
   | { type: 'event'; channel: string; args: unknown[] }
   | { type: 'media'; id: number; body: Uint8Array | null; mime: string }
   | { type: 'ask'; id: number; what: Question; options: unknown }
-  /** Waits for an answer: `{}`, or `{ error }` when the file was not stored. */
   | ({ type: 'saved'; id: number } & SavedFile)
   | { type: 'unsaved'; unsaved: boolean }
   | { type: 'agent-result'; id: number; value?: unknown; error?: string }

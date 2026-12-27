@@ -64,8 +64,7 @@ function ask(
   })
 }
 
-/** Covers the page for good. */
-export function showNotice(title: string, detail: string): void {
+export function coverPageForGood(title: string, detail: string): void {
   const dialog = element(
     'dialog',
     { className: 'co-dialog' },
@@ -73,6 +72,7 @@ export function showNotice(title: string, detail: string): void {
     element('p', { textContent: detail }),
   )
   dialog.setAttribute('closedby', 'none')
+  dialog.addEventListener('cancel', (event) => event.preventDefault())
   document.body.append(dialog)
   dialog.showModal()
 }

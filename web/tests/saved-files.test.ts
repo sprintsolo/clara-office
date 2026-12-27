@@ -2,10 +2,10 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { SavedFile } from '../runtime/protocol'
 import {
   deliverAgain,
-  deliverFiles,
+  deliverInsteadOfDownloading,
   handOver,
   hasUndeliveredFile,
-  holdSavedFiles,
+  holdDocuments,
 } from '../runtime/saved-files'
 
 let received: string[]
@@ -43,7 +43,7 @@ afterEach(() => {
 })
 
 test('a save in two steps hands over the last version once', async () => {
-  const handOverHeldFiles = holdSavedFiles()
+  const handOverHeldFiles = holdDocuments()
   await handOver(file('book.xlsx', 'without names'))
   await handOver(file('book.xlsx', 'with names'))
   expect(URL.createObjectURL).not.toHaveBeenCalled()
@@ -53,9 +53,9 @@ test('a save in two steps hands over the last version once', async () => {
 })
 
 test('a save that ended late does not hand over the files of the next one', async () => {
-  const first = holdSavedFiles()
+  const first = holdDocuments()
   await first()
-  const second = holdSavedFiles()
+  const second = holdDocuments()
   await handOver(file('book.xlsx', 'second'))
   await first()
   expect(URL.createObjectURL).not.toHaveBeenCalled()
@@ -65,7 +65,7 @@ test('a save that ended late does not hand over the files of the next one', asyn
 })
 
 test('an export does not wait for the save that is running', async () => {
-  const handOverHeldFiles = holdSavedFiles()
+  const handOverHeldFiles = holdDocuments()
   await handOver(file('book.xlsx', 'held'))
   await handOver(file('table.csv', 'export', 'export'))
   await expect.poll(() => received).toEqual(['table.csv: export'])
@@ -95,13 +95,13 @@ test('repeated saves revoke superseded URLs at once and clear the last one after
 test('a refused document waits to be offered again, and a newer one takes its place', async () => {
   const stored: string[] = []
   let isFull = true
-  deliverFiles(async ({ bytes }) => {
+  deliverInsteadOfDownloading(async ({ bytes }) => {
     expect(hasUndeliveredFile()).toBe(true)
     if (isFull) throw new Error('no room')
     stored.push(new TextDecoder().decode(bytes))
   })
   const save = async (content: string) => {
-    const handOverHeldFiles = holdSavedFiles()
+    const handOverHeldFiles = holdDocuments()
     await handOver(file('book.xlsx', content))
     await handOverHeldFiles()
   }
@@ -115,4 +115,11 @@ test('a refused document waits to be offered again, and a newer one takes its pl
   expect(hasUndeliveredFile()).toBe(false)
   await deliverAgain()
   expect(stored).toEqual(['second'])
+
+  isFull = true
+  await expect(save('third')).rejects.toThrow('no room')
+  isFull = false
+  await handOver(file('book.xlsx', 'fourth'))
+  await deliverAgain()
+  expect(stored).toEqual(['second', 'fourth'])
 })

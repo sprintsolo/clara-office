@@ -42,7 +42,6 @@ export const hideEntries = (...names: (keyof AppMenuLabels)[]): void =>
   void entriesOfTheShell.push(...names)
 
 const hiddenKeys: string[] = []
-/** For an entry whose label only the editor knows. */
 export const hideEntryWithKey = (accelerator: string): void => void hiddenKeys.push(accelerator)
 
 function prepare(menu: Menu, hidden: string[], aboutLabel: string): void {

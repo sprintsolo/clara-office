@@ -100,11 +100,21 @@ const accept = (page: Page) =>
   page.evaluate(() => {
     window.answer = () => {}
   })
+const untilAskedToStoreWithoutAnswering = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((asked) => {
+        window.answer = ({ kind }) => {
+          if (kind === 'export') return
+          asked()
+          return new Promise((stored) => (window.finishStoring = stored))
+        }
+      }),
+  )
 const press = (page: Page, key: string) => page.keyboard.press(`ControlOrMeta+${key}`)
-const asksBeforeLeaving = async (page: Page) => {
-  const frame = page.frames().find((each) => each.url().includes('embed='))!
-  return frame.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })))
-}
+const innerFrame = (page: Page) => page.frames().find((each) => each.url().includes('embed='))!
+const asksBeforeLeaving = (page: Page) =>
+  innerFrame(page).evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })))
 
 const SHEET = 'xl/worksheets/sheet1.xml'
 const EDITORS = {
@@ -149,7 +159,6 @@ const EDITORS = {
 }
 const NAMES = Object.keys(EDITORS) as (keyof typeof EDITORS)[]
 
-/** The slide of a new presentation is empty. */
 async function drawTextBox(page: Page, frame: FrameLocator) {
   await frame.locator('button', { hasText: /^Text Box$/ }).click()
   const { x, y, width, height } = (await frame.locator('.stage-wrap canvas').last().boundingBox())!
@@ -250,10 +259,65 @@ for (const editor of NAMES) {
   })
 }
 
-test('a file of another kind is refused before the editor starts', async ({ page, baseURL }) => {
+for (const name of ['notes.pdf', 'docx'])
+  test(`${name}: a file of another kind is refused`, async ({ page, baseURL }) => {
+    await visit(page)
+    await embed(page, baseURL!, 'word', { name, bytes: Buffer.from('%PDF') })
+    expect(await outcome(page)).toMatch(/^unsupported-type: ./)
+  })
+
+test('powerpoint: a presentation without slides is reported', async ({ page, baseURL }) => {
+  const PRESENTATION = 'ppt/presentation.xml'
+  const parts = unzipSync(sample('plan.pptx'))
+  const presentation = strFromU8(parts[PRESENTATION]!).replace(/<p:sldId [^>]*>/g, '')
+  const bytes = Buffer.from(zipSync({ ...parts, [PRESENTATION]: strToU8(presentation) }))
   await visit(page)
-  await embed(page, baseURL!, 'word', { name: 'notes.pdf', bytes: Buffer.from('%PDF') })
-  expect(await outcome(page)).toMatch(/^unsupported-type: ./)
+  await embed(page, baseURL!, 'powerpoint', { name: 'empty.pptx', bytes })
+  expect(await outcome(page)).toMatch(/^damaged: ./)
+})
+
+test('word: nothing in the window leads to another document', async ({ page, baseURL }) => {
+  await visit(page)
+  const { name, file, ready } = EDITORS.word
+  const frame = await embed(page, baseURL!, 'word', { name, bytes: file })
+  expect(await outcome(page)).toBe('opened')
+  await ready(frame).click()
+  await page.keyboard.press('Shift+ControlOrMeta+p')
+  await frame.getByRole('button', { name: 'View', exact: true }).click()
+  await expect(frame.locator('button', { hasText: /^Page Width$/ })).toBeVisible()
+  await expect(frame.locator('button', { hasText: /^New Tab$/ })).toBeHidden()
+})
+
+test('word: a setting that changes while the application stores the file is kept', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const { name, file, type } = EDITORS.word
+  const frame = await embed(page, baseURL!, 'word', { name, bytes: file })
+  expect(await outcome(page)).toBe('opened')
+  await type(page, frame, 'typed ')
+  const asked = untilAskedToStoreWithoutAnswering(page)
+  await press(page, 's')
+  await asked
+  await frame.getByRole('button', { name: 'Review', exact: true }).click()
+  await frame
+    .locator('button.rb-big', { hasText: /^Track Changes$/ })
+    .first()
+    .click()
+  await page.evaluate(() => window.finishStoring())
+  await expect.poll(async () => (await received(page)).length).toBe(1)
+  await expect(frame.getByText(/Saved$/).first()).toBeVisible()
+  expect(await asksBeforeLeaving(page)).toBe(true)
+
+  await accept(page)
+  await press(page, 's')
+  await expect.poll(async () => (await received(page)).length).toBe(2)
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(false)
+  const settings = (await received(page)).map(({ bytes }) =>
+    strFromU8(unzipSync(bytes)['word/settings.xml']!).includes('<w:trackRevisions'),
+  )
+  expect(settings).toEqual([false, true])
 })
 
 const spreadsheetWithPassword = zipSync({
@@ -311,8 +375,7 @@ test('Excel: a workbook that is saved in two steps is stored once, or not at all
   const frame = await embed(page, baseURL!, 'excel', { name: 'sales.xlsx', bytes })
   expect(await outcome(page)).toBe('opened')
   await expect(frame.getByText(/fully loaded|loaded/i).first()).toBeVisible({ timeout: 30_000 })
-  const editor = page.frames().find((each) => each.url().includes('embed='))!
-  await editor.evaluate(() => {
+  await innerFrame(page).evaluate(() => {
     const { univerAPI } = (window as unknown as { __genofficeDebug: { univerAPI: any } })
       .__genofficeDebug
     univerAPI.getActiveWorkbook().getActiveSheet().insertRowsBefore(4, 1)
@@ -343,17 +406,8 @@ test('Excel: an export beside a save that is waiting does not pass for the docum
   const frame = await embed(page, baseURL!, 'excel', { name, bytes: file })
   expect(await outcome(page)).toBe('opened')
   await expect(frame.getByText(/loaded/i).first()).toBeVisible({ timeout: 30_000 })
-  const asked = page.evaluate(
-    () =>
-      new Promise<void>((asked) => {
-        window.answer = ({ kind }) => {
-          if (kind === 'export') return
-          asked()
-          return new Promise((stored) => (window.finishStoring = stored))
-        }
-      }),
-  )
   await type(page, frame, 'typed')
+  const asked = untilAskedToStoreWithoutAnswering(page)
   await press(page, 's')
   await asked
   await frame.getByRole('button', { name: 'Menu', exact: true }).click()

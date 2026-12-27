@@ -27,12 +27,11 @@ const ask = <T>(what: Question, options: unknown, raw = false): Promise<T> =>
       options: raw ? options : JSON.parse(JSON.stringify(options ?? {})),
     }),
   )
-/** Takes the bytes along. Rejects when whoever keeps the file did not store it. */
-export async function handToPage(file: SavedFile): Promise<void> {
+export async function moveToPageAndStore(file: SavedFile): Promise<void> {
   const { error } = await untilAnswered<{ error?: string }>((id) =>
     post({ type: 'saved', id, ...file }, [file.bytes.buffer]),
   )
-  if (error !== undefined) throw new Error(error)
+  if (error !== undefined) throw Object.assign(new Error(error), { name: '' })
 }
 export function answered(id: number, value: unknown): void {
   asks.get(id)?.(value)

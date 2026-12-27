@@ -13,7 +13,7 @@ This describes version 1 of the contract. The editors are GenOffice's, ported to
    { "sites": ["https://app.example.com"] }
    ```
 
-   Pages of the editors' own site may always embed them. There are no wildcards. A list with a mistake in it allows no other site, and the console of the browser says what is wrong. A new build brings an empty list, so keep yours.
+   Pages of the editors' own site may always embed them. There are no wildcards, and a default port such as `:443` is left out. A list with a mistake in it allows no other site, and the console of the browser says what is wrong. A new build brings an empty list, so keep yours.
 
 3. **Copy `embed.js`, and `embed.d.ts` for TypeScript, from the build into your application.** They have no dependencies. Take them again when you take a new build.
 
@@ -77,11 +77,15 @@ The editor calls `onSave({ kind, name, bytes })` and waits.
 
 - **Stored.** Return, or let the promise resolve, once the file is stored. Only then does the editor say that it saved.
 - **Not stored.** Throw, or let the promise reject. The save has failed: the editor shows the message of the error, the document still counts as edited, and the next save sends everything again. Write the message for the person who reads it.
-- **Always answer.** The editor waits as long as it takes, and does not save the document again before it has an answer.
+- **Always answer.** The editor waits as long as it takes, and does not save the document again before it has an answer. The person can go on working, and what they change meanwhile stays unsaved. An export can arrive while a document waits.
 
 `kind` is `'document'` for the open document. It is `'export'` for something made from it: a picture, a web page, a template, a `.csv` file of a sheet, the documents of a mail merge, another document that the Organizer changed. **Do not store an export in the document's place.**
 
-`name` can differ from the name you gave. Save As lets the person choose one. An `.xls`, `.ods` or `.ppt` file is saved in the present format, as `.xlsx` or `.pptx`. A new document has a name that the editor chose, and Excel asks the person for it.
+`name` can differ from the name you gave, and the editor goes on under the new name:
+
+- With Save As the person chose another name. Decide whether that makes another file on your side. The example above writes over the first one.
+- A file of another format is saved in the present one: `.xls`, `.ods`, `.ots` and `.tsv` as `.xlsx`, and `.ppt`, `.odp` and `.otp` as `.pptx`.
+- A new document has a name that the editor chose. Excel asks the person for one at the first save.
 
 A file that was opened with a password is saved with it, so the bytes stay locked. The password is not handed over.
 
@@ -92,7 +96,7 @@ A file that was opened with a password is saved with it, so the bytes stay locke
 | `code`                  | Meaning                                                                                                                                  |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `unsupported-type`      | The editor does not open files with this extension                                                                                       |
-| `damaged`               | The file is damaged, or not what its extension says                                                                                      |
+| `damaged`               | The file is damaged, or not what its extension says. So is an `.odp` file with a password, and a presentation without slides             |
 | `too-large`             | The file is over the limits of the editor                                                                                                |
 | `password-protected`    | The file has a password, and the editor cannot ask for the password of this kind of file, such as `.pptx`, `.xls` or `.ods`              |
 | `canceled`              | The person closed a question that came before the document, such as the one for its password                                             |
@@ -112,6 +116,7 @@ After an error the editor shows the reason and nothing else. An empty document i
 
 ## What your page needs
 
+- **A place on the screen.** Do not hide the container with `display: none` while you wait for `opened`. A browser does not draw in a hidden frame, and Excel waits until it has drawn. Lay something over it instead.
 - **Its content security policy** has to allow the frame: `frame-src https://office.example.com`. The editors need no cross-origin isolation headers.
 - **Permissions.** `embed.js` passes on the clipboard, full screen, the list of installed fonts, the microphone, screen recording, a second screen and sound. A `Permissions-Policy` header of your page can still take them away.
 - **No `sandbox` attribute.** The editors do not run without an origin of their own.

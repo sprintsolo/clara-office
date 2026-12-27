@@ -5,7 +5,7 @@ import { ipcRenderer } from '../electron-renderer'
 import { t } from '../../../apps/sheets/src/renderer/i18n/locale'
 import { showToast } from '../../../apps/sheets/src/renderer/toast-bus'
 import { journalSize } from './sheets-edit-journal'
-import { deliverAgain, hasUndeliveredFile, holdSavedFiles } from '../saved-files'
+import { deliverAgain, hasUndeliveredFile, holdDocuments } from '../saved-files'
 
 export * from '../../../apps/sheets/src/renderer/save-actions'
 
@@ -50,18 +50,23 @@ async function untilFullyLoaded(
 
 /**
  * GenOffice saves some workbooks in two steps, and both write the whole file under the same name. It opens the result
- * again after the last step that succeeded, and counts the edits as saved. The file is delivered meanwhile. The page
- * says that it was saved when that is done. A file that is refused stays with the page: the workbook counts as edited,
- * and the next save offers the file again unless it writes a newer one.
+ * again after the last step that succeeded, and counts the edits as saved.
  */
 const save: typeof original.handleSave = async (ctx, mode, quiet, ...rest) => {
   const workbook = ctx.lazyWorkbookRef.current
   if (workbook && mode !== 'recovery') markSaveStarted(workbook.editJournal)
   const refusals: Error[] = []
   let success = ''
+  let isOver = false
+  const saySuccess = (message: string) => {
+    ctx.setMessage(message)
+    if (!quiet) showToast(message)
+  }
+  /** GenOffice goes on with this context when the person chose .csv in Save As and then decides to keep the workbook. */
   const setMessage = (message: string) => {
-    if ([t('appSaved'), t('appSavedTwoPhase')].includes(message)) success = message
-    else ctx.setMessage(message)
+    if (![t('appSaved'), t('appSavedTwoPhase')].includes(message)) ctx.setMessage(message)
+    else if (isOver) saySuccess(message)
+    else success = message
   }
   const showPendingEdits = () => {
     const journal = ctx.lazyWorkbookRef.current?.editJournal
@@ -71,7 +76,7 @@ const save: typeof original.handleSave = async (ctx, mode, quiet, ...rest) => {
     await send().catch((error: Error) => refusals.push(error))
     showPendingEdits()
   }
-  const handOverHeldFiles = holdSavedFiles()
+  const handOverHeldFiles = holdDocuments()
   let delivery = Promise.resolve()
   const openLazyWorkbook: OpenWorkbook = async (file, options) => {
     delivery = deliver(handOverHeldFiles)
@@ -112,10 +117,8 @@ const save: typeof original.handleSave = async (ctx, mode, quiet, ...rest) => {
     ctx.setMessage(message)
     if (!quiet) showToast(message, 'error')
     outcome = { ok: false, error: message }
-  } else if (success) {
-    ctx.setMessage(success)
-    if (!quiet) showToast(success)
-  }
+  } else if (success) saySuccess(success)
+  isOver = true
   lastSaveFailed = !outcome.ok
   return outcome
 }

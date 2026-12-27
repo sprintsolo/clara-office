@@ -80,8 +80,8 @@ void startPage({
   renderer: () => import('./slides-renderer'),
   mediaScheme: 'genoffice-slide-media:',
   editsUnknownToWorker: isTextUnfinished,
-  extensions: OPENABLE_DECK_EXTENSIONS,
+  openableExtensions: OPENABLE_DECK_EXTENSIONS,
   refusals: refusalsIn('PowerPoint'),
-  isShown: () => document.querySelector('.stage-wrap canvas') !== null,
+  showsGivenOrEmptyDocument: () => document.querySelector('.stage-wrap canvas') !== null,
   childWindows,
 })

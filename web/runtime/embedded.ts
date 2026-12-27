@@ -1,4 +1,3 @@
-/** The editor's side of the contract in ../embed/embed.ts: the page of another site gives the document and keeps the files. */
 import {
   CONTRACT_VERSION,
   type Connect,
@@ -8,11 +7,10 @@ import {
   type ToApplication,
   type ToEditor,
 } from '../embed/embed'
-import { showNotice } from './dialog'
+import { coverPageForGood } from './dialog'
 import './embedded.css'
 import { language } from './language'
 
-/** The person who runs the editor lists here the sites that may embed it. */
 const LIST_OF_SITES = 'embed-sites.json'
 
 export const isEmbedded =
@@ -69,7 +67,6 @@ function documentIn(given: unknown): GivenDocument | null {
   return typeof name === 'string' && bytes instanceof ArrayBuffer ? { name, bytes } : null
 }
 
-/** Only the page around this one is heard, and only when its site is on the list. */
 function connect(): Promise<Connection> {
   const allowed = sitesThatMayEmbed()
   return new Promise((resolve) => {
@@ -80,7 +77,7 @@ function connect(): Promise<Connection> {
         const message = sentences[code]
         const greeting: Greeting = { type: 'clara-office:refused', code, message }
         window.parent.postMessage(greeting, '*')
-        showNotice(sentences.title, message)
+        coverPageForGood(sentences.title, message)
       }
       if (!(await allowed).includes(origin)) return refuse('site-not-allowed')
       const document = documentIn(data.document)
@@ -104,7 +101,7 @@ export interface Application {
 
 export async function untilApplicationConnects(): Promise<Application> {
   if (window.parent === window) {
-    showNotice(sentences.title, sentences.alone)
+    coverPageForGood(sentences.title, sentences.alone)
     return new Promise(() => {})
   }
   const { port, document } = await connect()
@@ -112,8 +109,9 @@ export async function untilApplicationConnects(): Promise<Application> {
   const waiting = new Map<number, (answer: ToEditor) => void>()
   let nextId = 0
   port.onmessage = ({ data }: MessageEvent<ToEditor>) => {
-    waiting.get(data?.id)?.(data)
-    waiting.delete(data?.id)
+    if (data?.type !== 'stored' && data?.type !== 'not-stored') return
+    waiting.get(data.id)?.(data)
+    waiting.delete(data.id)
   }
   return {
     document,

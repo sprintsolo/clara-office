@@ -230,8 +230,7 @@ function installMediaScheme(scheme: string): void {
 
 /** What the page answers when the main process asks for something only a window can do. */
 export type PageHost = Record<Question, (options: unknown) => Promise<unknown>> & {
-  /** Rejects when the file was not stored. */
-  saved(file: SavedFile): Promise<void>
+  store(file: SavedFile): Promise<void>
   documentRead(): void
   unsaved(unsaved: boolean): void
   openFailed(failure: OpenFailure): void
@@ -269,8 +268,20 @@ export function connectPort(port: MessagePort, mediaScheme?: string): void {
   port.start()
 }
 
+/** An event of a worker that fires before somebody listens is lost, and `ready` comes once. */
+export const untilReady = (worker: Worker): Promise<void> =>
+  new Promise((resolve, reject) => {
+    worker.addEventListener('error', ({ message }) =>
+      reject(new Error(message || 'worker failed to start')),
+    )
+    worker.addEventListener('message', ({ data }: MessageEvent<ToPage>) => {
+      if (data.type === 'ready') resolve()
+    })
+  })
+
 export function connect(
   target: Worker,
+  ready: Promise<void>,
   host: PageHost,
   file: Omit<Extract<ToWorker, { type: 'open' }>, 'type'>,
   mediaScheme?: string,
@@ -278,15 +289,12 @@ export function connect(
   endpoint = target
   if (mediaScheme) installMediaScheme(mediaScheme)
   return new Promise((resolve, reject) => {
-    target.addEventListener('error', (event) =>
-      reject(new Error(event.message || 'worker failed to start')),
-    )
+    ready.then(() => send({ type: 'open', ...file }, file.bytes ? [file.bytes] : []), reject)
+    target.addEventListener('error', ({ message }) => reject(new Error(message)))
     target.addEventListener('message', (event: MessageEvent<ToPage>) => {
       const message = event.data
       if (handleSharedMessage(message)) return
       switch (message.type) {
-        case 'ready':
-          return send({ type: 'open', ...file }, file.bytes ? [file.bytes] : [])
         case 'opened':
           return resolve()
         case 'failed':
@@ -297,13 +305,13 @@ export function connect(
           )
         case 'saved':
           return void host
-            .saved({ kind: message.kind, name: message.name, bytes: message.bytes })
+            .store({ kind: message.kind, name: message.name, bytes: message.bytes })
             .then(
               () => ({}),
               (error: Error) => ({ error: error.message }),
             )
             .then((value) => send({ type: 'answer', id: message.id, value }))
-        case 'document-read':
+        case 'given-document-read':
           return host.documentRead()
         case 'open-failed':
           return host.openFailed(message)

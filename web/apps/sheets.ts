@@ -34,7 +34,7 @@ void startPage({
   }),
   preload: () => import('../../apps/sheets/src/preload/index'),
   renderer: () => import('./sheets-renderer'),
-  extensions: OPENABLE_FAMILIES.xlsx,
+  openableExtensions: OPENABLE_FAMILIES.xlsx,
   refusals: refusalsIn('Excel'),
-  isShown: () => !isBusy() && document.querySelector(GRID) !== null,
+  showsGivenOrEmptyDocument: () => !isBusy() && document.querySelector(GRID) !== null,
 })
