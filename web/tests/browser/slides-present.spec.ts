@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { strToU8, zipSync } from 'fflate'
 import { open, pretendToBeOn, sample } from './editor'
 
+test.describe.configure({ mode: 'serial' })
+
 const R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 const A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
 const P = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"'
