@@ -67,13 +67,13 @@ window.addEventListener(
 const isInReadMode = () => document.querySelector('.app.read-mode') !== null
 const POLL_MS = 20
 
-export async function showWordViewing(viewing: boolean): Promise<void> {
-  while (isInReadMode() !== viewing) {
-    ipcRenderer.emit('menu:command', {}, 'read-mode', viewing ? ENTER : LEAVE)
+export async function showWordViewing(): Promise<void> {
+  while (isInReadMode() !== isViewing()) {
+    ipcRenderer.emit('menu:command', {}, 'read-mode', isViewing() ? ENTER : LEAVE)
     await new Promise((resolve) => setTimeout(resolve, POLL_MS))
   }
 }
 
 new MutationObserver(() => {
-  if (isViewing() && document.querySelector('.app:not(.read-mode)')) void showWordViewing(true)
+  if (isViewing() && document.querySelector('.app:not(.read-mode)')) void showWordViewing()
 }).observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true })

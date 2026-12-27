@@ -17,6 +17,11 @@ const REFUSAL = 'the workbook is open for viewing only'
 const COMMANDS_THAT_READ = [
   /** Shows the selected cell in the formula bar. */
   'doc.command-replace-snapshot',
+  /** GenOffice registers the tables of the file and makes room for its outline. */
+  'sheet.command.add-table',
+  'sheet.command.add-table-theme',
+  'sheet.command.set-col-header-height',
+  'sheet.command.set-row-header-width',
   'sheet.command.change-zoom-ratio',
   'sheet.command.expand-selection',
   'sheet.command.move-selection',
@@ -32,7 +37,7 @@ const COMMANDS_THAT_READ = [
   'univer.command.copy',
 ]
 const MUTATIONS_OF_THE_EDITOR =
-  /^formula\.mutation\.|\.(set-worksheet-row-auto-height|data-validation-formula-mark-dirty)$/
+  /^formula\.mutation\.|\.(add-table|add-range-theme|set-worksheet-row-auto-height|set-worksheet-(row|column)-count|data-validation-formula-mark-dirty)$/
 const OPERATIONS_THAT_EDIT = [
   'sheet.operation.open-filter-panel',
   'sheet.operation.open.conditional.formatting.panel',

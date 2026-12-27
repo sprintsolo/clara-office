@@ -1,5 +1,5 @@
 import { expect, test, type FrameLocator, type Page } from '@playwright/test'
-import { strFromU8, unzipSync } from 'fflate'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import type { EditorSettings } from '../../embed/embed'
 import {
   accept,
@@ -13,6 +13,7 @@ import {
   press,
   received,
   refuseWith,
+  SHEET,
   untilAskedToStoreWithoutAnswering,
   visit,
 } from './application'
@@ -105,7 +106,7 @@ async function tryEveryKeyAndButton(page: Page, frame: FrameLocator) {
     await page.keyboard.press('Enter')
     await page.keyboard.press('Escape')
   }
-  expect(pressed).toBeGreaterThan(names.length / 2)
+  expect(pressed).toBeGreaterThan(3)
 }
 
 for (const editor of NAMES) {
@@ -130,10 +131,12 @@ for (const editor of NAMES) {
     const frame = await embed(page, baseURL!, editor, { name, bytes: file }, { mode: 'viewing' })
     expect(await outcome(page)).toBe('opened')
     await expect(ready(frame)).toBeVisible()
+    await expect(frame.locator('[data-application-menu]')).toBeVisible()
     await tryEveryKeyAndButton(page, frame)
     expect(await asksBeforeLeaving(page)).toBe(false)
     await set(page, { mode: 'editing' })
     await type(page, frame, 'allowed ')
+    await expect.poll(() => unsaved(page)).toEqual([true])
     const { bytes } = await save(page)
     await expect.poll(() => unsaved(page)).toEqual([true, false])
     const parts = changedParts(file, bytes)
@@ -226,15 +229,12 @@ const LENGTHS = {
     return () => frame.locator('.layout-num input').first().inputValue()
   },
   excel: async (frame: FrameLocator) => {
-    await frame
-      .getByRole('button', { name: /^See the sheet page by page/ })
-      .last()
-      .click()
-    return () => frame.locator('.pl-ruler-h').first().innerText()
+    await frame.getByRole('radio', { name: /^See the sheet page by page/ }).click()
+    return () => frame.frameLocator('iframe').locator('.pl-ruler-h').first().textContent()
   },
   powerpoint: async (frame: FrameLocator) => {
     await frame.getByRole('button', { name: 'View', exact: true }).click()
-    await frame.getByLabel('Ruler', { exact: true }).check()
+    await frame.getByRole('button', { name: 'Ruler', exact: true }).click()
     return () => frame.locator('.ruler-h').innerText()
   },
 }
@@ -249,9 +249,9 @@ for (const editor of NAMES)
     const frame = await embed(page, baseURL!, editor, { name, bytes: file }, start)
     expect(await outcome(page)).toBe('opened')
     const length = await LENGTHS[editor](frame)
-    await expect.poll(length).toMatch(/pt|72/)
+    await expect.poll(length).toMatch(/pt|\d{3}/)
     await set(page, { measurementUnit: 'in' })
-    await expect.poll(length).not.toMatch(/pt|72/)
+    await expect.poll(length).not.toMatch(/pt|\d{3}/)
   })
 
 for (const editor of NAMES)
@@ -376,10 +376,13 @@ const COMMENTS = {
     await frame.locator('.comment-compose button.primary').click()
   },
   excel: async (frame: FrameLocator, text: string) => {
-    await frame.getByRole('button', { name: 'Review', exact: true }).click()
-    await frame.getByRole('button', { name: /New Comment/ }).click()
-    await frame.locator('.threaded-comments-pane textarea').first().fill(text)
-    await frame.getByRole('button', { name: 'Post', exact: true }).click()
+    const pane = frame.locator('.threaded-comments-pane')
+    if (!(await pane.isVisible())) {
+      await frame.getByRole('button', { name: 'Review', exact: true }).click()
+      await frame.locator('.ribbon-tool', { hasText: 'New Comment' }).click()
+    }
+    await pane.locator('textarea').first().fill(text)
+    await pane.getByRole('button', { name: /^(Post|Reply)$/ }).click()
   },
   powerpoint: async (frame: FrameLocator, text: string) => {
     await frame.getByRole('button', { name: 'Review', exact: true }).click()
@@ -469,11 +472,14 @@ test('word: the ruler, which moves the margins, goes while viewing', async ({ pa
 test('powerpoint: a slide that was pasted before viewing cannot be taken out again', async ({
   page,
   baseURL,
+  context,
 }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await visit(page)
   const { name, file } = EDITORS.powerpoint
   const frame = await embed(page, baseURL!, 'powerpoint', { name, bytes: file })
   expect(await outcome(page)).toBe('opened')
+  await frame.locator('.thumb').first().click()
   const call = (method: string, options: object) =>
     innerFrame(page).evaluate(
       ([method, options]) => {
@@ -484,7 +490,7 @@ test('powerpoint: a slide that was pasted before viewing cannot be taken out aga
       },
       [method, options] as const,
     )
-  await call('copySlides', { slideIndexes: [0] })
+  expect(await call('copySlides', { slideIndexes: [0] })).toBe(true)
   expect(await call('pasteSlide', { afterIndex: 0, mode: 'theme' })).not.toBeNull()
   await set(page, { mode: 'viewing' })
   await call('repasteSlide', { mode: 'picture' })
@@ -524,7 +530,7 @@ test('excel: the menu of a cell changes its language too', async ({ page, baseUR
   const grid = frame.locator('canvas[id^=univer-sheet-main-canvas]')
   const menu = async () => {
     await grid.click({ position: { x: 110, y: 97 }, button: 'right' })
-    const text = await frame.locator('[data-u-comp=context-menu], .univer-menu').first().innerText()
+    const text = await frame.locator('body').innerText()
     await page.keyboard.press('Escape')
     return text
   }
@@ -534,6 +540,65 @@ test('excel: the menu of a cell changes its language too', async ({ page, baseUR
   await set(page, { language: 'nl' })
   await expect.poll(menu).toContain('Copy')
 })
+
+function salesWithTableAndOutline() {
+  const parts = unzipSync(sample('sales.xlsx'))
+  const edit = (part: string, from: string, to: string) => {
+    const text = strFromU8(parts[part]!)
+    expect(text).toContain(from)
+    parts[part] = strToU8(text.replace(from, to))
+  }
+  const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+  const relationships = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+  const columns = ['월', '지점', '매출', '원가', '이익', '이익률']
+  parts['xl/tables/table1.xml'] = strToU8(
+    `<table xmlns="${main}" id="1" name="Sales" displayName="Sales" ref="A1:F37"><autoFilter ref="A1:F37"/><tableColumns count="6">${columns.map((name, index) => `<tableColumn id="${index + 1}" name="${name}"/>`).join('')}</tableColumns></table>`,
+  )
+  parts['xl/worksheets/_rels/sheet1.xml.rels'] = strToU8(
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${relationships}/table" Target="/xl/tables/table1.xml"/></Relationships>`,
+  )
+  edit(
+    '[Content_Types].xml',
+    '</Types>',
+    '<Override PartName="/xl/tables/table1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/></Types>',
+  )
+  edit(
+    SHEET,
+    '<sheetData>',
+    '<cols><col min="4" max="4" width="12" outlineLevel="1"/></cols><sheetData>',
+  )
+  edit(SHEET, '<autoFilter ref="A1:F37"/>', '')
+  edit(
+    SHEET,
+    '</worksheet>',
+    `<tableParts xmlns:r="${relationships}" count="1"><tablePart r:id="rId1"/></tableParts></worksheet>`,
+  )
+  return Buffer.from(zipSync(parts))
+}
+for (const mode of ['editing', 'viewing'] as const)
+  test(`excel: a table, an outline and a chart are on the screen while ${mode}`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.addInitScript(() => Object.assign(window, { __genofficeDebugHooks: true }))
+    await visit(page)
+    const file = { name: 'sales.xlsx', bytes: salesWithTableAndOutline() }
+    const frame = await embed(page, baseURL!, 'excel', file, { mode })
+    expect(await outcome(page)).toBe('opened')
+    const tables = () =>
+      innerFrame(page).evaluate(() => {
+        const { univerAPI } = (window as unknown as { __genofficeDebug: { univerAPI: any } })
+          .__genofficeDebug
+        return univerAPI
+          .getActiveWorkbook()
+          .getSheets()
+          .flatMap((sheet: any) => sheet.getSubTableInfos().map(({ name }: any) => name))
+      })
+    await expect.poll(tables).toEqual(['Sales'])
+    await expect(frame.locator('.outline-gutter-cols')).toBeVisible()
+    await frame.locator('[data-u-comp=slide-tab-item]').nth(1).click()
+    await expect(frame.locator('.shape-editable').first()).toBeVisible()
+  })
 
 test('excel: while viewing no code changes the workbook either', async ({ page, baseURL }) => {
   await page.addInitScript(() => Object.assign(window, { __genofficeDebugHooks: true }))

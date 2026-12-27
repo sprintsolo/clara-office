@@ -161,8 +161,10 @@ export const EDITORS = {
     async type(page: Page, frame: FrameLocator, text: string) {
       const slide = frame.locator('.stage-wrap canvas').last()
       const { width, height } = (await slide.boundingBox())!
-      await slide.dblclick({ position: { x: width / 2, y: height * 0.38 } })
-      await expect(frame.locator('.slide-text-editor')).toBeVisible()
+      await expect(async () => {
+        await slide.dblclick({ position: { x: width / 2, y: height * 0.38 } })
+        await expect(frame.locator('.slide-text-editor')).toBeVisible({ timeout: 1_000 })
+      }).toPass()
       await page.keyboard.type(text)
     },
   },

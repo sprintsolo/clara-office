@@ -1,8 +1,9 @@
 [data-viewing]
   :is(
-    .excel-header,
     .view-switch,
     .status-msg,
+    .chart-edit-button,
+    .chart-editor,
     .chart-format-pane,
     .pivot-fields-pane,
     .note-pictures-pane,
@@ -10,11 +11,14 @@
     .streamed-filter-panel,
     .tc-link,
     .tc-thread :is(textarea, input),
+    .find-replace-panel [role='tab']:last-child,
     [data-u-comp='sheet-bar-append-button'],
     [data-u-comp='formula-bar'] div:has(> span > svg)
-  ) {
+  ),
+[data-viewing] .excel-header > :not(.ribbon-tabs),
+[data-viewing] .excel-header > .ribbon-tabs > :not([data-application-menu]) {
   display: none;
 }
-[data-viewing] .sheet-body {
-  grid-row: 1 / -1;
+[data-viewing] :is(.shape-editable, .outline-gutter) {
+  pointer-events: none;
 }

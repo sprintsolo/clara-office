@@ -34,7 +34,7 @@ let respellAttempts = 0
 let respellChannel: { payload: string; consume(): boolean } | null = null
 let isStreaming: (() => boolean) | null = null
 let isEdited = () => false
-let showViewing: ((viewing: boolean) => Promise<void>) | undefined
+let showViewing: (() => Promise<void>) | undefined
 
 function flushRespell(): void {
   respellFrame = 0
@@ -173,7 +173,7 @@ void startPage({
     finishTypingInTables()
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
   },
-  showViewing: async (viewing) => showViewing?.(viewing),
+  showViewing: async () => showViewing?.(),
   editsUnknownToWorker() {
     const state = ipcRenderer.askSync('docs:close-check', 'docs:close-check-result')
     return (state as { dirty: boolean } | undefined)?.dirty ?? false

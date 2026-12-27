@@ -292,7 +292,10 @@ async function openPage(
     { name, bytes, language, systemLocale: navigator.language, embedded: isEmbedded },
     page.mediaScheme,
   )
-  if (settings) await applySettings(settings, async () => lockDocument())
+  if (settings)
+    await applySettings(settings, async (viewing) => {
+      if (viewing) lockDocument()
+    })
   if (isEmbedded && name) document.title = name
   await page.preload()
   await page.renderer()

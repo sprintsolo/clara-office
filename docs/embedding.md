@@ -124,9 +124,9 @@ The person can still choose another unit in the preferences of the Word editor. 
 
 While `mode` is `'viewing'`, no command, shortcut, paste or drop changes the document, and an agent can only read it. Only your application ends that state. The editors have no button for it, so put one on your page if the person may start to edit.
 
-- **Word** shows its Read Mode, without the button that leaves it.
+- **Word** shows its Read Mode, without the button that leaves it. The ribbon is hidden, and its application menu stays, for saving, printing and exporting.
 - **PowerPoint** is in its read-only state, without its Edit Anyway button. The commands stay on the screen, and the editor says that the presentation is read-only when one of them would change it.
-- **Excel** has no such state in GenOffice, so this is an addition. The ribbon is hidden. Selecting, scrolling, finding, zooming, copying and changing between sheets work.
+- **Excel** has no such state in GenOffice, so this is an addition. The ribbon is hidden here too, except for the application menu. Selecting, scrolling, finding, zooming, copying and changing between sheets work.
 
 Edits that were made before stay in the document. The person can still save them, print, and export. Text that is being typed when the state begins is put into the document first, and an open dialog waits, out of sight, until editing is allowed again.
 
