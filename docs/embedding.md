@@ -81,7 +81,7 @@ The editor calls `onSave({ kind, name, bytes })` and waits. For an export of sev
 
 - **Stored.** Return, or let the promise resolve, once the file is stored. Only then does the editor say that it saved.
 - **Not stored.** Throw, or let the promise reject. The save has failed: the editor shows the message of the error, the document still counts as edited, and the next save sends everything again. Write the message for the person who reads it.
-- **Always answer.** The editor waits as long as it takes, and does not save the document again before it has an answer. The person can go on working, and what they change meanwhile stays unsaved. An export can arrive while a document waits.
+- **Always answer.** The editor waits as long as it takes, and does not save the document again before it has an answer. The person can go on working, and what they change meanwhile stays unsaved. An export can arrive while a document waits. While you store the documents of a mail merge, the open document is not saved.
 
 `kind` is `'document'` for the open document. It is `'export'` for something made from it: a picture, a web page, a template, a `.csv` file of a sheet, another document that the Organizer changed. **Do not store an export in the document's place.**
 
@@ -115,13 +115,13 @@ A command that makes several files hands them over in one call, with `files` in 
 | A mail merge with one document for each record   | A `.docx` file for each record                                                                                                                  |
 | Export as pictures, for a deck of several slides | A `.png` or `.jpg` file for each slide, numbered in their order                                                                                 |
 
-`name` is a name for all of them, without an extension. The names in `files` are all different. A `/` stands between a folder and a file, and no name begins with one or contains `..`. Your answer counts for the whole set: when you refuse it, the command has failed. A command that ends up with one file hands it over like any other export, with `bytes`.
+`name` is a name for all of them, without an extension. The names in `files` are all different, but two can differ only in capital letters. A `/` stands between a folder and a file. No name begins with one, and no folder is called `..`. Your answer counts for the whole set: when you refuse it, the command has failed. A command that ends up with one file hands it over like any other export, with `bytes`.
 
 ### AutoSave
 
 With the setting `autoSave` the editor saves by itself, and calls `onSave` with the document as after a save by the person. It does so as in GenOffice:
 
-- **When.** Every 30 seconds, and when the person leaves the editor, for example for a button of your page. Nothing comes when everything is stored, or while text is being typed into a cell, a table or a text box.
+- **When.** Every 30 seconds, and when the person leaves the editor, for example for a button of your page. Nothing comes when everything is stored, or while text is being typed into a cell, a table or a text box. PowerPoint counts the 30 seconds anew when the person begins or ends typing in a text box.
 - **One at a time.** The editor does not save the document again before you have answered. What the person changes meanwhile comes with the next save.
 - **Not stored.** The editor says so, in the status bar or in a message. The document stays unsaved, and the next AutoSave tries again.
 - **A new document.** Word hands it over after the first 30 seconds with edits, and Excel like any other, under a name that the editor chose. Excel then does not ask the person for one any more. PowerPoint waits until the presentation has a name: from the first save by the person, or from `rename`.

@@ -211,6 +211,31 @@ test('powerpoint: AutoSave stores a new presentation once it has a name', async 
   expect(textIn((await received(page))[0]!.bytes)).toContain('Quokka')
 })
 
+test('powerpoint: an AutoSave that comes during another save does not end the typing later', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const { name, file, type } = EDITORS.powerpoint
+  const frame = await embed(page, baseURL!, 'powerpoint', { name, bytes: file }, AUTO_SAVE)
+  expect(await outcome(page)).toBe('opened')
+  await type(page, frame, 'Quokka')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => unsaved(page)).toBe(true)
+  const asked = untilAskedToStoreWithoutAnswering(page)
+  await press(page, 's')
+  await asked
+  await leaveEditor(page)
+  await type(page, frame, 'Wom')
+  await accept(page)
+  await page.evaluate(() => window.finishStoring())
+  await expect.poll(() => count(page)).toBe(1)
+  await settle(page)
+  await expect(frame.locator('.slide-text-editor')).toBeVisible()
+  await page.keyboard.type('bat')
+  await expect(frame.locator('.slide-text-editor')).toContainText('QuokkaWombat')
+})
+
 test('excel: a save that the editor refuses is not taken for the AutoSave before it', async ({
   page,
   baseURL,
