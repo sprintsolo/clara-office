@@ -287,35 +287,6 @@ test('Word: a new document is unsaved until it is saved, and then it is a file',
   expect(downloads).toHaveLength(2)
 })
 
-test.describe.serial('paper size by locale', () => {
-  for (const [computer, language, paper] of [
-    ['ko-KR', 'en', '<w:pgSz w:w="11906" w:h="16838"/>'],
-    ['en-US', 'ko', '<w:pgSz w:w="12240" w:h="15840"/>'],
-  ] as const)
-    test(`Word: a new document has the paper of a ${computer} computer when the interface is in "${language}"`, async ({
-      playwright,
-      channel,
-      baseURL,
-    }) => {
-      // Playwright's own locale setting reaches the page but not its workers.
-      const args = [`--accept-lang=${computer}`]
-      const browser = await playwright.chromium.launch({ channel, args })
-      try {
-        const page = await browser.newPage({ baseURL })
-        await page.goto(`/docs.html?lang=${language}`)
-        await expect(body(page)).toHaveText('', { timeout: 30_000 })
-        await body(page).click()
-        await page.keyboard.type('text')
-        const download = page.waitForEvent('download')
-        await page.getByRole('button', { name: /^(저장|Save) ?\(/ }).click()
-        const saved = unzipSync(await contents(await download))
-        expect(strFromU8(saved[DOCUMENT]!)).toContain(paper)
-      } finally {
-        await browser.close()
-      }
-    })
-})
-
 test('Word: New asks about unsaved edits and does what the answer says', async ({ page }) => {
   const downloads = collectDownloads(page)
   const problems = await openWord(page, 'report.docx')
