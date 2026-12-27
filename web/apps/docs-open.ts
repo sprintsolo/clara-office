@@ -31,13 +31,6 @@ function refuse(path: string, reason: Refusal): null {
   return null
 }
 
-const refuseProtected =
-  (open: Open): Open =>
-  async (event, path) => {
-    const opened = await open(event, path)
-    return opened && 'needsPassword' in opened ? refuse(opened.path, 'password') : opened
-  }
-
 const { showOpenDialog } = dialog
 
 function whyNotReadAsOdf(bytes: Uint8Array): Refusal {
@@ -121,17 +114,19 @@ async function openHandedFile(event: OpenEvent, path: string): Promise<OpenDocxR
 
 async function openDroppedFile(event: OpenEvent, path: string): Promise<void> {
   const opened = await openHandedFile(event, path)
-  if (opened && (await requestDocsClose(event.sender))) event.sender.send('docs:opened', opened)
+  if (!opened) return
+  const pageAsksOnceDecrypted = 'needsPassword' in opened
+  if (pageAsksOnceDecrypted || (await requestDocsClose(event.sender)))
+    event.sender.send('docs:opened', opened)
 }
 
 const replaceHandler = (channel: string, replace: (open: Open) => Open) =>
   wrapHandler(channel, (open) => replace(open as Open) as typeof open)
 
 export function openOtherFiles(): void {
-  replaceHandler('docs:consume-pending-open', refuseProtected)
-  replaceHandler('docs:open-template', (open) => (openTemplate = refuseProtected(open)))
+  replaceHandler('docs:open-template', (open) => (openTemplate = open))
   replaceHandler('docs:open-path', (open) => {
-    openDocument = refuseProtected(open)
+    openDocument = open
     return (event, path) => openWordFile(event, path!)
   })
   replaceHandler('docs:open', () => async (event) => {

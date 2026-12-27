@@ -12,6 +12,7 @@ import { showDocsMenu } from './docs-menu'
 import { answerMeasurementUnit } from './docs-measurement-unit'
 import { openTabsAndHandOverExports } from './docs-new-tabs'
 import { openOtherFiles } from './docs-open'
+import { keepPasswordsWithTheirDocument } from './docs-passwords'
 import { app, dialog, post, wrapHandler, type WebContents } from '../runtime/electron-main'
 import { serve, WORK } from '../runtime/host'
 import { placeFile } from '../runtime/node/fs'
@@ -39,6 +40,7 @@ openOtherFiles()
 openTabsAndHandOverExports()
 answerMeasurementUnit()
 takeAgentCommands()
+keepPasswordsWithTheirDocument()
 wrapHandler('docs:link-source-claim', () => () => null)
 
 wrapHandler('docs:spell-add-word', (add) => async (...args) => {
