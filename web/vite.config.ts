@@ -187,6 +187,31 @@ const REPLACED_MODULES = [
     stub: 'stub/docs-file-actions.ts',
   },
   {
+    id: './file-actions',
+    importer: 'apps/docs/src/renderer/reduce-file-size.ts',
+    stub: 'stub/docs-file-actions.ts',
+  },
+  {
+    id: './reduce-pictures',
+    importer: 'apps/docs/src/renderer/reduce-file-size.ts',
+    stub: 'stub/docs-reduce-pictures.ts',
+  },
+  {
+    id: './components/MenuDialogs',
+    importer: 'apps/docs/src/renderer/App.tsx',
+    stub: 'stub/docs-menu-dialogs.tsx',
+  },
+  {
+    id: './components/ScreenshotDialog',
+    importer: 'apps/slides/src/renderer/App.tsx',
+    stub: 'stub/slides-screenshot-dialog.tsx',
+  },
+  {
+    id: './ScreenshotDialog',
+    importer: 'apps/sheets/src/renderer/App.tsx',
+    stub: 'stub/sheets-screenshot-dialog.tsx',
+  },
+  {
     id: '../shortcuts',
     importer: 'apps/docs/src/renderer/components/ShortcutsDialog.tsx',
     stub: 'stub/docs-shortcuts.ts',

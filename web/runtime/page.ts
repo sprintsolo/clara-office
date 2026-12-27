@@ -13,6 +13,7 @@ import { guardImeEnter } from './ime-enter'
 import { language } from './language'
 import { takeHandover, type HandedDocument } from './new-tab'
 import { handOver } from './saved-files'
+import { extractVideoPoster, type VideoPosterRequest } from './video-poster'
 
 const LABELS = {
   en: {
@@ -144,6 +145,7 @@ async function openPage(
       async external(options) {
         window.open((options as { url: string }).url, '_blank', 'noopener,noreferrer')
       },
+      'video-poster': (options) => extractVideoPoster(options as VideoPosterRequest),
     },
     { name, bytes, language, systemLocale: navigator.language },
     page.mediaScheme,

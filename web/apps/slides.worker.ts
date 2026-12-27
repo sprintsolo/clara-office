@@ -9,6 +9,7 @@ import { askBeforeReplacing } from '../runtime/replace-document'
 import { prepareFonts } from './slides-fonts'
 import type { WebContents } from '../runtime/electron-main'
 import { handOverPicturesAsOneFile } from './slides-export'
+import { enableSlidesMedia } from './slides-media'
 import { showSlidesMenu } from './slides-menu'
 import { openDecks } from './slides-open'
 import { enableSlidesPresentation } from './slides-present-worker'
@@ -27,6 +28,7 @@ serve({
     showSlidesMenu()
     shareCopiesWithOtherTabs()
     enableSlidesPresentation()
+    enableSlidesMedia()
     return webContents as unknown as WebContents
   },
   hasUnsavedEdits: slidesIsDirty,

@@ -1,0 +1,13 @@
+# Synchronous image decoder, resizer and encoder as a WebAssembly reactor.
+[package]
+name = "image-codec-wasm"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp"] }

@@ -1,4 +1,5 @@
 import '../runtime/globals'
+import imageCodecUrl from '../engine/dist/image-codec.wasm?url'
 import {
   configureDocsRuntime,
   createDocsView,
@@ -15,7 +16,10 @@ import { openOtherFiles } from './docs-open'
 import { keepPasswordsWithTheirDocument } from './docs-passwords'
 import { app, dialog, post, wrapHandler, type WebContents } from '../runtime/electron-main'
 import { serve, WORK } from '../runtime/host'
+import { loadImageCodec } from '../runtime/image-codec'
 import { placeFile } from '../runtime/node/fs'
+
+const ensureImageCodec = () => loadImageCodec(imageCodecUrl)
 
 const settings = app.getPath('userData')
 /**
@@ -41,6 +45,12 @@ openTabsAndHandOverExports()
 answerMeasurementUnit()
 takeAgentCommands()
 keepPasswordsWithTheirDocument()
+for (const channel of ['docs:save-template', 'docs:copy-image-to-clipboard']) {
+  wrapHandler(channel, (handler) => async (...args) => {
+    await ensureImageCodec()
+    return handler(...args)
+  })
+}
 wrapHandler('docs:link-source-claim', () => () => null)
 
 wrapHandler('docs:spell-add-word', (add) => async (...args) => {
