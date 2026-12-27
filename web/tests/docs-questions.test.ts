@@ -73,9 +73,6 @@ const NO_ANSWER: Record<string, string[]> = {
   'it asks for the bytes of a picture on another site, which the page does not request': [
     'ai:fetch-image',
   ],
-  'it lets the shell read files that the user dropped, and the page gives their bytes itself': [
-    'app:user-file-paths-seen',
-  ],
   'the editor follows the theme of the system without an answer, and no setting of ours changes it':
     ['app:get-document-theme', 'app:get-theme'],
   'comments and tracked changes get a general name without an answer, and no setting of ours changes it':

@@ -1,5 +1,6 @@
 import { USER_IS_TYPING, wouldInterruptTheUser } from '../../apps/docs-refusals-to-agents'
 import { isDocDirty } from '../../../apps/docs/src/renderer/doc-dirty'
+import { ipcRenderer } from '../electron-renderer'
 import * as original from '../../../apps/docs/src/renderer/file-actions'
 
 export * from '../../../apps/docs/src/renderer/file-actions'
@@ -34,10 +35,26 @@ export const save: typeof original.save = (...args) => {
   return saved
 }
 
+ipcRenderer.prepareBeforeSending('docs:set-password', () => saving)
+
+type Context = Parameters<typeof original.newFile>[0]
+const tellingOfReplacement = (ctx: Context): Context => ({
+  ...ctx,
+  setDoc(next) {
+    if (typeof next !== 'function')
+      void ipcRenderer.invoke('docs:document-replaced', next?.filePath ?? null)
+    ctx.setDoc(next)
+  },
+})
+
 /** GenOffice ends a save by giving the open document the name of the saved file. */
 export const loadFile: typeof original.loadFile = async (ctx, result) => {
   await saving
-  return original.loadFile(ctx, result)
+  return original.loadFile(tellingOfReplacement(ctx), result)
+}
+export const newFile: typeof original.newFile = async (ctx) => {
+  await saving
+  return original.newFile(tellingOfReplacement(ctx))
 }
 
 /** A page cannot write a PDF file, but the browser's print dialog can. */

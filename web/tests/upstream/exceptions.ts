@@ -52,6 +52,14 @@ export const exceptions: ExceptionGroup[] = [
   },
   {
     reason: 'a browser cannot do it',
+    because: 'a saved template gets no picture of its first page',
+    fails: ['docs-keyboard-templates-window-gaps.spec.ts:338'],
+    tests: [
+      'docs-keyboard-templates-window-gaps.spec.ts › a protected template asks for its password, and a template saved from Draft view gets its picture',
+    ],
+  },
+  {
+    reason: 'a browser cannot do it',
     because: 'the pasted link reads another file on the disk',
     fails: ['the page gives a test no window at shell/out'],
     tests: [
@@ -86,8 +94,17 @@ export const exceptions: ExceptionGroup[] = [
   {
     reason: 'a browser cannot do it',
     because:
-      'only the built-in AI and the Zotero tab are missing; Zotero is reached over a TCP connection to a program on the computer',
-    fails: ['- Expected  - 92\n+ Received  +  0'],
+      'View > Merge All Windows is left out because a page does not arrange or merge windows',
+    fails: ['Error: View > Merge All Windows \n\nexpect(locator).toBeVisible() failed'],
+    tests: [
+      'docs-ribbon-states-like-word.spec.ts › a blank document greys and enables the ribbon as Word does, and the Review buttons say there is nothing tracked',
+    ],
+  },
+  {
+    reason: 'a browser cannot do it',
+    because:
+      'only the built-in AI, the Zotero tab (reached over TCP to a local program), and View’s window controls (Arrange All, Merge All Windows, Switch Tabs) are missing',
+    fails: ['- Expected  - 105\n+ Received  +   0'],
     tests: [
       'docs-ribbon-structure.spec.ts › docs ribbon structure › every ribbon tab matches its baseline',
     ],
@@ -405,14 +422,6 @@ export const exceptions: ExceptionGroup[] = [
     ],
     tests: [
       "docs-edit-repeat-menu.spec.ts › File, Edit and Tools carry Word's remaining items at Word's place",
-    ],
-  },
-  {
-    reason: 'it belongs to a later spec',
-    because: 'it opens a template with a password',
-    fails: ['docs-keyboard-templates-window-gaps.spec.ts:312'],
-    tests: [
-      'docs-keyboard-templates-window-gaps.spec.ts › a protected template asks for its password, and a template saved from Draft view gets its picture',
     ],
   },
   {

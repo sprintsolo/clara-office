@@ -1,7 +1,6 @@
 import { closeSync, openSync, readFileSync, ftruncateSync, writeFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
-import { encryptOoxml } from '../../../packages/electron-utils/src/ooxml-encryption'
 import { changedParts, collectDownloads, drop, open, sample, save } from './editor'
 import { choose } from './menu'
 
@@ -236,8 +235,6 @@ const REFUSED: [name: string, content: () => Buffer | number, says: string, conv
   ['damaged.doc', () => legacy('text-basic.doc').subarray(0, 4000), DAMAGED, true],
   ['damaged.odt', () => openDocument('text').subarray(0, 300), DAMAGED, true],
   ['damaged.dotx', () => template().subarray(0, 4000), DAMAGED],
-  ['secret.docx', () => encryptOoxml(sample('reviewed.docx'), 'pass'), PROTECTED],
-  ['secret.dotx', () => encryptOoxml(template(), 'pass'), PROTECTED],
   ['secret.doc', protectedLegacy, PROTECTED, true],
   ['secret.odt', protectedOpenDocument, PROTECTED, true],
   ['notes.rtf', () => Buffer.from('{\\rtf1 notes}'), OTHER_KIND],
@@ -298,16 +295,6 @@ test('Word: a conversion that is declined changes nothing', async ({ page }) => 
   await typeAfter(page, PRESENT, 'typed')
   expect(textOf(await save(page))).toContain('typed')
   expect(downloads.map(({ name }) => name)).toEqual(['report.docx'])
-})
-
-test('Word: a page opened with a protected document says so and starts a new one', async ({
-  page,
-}) => {
-  const secret = Buffer.from(encryptOoxml(sample('reviewed.docx'), 'pass'))
-  await open(page, 'docs', 'secret.docx', secret)
-  await expect(dialog(page)).toContainText(PROTECTED, { timeout: 30_000 })
-  await page.keyboard.press('Enter')
-  await expect(body(page)).toHaveText('')
 })
 
 test('Word: a very large document opens read-only and says so', async ({ page }) => {

@@ -9,9 +9,66 @@ import * as webZlib from '../runtime/node/zlib'
 const data = Buffer.from('clara-office 한글 '.repeat(500))
 
 test('digests match Node, fed in pieces', () => {
-  for (const name of ['md5', 'sha1', 'sha256', 'sha384', 'sha512']) {
+  for (const name of ['md5', 'RIPEMD-160', 'sha1', 'sha256', 'sha384', 'sha512']) {
     const web = webCrypto.createHash(name).update(data.subarray(0, 100)).update(data.subarray(100))
     expect(web.digest('hex'), name).toBe(nodeCrypto.createHash(name).update(data).digest('hex'))
+  }
+})
+
+test('keyed digests match Node, with a key shorter and longer than a block', () => {
+  expect(webCrypto.getHashes()).toContain('sha512')
+  for (const name of ['sha1', 'SHA512'])
+    for (const size of [20, 200]) {
+      const key = nodeCrypto.randomBytes(size)
+      const web = webCrypto.createHmac(name, key).update(data).digest('hex')
+      expect(web, `${name} ${size}`).toBe(
+        nodeCrypto.createHmac(name, key).update(data).digest('hex'),
+      )
+    }
+})
+
+const CIPHERS = [
+  ['aes-128-ecb', 16, null],
+  ['aes-128-cbc', 16, nodeCrypto.randomBytes(16)],
+  ['aes-192-cbc', 24, nodeCrypto.randomBytes(16)],
+  ['aes-256-cbc', 32, nodeCrypto.randomBytes(16)],
+] as const
+type Aes = {
+  setAutoPadding(padding: boolean): unknown
+  update(data: Uint8Array): Uint8Array
+  final(): Uint8Array
+}
+const runInPieces = (aes: Aes, input: Uint8Array, padding: boolean) => {
+  aes.setAutoPadding(padding)
+  const pieces = [aes.update(input.subarray(0, 100)), aes.update(input.subarray(100)), aes.final()]
+  return Buffer.concat(pieces)
+}
+
+test('AES gives the bytes that Node gives, in both directions', () => {
+  for (const [name, size, iv] of CIPHERS)
+    for (const padding of [true, false]) {
+      const key = nodeCrypto.randomBytes(size)
+      const plain = padding ? data : data.subarray(0, 4096)
+      const locked = runInPieces(nodeCrypto.createCipheriv(name, key, iv), plain, padding)
+      const place = `${name}, padding ${padding}`
+      expect(runInPieces(webCrypto.createCipheriv(name, key, iv), plain, padding), place).toEqual(
+        locked,
+      )
+      expect(
+        runInPieces(webCrypto.createDecipheriv(name, key, iv), locked, padding),
+        place,
+      ).toEqual(plain)
+    }
+})
+
+test('AES refuses what Node refuses', () => {
+  const key = nodeCrypto.randomBytes(16)
+  for (const { createCipheriv, createDecipheriv } of [webCrypto, nodeCrypto]) {
+    expect(() => createCipheriv('aes-256-ecb', key, null)).toThrow(RangeError)
+    expect(() => createCipheriv('aes-128-made-up', key, null)).toThrow()
+    const unaligned = createDecipheriv('aes-128-ecb', key, null)
+    unaligned.setAutoPadding(false)
+    expect(() => [unaligned.update(data.subarray(0, 15)), unaligned.final()]).toThrow()
   }
 })
 

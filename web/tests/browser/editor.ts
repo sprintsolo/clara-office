@@ -78,13 +78,15 @@ export async function compose(page: Page, syllables: [steps: string[], done: str
   }
 }
 
-export async function drop(page: Page, path: string) {
+export async function drop(page: Page, ...files: string[]) {
   const cdp = await page.context().newCDPSession(page)
-  const box = (await page.locator('.ProseMirror.doc-page').boundingBox())!
-  const data = { items: [], files: [path], dragOperationsMask: 1 }
-  const at = { x: box.x + box.width / 2, y: 400, data }
-  for (const type of ['dragEnter', 'dragOver', 'drop'] as const)
-    await cdp.send('Input.dispatchDragEvent', { type, ...at })
+  const at = { x: 720, y: 450, data: { items: [], files, dragOperationsMask: 1 } }
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragEnter', ...at })
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragOver', ...at })
+  // Chrome opens the file in a tab of its own when the page was too busy to take the drag.
+  await page.evaluate(() => {})
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragOver', ...at })
+  await cdp.send('Input.dispatchDragEvent', { type: 'drop', ...at })
   await cdp.detach()
 }
 
