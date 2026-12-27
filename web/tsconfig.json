@@ -9,6 +9,7 @@
   },
   "include": [
     "apps/sheets-undo-keeps-formulas.ts",
+    "embed/embed.ts",
     "runtime/**/*.ts",
     "vite.config.ts",
     "tests/**/*.ts"

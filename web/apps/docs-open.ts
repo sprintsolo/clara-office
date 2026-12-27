@@ -4,7 +4,7 @@ import { requestDocsClose } from '../../apps/docs/src/main/docs-main'
 import type { OpenDocxResult } from '../../apps/docs/src/shared/ipc'
 import { OPENABLE_DOC_EXTENSIONS, docImportKindForPath } from '../../apps/docs/src/shared/open-file'
 import { dialog, wrapHandler } from '../runtime/electron-main'
-import { unreadFiles } from '../runtime/host'
+import { isEmbedded, unreadFiles } from '../runtime/host'
 import { readFileSync, statSync } from '../runtime/node/fs'
 import { basename } from '../runtime/node/path'
 import {
@@ -15,17 +15,22 @@ import {
   type OpenEvent,
 } from '../runtime/open-files'
 import { REFUSALS, type Refusal } from './docs-refusals'
+import { LARGEST_FILE, REASONS } from './refusals'
 
 type Open = (event: OpenEvent, path?: string) => Promise<OpenDocxResult>
 
-const LARGEST_FILE = 512 * 1024 * 1024
 const HANCOM = /^hwpx?$/
 const WORD_FILES = [...OPENABLE_DOC_EXTENSIONS.filter((name) => !HANCOM.test(name)), 'dotx']
 const extensionOf = (path: string) => path.slice(path.lastIndexOf('.') + 1).toLowerCase()
 const isWordFile = (path: string) => WORD_FILES.includes(extensionOf(path))
 
 function refuse(path: string, reason: Refusal): null {
-  reportOpenFailure({ file: basename(path), title: REFUSALS.title, detail: REFUSALS[reason] })
+  reportOpenFailure({
+    reason: REASONS[reason],
+    file: basename(path),
+    title: REFUSALS.title,
+    detail: REFUSALS[reason],
+  })
   return null
 }
 
@@ -130,10 +135,11 @@ export function openOtherFiles(): void {
     return (event, path) => openWordFile(event, path!)
   })
   replaceHandler('docs:open', () => async (event) => {
+    if (isEmbedded()) return null
     const { filePaths } = await showOpenDialog({
       filters: [{ name: 'Word', extensions: WORD_FILES }],
     })
     return filePaths[0] ? openHandedFile(event, filePaths[0]) : null
   })
-  openDroppedFiles(isWordFile, openDroppedFile, REFUSALS.leftOut)
+  openDroppedFiles(isWordFile, openDroppedFile, REFUSALS)
 }

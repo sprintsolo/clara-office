@@ -75,17 +75,6 @@ export function makeDirs(path: string): string | undefined {
   return first
 }
 
-const watchers = new Set<(path: string) => void>()
-/** Called with the path of every file whose content was just completed by a write or a rename. */
-export function onFileWritten(listener: (path: string) => void): () => void {
-  watchers.add(listener)
-  return () => watchers.delete(listener)
-}
-export function fileWritten(path: string): void {
-  const full = `/${partsOf(path).join('/')}`
-  for (const listener of watchers) listener(full)
-}
-
 // The WASI shim reallocates to the exact size on every append, which makes
 // writing a large workbook quadratic: grow the backing buffer geometrically.
 type OpenFileInternals = { file: File & { readonly: boolean }; file_pos: bigint }

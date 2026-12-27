@@ -245,37 +245,39 @@ const REFUSED: [name: string, content: () => Buffer | number, says: string, conv
   ['larger.docx', () => 3 * GIGABYTE, TOO_LARGE],
   ['cells.docx', () => documentOfCells(3000), '너무 커서 열 수 없습니다'],
 ]
-for (const [way, give] of Object.entries(WAYS))
-  test(`Word: a file refused after ${way} says why and leaves the present document as it was`, async ({
-    page,
-  }) => {
-    test.setTimeout(180_000)
-    const downloads = collectDownloads(page)
-    const problems = await openReport(page)
-    let typed = ''
-    for (const [name, content, says, converts] of REFUSED)
-      await test.step(name, async () => {
-        await typeAfter(page, PRESENT, '+')
-        typed += '+'
-        await give(page, put(name, content()))
-        if (converts) await answer(page, '변환 후 열기')
-        const readByThePage = /^(damaged|broken-text|many-parts|cells)\.do[ct]x$/.test(name)
-        if (readByThePage) {
-          await answer(page, '저장 안 함')
-          await expect(page.getByText(says).first()).toBeVisible({ timeout: 30_000 })
-        } else {
-          await expect(dialog(page)).toContainText(name)
-          await expect(dialog(page)).toContainText(says)
-          await page.keyboard.press('Enter')
-          await expect(dialog(page)).toHaveCount(0)
-        }
-        await expect(present(page)).toContainText(typed)
-      })
-    expect(downloads).toEqual([])
-    expect(textOf(await save(page))).toContain(typed)
-    expect(downloads.map(({ name }) => name)).toEqual(['report.docx'])
-    expect(problems).toEqual([])
-  })
+test.describe.serial('refused files', () => {
+  for (const [way, give] of Object.entries(WAYS))
+    test(`Word: a file refused after ${way} says why and leaves the present document as it was`, async ({
+      page,
+    }) => {
+      test.setTimeout(180_000)
+      const downloads = collectDownloads(page)
+      const problems = await openReport(page)
+      let typed = ''
+      for (const [name, content, says, converts] of REFUSED)
+        await test.step(name, async () => {
+          await typeAfter(page, PRESENT, '+')
+          typed += '+'
+          await give(page, put(name, content()))
+          if (converts) await answer(page, '변환 후 열기')
+          const readByThePage = /^(damaged|broken-text|many-parts|cells)\.do[ct]x$/.test(name)
+          if (readByThePage) {
+            await answer(page, '저장 안 함')
+            await expect(page.getByText(says).first()).toBeVisible({ timeout: 30_000 })
+          } else {
+            await expect(dialog(page)).toContainText(name)
+            await expect(dialog(page)).toContainText(says)
+            await page.keyboard.press('Enter')
+            await expect(dialog(page)).toHaveCount(0)
+          }
+          await expect(present(page)).toContainText(typed)
+        })
+      expect(downloads).toEqual([])
+      expect(textOf(await save(page))).toContain(typed)
+      expect(downloads.map(({ name }) => name)).toEqual(['report.docx'])
+      expect(problems).toEqual([])
+    })
+})
 
 test('Word: the file dialog offers the documents that can be opened, and no Hancom document', async ({
   page,

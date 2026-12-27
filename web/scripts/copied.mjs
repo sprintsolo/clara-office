@@ -373,6 +373,11 @@ const NOT_COPIED = [
     why: "from GenOffice's own editors",
     onlyLinesWith: 'apps/pdf ImageDialogs',
   },
+  {
+    file: 'web/embed/embed.ts',
+    why: 'states Clara Office attribution and license in its own header comment',
+    onlyLinesWith: 'Clara Office is a browser port of GenOffice',
+  },
 ]
 
 const SOURCE = /\.(?:[cm]?[jt]sx?|css|html|md|rs)$/

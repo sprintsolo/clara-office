@@ -64,6 +64,19 @@ function ask(
   })
 }
 
+export function coverPageForGood(title: string, detail: string): void {
+  const dialog = element(
+    'dialog',
+    { className: 'co-dialog' },
+    element('h2', { textContent: title }),
+    element('p', { textContent: detail }),
+  )
+  dialog.setAttribute('closedby', 'none')
+  dialog.addEventListener('cancel', (event) => event.preventDefault())
+  document.body.append(dialog)
+  dialog.showModal()
+}
+
 export async function showMessage(options: MessageOptions) {
   const buttons = options.buttons?.length ? options.buttons : ['OK']
   const content: Node[] = [element('h2', { textContent: options.message ?? '' })]
