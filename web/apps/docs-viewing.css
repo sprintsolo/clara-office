@@ -1,0 +1,22 @@
+[data-viewing]
+  :is(
+    .read-exit,
+    .status-views,
+    .status-track,
+    .ruler-bar,
+    .page-note-btn,
+    .comment-resolve,
+    .comment-more,
+    .comment-reply-input,
+    .review-row-actions
+  ),
+[data-viewing] .ribbon > :not(.ribbon-tabs),
+[data-viewing] .ribbon-tabs > :not([data-application-menu]) {
+  display: none;
+}
+[data-viewing] .read-mode .ribbon {
+  display: block !important;
+}
+[data-viewing] .status-page {
+  pointer-events: none;
+}

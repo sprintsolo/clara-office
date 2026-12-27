@@ -1,7 +1,7 @@
 import { appStrings } from '../../apps/docs/src/renderer/i18n/strings-app'
+import { changeText } from '../runtime/changed-text'
 
-for (const [language, strings] of Object.entries(appStrings))
+changeText(appStrings, (strings, lang) => {
   strings.appExportMarkdownImagesDropped =
-    language === 'ko'
-      ? '(그림 {count}개는 빼고 내보냈습니다)'
-      : '({count} picture(s) were left out)'
+    lang === 'ko' ? '(그림 {count}개는 빼고 내보냈습니다)' : '({count} picture(s) were left out)'
+})

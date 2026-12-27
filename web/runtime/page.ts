@@ -1,5 +1,5 @@
 import { LARGEST_FILE, REASONS, type refusalsIn } from '../apps/refusals'
-import type { EmbedErrorCode } from '../embed/embed'
+import type { EditorSettings, EmbedErrorCode } from '../embed/embed'
 import {
   createChildWindowHost,
   isChildWindow,
@@ -14,7 +14,7 @@ import {
   type Filter,
   type MessageOptions,
 } from './dialog'
-import { connect, connectPort, sendFile, untilReady } from './electron-renderer'
+import { connect, connectPort, ipcRenderer, sendFile, untilReady } from './electron-renderer'
 import { isEmbedded, untilApplicationConnects, type Application } from './embedded'
 import {
   didApplicationTakeFailure,
@@ -23,10 +23,18 @@ import {
   wasDocumentRead,
 } from './given-document'
 import { guardImeEnter } from './ime-enter'
-import { language } from './language'
+import { changeLanguage, inChosenLanguage, language } from './language'
 import { takeHandover, type HandedDocument } from './new-tab'
-import { deliverInsteadOfDownloading, handOver, hasUndeliveredFile } from './saved-files'
+import { RENAME, SET } from './protocol'
+import {
+  deliverInsteadOfDownloading,
+  handOver,
+  hasUndeliveredFile,
+  renameUndeliveredFile,
+} from './saved-files'
+import { untilSavesEndInPage } from './saves-in-page'
 import { extractVideoPoster, type VideoPosterRequest } from './video-poster'
+import { lockDocument, unlockDocument } from './viewing'
 
 const LABELS = {
   en: {
@@ -51,6 +59,9 @@ export interface EditorPage {
   renderer(): Promise<unknown>
   mediaScheme?: `${string}:`
   editsUnknownToWorker?(): boolean
+  isEdited(): boolean
+  finishTyping?(): Promise<void>
+  showViewing?(viewing: boolean): Promise<void>
   childWindows?: ChildWindowCallbacks
   openableExtensions: readonly string[]
   refusals: ReturnType<typeof refusalsIn>
@@ -65,12 +76,16 @@ interface MainProcess {
 interface Start {
   name: string
   bytes: ArrayBuffer | null
+  settings?: Partial<EditorSettings>
 }
+
+let unsaved = false
+const hasUnsavedEdits = (page: EditorPage) => unsaved || hasUndeliveredFile() || page.isEdited()
 
 export async function startPage(page: EditorPage): Promise<void> {
   const query = new URLSearchParams(location.search)
   if (isChildWindow(query)) {
-    const labels = LABELS[language.startsWith('ko') ? 'ko' : 'en']
+    const labels = inChosenLanguage(LABELS)
     const port = await takeChildWindowPort(query)
     if (!port) {
       await showMessage({ message: labels.lostWindow, detail: labels.lostWindowDetail })
@@ -113,12 +128,33 @@ async function startOf(
 }
 
 const POLL_MS = 50
+const UNSAVED_POLL_MS = 200
+
+async function applySettings(
+  settings: Partial<EditorSettings>,
+  isViewing: (viewing: boolean) => Promise<void>,
+): Promise<void> {
+  const { language, mode } = settings
+  if (language) await changeLanguage(language)
+  if (mode === 'viewing') await isViewing(true)
+  await ipcRenderer.invoke(SET, settings)
+  if (mode === 'editing') await isViewing(false)
+}
+
+function reportUnsavedEdits(page: EditorPage, report: Application['unsaved']): void {
+  let reported = false
+  setInterval(() => {
+    if (hasUnsavedEdits(page) === reported) return
+    reported = !reported
+    report(reported)
+  }, UNSAVED_POLL_MS)
+}
 
 async function openForApplication(
   page: EditorPage,
   main: MainProcess,
   query: URLSearchParams,
-  { document: given, opened, openFailed, store }: Application,
+  { document: given, settings: givenSettings, opened, openFailed, store, unsaved }: Application,
 ): Promise<void> {
   const { refusals } = page
   let isSettled = false
@@ -147,8 +183,11 @@ async function openForApplication(
   )
   if (given !== 'new')
     onDocumentFailure(({ reason = 'damaged', title, detail }) => fail(reason, title, detail))
+  let settings: Partial<EditorSettings>
   try {
-    await openPage(page, main, query, { name, bytes })
+    settings = givenSettings()
+    if (settings.language) await changeLanguage(settings.language)
+    await openPage(page, main, query, { name, bytes, settings })
   } catch (error) {
     fail('failed', refusals.title, String(error))
     throw error
@@ -157,17 +196,34 @@ async function openForApplication(
     await new Promise((done) => setTimeout(done, POLL_MS))
   if (isSettled) return
   if (given !== 'new' && !wasDocumentRead()) return refuse('canceled')
+  if (settings.mode === 'viewing') await page.showViewing?.(true)
   isSettled = true
-  opened()
+  opened({
+    set: (changes) =>
+      applySettings(changes, async (viewing) => {
+        if (viewing) await page.finishTyping?.()
+        if (viewing) lockDocument()
+        else unlockDocument()
+        await page.showViewing?.(viewing)
+      }),
+    rename: async (name) => {
+      await untilSavesEndInPage()
+      const given = (await ipcRenderer.invoke(RENAME, name)) as string
+      renameUndeliveredFile(given)
+      document.title = given
+      return given
+    },
+  })
+  reportUnsavedEdits(page, unsaved)
 }
 
 async function openPage(
   page: EditorPage,
   { worker, ready }: MainProcess,
   query: URLSearchParams,
-  { name, bytes }: Start,
+  { name, bytes, settings }: Start,
 ): Promise<void> {
-  const labels = LABELS[language.startsWith('ko') ? 'ko' : 'en']
+  const labels = inChosenLanguage(LABELS)
   // The renderer reads these the way it does inside a tab of GenOffice's shell.
   query.set('mode', 'tab')
   query.set('openingWorkbook', '1')
@@ -175,9 +231,8 @@ async function openPage(
 
   guardImeEnter()
 
-  let unsaved = false
   window.addEventListener('beforeunload', (event) => {
-    if (unsaved || hasUndeliveredFile() || page.editsUnknownToWorker?.()) event.preventDefault()
+    if (hasUnsavedEdits(page) || page.editsUnknownToWorker?.()) event.preventDefault()
   })
 
   const childWindows = createChildWindowHost(
@@ -237,6 +292,11 @@ async function openPage(
     { name, bytes, language, systemLocale: navigator.language, embedded: isEmbedded },
     page.mediaScheme,
   )
+  if (settings)
+    await applySettings(settings, async (viewing) => {
+      if (viewing) lockDocument()
+    })
+  if (isEmbedded && name) document.title = name
   await page.preload()
   await page.renderer()
 }

@@ -20,8 +20,12 @@ export function filesOf(editor: Editor, extensions: readonly string[]) {
   }
   return {
     isOwn,
-    leftOut: sentences.leftOut,
-    notHere: sentences.notHere,
+    get leftOut() {
+      return sentences.leftOut
+    },
+    get notHere() {
+      return sentences.notHere
+    },
     refuseUnread,
     refuseBecauseOf(path: string, error: unknown) {
       console.error(error)

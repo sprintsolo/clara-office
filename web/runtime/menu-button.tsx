@@ -1,12 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { ipcRenderer } from './electron-renderer'
 import { language } from './language'
 import { openApplicationMenuOnF10, toggleApplicationMenu } from './menu'
 import './menu-button.css'
 
-const label = language.startsWith('ko') ? '메뉴' : 'Menu'
-
 export function ApplicationMenuButton() {
+  const [, drawAgain] = useReducer((times: number) => times + 1, 0)
+  useEffect(() => {
+    ipcRenderer.on('app:language-changed', drawAgain)
+    return () => void ipcRenderer.removeListener('app:language-changed', drawAgain)
+  }, [])
+  const label = language.startsWith('ko') ? '메뉴' : 'Menu'
   const buttonRef = useRef<HTMLButtonElement>(null)
   const appRef = useRef<HTMLElement | null>(null)
   const [focusMode, setFocusMode] = useState(false)

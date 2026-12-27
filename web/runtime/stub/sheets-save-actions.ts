@@ -2,6 +2,7 @@ import * as original from '../../../apps/sheets/src/renderer/save-actions'
 import { IPC_CHANNELS } from '../../../apps/sheets/src/shared/ipc-channels'
 import { markSaveStarted } from '../../apps/sheets-undo-keeps-formulas'
 import { ipcRenderer } from '../electron-renderer'
+import { awaitSavesWith } from '../saves-in-page'
 import { t } from '../../../apps/sheets/src/renderer/i18n/locale'
 import { showToast } from '../../../apps/sheets/src/renderer/toast-bus'
 import { journalSize } from './sheets-edit-journal'
@@ -33,10 +34,12 @@ Object.assign(desktopApi, {
 } satisfies Partial<typeof desktopApi>)
 
 let saving: Promise<unknown> = Promise.resolve()
-ipcRenderer.prepareBeforeSending(IPC_CHANNELS.selectWorkbook, async () => {
+async function untilSavedWorkbookIsOpen(): Promise<void> {
   await saving
   await loadingSavedWorkbook
-})
+}
+ipcRenderer.prepareBeforeSending(IPC_CHANNELS.selectWorkbook, untilSavedWorkbookIsOpen)
+awaitSavesWith(untilSavedWorkbookIsOpen)
 
 async function untilFullyLoaded(
   workbook: original.SaveContext['lazyWorkbookRef'],

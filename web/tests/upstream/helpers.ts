@@ -23,7 +23,13 @@ import {
   type Page,
   type Worker,
 } from '@playwright/test'
-import type { MenuAction, MenuEntry, ToPage, ToWorker } from '../../runtime/protocol'
+import {
+  SET,
+  type MenuAction,
+  type MenuEntry,
+  type ToPage,
+  type ToWorker,
+} from '../../runtime/protocol'
 import type { LaunchedApp, launchShell as launchDesktop } from '../../../e2e/helpers'
 
 export { ARTIFACTS_DIR, SHELL_DIR, freeMcpPort, screenshotPath } from '../../../e2e/helpers'
@@ -450,7 +456,7 @@ async function installWorkerHook(
     }
   }
   await context.addInitScript(
-    ({ files, syncSaved }) => {
+    ({ files, syncSaved, set }) => {
       type StubFlags = Partial<Record<DialogKind, boolean>>
       type ShellFlags = { openExternal?: boolean }
       type UpstreamWindow = Window & {
@@ -461,7 +467,7 @@ async function installWorkerHook(
         __upstreamShell?: (what: string, url: string) => Promise<void>
         __upstreamSaved?: (name: string, base64: string) => Promise<void>
         __upstreamNewDoc?: () => Promise<void>
-        aiOffice?: { newDoc(): Promise<void> }
+        aiOffice?: { newDoc(): Promise<void>; setTheme(theme: string): void }
       }
       const host = window as UpstreamWindow
       const nativeOpen = window.open.bind(window)
@@ -478,9 +484,17 @@ async function installWorkerHook(
         }
         return nativeOpen(url, target, features)
       }) as typeof window.open
-      if (location.pathname !== '/home.html' && host.__upstreamNewDoc && !host.aiOffice) {
-        host.aiOffice = { newDoc: () => host.__upstreamNewDoc!() }
-      }
+      if (location.pathname !== '/home.html')
+        host.aiOffice ??= {
+          newDoc: () => host.__upstreamNewDoc!(),
+          setTheme: (theme) =>
+            host.__upstreamWorker!.postMessage({
+              type: 'invoke',
+              id: -1,
+              channel: set,
+              args: [{ theme }],
+            } satisfies ToWorker),
+        }
       const toBase64 = (bytes: Uint8Array): string => {
         const chunks: string[] = []
         for (let i = 0; i < bytes.length; i += 0x8000)
@@ -603,7 +617,7 @@ async function installWorkerHook(
         }
       }
     },
-    { files: settings, syncSaved: interceptSaved },
+    { files: settings, syncSaved: interceptSaved, set: SET },
   )
 }
 

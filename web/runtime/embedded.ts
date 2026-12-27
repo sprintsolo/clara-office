@@ -1,6 +1,8 @@
 import {
   CONTRACT_VERSION,
   type Connect,
+  type EditorRequest,
+  type EditorSettings,
   type EmbedErrorCode,
   type Greeting,
   type SavedFile,
@@ -9,7 +11,8 @@ import {
 } from '../embed/embed'
 import { coverPageForGood } from './dialog'
 import './embedded.css'
-import { language } from './language'
+import { inChosenLanguage } from './language'
+import { oneAtATime } from './one-at-a-time'
 
 const LIST_OF_SITES = 'embed-sites.json'
 
@@ -33,7 +36,7 @@ const SENTENCES = {
     notStored: '앱이 파일을 저장하지 못했습니다.',
   },
 }
-const sentences = SENTENCES[language.startsWith('ko') ? 'ko' : 'en']
+const sentences = inChosenLanguage(SENTENCES)
 
 function originsIn(list: unknown): string[] {
   const { sites } = (list ?? {}) as { sites?: unknown }
@@ -59,6 +62,30 @@ type GivenDocument = Connect['document']
 interface Connection {
   port: MessagePort
   document: GivenDocument
+  settings: unknown
+}
+type Settings = Partial<EditorSettings>
+
+const isOneOf =
+  (...values: unknown[]) =>
+  (value: unknown) =>
+    values.includes(value)
+const ALLOWED: Record<keyof EditorSettings, (value: unknown) => boolean> = {
+  mode: isOneOf('editing', 'viewing'),
+  author: (value) => typeof value === 'string' && value.trim() !== '',
+  language: (value) => typeof value === 'string' && /^[a-z]{2,3}([-_][a-z0-9]+)*$/i.test(value),
+  theme: isOneOf('light', 'dark', 'system'),
+  measurementUnit: isOneOf('in', 'cm', 'mm', 'pt', 'pi'),
+}
+function settingsIn(given: unknown): Settings {
+  if (typeof given !== 'object' || given === null) throw new Error('settings is not an object')
+  const settings = Object.entries(given).filter(([, value]) => value !== undefined)
+  for (const [name, value] of settings) {
+    if (!Object.hasOwn(ALLOWED, name)) throw new Error(`this editor has no setting "${name}"`)
+    if (!ALLOWED[name as keyof EditorSettings](value))
+      throw new Error(`${JSON.stringify(value)} is not a value of the setting "${name}"`)
+  }
+  return Object.fromEntries(settings)
 }
 
 function documentIn(given: unknown): GivenDocument | null {
@@ -84,7 +111,7 @@ function connect(): Promise<Connection> {
       const port = ports[0]
       if (data.version !== CONTRACT_VERSION || !document || !port)
         return refuse('version-not-supported')
-      resolve({ port, document })
+      resolve({ port, document, settings: data.settings ?? {} })
     }
     window.addEventListener('message', onMessage)
     const hello: Greeting = { type: 'clara-office:hello', version: CONTRACT_VERSION }
@@ -92,9 +119,17 @@ function connect(): Promise<Connection> {
   })
 }
 
+type Answer = Exclude<ToEditor, EditorRequest>
+
+export interface Controls {
+  set(settings: Settings): Promise<void>
+  rename(name: string): Promise<string>
+}
 export interface Application {
   document: GivenDocument
-  opened(): void
+  settings(): Settings
+  opened(controls: Controls): void
+  unsaved(unsaved: boolean): void
   openFailed(code: EmbedErrorCode, message: string): void
   store(file: SavedFile): Promise<void>
 }
@@ -104,22 +139,55 @@ export async function untilApplicationConnects(): Promise<Application> {
     coverPageForGood(sentences.title, sentences.alone)
     return new Promise(() => {})
   }
-  const { port, document } = await connect()
+  const { port, document, settings } = await connect()
   const post = (message: ToApplication) => port.postMessage(message)
-  const waiting = new Map<number, (answer: ToEditor) => void>()
+  const waiting = new Map<number, (answer: Answer) => void>()
   let nextId = 0
-  port.onmessage = ({ data }: MessageEvent<ToEditor>) => {
-    if (data?.type !== 'stored' && data?.type !== 'not-stored') return
-    waiting.get(data.id)?.(data)
-    waiting.delete(data.id)
+  let controls: Controls | undefined
+  async function carryOut(request: EditorRequest): Promise<string | undefined> {
+    if (!controls) throw new Error('the document is not open yet')
+    if (request.type === 'set') return void (await controls.set(settingsIn(request.settings)))
+    if (request.type === 'rename') {
+      if (waiting.size > 0)
+        throw new Error('a file is being stored: rename the document after that')
+      return controls.rename(String(request.name))
+    }
+    throw new Error(`this editor has no request "${(request as { type: unknown }).type}"`)
+  }
+  const answer = async (request: EditorRequest) => {
+    const { id } = request
+    try {
+      post({ type: 'done', id, name: await carryOut(request) })
+    } catch (error) {
+      post({
+        type: 'not-done',
+        id,
+        message: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+  const setInTurn = oneAtATime(answer)
+  /** A rename waits for a save, and a save for the application, which may set something before it answers. */
+  const renameInTurn = oneAtATime(answer)
+  port.onmessage = ({ data }: MessageEvent<ToEditor | null>) => {
+    if (data?.type === 'stored' || data?.type === 'not-stored') {
+      waiting.get(data.id)?.(data)
+      waiting.delete(data.id)
+    } else if (typeof data?.id === 'number')
+      void (data.type === 'rename' ? renameInTurn(data) : setInTurn(data))
   }
   return {
     document,
-    opened: () => post({ type: 'opened' }),
+    settings: () => settingsIn(settings),
+    opened(given) {
+      controls = given
+      post({ type: 'opened' })
+    },
+    unsaved: (unsaved) => post({ type: 'unsaved', unsaved }),
     openFailed: (code, message) => post({ type: 'open-failed', code, message }),
     async store(file) {
       const id = ++nextId
-      const answer = await new Promise<ToEditor>((resolve) => {
+      const answer = await new Promise<Answer>((resolve) => {
         waiting.set(id, resolve)
         post({ type: 'save', id, ...file })
       })

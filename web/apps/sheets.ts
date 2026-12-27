@@ -2,7 +2,7 @@ import { OPENABLE_FAMILIES } from '@genoffice/electron-utils/openable-files'
 import { spellcheckEnabled } from '../../apps/sheets/src/renderer/spellcheck-pref'
 import { installDomSpelling } from '../runtime/dom-spell'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
-import { language, workerName } from '../runtime/language'
+import { workerName } from '../runtime/language'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { startPage } from '../runtime/page'
 import { getWordSuggestions, isWordMisspelled } from '../runtime/spell'
@@ -13,7 +13,6 @@ import { refusalsIn } from './refusals'
 ipcRenderer.answerInPage('app:get-ai-panel-prefs', async () => ({ showAiSidebar: false }))
 setSpellBackend({ isWordMisspelled, getWordSuggestions })
 const domSpelling = installDomSpelling({
-  language,
   shouldCheck: (element) => !element.closest('#univer-container'),
   isEnabled: () => spellcheckEnabled(),
 })
@@ -27,14 +26,23 @@ startOfficeSpellingAfterFirstPaint({
 runApplicationMenuFromUnusedKeys()
 connectSheetsClipboard()
 
+let finishTyping = async () => {}
+let showViewing = (_viewing: boolean) => {}
 void startPage({
   worker: new Worker(new URL('./sheets.worker.ts', import.meta.url), {
     type: 'module',
     name: workerName,
   }),
   preload: () => import('../../apps/sheets/src/preload/index'),
-  renderer: () => import('./sheets-renderer'),
+  async renderer() {
+    const { finishCell, holdJournal } = await import('./sheets-renderer')
+    finishTyping = finishCell
+    showViewing = holdJournal
+  },
   openableExtensions: OPENABLE_FAMILIES.xlsx,
   refusals: refusalsIn('Excel'),
+  isEdited: () => false,
+  finishTyping: () => finishTyping(),
+  showViewing: async (viewing) => showViewing(viewing),
   showsGivenOrEmptyDocument: () => !isBusy() && document.querySelector(GRID) !== null,
 })

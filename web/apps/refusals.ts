@@ -1,4 +1,4 @@
-import { language } from '../runtime/language'
+import { inChosenLanguage } from '../runtime/language'
 import type { Refusal } from '../runtime/protocol'
 
 export const LARGEST_FILE = 512 * 1024 * 1024
@@ -10,7 +10,7 @@ const KOREAN_NAMES: Record<Editor, string> = {
   Excel: '엑셀',
   PowerPoint: '파워포인트',
 }
-const inEnglish = (editor: Editor) => ({
+export const inEnglish = (editor: Editor) => ({
   title: 'This file cannot be opened',
   otherKind: `The ${editor} editor does not open files of this kind.`,
   tooLarge: 'It is too large.',
@@ -30,7 +30,7 @@ const inEnglish = (editor: Editor) => ({
     detail: 'The page around this editor decides which document it shows.',
   },
 })
-const inKorean = (editor: Editor): ReturnType<typeof inEnglish> => ({
+export const inKorean = (editor: Editor): ReturnType<typeof inEnglish> => ({
   title: '파일을 열 수 없습니다',
   otherKind: `${KOREAN_NAMES[editor]} 편집기가 여는 종류의 파일이 아닙니다.`,
   tooLarge: '파일이 너무 큽니다.',
@@ -50,7 +50,8 @@ const inKorean = (editor: Editor): ReturnType<typeof inEnglish> => ({
     detail: '이 편집기에 어떤 문서를 열지는 편집기를 담은 페이지가 정합니다.',
   },
 })
-export const refusalsIn = language.startsWith('ko') ? inKorean : inEnglish
+export const refusalsIn = (editor: Editor) =>
+  inChosenLanguage({ en: inEnglish(editor), ko: inKorean(editor) })
 
 export const REASONS = {
   otherKind: 'unsupported-type',

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { beforeAll, describe, expect, test } from 'vitest'
+import { beforeAll, describe, expect, test, vi } from 'vitest'
 import createModule from 'hunspell-wasm/wasm/hunspell.js'
 import { findSpellWords, wordAtOffset } from '../runtime/dom-spell'
 import {
@@ -20,6 +20,8 @@ import {
 } from '../runtime/spell-image'
 import { runSheetSpellCheck, tokenizeCellText } from '../runtime/stub/sheets-spell-check'
 import { loadLearnedWords, saveLearnedWords } from '../runtime/stub/sheets-spellcheck-pref'
+
+vi.hoisted(() => Object.assign(globalThis, { self: { name: 'other en' } }))
 
 const here = (relative: string) => fileURLToPath(new URL(relative, import.meta.url))
 const wasmBytes = readFileSync(here('../node_modules/hunspell-wasm/wasm/hunspell.wasm'))

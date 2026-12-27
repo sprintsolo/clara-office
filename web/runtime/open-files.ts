@@ -3,7 +3,7 @@ import {
   sharedPathGrants,
   USER_FILE_PATHS_SEEN_CHANNEL,
 } from '@genoffice/electron-utils'
-import { dialog, ipcMain, post, untilCallsInProgressEnd, type WebContents } from './electron-main'
+import { dialog, ipcMain, post, type WebContents } from './electron-main'
 import { doNotHandOverNextWrite, handOverWritesTo, isEmbedded, unreadFiles } from './host'
 import { rmSync } from './node/fs'
 import { basename } from './node/path'
@@ -89,6 +89,3 @@ export async function keepConvertedCopy<T>(
     handOverWritesTo(copy)
   }
 }
-
-export const untilSavesEnd = () =>
-  untilCallsInProgressEnd((channel) => /:save(-as)?$/.test(channel))

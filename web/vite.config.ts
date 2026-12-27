@@ -300,11 +300,21 @@ const REPLACED_MODULES = [
     importer: 'apps/sheets/src/renderer/App.tsx',
     stub: 'stub/sheets-paste-special.ts',
   },
+  ...['doc-dirty', 'review-actions'].map((name) => ({
+    id: `./${name}`,
+    importer: 'apps/docs/src/renderer/App.tsx',
+    stub: `stub/docs-${name}.ts`,
+  })),
   ...['edit-journal', 'formula-view'].map((name) => ({
     id: `./${name}`,
     importer: 'apps/sheets/src/renderer/App.tsx',
     stub: `stub/sheets-${name}.ts`,
   })),
+  {
+    id: './edit-journal',
+    importer: 'apps/sheets/src/renderer/save-actions.ts',
+    stub: 'stub/sheets-late-edits.ts',
+  },
 ]
 
 /** Swaps what the desktop provides (Electron, Node) for ../runtime; the app sources stay as they are. */

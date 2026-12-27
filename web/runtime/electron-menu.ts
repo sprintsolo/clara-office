@@ -14,7 +14,7 @@ interface MenuItemOptions {
   click?(item: MenuItem, window: undefined, event: { triggeredByAccelerator: boolean }): void
 }
 
-class MenuItem {
+export class MenuItem {
   readonly id
   readonly label
   readonly role
@@ -76,10 +76,15 @@ const ACCELERATOR_OF_PAGE_ROLE: Record<PageRole, () => string> = {
 }
 const isPageRole = (role: string): role is PageRole => role in ACCELERATOR_OF_PAGE_ROLE
 
+let isHeldBack = (_item: MenuItem): boolean => false
+export const holdBack = (these: typeof isHeldBack): void => void (isHeldBack = these)
+const isEnabled = (item: MenuItem): boolean => item.enabled && !isHeldBack(item)
+
 let lastOffered: MenuItem[] = []
 
 function entryOf(item: MenuItem): MenuEntry | null {
-  const { type, label, role, submenu, enabled, accelerator } = item
+  const { type, label, role, submenu, accelerator } = item
+  const enabled = isEnabled(item)
   if (!item.visible) return null
   if (type === 'separator') return { type }
   if (submenu) {
@@ -132,7 +137,7 @@ export function pressInApplicationMenu(
   mayRun: (id: string | undefined) => boolean = () => true,
 ): void {
   const item = commandsWithKeys(Menu.getApplicationMenu()!).find(
-    (each) => each.accelerator === accelerator && each.enabled,
+    (each) => each.accelerator === accelerator && isEnabled(each),
   )
   if (item && mayRun(item.id)) item.click(true)
 }

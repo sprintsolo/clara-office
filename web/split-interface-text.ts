@@ -55,7 +55,7 @@ async function readTable(file: string) {
   return {
     text,
     withChosen: (chosen: string) =>
-      `${code.slice(0, start!)}{ ${kept.join(', ')}, ...${chosen} }${code.slice(end!)}`,
+      `${code.slice(0, start!)}${chosen}{ ${kept.join(', ')} })${code.slice(end!)}`,
   }
 }
 
@@ -79,7 +79,7 @@ function splitText(files: string[], unused: Set<string>): Plugin {
       unused.delete(id)
       const table = (await readTables())[index]!
       return {
-        code: `import { chosenText } from ${JSON.stringify(RUNTIME)}\n${table.withChosen(`chosenText(${index})`)}`,
+        code: `import { withChosenText } from ${JSON.stringify(RUNTIME)}\n${table.withChosen(`withChosenText(${index}, `)}`,
         map: null,
       }
     },

@@ -1,6 +1,6 @@
 import type { ChildWindowCallbacks } from '../runtime/child-windows'
 import { ipcRenderer } from '../runtime/electron-renderer'
-import { language } from '../runtime/language'
+import { inChosenLanguage } from '../runtime/language'
 import './slides-present.css'
 
 const LABELS = {
@@ -17,7 +17,7 @@ const LABELS = {
     reopen: '청중 창 다시 열기',
   },
 }
-const labels = LABELS[language.startsWith('ko') ? 'ko' : 'en']
+const labels = inChosenLanguage(LABELS)
 
 type AudienceNotice = 'none' | 'blocked' | 'closed'
 

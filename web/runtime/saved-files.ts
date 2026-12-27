@@ -55,6 +55,10 @@ export function holdDocuments(): () => Promise<void> {
   }
 }
 
+export function renameUndeliveredFile(name: string): void {
+  if (heldFileNotStored) heldFileNotStored = { ...heldFileNotStored, name }
+}
+
 export async function deliverAgain(): Promise<void> {
   if (heldFileNotStored) await deliverHeld(heldFileNotStored)
 }

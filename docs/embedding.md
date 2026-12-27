@@ -1,6 +1,6 @@
 # Embedding an editor
 
-A page of your application can hold the Word, the Excel and the PowerPoint editor. Your page hands an editor a document, and the editor hands back what the person saves. Nothing is downloaded and no server is involved.
+A page of your application can hold the Word, the Excel and the PowerPoint editor. Your page hands an editor a document, and the editor hands back what the person saves. Your page also decides whether the person may edit, under which name, and in which language, theme and unit. Nothing is downloaded and no server is involved.
 
 This describes version 1 of the contract. The editors are GenOffice's, ported to the browser; [the README](../README.md) says what works.
 
@@ -48,20 +48,24 @@ This describes version 1 of the contract. The editors are GenOffice's, ported to
 
 Adds an iframe to `container` and fills it. One iframe shows one document. For another document, remove the editor and embed a new one. Several editors can be on one page.
 
-| Option     | Value                                                                                                                                                                                  |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `editor`   | `'word'`, `'excel'` or `'powerpoint'`                                                                                                                                                  |
-| `from`     | The address of the folder with the build                                                                                                                                               |
-| `document` | `{ name, bytes }` to open a file, or `'new'` for an empty document. `name` needs the extension, because it decides how the file is read. `bytes` is an `ArrayBuffer` or a `Uint8Array` |
-| `onSave`   | Called with every file that the editor writes. See below                                                                                                                               |
+| Option            | Value                                                                                                                                                                                  |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `editor`          | `'word'`, `'excel'` or `'powerpoint'`                                                                                                                                                  |
+| `from`            | The address of the folder with the build                                                                                                                                               |
+| `document`        | `{ name, bytes }` to open a file, or `'new'` for an empty document. `name` needs the extension, because it decides how the file is read. `bytes` is an `ArrayBuffer` or a `Uint8Array` |
+| `onSave`          | Called with every file that the editor writes. See below                                                                                                                               |
+| `settings`        | How the editor starts. See [Settings](#settings). Optional                                                                                                                             |
+| `onUnsavedChange` | Called with `true` when the document has edits that are not stored, and with `false` when it has none any more. Optional                                                               |
 
 It returns:
 
-| Member     | Meaning                                                                                                                                                    |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `opened`   | A promise. It resolves when the editor shows the document. For a file with a password that is after the person entered it. It rejects with an `EmbedError` |
-| `frame`    | The iframe, for your styles. It fills its container                                                                                                        |
-| `remove()` | Takes the editor off the page. Edits that were not saved are lost, and `opened` stays pending if it was                                                    |
+| Member          | Meaning                                                                                                                                                    |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `opened`        | A promise. It resolves when the editor shows the document. For a file with a password that is after the person entered it. It rejects with an `EmbedError` |
+| `frame`         | The iframe, for your styles. It fills its container                                                                                                        |
+| `set(settings)` | Changes settings. See [Settings](#settings)                                                                                                                |
+| `rename(name)`  | Gives the document another name. See [Another name](#another-name)                                                                                         |
+| `remove()`      | Takes the editor off the page. Edits that were not saved are lost, and `opened` stays pending if it was                                                    |
 
 Which files can be opened:
 
@@ -90,6 +94,50 @@ The editor calls `onSave({ kind, name, bytes })` and waits.
 
 A file that was opened with a password is saved with it, so the bytes stay locked. The password is not handed over.
 
+## Unsaved edits
+
+`onUnsavedChange(true)` comes shortly after an edit, and `onUnsavedChange(false)` after your application stored the document. It is only called when the answer changes, and the first call is with `true`. For a `.ppt`, `.odp` or `.otp` file that call comes without an edit, because no file of yours holds its new form.
+
+Taking an edit back does not always take the `true` back. The editors decide this as in GenOffice.
+
+## Settings
+
+Give settings with the option `settings`, or later with `editor.set(settings)`. Both take any part of these, and what you leave out stays as it is:
+
+| Setting           | Value                                                                                                                                 | At the start, when you leave it out                   |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `mode`            | `'editing'` or `'viewing'`                                                                                                            | `'editing'`                                           |
+| `author`          | The name on the comments and tracked changes that the person makes from then on. Names that are in the document already do not change | A general name, such as `User`                        |
+| `language`        | The language of the interface, such as `'ko'` or `'pt-BR'`. One that the editors do not have becomes English                          | The language of the browser                           |
+| `theme`           | `'light'`, `'dark'` or `'system'`                                                                                                     | `'system'`                                            |
+| `measurementUnit` | The unit of rulers and lengths: `'in'`, `'cm'`, `'mm'`, `'pt'` or `'pi'`                                                              | Inches in English, and centimeters in other languages |
+
+```js
+await editor.set({ mode: 'viewing', theme: 'dark' })
+```
+
+`set` returns a promise. It resolves when the change is in effect, and rejects when the editor does not know a setting or its value, or cannot fetch the text of a language. Nothing has changed then. An unknown setting at the start ends the opening with the error `failed`, so an editor never goes on without something that you asked for. A call before the document is open waits for it.
+
+The person can still choose another unit in the preferences of the Word editor. Nothing else in the table is offered to them.
+
+### Viewing
+
+While `mode` is `'viewing'`, no command, shortcut, paste or drop changes the document, and an agent can only read it. Only your application ends that state. The editors have no button for it, so put one on your page if the person may start to edit.
+
+- **Word** shows its Read Mode, without the button that leaves it. The ribbon is hidden, and its application menu stays, for saving, printing and exporting.
+- **PowerPoint** is in its read-only state, without its Edit Anyway button. The commands stay on the screen, and the editor says that the presentation is read-only when one of them would change it.
+- **Excel** has no such state in GenOffice, so this is an addition. The ribbon is hidden here too, except for the application menu. Selecting, scrolling, finding, zooming, copying and changing between sheets work.
+
+Edits that were made before stay in the document. The person can still save them, print, and export. Text that is being typed when the state begins is put into the document first, and an open dialog waits, out of sight, until editing is allowed again.
+
+This decides what the person can do in the editor. It is not a protection of the file: whoever has your page open also has the bytes that you handed over.
+
+## Another name
+
+`editor.rename(name)` gives the open document another name. The next save hands it over under that name, and the title of the editor's page follows. The promise resolves with the whole name. The extension stays, so `rename('Plan')` gives `Plan.docx`. A slash becomes a hyphen, and a name with nothing in it is refused.
+
+Renaming is not an edit, and nothing is saved. While your application stores a file, `rename` rejects, so do it after `onSave` has ended. For a new workbook Excel still asks the person for a name at the first save, and suggests yours. A workbook that is converted, such as an `.xls` file, keeps its old extension until that save.
+
 ## Errors
 
 `opened` rejects with an `EmbedError`. `code` is for your program. `message` is for the person, in the language of the editor. Only the messages of `failed` and `no-editor` are technical and in English.
@@ -112,7 +160,6 @@ After an error the editor shows the reason and nothing else. An empty document i
 
 - New, Open, Open Recent, New from Template and New Window are not there, and a document dropped on the window is not opened. Your application decides which document the editor shows.
 - Comparing two documents in Word opens the result in a browser tab of its own. That tab is a stand-alone editor: what is saved there is downloaded.
-- The interface is in the language of the browser.
 - Everything else is as in the stand-alone page.
 
 ## What your page needs
@@ -136,18 +183,23 @@ After an error the editor shows the reason and nothing else. An empty document i
 
 1. The application loads `docs.html`, `sheets.html` or `slides.html` with `?embed=1` in an iframe.
 2. The editor posts `{ type: 'clara-office:hello', version }` to the window around it.
-3. The application answers with `{ type: 'clara-office:connect', version, document }` and a `MessagePort`. `document` is `{ name, bytes }`, with `bytes` as an `ArrayBuffer`, or `'new'`. If the editor refuses, it posts `{ type: 'clara-office:refused', code, message }`.
+3. The application answers with `{ type: 'clara-office:connect', version, document, settings }` and a `MessagePort`. `document` is `{ name, bytes }`, with `bytes` as an `ArrayBuffer`, or `'new'`. `settings` can be left out. `embed.js` also puts the language into the address as `lang`, so that the page does not load another one first. If the editor refuses, it posts `{ type: 'clara-office:refused', code, message }`.
 4. Everything else goes through the port:
 
-| From        | Message                                   | Meaning                                                     |
-| ----------- | ----------------------------------------- | ----------------------------------------------------------- |
-| Editor      | `{ type: 'opened' }`                      | The document is on the screen                               |
-| Editor      | `{ type: 'open-failed', code, message }`  | It cannot be opened                                         |
-| Editor      | `{ type: 'save', id, kind, name, bytes }` | Store this file and answer with the same `id`               |
-| Application | `{ type: 'stored', id }`                  | It is stored                                                |
-| Application | `{ type: 'not-stored', id, message }`     | It is not. An empty `message` gets a sentence of the editor |
+| From        | Message                                   | Meaning                                                                              |
+| ----------- | ----------------------------------------- | ------------------------------------------------------------------------------------ |
+| Editor      | `{ type: 'opened' }`                      | The document is on the screen                                                        |
+| Editor      | `{ type: 'open-failed', code, message }`  | It cannot be opened                                                                  |
+| Editor      | `{ type: 'save', id, kind, name, bytes }` | Store this file and answer with the same `id`                                        |
+| Editor      | `{ type: 'unsaved', unsaved }`            | The document has edits that are not stored, or has none any more                     |
+| Application | `{ type: 'set', id, settings }`           | Change these settings                                                                |
+| Application | `{ type: 'rename', id, name }`            | Give the document this name                                                          |
+| Editor      | `{ type: 'done', id, name }`              | The request with this `id` is carried out. `name` is the whole name after a `rename` |
+| Editor      | `{ type: 'not-done', id, message }`       | It is not, and nothing has changed                                                   |
+| Application | `{ type: 'stored', id }`                  | It is stored                                                                         |
+| Application | `{ type: 'not-stored', id, message }`     | It is not. An empty `message` gets a sentence of the editor                          |
 
-Ignore a message whose type you do not know.
+Ignore a message whose type you do not know. The editor answers a request that it does not know with `not-done`.
 
 ## Versions
 

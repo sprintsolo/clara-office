@@ -3,12 +3,16 @@ import enDicUrl from 'spelling:en.dic'
 import koAffUrl from 'spelling:ko.aff'
 import koDicUrl from 'spelling:ko.dic'
 import hunspellWasmUrl from 'hunspell-wasm/wasm/hunspell.wasm?url'
-import { language } from '../runtime/language'
+import { inChosenLanguage } from '../runtime/language'
 import { startSpelling } from '../runtime/spell'
 
-const SPELL_FAILED_TEXT = language.startsWith('ko')
-  ? '사전을 불러오지 못해 맞춤법을 검사할 수 없습니다.'
-  : 'Spelling cannot be checked because the dictionary could not be loaded.'
+const labels = inChosenLanguage({
+  en: {
+    failed: 'Spelling cannot be checked because the dictionary could not be loaded.',
+    close: 'Close',
+  },
+  ko: { failed: '사전을 불러오지 못해 맞춤법을 검사할 수 없습니다.', close: '닫기' },
+})
 
 export function showSpellingUnavailableNotice(): void {
   if (document.querySelector('.clara-spell-unavailable')) return
@@ -31,11 +35,11 @@ export function showSpellingUnavailableNotice(): void {
     boxShadow: '0 2px 10px rgba(0, 0, 0, 0.2)',
   })
   const text = document.createElement('span')
-  text.textContent = SPELL_FAILED_TEXT
+  text.textContent = labels.failed
   const dismiss = document.createElement('button')
   dismiss.type = 'button'
   dismiss.textContent = '×'
-  dismiss.setAttribute('aria-label', language.startsWith('ko') ? '닫기' : 'Close')
+  dismiss.setAttribute('aria-label', labels.close)
   Object.assign(dismiss.style, {
     border: 'none',
     background: 'transparent',
