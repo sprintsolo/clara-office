@@ -14,6 +14,8 @@ import {
 } from './editor'
 import { choose } from './menu'
 
+test.describe.configure({ mode: 'serial' })
+
 const DOCUMENT = 'word/document.xml'
 const REVIEWED = 'reviewed.docx'
 const WORDS = '이 계약은 갑이 을의 창고를 이용하는 데'
