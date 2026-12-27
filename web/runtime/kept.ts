@@ -14,6 +14,8 @@ import {
 interface Keeper {
   readText(name: string): string | null
   writeText(name: string, value: string | null): Promise<void>
+  /** Unlike `writeText` with `null`, it changes nothing here when the keeper refuses. */
+  forgetText(name: string): Promise<void>
   readFiles(folder: KeptFolder): Promise<KeptFile[]>
   writeFile(name: string, bytes: Uint8Array | null): Promise<void>
 }
@@ -65,6 +67,7 @@ const browser: Keeper = {
     else setItem.call(browserStorage, name, value)
     return Promise.resolve()
   },
+  forgetText: (name) => browser.writeText(name, null),
   readFiles: (folder) =>
     inDatabase<KeptFile[]>('readonly', (files) =>
       files.getAll(IDBKeyRange.bound(`${folder}/`, `${folder}/\uffff`)),
@@ -148,9 +151,8 @@ export async function forgetEverything(): Promise<void> {
   const texts = KEPT_TEXTS.map(async (name) => {
     const value = keeper.readText(name)
     if (value === null) return
-    const deleted = keeper.writeText(name, null)
+    await keeper.forgetText(name)
     tellThisTab(name, value)
-    await deleted
   })
   const files = KEPT_FOLDERS.map(async (folder) => {
     const all = await keeper.readFiles(folder)
@@ -185,15 +187,14 @@ export function keepInApplication(
   for (const [name, value] of Object.entries(items)) take(name, value ?? null)
   keeper = {
     readText: (name) => texts.get(name) ?? null,
-    async writeText(name, value) {
-      const before = texts.get(name)
+    writeText(name, value) {
       take(name, value)
-      try {
-        await handOver(name, value)
-      } catch (error) {
-        if (value === null && before !== undefined && !texts.has(name)) take(name, before)
-        throw error
-      }
+      return handOver(name, value)
+    },
+    async forgetText(name) {
+      const before = texts.get(name)
+      await handOver(name, null)
+      if (texts.get(name) === before) take(name, null)
     },
     readFiles: async (folder) =>
       [...files].flatMap(([name, bytes]) => (name.startsWith(`${folder}/`) ? { name, bytes } : [])),

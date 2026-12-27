@@ -473,18 +473,20 @@ test('a template that the application does not store is not saved', async ({ pag
 })
 
 test('what the application did not delete can be cleared again', async ({ page, baseURL }) => {
+  await pretendToBeOn(page, 'Win32')
   await visit(page)
-  await keepOnPage(page, { [DICTIONARY]: '["wrnog"]' })
+  await keepOnPage(page, { [KEYBOARD]: '{"bold":["Ctrl+B","Ctrl+Alt+J"]}' })
   const frame = await embed(page, baseURL!, 'word', wordDocument)
   expect(await outcome(page)).toBe('opened')
   await page.evaluate(() => (window.refuseToKeep = true))
   await forget(frame, 'Forget')
   await expect(frame.locator('dialog.co-dialog')).toContainText('The server is full.')
   await frame.locator('dialog.co-dialog button').last().click()
-  expect(Object.keys(await keptOnPage(page))).toContain(DICTIONARY)
+  expect(await keysOfBold(page, frame)).toContain('Ctrl+Alt+J')
   await page.evaluate(() => (window.refuseToKeep = false))
   await forget(frame, 'Forget')
-  await expect.poll(async () => Object.keys(await keptOnPage(page))).not.toContain(DICTIONARY)
+  await expect.poll(async () => Object.keys(await keptOnPage(page))).not.toContain(KEYBOARD)
+  expect(await keysOfBold(page, frame)).not.toContain('Ctrl+Alt+J')
 })
 
 test('without a keeper an embedded editor hands a template over as an export', async ({
@@ -536,50 +538,90 @@ test('editors of one application tell each other what changed', async ({ page, b
     .toBe('["wrnog"]')
 })
 
-test('the other editors learn of a file that was stored, though storing the next one fails', async ({
-  page,
-  baseURL,
-}) => {
-  await visit(page)
-  await page.route('**/docs.html*', (route) =>
+type FakeEditor = { port: MessagePort; told: { type: string; value?: unknown }[] }
+/** Stands where an editor would be, so that a test decides when it asks for something. */
+const showFakeEditors = (page: Page) =>
+  page.route('**/docs.html*', (route) =>
     route.fulfill({
       contentType: 'text/html',
       body: `<script>
         told = []
         onmessage = ({ ports }) => {
           port = ports[0]
-          port.onmessage = ({ data }) => told.push(data.type)
+          port.onmessage = ({ data }) => told.push(data)
           port.postMessage({ type: 'opened' })
         }
         parent.postMessage({ type: 'clara-office:hello', version: 1 }, '*')
       </script>`,
     }),
   )
-  await page.evaluate(async (from) => {
+/** The application stores the first item when `finishStoring` is called, and refuses the others. */
+const shareAnApplication = (page: Page) =>
+  page.evaluate(() => {
+    const embedEditor = window.embedEditor
     let calls = 0
-    const personal = {
-      items: {},
-      onChange() {
-        if (++calls > 1) throw new Error('The server is full.')
-        return new Promise<void>((stored) => (window.finishStoring = stored))
-      },
+    const onChange = () => {
+      if (++calls > 1) throw new Error('The server is full.')
+      return new Promise<void>((stored) => (window.finishStoring = stored))
     }
-    const place = document.querySelector('#editor')!
-    const options = { editor: 'word', from, document: 'new', onSave() {}, personal } as const
-    await Promise.all([1, 2].map(() => window.embedEditor(place, options).opened))
-  }, baseURL!)
-  const [one, two] = page.frames().filter((frame) => frame.url().includes('embed='))
-  for (const [id, editor] of [one!, two!].entries())
-    await editor.evaluate((id) => {
-      const value = new Uint8Array([id])
-      const { port } = window as unknown as { port: MessagePort }
-      port.postMessage({ type: 'keep', id, name: 'Templates/Letter.dotx', value })
-    }, id)
-  await expect.poll(() => page.evaluate(() => typeof window.finishStoring)).toBe('function')
+    const personal = { items: {}, onChange }
+    window.embedEditor = (container, options) => embedEditor(container, { ...options, personal })
+  })
+const fakeEditor = async (page: Page, baseURL: string) => {
+  await embed(page, baseURL, 'word', 'new')
+  expect(await outcome(page)).toBe('opened')
+  const frame = page
+    .frames()
+    .filter((each) => each.url().includes('embed='))
+    .at(-1)!
+  return {
+    keep: (name: string, value: string | number[]) =>
+      frame.evaluate(
+        ([name, value]) => {
+          const { port } = window as unknown as FakeEditor
+          const given = typeof value === 'string' ? value : new Uint8Array(value)
+          port.postMessage({ type: 'keep', id: 1, name, value: given })
+        },
+        [name, value] as const,
+      ),
+    told: () =>
+      frame.evaluate(() =>
+        (window as unknown as FakeEditor).told.map(({ type, value }) => [type, String(value)]),
+      ),
+  }
+}
+const untilStoring = (page: Page) =>
+  expect.poll(() => page.evaluate(() => typeof window.finishStoring)).toBe('function')
+
+test('the other editors learn of a file that was stored, though storing the next one fails', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  await showFakeEditors(page)
+  await shareAnApplication(page)
+  const [one, two] = [await fakeEditor(page, baseURL!), await fakeEditor(page, baseURL!)]
+  await one.keep('Templates/Letter.dotx', [1])
+  await untilStoring(page)
+  await two.keep('Templates/Letter.dotx', [2])
   await page.evaluate(() => window.finishStoring())
-  const told = () => two!.evaluate(() => (window as unknown as { told: string[] }).told)
-  await expect.poll(told).toContain('not-stored')
-  expect(await told()).toContain('kept')
+  await expect.poll(async () => (await two.told()).map(([type]) => type)).toContain('not-stored')
+  expect(await two.told()).toContainEqual(['kept', '1'])
+})
+
+test('an editor that starts while the application stores a change learns of it', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  await showFakeEditors(page)
+  await shareAnApplication(page)
+  const one = await fakeEditor(page, baseURL!)
+  await one.keep(RULER, '0')
+  await untilStoring(page)
+  const two = await fakeEditor(page, baseURL!)
+  await page.evaluate(() => window.finishStoring())
+  await expect.poll(two.told).toEqual([['kept', '0']])
 })
 
 for (const [editor, name] of [

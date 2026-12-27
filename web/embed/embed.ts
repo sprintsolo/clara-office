@@ -217,8 +217,7 @@ async function keep(
   }
   if (typeof value === 'string') tellTheOthers()
   await call
-  if (value instanceof Uint8Array || (value === null && lastCalls.get(name) === call))
-    tellTheOthers()
+  if (value instanceof Uint8Array || lastCalls.get(name) === call) tellTheOthers()
 }
 
 export function embedEditor<File extends { name: string }>(
