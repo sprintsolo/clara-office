@@ -11,33 +11,68 @@ export * from '../../../apps/docs/src/renderer/file-actions'
  */
 export const writeRecoveryCopy = async (): Promise<void> => {}
 
+let saving: Promise<unknown> = Promise.resolve()
+let settingPassword: Promise<unknown> = Promise.resolve()
+let pendingPasswords = 0
+
 async function saveUnchangedDocument(args: Parameters<typeof original.save>): Promise<boolean> {
   const [{ editor, dirtyRef, saveIncompleteRef }] = args
   const before = editor?.state.doc
   const saved = await original.save(...args)
   if (saved && editor?.state.doc === before) {
-    dirtyRef.current = false
+    if (pendingPasswords === 0) dirtyRef.current = false
     saveIncompleteRef.current = false
   }
   return saved
 }
 
-let saving: Promise<unknown> = Promise.resolve()
+type Context = Parameters<typeof original.newFile>[0]
+const keepDirtyWhilePasswordPending = (ctx: Context): Context => ({
+  ...ctx,
+  setStatus(status) {
+    if (pendingPasswords > 0) ctx.dirtyRef.current = true
+    ctx.setStatus(status)
+  },
+  settleFontSettings: ctx.settleFontSettings
+    ? async () => keepDirtyWhilePasswordPending(await ctx.settleFontSettings!())
+    : undefined,
+})
+
 export const save: typeof original.save = (...args) => {
   const [ctx, , , , agentTarget] = args
   if (agentTarget && ctx.editor && wouldInterruptTheUser(ctx.editor)) {
     agentTarget.onError?.(USER_IS_TYPING)
     return Promise.resolve(false)
   }
-  const saved =
-    agentTarget && !isDocDirty(ctx) ? saveUnchangedDocument(args) : original.save(...args)
+  const waitPassword = settingPassword
+  const nextArgs = [keepDirtyWhilePasswordPending(ctx), ...args.slice(1)] as Parameters<
+    typeof original.save
+  >
+  const saved = waitPassword.then(() =>
+    agentTarget && !isDocDirty(ctx) ? saveUnchangedDocument(nextArgs) : original.save(...nextArgs),
+  )
   saving = Promise.allSettled([saving, saved])
   return saved
 }
 
-ipcRenderer.prepareBeforeSending('docs:set-password', () => saving)
+const sendInvoke = ipcRenderer.invoke.bind(ipcRenderer)
+ipcRenderer.invoke = (channel: string, ...args: unknown[]) => {
+  if (channel !== 'docs:set-password') return sendInvoke(channel, ...args)
+  pendingPasswords++
+  const waitSave = saving
+  const applied = waitSave.then(() => sendInvoke(channel, ...args))
+  const afterCallerMarksDirty = applied
+    .then(
+      () => new Promise<void>((resolve) => queueMicrotask(resolve)),
+      () => undefined,
+    )
+    .finally(() => {
+      pendingPasswords--
+    })
+  settingPassword = Promise.allSettled([settingPassword, afterCallerMarksDirty])
+  return applied
+}
 
-type Context = Parameters<typeof original.newFile>[0]
 const tellingOfReplacement = (ctx: Context): Context => ({
   ...ctx,
   setDoc(next) {
@@ -49,11 +84,11 @@ const tellingOfReplacement = (ctx: Context): Context => ({
 
 /** GenOffice ends a save by giving the open document the name of the saved file. */
 export const loadFile: typeof original.loadFile = async (ctx, result) => {
-  await saving
+  await Promise.allSettled([saving, settingPassword])
   return original.loadFile(tellingOfReplacement(ctx), result)
 }
 export const newFile: typeof original.newFile = async (ctx) => {
-  await saving
+  await Promise.allSettled([saving, settingPassword])
   return original.newFile(tellingOfReplacement(ctx))
 }
 
