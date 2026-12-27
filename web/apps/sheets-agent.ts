@@ -26,10 +26,7 @@ async function save(webContentsId: number, path: string): Promise<unknown> {
 
 const toolsFor = (webContentsId: number, path: string) =>
   excelTools({
-    async runCommand(command, input) {
-      await askPageForAgent('readFormulasInFile')
-      return bridge.runCommand(webContentsId, command, input)
-    },
+    runCommand: (command, input) => bridge.runCommand(webContentsId, command, input),
     inPage: askPageForAgent,
     save: () => save(webContentsId, path),
   })

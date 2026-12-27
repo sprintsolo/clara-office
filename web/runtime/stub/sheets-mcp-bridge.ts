@@ -1,7 +1,9 @@
 import * as original from '../../../apps/sheets/src/renderer/mcp-bridge'
 import {
+  areResultsOfHiddenCellsKnown,
   noteBatchOfAgent,
   idOfActiveSheet,
+  readFormulasInFile,
   refuseOps,
   refuseWhileUserIsAtIt,
   untilHiddenCellsAreKnown,
@@ -13,6 +15,13 @@ export * from '../../../apps/sheets/src/renderer/mcp-bridge'
 type Outcome = {
   formulaValues?: { sheetId: string; address: string; value: unknown; formula?: string }[]
 }
+const { desktopApi } = window
+const { onMcpCommand } = desktopApi
+Object.assign(desktopApi, {
+  onMcpCommand: (run) =>
+    onMcpCommand((command) => void readFormulasInFile().finally(() => run(command))),
+} satisfies Partial<typeof desktopApi>)
+
 const NOT_SAVED = 'the workbook could not be saved'
 
 const keepWhatTheUserTypesOutOfTheCellsOfTheAgent = () => {}
@@ -39,6 +48,7 @@ export const installSheetsMcpBridge: typeof original.installSheetsMcpBridge = (h
       refuseOps(batch)
       noteBatchOfAgent(batch)
       const outcome = (await handlers.applyOps(steps, dryRun, batch)) as Outcome
+      if (!(await areResultsOfHiddenCellsKnown())) return { ...outcome, formulaValues: undefined }
       const asAgentSees = withoutResultsOfHiddenCells()
       const formulaValues = outcome.formulaValues?.map((cell) =>
         asAgentSees(cell, cell.address, cell.sheetId),

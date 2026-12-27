@@ -9,6 +9,7 @@ export interface WorkbookWithHiddenCells {
   sheets: readonly { id: string; name: string }[]
   /** `null` when there are too many cells to look at, or when the page does not have them all. */
   formulasIn(sheetId: string, bounds: Bounds): readonly string[] | null
+  resultsWithoutFormula(sheetId: string): readonly { formula: string; bounds: Bounds }[]
 }
 
 const CHECKED_BY_GENOFFICE = [
@@ -63,8 +64,10 @@ const SHOW_NO_VALUE = [
   'delete_table',
 ]
 const CHECKED_HERE = ['rename_sheet']
+const INSERTIONS = ['insert_rows', 'insert_cols']
 const SHIFT_THE_REFERENCES_OF_FORMULAS = ['copy_range', 'fill_range', 'move_range', 'sort_range']
 
+export const RESULT_OF_HIDDEN_CELLS = 'a result of what the user hides'
 const HIDDEN = 'the user hides some cells of this workbook from you, shown as {{...}}'
 const REFUSALS = {
   formula: (formula: string) =>
@@ -259,6 +262,18 @@ function whyOpIsRefused(op: Op, alone: boolean, workbook: WorkbookWithHiddenCell
   return undefined
 }
 
+function resultsOfHiddenCells(workbook: WorkbookWithHiddenCells): RedactionIndex {
+  const showsHidden = findsHiddenBehind(workbook)
+  return {
+    ...workbook.hidden,
+    marksFor: (sheetId) =>
+      workbook
+        .resultsWithoutFormula(sheetId)
+        .filter(({ formula }) => showsHidden(formula, sheetId))
+        .map(({ bounds }) => ({ ...bounds, label: RESULT_OF_HIDDEN_CELLS })),
+  }
+}
+
 export function whyOpsAreRefused(
   ops: readonly Op[],
   workbook: WorkbookWithHiddenCells,
@@ -273,5 +288,10 @@ export function whyOpsAreRefused(
     const reason = whyOpIsRefused(op, ops.length === 1, workbook)
     if (reason) return reason
   }
-  return redactGuardForOps(ops, hidden, (id) => sheets.find((each) => each.id === id)?.name)?.reason
+  const nameOf = (id: string) => sheets.find((each) => each.id === id)?.name
+  const ofHiddenCells = resultsOfHiddenCells(workbook)
+  const onResults = ops.filter(({ op }) => !INSERTIONS.includes(op))
+  return (
+    redactGuardForOps(ops, hidden, nameOf) ?? redactGuardForOps(onResults, ofHiddenCells, nameOf)
+  )?.reason
 }

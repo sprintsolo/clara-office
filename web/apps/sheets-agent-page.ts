@@ -10,6 +10,7 @@ import {
   boundsOf,
   meet,
   findsHiddenBehind,
+  RESULT_OF_HIDDEN_CELLS,
   whyOpsAreRefused,
   type Op,
   type WorkbookWithHiddenCells,
@@ -39,7 +40,7 @@ const USER_IS_HIDING =
   'the user is about to hide cells from you, and this command could change which. Read the cells again and retry in a moment.'
 const SWITCHED_TO_VIEWING =
   'the workbook was switched to viewing during this command, so not all of it was carried out. Read the cells again.'
-const FROM_HIDDEN_CELLS = placeholderSource('a result of what the user hides')
+const FROM_HIDDEN_CELLS = placeholderSource(RESULT_OF_HIDDEN_CELLS)
 const MOST_CELLS_TO_SEARCH = 200_000
 
 let context: WorkbookReadContext | undefined
@@ -72,10 +73,15 @@ export function whyNothingCanChange(): { ok: false; reason: string } | null {
 export const afterSwitchToViewing = <T>(outcome: T) =>
   isViewing() ? { ok: false as const, reason: SWITCHED_TO_VIEWING } : outcome
 
-async function readFormulasInFile(): Promise<void> {
-  const { hidden } = openWorkbook()
-  const state = context!.lazyWorkbookRef.current
-  if (state && !hidden.isEmpty) await loadFormulasInFile(state)
+export async function readFormulasInFile(): Promise<void> {
+  const state = context?.lazyWorkbookRef.current
+  if (state && !context?.redactionIndexRef?.current?.isEmpty) await loadFormulasInFile(state)
+}
+export async function areResultsOfHiddenCellsKnown(): Promise<boolean> {
+  await readFormulasInFile()
+  const hidden = context?.redactionIndexRef?.current
+  const state = context?.lazyWorkbookRef.current
+  return Boolean(hidden && (hidden.isEmpty || !state || areFormulasInFileLoaded(state)))
 }
 
 type FormulasOutsideOfGrid = (sheetId: string) => ResultsOfFormula[]
@@ -101,40 +107,50 @@ function formulasOutsideOfGrid(): FormulasOutsideOfGrid {
 
 function workbookWithHiddenCells(outsideOfGrid: FormulasOutsideOfGrid): WorkbookWithHiddenCells {
   const { workbook, hidden } = openWorkbook()
-  const formulas = new Map<string, string[][] | null>()
-  const missingInGrid = new Map<string, ResultsOfFormula[]>()
-  const allOf = (sheetId: string) => {
+  const inGrid = new Map<string, string[][] | null>()
+  const notInGrid = new Map<string, ResultsOfFormula[]>()
+  const loading = context!.lazyWorkbookRef.current
+  const hasAllFormulas = loading?.formulaMode === true && loading.flags.preloadComplete
+  const allInGrid = (sheetId: string) => {
     const sheet = workbook.getSheetBySheetId(sheetId)
-    if (!sheet) return null
+    if (!sheet || !hasAllFormulas) return null
     const [rows, columns] = [sheet.getLastRow() + 1, sheet.getLastColumn() + 1]
     if (rows * columns > MOST_CELLS_TO_SEARCH) return null
     return rows * columns > 0 ? sheet.getRange(0, 0, rows, columns).getFormulas() : []
   }
-  const loading = context!.lazyWorkbookRef.current
-  const hasAllFormulas = loading?.formulaMode === true && loading.flags.preloadComplete
+  const formulasInGrid = (sheetId: string) => {
+    if (!inGrid.has(sheetId)) inGrid.set(sheetId, allInGrid(sheetId))
+    return inGrid.get(sheetId)!
+  }
+  const resultsWithoutFormula = (sheetId: string) => {
+    const rows = formulasInGrid(sheetId)
+    const isWithout = ({ bounds }: ResultsOfFormula) =>
+      bounds.startRow !== bounds.endRow ||
+      bounds.startColumn !== bounds.endColumn ||
+      !rows?.[bounds.startRow]?.[bounds.startColumn]
+    const known = notInGrid.get(sheetId) ?? outsideOfGrid(sheetId).filter(isWithout)
+    notInGrid.set(sheetId, known)
+    return known
+  }
   return {
     hidden,
     sheets: workbook.getSheets().map((sheet) => ({
       id: sheet.getSheetId(),
       name: sheet.getSheetName(),
     })),
+    resultsWithoutFormula,
     formulasIn(sheetId, bounds) {
-      const { startRow, endRow, startColumn, endColumn } = bounds
-      if (!formulas.has(sheetId)) formulas.set(sheetId, hasAllFormulas ? allOf(sheetId) : null)
-      const rows = formulas.get(sheetId)
+      const rows = formulasInGrid(sheetId)
       if (!rows) return null
-      const inGrid = rows
-        .slice(startRow, endRow + 1)
-        .flatMap((row) => row.slice(startColumn, endColumn + 1).filter((each) => each !== ''))
-      if (!missingInGrid.has(sheetId)) {
-        const isMissing = ({
-          bounds: { startRow, endRow, startColumn, endColumn },
-        }: ResultsOfFormula) =>
-          startRow !== endRow || startColumn !== endColumn || !rows[startRow]?.[startColumn]
-        missingInGrid.set(sheetId, outsideOfGrid(sheetId).filter(isMissing))
-      }
-      const results = missingInGrid.get(sheetId)!.filter((each) => meet(each.bounds, bounds))
-      return [...inGrid, ...results.map(({ formula }) => formula)]
+      return [
+        ...rows
+          .slice(bounds.startRow, bounds.endRow + 1)
+          .flatMap((row) => row.slice(bounds.startColumn, bounds.endColumn + 1))
+          .filter((each) => each !== ''),
+        ...resultsWithoutFormula(sheetId)
+          .filter((each) => meet(each.bounds, bounds))
+          .map(({ formula }) => formula),
+      ]
     },
   }
 }
@@ -256,7 +272,6 @@ function refuseOutsideOfTheSheet(input: unknown): void {
 
 export const answersToAgent: AnswersToAgent = {
   undo,
-  readFormulasInFile,
   selection: visibleSelection,
   async goTo(input) {
     refuseWhileUserIsAtIt()

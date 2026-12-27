@@ -42,6 +42,7 @@ const formulas = [
 const workbook: WorkbookWithHiddenCells = {
   hidden,
   sheets,
+  resultsWithoutFormula: () => [],
   formulasIn: (id, { startRow, endRow, startColumn, endColumn }) =>
     formulas
       .filter(

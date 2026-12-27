@@ -553,7 +553,7 @@ test('excel: a formula of the person does not show an agent what is hidden', asy
 const workbookWithStoredResults = () => {
   const parts = unzipSync(workbookThatHides())
   const cells: Record<number, string> = {
-    4: '<c r="J4"><f t="array" ref="J4:J6">C4:C6</f><v>7001</v></c><c r="K4"><f t="array" ref="K4:K6">C7:C9</f><v>8001</v></c>',
+    4: '<c r="J4"><f t="array" ref="J4:J6">C4:C6</f><v>7001</v></c><c r="K4"><f t="array" ref="k4:k6">C7:C9</f><v>8001</v></c>',
     5: '<c r="J5"><v>7002</v></c><c r="K5"><v>8002</v></c><c r="L5"><f>Hidden_total*1</f><v>7003</v></c>',
     6: '<c r="J6"><v>7004</v></c><c r="K6"><v>8003</v></c><c r="L6"><f>J5+1</f><v>7005</v></c>',
   }
@@ -588,11 +588,22 @@ test('excel: a stored result without its formula does not show an agent what is 
   const copy = { op: 'copy_range', sheet: '매출', source: 'J4:J6', target: 'N4' }
   expect(await refusal(page, 'apply_sheet_ops', { ops: [copy] })).toContain('Write the formulas')
 
-  await ask(page, 'go_to_range', { range: 'L5' })
+  const apply = (op: object) => ({ ops: [{ sheet: '매출', ...op }] })
+  for (const op of [
+    { op: 'set_cell', address: 'J4', value: 0 },
+    { op: 'set_cell', address: 'L5', value: 7003 },
+    { op: 'find_replace', range: 'J4:L6', find: '7', replace: '8' },
+  ])
+    expect(await refusal(page, 'apply_sheet_ops', apply(op))).toContain('a result of what')
+  await ask(page, 'apply_sheet_ops', apply({ op: 'set_cell', address: 'K5', value: 8002 }))
+  await ask(page, 'apply_sheet_ops', apply({ op: 'set_col_width', column: 'M', widthPx: 90 }))
+
+  await ask(page, 'go_to_range', { range: 'J4' })
   await EDITORS.excel.ready(frame).focus()
   await page.keyboard.type('12')
   await page.keyboard.press('Enter')
-  await expect.poll(results).toEqual([withheld, withheld, withheld, 12, withheld, 8001, 8002, 8003])
+  await expect.poll(() => read(page, 'get_sheet_selection')).toContain('"range":"J5"')
+  expect(await results()).toEqual([...Array(5).fill(withheld), 8001, 8002, 8003])
   await press(page, 'z')
   await expect.poll(results).toEqual([...Array(5).fill(withheld), 8001, 8002, 8003])
 
