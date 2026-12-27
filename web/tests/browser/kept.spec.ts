@@ -89,6 +89,7 @@ test('Word: what a person set up is there after the tab was closed, and nothing 
   await expect(first.locator('.status-msg')).toContainText('Blue')
   await chooseUnit(first, 'pi')
   await sendMenuCommand(first, 'toggle-ruler')
+  await expect(first.locator('.ruler').first()).toBeVisible()
   await first.evaluate(() => localStorage.setItem('docs.link.recentEmails', '["a@example.com"]'))
   await first.close({ runBeforeUnload: false })
 
