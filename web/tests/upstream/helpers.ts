@@ -23,6 +23,7 @@ import {
   type Page,
   type Worker,
 } from '@playwright/test'
+import { APP_SETTINGS, KEYBOARDS } from '../../runtime/kept-names'
 import {
   SET,
   type MenuAction,
@@ -127,7 +128,70 @@ async function registerServedFile(filePath: string): Promise<{ id: string; url: 
   return { id, url: `/__upstream_files/${id}/${encodeURIComponent(basename(filePath))}` }
 }
 
-const storageByUserDataDir = new Map<string, Awaited<ReturnType<BrowserContext['storageState']>>>()
+type SavedStorageState = Awaited<ReturnType<BrowserContext['storageState']>>
+const storageByUserDataDir = new Map<string, SavedStorageState>()
+
+function seedKeptStorageState(
+  base: SavedStorageState | undefined,
+  editor: Editor,
+  userDataDir: string,
+  extraSettings?: Record<string, unknown>,
+): SavedStorageState | undefined {
+  const diskEntries = new Map<string, string>()
+  const keyboardFile = join(userDataDir, 'docs-keyboard.json')
+  if (existsSync(keyboardFile)) {
+    const keyboardKey =
+      process.platform === 'darwin' && editor !== 'sheets' ? KEYBOARDS.mac : KEYBOARDS.other
+    diskEntries.set(keyboardKey, readFileSync(keyboardFile, 'utf8'))
+  }
+  const pickSettings = (source: Record<string, unknown>): Record<string, unknown> => {
+    const out: Record<string, unknown> = {}
+    for (const key of ['measurementUnit', 'legacyImportSkipConfirm']) {
+      if (source[key] !== undefined && source[key] !== null) out[key] = source[key]
+    }
+    return out
+  }
+  const appSettingsFile = join(userDataDir, 'app-settings.json')
+  if (existsSync(appSettingsFile)) {
+    const parsed = JSON.parse(readFileSync(appSettingsFile, 'utf8')) as unknown
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const fromDisk = pickSettings(parsed as Record<string, unknown>)
+      if (Object.keys(fromDisk).length > 0) diskEntries.set(APP_SETTINGS, JSON.stringify(fromDisk))
+    }
+  }
+  const extraKept = extraSettings ? pickSettings(extraSettings) : {}
+  if (diskEntries.size === 0 && Object.keys(extraKept).length === 0) return base
+
+  const origin = process.env.CLARA_OFFICE_ORIGIN!
+  const state: SavedStorageState = base
+    ? {
+        cookies: [...base.cookies],
+        origins: base.origins.map((item) => ({
+          origin: item.origin,
+          localStorage: item.localStorage.map((pair) => ({ ...pair })),
+        })),
+      }
+    : { cookies: [], origins: [] }
+  let bucket = state.origins.find((item) => item.origin === origin)
+  if (!bucket) {
+    bucket = { origin, localStorage: [] }
+    state.origins.push(bucket)
+  }
+  for (const [name, value] of diskEntries) {
+    if (!bucket.localStorage.some((pair) => pair.name === name))
+      bucket.localStorage.push({ name, value })
+  }
+  if (Object.keys(extraKept).length > 0) {
+    const existing = bucket.localStorage.find((pair) => pair.name === APP_SETTINGS)
+    if (existing) {
+      const current = JSON.parse(existing.value) as Record<string, unknown>
+      existing.value = JSON.stringify({ ...current, ...extraKept })
+    } else {
+      bucket.localStorage.push({ name: APP_SETTINGS, value: JSON.stringify(extraKept) })
+    }
+  }
+  return state
+}
 const sessions = new WeakMap<ElectronApplication, AppSession>()
 
 const HOME = `<script>window.aiOffice = {
@@ -179,7 +243,12 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
     viewport: { width: windowSize.width, height: windowSize.height - tabBar },
     ...(locale ? { locale } : {}),
     permissions: ['clipboard-read', 'clipboard-write'],
-    storageState: storageByUserDataDir.get(userDataDir),
+    storageState: seedKeptStorageState(
+      storageByUserDataDir.get(userDataDir),
+      editor,
+      userDataDir,
+      options.settings,
+    ),
   })
   const file = options.openFile
   const saveTargets = new Map<string, string>()
@@ -233,7 +302,7 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
       return bringToFrontOrig()
     }
     targetPage.on('download', (download) => {
-      saved = saved.then(() => keep(download))
+      saved = saved.then(() => keep(download)).catch(() => {})
     })
   }
   const page = await context.newPage()
@@ -247,7 +316,7 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
   if (editor !== 'sheets') {
     await context.exposeFunction('__upstreamSaved', async (name: string, base64: string) => {
       const done = saved.then(() => writeSavedBytes(name, Buffer.from(base64, 'base64')))
-      saved = done
+      saved = done.catch(() => {})
       await done
     })
   }
@@ -522,12 +591,22 @@ async function installWorkerHook(
             if (data.type === 'opened') document.documentElement.dataset.opened = ''
             if (syncSaved && data.type === 'saved' && !('files' in data) && host.__upstreamSaved) {
               event.stopImmediatePropagation()
-              const next = (pendingSaved ?? Promise.resolve()).then(() =>
-                host.__upstreamSaved!(data.name, toBase64(data.bytes)),
-              )
-              pendingSaved = next.finally(() => {
-                if (pendingSaved === next) pendingSaved = null
+              const done = (pendingSaved ?? Promise.resolve())
+                .then(() => host.__upstreamSaved!(data.name, toBase64(data.bytes)))
+                .then(
+                  () => ({}),
+                  (error: unknown) => ({
+                    error: error instanceof Error ? error.message : String(error),
+                  }),
+                )
+                .then((value) => {
+                  this.postMessage({ type: 'answer', id: data.id, value } satisfies ToWorker)
+                })
+                .catch(() => {})
+              const tracked = done.finally(() => {
+                if (pendingSaved === tracked) pendingSaved = null
               })
+              pendingSaved = tracked
               return
             }
             if (syncSaved && data.type === 'result' && pendingSaved) {
@@ -686,7 +765,7 @@ function electronMenuOf(
 }
 
 async function syncUserDataSubdirs(page: Page, userDataDir: string, synced: Map<string, number>) {
-  const files: { path: string; name: string; base64: string }[] = []
+  const files: { key: string; path: string; name: string; base64: string; mtimeMs: number }[] = []
   for (const sub of ['Templates', 'Themes']) {
     const dir = join(userDataDir, sub)
     if (!existsSync(dir)) continue
@@ -696,29 +775,54 @@ async function syncUserDataSubdirs(page: Page, userDataDir: string, synced: Map<
       if (!st.isFile()) continue
       const key = `${sub}/${name}`
       if (synced.get(key) === st.mtimeMs) continue
-      synced.set(key, st.mtimeMs)
       files.push({
-        path: `/home/.app/${sub}/${name}`,
+        key,
+        path: `/home/.app/${key}`,
         name,
         base64: readFileSync(full).toString('base64'),
+        mtimeMs: st.mtimeMs,
       })
     }
   }
   if (!files.length) return
-  await page.evaluate((items) => {
+  await page.evaluate(async (items) => {
     const worker = (window as unknown as { __upstreamWorker?: globalThis.Worker }).__upstreamWorker
-    if (!worker) return
-    for (const item of items) {
+    const decoded = items.map((item) => {
       const binary = atob(item.base64)
       const bytes = new Uint8Array(binary.length)
       for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+      return { ...item, bytes }
+    })
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('clara-office', 1)
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains('files'))
+          request.result.createObjectStore('files', { keyPath: 'name' })
+      }
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const transaction = db.transaction('files', 'readwrite')
+        const store = transaction.objectStore('files')
+        for (const { key, bytes } of decoded) store.put({ name: key, bytes })
+        transaction.oncomplete = () => resolve()
+        transaction.onabort = () => reject(transaction.error)
+      })
+    } finally {
+      db.close()
+    }
+    if (!worker) return
+    for (const item of decoded) {
       worker.postMessage({
         type: 'file',
         path: item.path,
-        file: new File([bytes], item.name),
+        file: new File([item.bytes], item.name),
       } satisfies ToWorker)
     }
   }, files)
+  for (const item of files) synced.set(item.key, item.mtimeMs)
 }
 
 function application({

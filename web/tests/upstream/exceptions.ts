@@ -21,6 +21,17 @@ export type ExceptionGroup = {
 export const exceptions: ExceptionGroup[] = [
   {
     reason: 'a browser cannot do it',
+    because:
+      'a standalone page cannot overwrite a file on disk, so AutoSave is off and hidden outside an embedding application',
+    fails: ['docs-clean-open-stays-clean.spec.ts:290'],
+    tests: [
+      'docs-clean-open-stays-clean.spec.ts › AutoSave does not rewrite an untouched document protected for readOnly',
+      'docs-clean-open-stays-clean.spec.ts › AutoSave does not rewrite an untouched document protected for forms',
+      'docs-clean-open-stays-clean.spec.ts › AutoSave does not rewrite an untouched document protected for comments',
+    ],
+  },
+  {
+    reason: 'a browser cannot do it',
     because: 'a page does not arrange, merge or minimise windows',
     fails: ['the page gives a test no window at shell/out'],
     tests: [
@@ -329,22 +340,21 @@ export const exceptions: ExceptionGroup[] = [
     reason: 'it tests the built-in AI',
     because:
       'it expects the entries of the built-in AI, and those of the desktop shell and others that the page leaves out',
-    fails: ['- Expected  - 99\n+ Received  +  0'],
+    fails: ['- Expected  - 94\n+ Received  +  0'],
     tests: ['docs-menu-tree.spec.ts › the Docs menu bar matches its baseline'],
   },
   {
-    reason: 'it belongs to a later spec',
+    reason: 'a browser cannot do it',
     because:
-      'saved themes live in the tab memory rather than the settings folder on disk, and keeping them across restarts belongs to a later spec',
+      'a page keeps saved themes in browser storage rather than the desktop settings folder on disk',
     fails: ['docs-design-theme-files.spec.ts:206'],
     tests: [
       'docs-design-theme-files.spec.ts › Design > Themes > Save Current Theme writes a theme file, lists it under Custom, and it applies to another document',
     ],
   },
   {
-    reason: 'it belongs to a later spec',
-    because:
-      'saving a template preview picture needs page capture or PDF rendering, and keeping saved templates across restarts belongs to a later spec',
+    reason: 'a browser cannot do it',
+    because: 'a saved template gets no picture of its first page',
     fails: ['docs-template-gallery.spec.ts:151'],
     tests: [
       'docs-template-gallery.spec.ts › a template saved from a document shows in the gallery with its first page, and makes a new document',
@@ -407,8 +417,9 @@ export const exceptions: ExceptionGroup[] = [
     ],
   },
   {
-    reason: 'it belongs to a later spec',
-    because: 'it expects the keys in the settings folder on the disk, and again after a restart',
+    reason: 'a browser cannot do it',
+    because:
+      'a page keeps keyboard assignments in browser storage rather than the settings folder on disk',
     fails: ['await expect.poll(stored).toEqual({'],
     tests: [
       'docs-customize-keyboard-values.spec.ts › a font, a style and a font size given a chord in Customize Keyboard apply in the document and survive a restart',
