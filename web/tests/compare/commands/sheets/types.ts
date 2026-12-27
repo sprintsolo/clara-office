@@ -19,18 +19,19 @@ export type {
 export type SheetsContextId =
   | 'cell-number'
   | 'cell-text'
+  | 'cell-empty'
+  | 'cell-unreferenced-col'
+  | 'cell-unreferenced-row'
   | 'cell-range'
   | 'cell-formula'
-  | 'cell-error'
   | 'cell-hyperlink'
-  | 'cell-merged'
   | 'cell-note'
   | 'cell-comment'
-  | 'cell-comment-resolved'
   | 'cell-misspelled'
   | 'cell-duplicates'
   | 'cell-delimited'
   | 'cell-flash-fill'
+  | 'cell-data-table'
   | 'cell-dv'
   | 'cell-filtered'
   | 'cell-outlined'
@@ -40,14 +41,13 @@ export type SheetsContextId =
   | 'cell-chart'
   | 'cell-shape'
   | 'cell-picture'
-  | 'cell-two-shapes'
+  | 'cell-three-shapes'
   | 'cell-protected'
   | 'sheet-summary'
   | 'undo-ready'
   | 'redo-ready'
   | 'clipboard-cell'
   | 'clipboard-visual'
-  | 'find-open'
   | 'external-links'
 
 export type SheetsNativeFileKind =
@@ -58,7 +58,7 @@ export interface SheetsCommandSpec {
   category: string
   context: SheetsContextId
   wireCommand?: string
-  trigger?: 'shell' | 'menu' | 'univer' | 'shortcut' | 'role'
+  trigger?: 'shell' | 'menu' | 'univer' | 'shortcut'
   univerCommand?: string
   univerParams?: Record<string, unknown>
   menuAction?: string
@@ -91,6 +91,7 @@ export interface SheetsExtraSpec {
 export interface SheetsCellSnapshot {
   v: string | number | boolean | null
   f: string | null
+  p?: string | null
   s: Record<string, unknown> | null
 }
 
@@ -110,6 +111,9 @@ export interface SheetsSheetSnapshot {
   colWidths: Record<string, number>
   hiddenRows: number[]
   hiddenCols: number[]
+  filteredOutRows: number[]
+  shownNotes: string[]
+  cfRuleCount: number
   cells: Record<string, SheetsCellSnapshot>
 }
 
@@ -152,6 +156,7 @@ export interface SheetsStateSnapshot {
   noteMarkerCount: number
   notePopupCount: number
   hasDropdown: boolean
+  scrollPos: { top: number; left: number }
   commentMarkerCount: number
   commentThreadCount: number
   modalTitle: string | null

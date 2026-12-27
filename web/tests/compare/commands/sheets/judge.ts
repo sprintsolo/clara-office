@@ -40,6 +40,7 @@ const SHEETS_UI_FIELDS: (keyof SheetsStateSnapshot)[] = [
   'noteMarkerCount',
   'notePopupCount',
   'hasDropdown',
+  'scrollPos',
   'commentMarkerCount',
   'commentThreadCount',
   'activeControls',
@@ -118,6 +119,20 @@ function hasMeaningfulUiDiff(
     return keys.some((k) => !TAB_ONLY_UI_KEYS.has(k))
   }
   return true
+}
+
+const PRECONDITION_REJECTION_RE =
+  /Select (?:the |an empty |the rows|a )?cells? first|Fill in 1[-–]2 examples|No pattern recognized|row below the table is not empty|No categories to switch|Shift-click to select at least three|no usable date fields|references only the deleted|Select the rows or columns to group first/i
+
+function isRejectionOnly(
+  obs: SheetsSideObservation,
+  msgs: string[],
+  id: string,
+  surface: SheetsParityRow['surface'],
+): boolean {
+  if (obs.docChanged || obs.outputFile || obs.sideEffects.length > 0) return false
+  if (hasMeaningfulUiDiff(obs, id, surface)) return false
+  return msgs.some((m) => PRECONDITION_REJECTION_RE.test(m))
 }
 
 function hasObservableEffect(
@@ -252,6 +267,24 @@ export function judgeSheetsRow(
         `dialog close after use: desktop=${desktop.dialog.closedAfterUse}, browser=${browser.dialog.closedAfterUse}`,
       )
     }
+    if (
+      !meta.spec.dialogReadOnly &&
+      desktop.dialog.kind === 'modal' &&
+      browser.dialog.kind === 'modal' &&
+      !desktop.dialog.closedAfterUse &&
+      !browser.dialog.closedAfterUse
+    ) {
+      differences.push(
+        `modal dialog remained open after submit on both sides (${sanitizeSheetsText(desktop.dialog.usedAction)})`,
+      )
+    }
+    if (desktop.dialog.kind === browser.dialog.kind) {
+      const dAct = sanitizeSheetsText(desktop.dialog.usedAction)
+      const bAct = sanitizeSheetsText(browser.dialog.usedAction)
+      if (dAct !== bAct) {
+        differences.push(`dialog action: desktop="${dAct}", browser="${bAct}"`)
+      }
+    }
   }
 
   if (desktop.docChanged !== browser.docChanged) {
@@ -296,6 +329,18 @@ export function judgeSheetsRow(
 
   if (desktop.savedPartsDiff && desktop.savedPartsDiff.length > 0) {
     differences.push(`saved .xlsx parts differ: ${desktop.savedPartsDiff.slice(0, 3).join('; ')}`)
+  }
+
+  if (
+    differences.length === 0 &&
+    !meta.spec.allowNoOp &&
+    !meta.spec.outOfScope &&
+    (isRejectionOnly(desktop, dMsgs, meta.id, meta.surface) ||
+      isRejectionOnly(browser, bMsgs, meta.id, meta.surface))
+  ) {
+    differences.push(
+      `precondition rejection without effect (${dMsgs.join(' / ') || bMsgs.join(' / ')})`,
+    )
   }
 
   if (

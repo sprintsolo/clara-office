@@ -393,6 +393,8 @@ export async function launchSheetsDesktopSession(
         if (document.getElementById('univer-container')?.classList.contains('formula-bar-hidden')) {
           void api?.executeCommand('genoffice.ctx.shell-command', { command: 'toggle-formula-bar' })
         }
+        const autoSaveToggle = document.querySelector<HTMLElement>('label.autosave-toggle.on')
+        if (autoSaveToggle) autoSaveToggle.click()
       })
       .catch(() => {})
     desktopFileChooserQueue.length = 0
@@ -637,7 +639,6 @@ export async function launchSheetsBrowserSession(
   const openQueue: string[] = []
   const pendingDownloads: Promise<void>[] = []
   let lastDownload: OutputFileObservation | undefined
-  let lastDownloadPath: string | undefined
   let seq = 0
 
   page.on('dialog', (d) => {
@@ -664,7 +665,6 @@ export async function launchSheetsBrowserSession(
       try {
         const dest = join(outDir, `${++seq}-${download.suggestedFilename()}`)
         await download.saveAs(dest)
-        lastDownloadPath = dest
         lastDownload = summarizeOutputFile(dest)
         sideEffects.push(`download:${download.suggestedFilename()}`)
       } catch {}
@@ -685,7 +685,6 @@ export async function launchSheetsBrowserSession(
     sideEffects.length = 0
     browserNativeEvents.length = 0
     lastDownload = undefined
-    lastDownloadPath = undefined
     await page.evaluate(() => localStorage.clear()).catch(() => {})
     const url = `${server.origin}/sheets.html?lang=en&file=${encodeURIComponent(`/fixtures/${fixtureKey}.xlsx`)}`
     await page.goto(url, { waitUntil: 'domcontentloaded' })
@@ -777,7 +776,6 @@ export async function launchSheetsBrowserSession(
       return resolved.filePaths[0]!
     },
     async saveWorkbookBytes() {
-      lastDownloadPath = undefined
       const downloadPromise = page.waitForEvent('download', { timeout: SAVE_DEADLINE })
       const worker = page.workers().find((w) => w.url().includes('/sheets.worker'))
       if (!worker) throw new Error('sheets.worker not found')
@@ -803,7 +801,6 @@ export async function launchSheetsBrowserSession(
       const fx = [...sideEffects.splice(0), ...browserEvents]
       const out = lastDownload
       lastDownload = undefined
-      void lastDownloadPath
       return {
         nativeEvents: browserNativeEvents.splice(0),
         browserAlerts: alerts.splice(0),
@@ -852,6 +849,13 @@ export async function captureSheetsSnapshot(page: Page): Promise<SheetsStateSnap
                 getSheetName(): string
                 getSheetId(): string
                 getZoom?(): number
+                getFilter?(): { getFilteredOutRows?(): number[] } | null
+                getNotes?(): Array<{ row: number; col: number; show?: boolean }>
+                getConditionalFormattingRules?(): unknown[]
+                getScrollState?(): {
+                  sheetViewStartRow?: number
+                  sheetViewStartColumn?: number
+                } | null
                 getSheet(): {
                   getConfig(): {
                     hidden?: number
@@ -881,7 +885,17 @@ export async function captureSheetsSnapshot(page: Page): Promise<SheetsStateSnap
                       string,
                       Record<
                         string,
-                        | { v?: string | number | boolean | null; f?: string | null; s?: unknown }
+                        | {
+                            v?: string | number | boolean | null
+                            f?: string | null
+                            p?: {
+                              body?: {
+                                dataStream?: string
+                                textRuns?: Array<{ st: number; ed: number; ts?: unknown }>
+                              }
+                            } | null
+                            s?: unknown
+                          }
                         | undefined
                       >
                     >
@@ -926,6 +940,7 @@ export async function captureSheetsSnapshot(page: Page): Promise<SheetsStateSnap
           {
             v: string | number | boolean | null
             f: string | null
+            p?: string | null
             s: Record<string, unknown> | null
           }
         > = {}
@@ -949,6 +964,7 @@ export async function captureSheetsSnapshot(page: Page): Promise<SheetsStateSnap
                     ...(style.it ? { it: style.it } : {}),
                     ...(style.ul ? { ul: style.ul } : {}),
                     ...(style.st ? { st: style.st } : {}),
+                    ...(style.va ? { va: style.va } : {}),
                     ...(style.ff ? { ff: style.ff } : {}),
                     ...(style.fs ? { fs: style.fs } : {}),
                     ...(style.cl ? { cl: style.cl } : {}),
@@ -962,9 +978,20 @@ export async function captureSheetsSnapshot(page: Page): Promise<SheetsStateSnap
                     ...(style.pd ? { pd: style.pd } : {}),
                   }
                 : null
+            const richText = cell.p?.body
+              ? JSON.stringify({
+                  s: cell.p.body.dataStream ?? '',
+                  r: (cell.p.body.textRuns ?? []).map((run) => ({
+                    st: run.st,
+                    ed: run.ed,
+                    ts: run.ts ?? null,
+                  })),
+                })
+              : null
             if (
               cell.v == null &&
               !cell.f &&
+              !richText &&
               (!compactStyle || Object.keys(compactStyle).length === 0)
             ) {
               continue
@@ -972,6 +999,7 @@ export async function captureSheetsSnapshot(page: Page): Promise<SheetsStateSnap
             cells[`${colName(c)}${r + 1}`] = {
               v: cell.v ?? null,
               f: cell.f ?? null,
+              ...(richText ? { p: richText } : {}),
               s: compactStyle && Object.keys(compactStyle).length > 0 ? compactStyle : null,
             }
           }
@@ -994,6 +1022,14 @@ export async function captureSheetsSnapshot(page: Page): Promise<SheetsStateSnap
               `${colName(m.startColumn)}${m.startRow + 1}:${colName(m.endColumn)}${m.endRow + 1}`,
           )
           .sort()
+        const filteredOutRows = [...(sh.getFilter?.()?.getFilteredOutRows?.() ?? [])].sort(
+          (a, b) => a - b,
+        )
+        const shownNotes = [...(sh.getNotes?.() ?? [])]
+          .filter((n) => n.show)
+          .map((n) => `${colName(n.col)}${n.row + 1}`)
+          .sort()
+        const cfRuleCount = (sh.getConditionalFormattingRules?.() ?? []).length
         return {
           name: sh.getSheetName(),
           hidden: cfg.hidden === 1,
@@ -1015,6 +1051,9 @@ export async function captureSheetsSnapshot(page: Page): Promise<SheetsStateSnap
           colWidths,
           hiddenRows: hiddenRows.sort((a, b) => a - b),
           hiddenCols: hiddenCols.sort((a, b) => a - b),
+          filteredOutRows,
+          shownNotes,
+          cfRuleCount,
           cells,
         }
       })
@@ -1125,9 +1164,17 @@ export async function captureSheetsSnapshot(page: Page): Promise<SheetsStateSnap
     ).length
     const hasDropdown = Boolean(
       document.querySelector(
-        '[data-u-comp="dropdown-list"], .univer-select-dropdown, [role="listbox"]:not([hidden])',
+        '[data-u-comp="sheets-dropdown-list"], [data-u-comp="dropdown-list"], .univer-select-dropdown, [role="listbox"]:not([hidden])',
       ),
     )
+    const activeSheetRaw = wb?.getActiveSheet() as {
+      getScrollState?(): { sheetViewStartRow?: number; sheetViewStartColumn?: number } | null
+    } | null
+    const scrollState = activeSheetRaw?.getScrollState?.()
+    const scrollPos = {
+      top: scrollState?.sheetViewStartRow ?? 0,
+      left: scrollState?.sheetViewStartColumn ?? 0,
+    }
 
     return {
       hasWorkbook: wb !== null,
@@ -1173,6 +1220,7 @@ export async function captureSheetsSnapshot(page: Page): Promise<SheetsStateSnap
       noteMarkerCount: document.querySelectorAll('.note-marker, [data-note-cell]').length,
       notePopupCount,
       hasDropdown,
+      scrollPos,
       commentMarkerCount: document.querySelectorAll('.threaded-comment-marker').length,
       commentThreadCount: document.querySelectorAll('.thread-card').length,
       modalTitle,
@@ -1221,7 +1269,6 @@ export async function selectSheetAndRange(
 export async function prepareSheetsContext(
   session: SheetsParitySession,
   context: SheetsContextId,
-  fixtures: SheetsParityFixtures,
 ): Promise<void> {
   await session.resetTo('main')
   const { page } = session
@@ -1233,29 +1280,29 @@ export async function prepareSheetsContext(
     case 'cell-text':
       await selectSheetAndRange(page, 'Data', 'A2')
       break
+    case 'cell-empty':
+      await selectSheetAndRange(page, 'Data', 'H2')
+      break
+    case 'cell-unreferenced-col':
+      await selectSheetAndRange(page, 'Data', 'J2')
+      break
+    case 'cell-unreferenced-row':
+      await selectSheetAndRange(page, 'Data', 'A15')
+      break
     case 'cell-range':
       await selectSheetAndRange(page, 'Data', 'A2:D5')
       break
     case 'cell-formula':
       await selectSheetAndRange(page, 'Data', 'D2')
       break
-    case 'cell-error':
-      await selectSheetAndRange(page, 'Data', 'E6')
-      break
     case 'cell-hyperlink':
       await selectSheetAndRange(page, 'Data', 'F4')
-      break
-    case 'cell-merged':
-      await selectSheetAndRange(page, 'Data', 'A8:B8')
       break
     case 'cell-note':
       await selectSheetAndRange(page, 'Data', 'B2')
       break
     case 'cell-comment':
       await selectSheetAndRange(page, 'Data', 'C2')
-      break
-    case 'cell-comment-resolved':
-      await selectSheetAndRange(page, 'Data', 'C3')
       break
     case 'cell-misspelled':
       await selectSheetAndRange(page, 'Data', 'F2')
@@ -1267,7 +1314,10 @@ export async function prepareSheetsContext(
       await selectSheetAndRange(page, 'Data', 'F3')
       break
     case 'cell-flash-fill':
-      await selectSheetAndRange(page, 'Data', 'E9')
+      await selectSheetAndRange(page, 'Data', 'E8')
+      break
+    case 'cell-data-table':
+      await selectSheetAndRange(page, 'Data', 'H12:I14')
       break
     case 'cell-dv':
       await selectSheetAndRange(page, 'Data', 'F5')
@@ -1293,7 +1343,7 @@ export async function prepareSheetsContext(
       await page.waitForTimeout(150)
       break
     case 'cell-pivot':
-      await selectSheetAndRange(page, 'Pivot', 'A2')
+      await selectSheetAndRange(page, 'Pivot', 'A4')
       await page.waitForTimeout(250)
       break
     case 'sheet-summary':
@@ -1330,17 +1380,22 @@ export async function prepareSheetsContext(
       }
       break
     }
-    case 'cell-two-shapes': {
+    case 'cell-three-shapes': {
       await selectSheetAndRange(page, 'Summary', 'A1')
       await page.waitForTimeout(250)
       const shapes = page.locator('.xlsx-shape, .xlsx-shape-drawn')
-      if ((await shapes.count()) >= 2) {
+      const count = await shapes.count()
+      if (count >= 3) {
         await shapes
           .nth(0)
           .click()
           .catch(() => {})
         await shapes
           .nth(1)
+          .click({ modifiers: ['Shift'] })
+          .catch(() => {})
+        await shapes
+          .nth(2)
           .click({ modifiers: ['Shift'] })
           .catch(() => {})
         await page.waitForTimeout(200)
@@ -1351,7 +1406,6 @@ export async function prepareSheetsContext(
       await selectSheetAndRange(page, 'Data', 'B2')
       await session.runShellCommand('sheet-protect')
       await page.waitForTimeout(200)
-      // Confirm protect sheet modal
       await page
         .locator(
           '[role="dialog"] button.primary, [role="dialog"] button:has-text("Protect"), [role="dialog"] button:has-text("OK")',
@@ -1391,18 +1445,12 @@ export async function prepareSheetsContext(
       }
       break
     }
-    case 'find-open':
-      await selectSheetAndRange(page, 'Data', 'A1')
-      await session.runShellCommand('find')
-      await page.waitForTimeout(200)
-      break
     case 'external-links':
       await selectSheetAndRange(page, 'Data', 'A1')
       break
   }
 
   await session.drainSideEffects()
-  void fixtures
 }
 
 export function checkSheetsDesktopBuild(checkout: string): void {

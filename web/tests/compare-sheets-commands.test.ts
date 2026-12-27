@@ -2,10 +2,13 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { unzipSync } from 'fflate'
+import { strToU8, unzipSync, zipSync } from 'fflate'
 import { SHEETS_EXTRA_CONTROLS } from './compare/commands/sheets/extras.ts'
 import { createSheetsFixtures } from './compare/commands/sheets/fixtures.ts'
-import { allCanonicalExcelCommands } from './compare/commands/sheets/inventory.ts'
+import {
+  allCanonicalExcelCommands,
+  extractGenOfficeExcelInventory,
+} from './compare/commands/sheets/inventory.ts'
 import {
   diffSheetsUi,
   judgeSheetsRow,
@@ -14,6 +17,10 @@ import {
 } from './compare/commands/sheets/judge.ts'
 import { renderSheetsMarkdown } from './compare/commands/sheets/report.ts'
 import { validateSheetsCommandSpecs } from './compare/commands/sheets/specs.ts'
+import {
+  evaluateSurgicalSave,
+  SURGICAL_VERIFICATION_SPECS,
+} from './compare/commands/sheets/surgical.ts'
 import type {
   SheetsParityReport,
   SheetsSideObservation,
@@ -45,6 +52,12 @@ const emptyObs = (
 
 describe('Excel command parity harness', () => {
   it('covers every extracted GenOffice Excel command with zero missing or duplicate entries', () => {
+    const inv = extractGenOfficeExcelInventory()
+    for (const [bucket, items] of Object.entries(inv)) {
+      expect(items.length, `inventory bucket ${bucket} must be non-empty`).toBeGreaterThan(0)
+    }
+    expect(inv.shortcutCommands).toContain('genoffice.command.move-selection-excel-jump')
+    expect(inv.shortcutCommands).toContain('genoffice.command.expand-selection-excel-jump')
     const specs = validateSheetsCommandSpecs()
     const canonical = allCanonicalExcelCommands()
     expect(specs.length).toBeGreaterThanOrEqual(canonical.length)
@@ -139,6 +152,124 @@ describe('Excel command parity harness', () => {
     )
     expect(savedDiff.verdict).toBe('different')
     expect(savedDiff.reason).toContain('saved .xlsx parts differ')
+
+    const actionMismatch = judgeSheetsRow(
+      { id: 'goto-open', surface: 'command', category: 'Nav', label: 'goto-open', spec: {} },
+      emptyObs('desktop', {
+        docChanged: true,
+        docDiffSummary: 'workbook model changed (+1 chars)',
+        normalizedDocAfter: { ok: 1 },
+        dialog: {
+          opened: true,
+          kind: 'modal',
+          title: 'Go To',
+          buttons: ['OK'],
+          usedAction: 'entered D4 & clicked OK',
+          closedAfterUse: true,
+        },
+      }),
+      emptyObs('browser', {
+        docChanged: true,
+        docDiffSummary: 'workbook model changed (+1 chars)',
+        normalizedDocAfter: { ok: 1 },
+        dialog: {
+          opened: true,
+          kind: 'modal',
+          title: 'Go To',
+          buttons: ['OK'],
+          usedAction: 'clicked Close',
+          closedAfterUse: true,
+        },
+      }),
+    )
+    expect(actionMismatch.verdict).toBe('different')
+    expect(actionMismatch.reason).toContain('dialog action')
+
+    const unclosedModal = judgeSheetsRow(
+      { id: 'pivot-open', surface: 'command', category: 'Insert', label: 'pivot-open', spec: {} },
+      emptyObs('desktop', {
+        dialog: {
+          opened: true,
+          kind: 'modal',
+          title: 'Create PivotTable',
+          buttons: ['Create'],
+          usedAction: 'clicked Create',
+          closedAfterUse: false,
+        },
+      }),
+      emptyObs('browser', {
+        dialog: {
+          opened: true,
+          kind: 'modal',
+          title: 'Create PivotTable',
+          buttons: ['Create'],
+          usedAction: 'clicked Create',
+          closedAfterUse: false,
+        },
+      }),
+    )
+    expect(unclosedModal.verdict).toBe('different')
+    expect(unclosedModal.reason).toContain('remained open')
+
+    const rejectionOnly = judgeSheetsRow(
+      { id: 'flash-fill', surface: 'command', category: 'Data', label: 'flash-fill', spec: {} },
+      emptyObs('desktop', { messages: ['Fill in 1-2 examples next to the source column first.'] }),
+      emptyObs('browser', { messages: ['Fill in 1-2 examples next to the source column first.'] }),
+    )
+    expect(rejectionOnly.verdict).toBe('different')
+    expect(rejectionOnly.reason).toContain('precondition rejection')
+  })
+
+  it('rejects unexpected modified ZIP parts and missing edit content in surgical save checks', () => {
+    expect(SURGICAL_VERIFICATION_SPECS).toHaveLength(9)
+    const valueSpec = SURGICAL_VERIFICATION_SPECS.find((s) => s.id === 'value')!
+    const baseZip = zipSync(
+      {
+        'xl/worksheets/sheet1.xml': strToU8('<worksheet><c r="A15"><v>Beta</v></c></worksheet>'),
+        'xl/tables/table1.xml': strToU8('<table name="SalesTable"/>'),
+        'xl/styles.xml': strToU8('<styleSheet/>'),
+      },
+      { level: 0 },
+    )
+    const cleanEdit = zipSync(
+      {
+        'xl/worksheets/sheet1.xml': strToU8(
+          '<worksheet><c r="A15"><v>BetaUpdated</v></c></worksheet>',
+        ),
+        'xl/tables/table1.xml': strToU8('<table name="SalesTable"/>'),
+        'xl/styles.xml': strToU8('<styleSheet/>'),
+      },
+      { level: 0 },
+    )
+    const cleanRes = evaluateSurgicalSave(valueSpec, baseZip, cleanEdit, cleanEdit)
+    expect(cleanRes.verdict).toBe('same')
+    expect(cleanRes.untouchedPartsVerified).toEqual(['xl/styles.xml', 'xl/tables/table1.xml'])
+
+    const strayTableEdit = zipSync(
+      {
+        'xl/worksheets/sheet1.xml': strToU8(
+          '<worksheet><c r="A15"><v>BetaUpdated</v></c></worksheet>',
+        ),
+        'xl/tables/table1.xml': strToU8('<table name="Corrupted"/>'),
+        'xl/styles.xml': strToU8('<styleSheet/>'),
+      },
+      { level: 0 },
+    )
+    const strayRes = evaluateSurgicalSave(valueSpec, baseZip, cleanEdit, strayTableEdit)
+    expect(strayRes.verdict).toBe('different')
+    expect(strayRes.reason).toContain('xl/tables/table1.xml')
+
+    const missingContent = zipSync(
+      {
+        'xl/worksheets/sheet1.xml': strToU8('<worksheet><c r="A15"><v>Other</v></c></worksheet>'),
+        'xl/tables/table1.xml': strToU8('<table name="SalesTable"/>'),
+        'xl/styles.xml': strToU8('<styleSheet/>'),
+      },
+      { level: 0 },
+    )
+    const missingRes = evaluateSurgicalSave(valueSpec, baseZip, missingContent, missingContent)
+    expect(missingRes.verdict).toBe('different')
+    expect(missingRes.reason).toContain('missing expected edit')
   })
 
   it('flags expectedAbsent controls that still appear in browser', () => {
@@ -199,6 +330,7 @@ describe('Excel command parity harness', () => {
       noteMarkerCount: 0,
       notePopupCount: 0,
       hasDropdown: false,
+      scrollPos: { top: 0, left: 0 },
       commentMarkerCount: 0,
       commentThreadCount: 0,
       modalTitle: null,
@@ -269,7 +401,7 @@ describe('Excel command parity harness', () => {
       expect(md).toContain('**same**')
 
       expect(
-        sanitizeSheetsText('Saved /var/folders/ab/cd/T/reset-3-main.xlsx AutoSaved (오후 9:30:41)'),
+        sanitizeSheetsText('Saved /var/folders/ab/cd/T/reset-3-main.xlsx AutoSaved (9:30:41 PM)'),
       ).toBe('Saved <FILE>.xlsx AutoSaved (<TIME>)')
     } finally {
       rmSync(dir, { recursive: true, force: true })

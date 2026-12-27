@@ -124,9 +124,10 @@ const CHART_XML =
   `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Regional Sales</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>` +
   `<c:plotArea>` +
   `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>` +
-  `<c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:strRef><c:f>Data!$B$1</c:f></c:strRef></c:tx>` +
-  `<c:cat><c:strRef><c:f>Data!$A$2:$A$5</c:f></c:strRef></c:cat>` +
-  `<c:val><c:numRef><c:f>Data!$B$2:$B$5</c:f></c:numRef></c:val></c:ser>` +
+  `<c:ser><c:idx val="0"/><c:order val="0"/>` +
+  `<c:tx><c:strRef><c:f>Data!$B$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>Sales</c:v></c:pt></c:strCache></c:strRef></c:tx>` +
+  `<c:cat><c:strRef><c:f>Data!$A$2:$A$5</c:f><c:strCache><c:ptCount val="4"/><c:pt idx="0"><c:v>East</c:v></c:pt><c:pt idx="1"><c:v>West</c:v></c:pt><c:pt idx="2"><c:v>South</c:v></c:pt><c:pt idx="3"><c:v>East</c:v></c:pt></c:strCache></c:strRef></c:cat>` +
+  `<c:val><c:numRef><c:f>Data!$B$2:$B$5</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="4"/><c:pt idx="0"><c:v>100</c:v></c:pt><c:pt idx="1"><c:v>250</c:v></c:pt><c:pt idx="2"><c:v>150</c:v></c:pt><c:pt idx="3"><c:v>100</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>` +
   `<c:axId val="10"/><c:axId val="100"/></c:barChart>` +
   `<c:catAx><c:axId val="10"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:crossAx val="100"/></c:catAx>` +
   `<c:valAx><c:axId val="100"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:majorGridlines/><c:crossAx val="10"/></c:valAx>` +
@@ -163,12 +164,21 @@ const DRAWING_SUMMARY_XML =
   `</xdr:sp><xdr:clientData/>` +
   `</xdr:twoCellAnchor>` +
   `<xdr:twoCellAnchor>` +
-  `<xdr:from><xdr:col>6</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>11</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
-  `<xdr:to><xdr:col>8</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>14</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>` +
+  `<xdr:from><xdr:col>8</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>11</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
+  `<xdr:to><xdr:col>10</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>14</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>` +
   `<xdr:sp macro="" textlink="">` +
   `<xdr:nvSpPr><xdr:cNvPr id="5" name="Shape 2"/><xdr:cNvSpPr/></xdr:nvSpPr>` +
   `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1200000" cy="800000"/></a:xfrm><a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="ED7D31"/></a:solidFill></xdr:spPr>` +
   `<xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Box Two</a:t></a:r></a:p></xdr:txBody>` +
+  `</xdr:sp><xdr:clientData/>` +
+  `</xdr:twoCellAnchor>` +
+  `<xdr:twoCellAnchor>` +
+  `<xdr:from><xdr:col>11</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>15</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
+  `<xdr:to><xdr:col>13</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>18</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>` +
+  `<xdr:sp macro="" textlink="">` +
+  `<xdr:nvSpPr><xdr:cNvPr id="6" name="Shape 3"/><xdr:cNvSpPr/></xdr:nvSpPr>` +
+  `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1200000" cy="800000"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="70AD47"/></a:solidFill></xdr:spPr>` +
+  `<xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Box Three</a:t></a:r></a:p></xdr:txBody>` +
   `</xdr:sp><xdr:clientData/>` +
   `</xdr:twoCellAnchor>` +
   `</xdr:wsDr>`
@@ -187,16 +197,17 @@ const TABLE_XML =
 
 const PIVOT_TABLE_XML =
   `${XML}<pivotTableDefinition xmlns="${NS_MAIN}" name="PivotTable1" cacheId="1" dataCaption="Values">` +
-  `<location ref="A1:B5" firstHeaderRow="1" firstDataRow="1" firstDataCol="1"/>` +
+  `<location ref="A3:B7" firstHeaderRow="1" firstDataRow="1" firstDataCol="1" rowPageCount="1" colPageCount="1"/>` +
   `<pivotFields count="5">` +
   `<pivotField axis="axisRow" showAll="0"><items count="4"><item x="0"/><item x="1"/><item x="2"/><item t="default"/></items></pivotField>` +
   `<pivotField dataField="1" showAll="0"/>` +
   `<pivotField showAll="0"/>` +
   `<pivotField showAll="0"/>` +
-  `<pivotField showAll="0"/>` +
+  `<pivotField axis="axisPage" showAll="0"><items count="4"><item x="0"/><item x="1"/><item x="2"/><item t="default"/></items></pivotField>` +
   `</pivotFields>` +
   `<rowFields count="1"><field x="0"/></rowFields>` +
   `<rowItems count="4"><i><x/></i><i><x v="1"/></i><i><x v="2"/></i><i t="grand"><x/></i></rowItems>` +
+  `<pageFields count="1"><pageField fld="4" hier="-1"/></pageFields>` +
   `<colItems count="1"><i/></colItems>` +
   `<dataFields count="1"><dataField name="Sum of Sales" fld="1"/></dataFields>` +
   `</pivotTableDefinition>`
@@ -209,7 +220,7 @@ const PIVOT_CACHE_DEF_XML =
   `<cacheField name="Sales" numFmtId="0"><sharedItems/></cacheField>` +
   `<cacheField name="Units" numFmtId="0"><sharedItems/></cacheField>` +
   `<cacheField name="Total" numFmtId="0"><sharedItems/></cacheField>` +
-  `<cacheField name="Date" numFmtId="14"><sharedItems/></cacheField>` +
+  `<cacheField name="Date" numFmtId="14"><sharedItems count="3"><s v="2026-01-01"/><s v="2026-02-01"/><s v="2026-03-01"/></sharedItems></cacheField>` +
   `</cacheFields>` +
   `</pivotCacheDefinition>`
 
@@ -220,11 +231,18 @@ const PIVOT_CACHE_RELS_XML =
 
 const PIVOT_CACHE_RECORDS_XML =
   `${XML}<pivotCacheRecords xmlns="${NS_MAIN}" xmlns:r="${NS_REL}" count="4">` +
-  `<r><x v="0"/><n v="100"/><n v="10"/><n v="1000"/><n v="46023"/></r>` +
-  `<r><x v="1"/><n v="250"/><n v="5"/><n v="1250"/><n v="46054"/></r>` +
-  `<r><x v="2"/><n v="150"/><n v="8"/><n v="1200"/><n v="46082"/></r>` +
-  `<r><x v="0"/><n v="100"/><n v="10"/><n v="1000"/><n v="46113"/></r>` +
+  `<r><x v="0"/><n v="100"/><n v="10"/><n v="1000"/><x v="0"/></r>` +
+  `<r><x v="1"/><n v="250"/><n v="5"/><n v="1250"/><x v="1"/></r>` +
+  `<r><x v="2"/><n v="150"/><n v="8"/><n v="1200"/><x v="2"/></r>` +
+  `<r><x v="0"/><n v="100"/><n v="10"/><n v="1000"/><x v="0"/></r>` +
   `</pivotCacheRecords>`
+
+const CONNECTIONS_XML =
+  `${XML}<connections xmlns="${NS_MAIN}">` +
+  `<connection id="1" name="WebRates" type="4" refreshedVersion="8" background="1">` +
+  `<webPr url="https://example.com/rates.csv"/>` +
+  `</connection>` +
+  `</connections>`
 
 const LEGACY_COMMENTS_XML =
   `${XML}<comments xmlns="${NS_MAIN}">` +
@@ -300,35 +318,41 @@ function buildRichWorkbook(pngBytes: Buffer): Uint8Array {
     `<c r="E5"><v>46113</v></c>` +
     `<c r="F5" t="inlineStr"><is><t>East</t></is></c>` +
     `</row>` +
-    `<row r="6">` +
-    `<c r="A6" t="inlineStr"><is><t>Total</t></is></c>` +
-    `<c r="B6"><f>SUM(B2:B5)</f><v>600</v></c>` +
-    `<c r="C6"><f>SUM(C2:C5)</f><v>33</v></c>` +
-    `<c r="D6"><f>SUM(D2:D5)</f><v>4450</v></c>` +
-    `<c r="E6"><f>1/0</f><v>#DIV/0!</v></c>` +
+    `<row r="7">` +
+    `<c r="A7" t="inlineStr"><is><t>Total</t></is></c>` +
+    `<c r="B7"><f>SUM(B2:B5)</f><v>600</v></c>` +
+    `<c r="C7"><f>SUM(C2:C5)</f><v>33</v></c>` +
+    `<c r="D7"><f>SUM(D2:D5)</f><v>4450</v></c>` +
+    `<c r="E7"><f>1/0</f><v>#DIV/0!</v></c>` +
     `</row>` +
     `<row r="8">` +
     `<c r="A8" t="inlineStr"><is><t>Merged Header</t></is></c>` +
-    `<c r="D8" t="inlineStr"><is><t>John Doe</t></is></c>` +
-    `<c r="E8" t="inlineStr"><is><t>John</t></is></c>` +
+    `<c r="C8" t="inlineStr"><is><t>John</t></is></c>` +
+    `<c r="D8" t="inlineStr"><is><t>Doe</t></is></c>` +
+    `<c r="E8" t="inlineStr"><is><t>John Doe</t></is></c>` +
     `</row>` +
     `<row r="9">` +
-    `<c r="D9" t="inlineStr"><is><t>Jane Smith</t></is></c>` +
+    `<c r="C9" t="inlineStr"><is><t>Jane</t></is></c>` +
+    `<c r="D9" t="inlineStr"><is><t>Smith</t></is></c>` +
     `</row>` +
     `<row r="10">` +
-    `<c r="D10" t="inlineStr"><is><t>Bob Lee</t></is></c>` +
+    `<c r="C10" t="inlineStr"><is><t>Bob</t></is></c>` +
+    `<c r="D10" t="inlineStr"><is><t>Lee</t></is></c>` +
     `</row>` +
     `<row r="12">` +
     `<c r="A12" t="inlineStr"><is><t>DupKey</t></is></c>` +
     `<c r="B12" t="inlineStr"><is><t>DupVal</t></is></c>` +
+    `<c r="I12"><f>B2*C2</f><v>1000</v></c>` +
     `</row>` +
     `<row r="13">` +
     `<c r="A13" t="inlineStr"><is><t>Alpha</t></is></c>` +
     `<c r="B13"><v>1</v></c>` +
+    `<c r="H13"><v>20</v></c>` +
     `</row>` +
     `<row r="14">` +
     `<c r="A14" t="inlineStr"><is><t>Alpha</t></is></c>` +
     `<c r="B14"><v>1</v></c>` +
+    `<c r="H14"><v>30</v></c>` +
     `</row>` +
     `<row r="15">` +
     `<c r="A15" t="inlineStr"><is><t>Beta</t></is></c>` +
@@ -354,8 +378,8 @@ function buildRichWorkbook(pngBytes: Buffer): Uint8Array {
     `${XML}<worksheet xmlns="${NS_MAIN}" xmlns:r="${NS_REL}">` +
     `<sheetData>` +
     `<row r="1"><c r="A1" t="inlineStr" s="1"><is><t>Metric</t></is></c><c r="B1" t="inlineStr" s="1"><is><t>Value</t></is></c></row>` +
-    `<row r="2"><c r="A2" t="inlineStr"><is><t>Grand Sales</t></is></c><c r="B2"><f>Data!B6</f><v>600</v></c></row>` +
-    `<row r="3"><c r="A3" t="inlineStr"><is><t>Grand Total</t></is></c><c r="B3"><f>Data!D6</f><v>4450</v></c></row>` +
+    `<row r="2"><c r="A2" t="inlineStr"><is><t>Grand Sales</t></is></c><c r="B2"><f>Data!B7</f><v>600</v></c></row>` +
+    `<row r="3"><c r="A3" t="inlineStr"><is><t>Grand Total</t></is></c><c r="B3"><f>Data!D7</f><v>4450</v></c></row>` +
     `<row r="4"><c r="A4" t="inlineStr"><is><t>Taxed</t></is></c><c r="B4"><f>B2*TaxRate</f><v>60</v></c></row>` +
     `</sheetData>` +
     `<drawing r:id="rId1"/>` +
@@ -375,11 +399,12 @@ function buildRichWorkbook(pngBytes: Buffer): Uint8Array {
   const sheet3Xml =
     `${XML}<worksheet xmlns="${NS_MAIN}" xmlns:r="${NS_REL}">` +
     `<sheetData>` +
-    `<row r="1"><c r="A1" t="inlineStr" s="1"><is><t>Row Labels</t></is></c><c r="B1" t="inlineStr" s="1"><is><t>Sum of Sales</t></is></c></row>` +
-    `<row r="2"><c r="A2" t="inlineStr"><is><t>East</t></is></c><c r="B2"><v>200</v></c></row>` +
-    `<row r="3"><c r="A3" t="inlineStr"><is><t>West</t></is></c><c r="B3"><v>250</v></c></row>` +
-    `<row r="4"><c r="A4" t="inlineStr"><is><t>South</t></is></c><c r="B4"><v>150</v></c></row>` +
-    `<row r="5"><c r="A5" t="inlineStr" s="1"><is><t>Grand Total</t></is></c><c r="B5"><v>600</v></c></row>` +
+    `<row r="1"><c r="A1" t="inlineStr"><is><t>Date</t></is></c><c r="B1" t="inlineStr"><is><t>(All)</t></is></c></row>` +
+    `<row r="3"><c r="A3" t="inlineStr" s="1"><is><t>Row Labels</t></is></c><c r="B3" t="inlineStr" s="1"><is><t>Sum of Sales</t></is></c></row>` +
+    `<row r="4"><c r="A4" t="inlineStr"><is><t>East</t></is></c><c r="B4"><v>200</v></c></row>` +
+    `<row r="5"><c r="A5" t="inlineStr"><is><t>West</t></is></c><c r="B5"><v>250</v></c></row>` +
+    `<row r="6"><c r="A6" t="inlineStr"><is><t>South</t></is></c><c r="B6"><v>150</v></c></row>` +
+    `<row r="7"><c r="A7" t="inlineStr" s="1"><is><t>Grand Total</t></is></c><c r="B7"><v>600</v></c></row>` +
     `</sheetData>` +
     `</worksheet>`
 
@@ -425,6 +450,7 @@ function buildRichWorkbook(pngBytes: Buffer): Uint8Array {
     `<Relationship Id="rId6" Type="${NS_REL}/theme" Target="theme/theme1.xml"/>` +
     `<Relationship Id="rId7" Type="${NS_REL}/pivotCacheDefinition" Target="pivotCache/pivotCacheDefinition1.xml"/>` +
     `<Relationship Id="rId8" Type="http://schemas.microsoft.com/office/2017/10/relationships/person" Target="persons/person.xml"/>` +
+    `<Relationship Id="rId9" Type="${NS_REL}/connections" Target="connections.xml"/>` +
     `</Relationships>`
 
   const contentTypes =
@@ -449,6 +475,7 @@ function buildRichWorkbook(pngBytes: Buffer): Uint8Array {
     `<Override PartName="/xl/comments1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>` +
     `<Override PartName="/xl/threadedComments/threadedComment1.xml" ContentType="application/vnd.ms-excel.threadedcomments+xml"/>` +
     `<Override PartName="/xl/persons/person.xml" ContentType="application/vnd.ms-excel.person+xml"/>` +
+    `<Override PartName="/xl/connections.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml"/>` +
     `<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>` +
     `</Types>`
 
@@ -489,6 +516,7 @@ function buildRichWorkbook(pngBytes: Buffer): Uint8Array {
     'xl/drawings/vmlDrawing1.vml': strToU8(LEGACY_VML_XML),
     'xl/persons/person.xml': strToU8(PERSONS_XML),
     'xl/threadedComments/threadedComment1.xml': strToU8(THREADED_COMMENTS_XML),
+    'xl/connections.xml': strToU8(CONNECTIONS_XML),
     'customXml/item1.xml': strToU8('<parity-sentinel intact="true"/>'),
   }
 

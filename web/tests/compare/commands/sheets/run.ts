@@ -6,7 +6,7 @@ import { differentParts } from '../../differences.ts'
 import { repository } from '../../sides.ts'
 import { useOpenSheetsDialog } from './dialogs.ts'
 import { runSheetsExtraAction, SHEETS_EXTRA_CONTROLS } from './extras.ts'
-import { createSheetsFixtures, type SheetsParityFixtures } from './fixtures.ts'
+import { createSheetsFixtures } from './fixtures.ts'
 import {
   captureSheetsSnapshot,
   checkSheetsDesktopBuild,
@@ -65,7 +65,6 @@ function pickSampleIndices(total: number, count: number, seed: number): Set<numb
 async function runCommandOnSide(
   session: SheetsParitySession,
   spec: SheetsCommandSpec,
-  fixtures: SheetsParityFixtures,
   recordDir?: string,
 ): Promise<{ obs: SheetsSideObservation; savedBytes?: Buffer }> {
   const started = Date.now()
@@ -75,9 +74,8 @@ async function runCommandOnSide(
   let savedBytes: Buffer | undefined
 
   try {
-    await prepareSheetsContext(session, spec.context, fixtures)
+    await prepareSheetsContext(session, spec.context)
 
-    // Pre-state adjustments so commands are never vacuous no-ops
     if (spec.id === 'zoom-reset') {
       await session.runShellCommand('zoom-in')
       await session.page.waitForTimeout(150)
@@ -97,14 +95,17 @@ async function runCommandOnSide(
     if (spec.id === 'genoffice.command.unhide-selected-rows') {
       await session.runUniverCommand('genoffice.command.hide-selected-rows')
       await session.page.waitForTimeout(150)
+      await selectSheetAndRange(session.page, 'Data', 'B1:B3')
     }
     if (spec.id === 'genoffice.command.unhide-selected-cols') {
       await session.runUniverCommand('genoffice.command.hide-selected-cols')
       await session.page.waitForTimeout(150)
+      await selectSheetAndRange(session.page, 'Data', 'A2:C2')
     }
     if (spec.id === 'outline-show-detail:rows') {
       await session.runShellCommand('outline-hide-detail:rows')
       await session.page.waitForTimeout(150)
+      await selectSheetAndRange(session.page, 'Data', 'A2:D4')
     }
     if (
       spec.id === 'outline-ungroup:cols' ||
@@ -116,7 +117,12 @@ async function runCommandOnSide(
       if (spec.id === 'outline-show-detail:cols') {
         await session.runShellCommand('outline-hide-detail:cols')
         await session.page.waitForTimeout(150)
+        await selectSheetAndRange(session.page, 'Data', 'A2:D5')
       }
+    }
+    if (spec.id === 'scroll-to-active') {
+      await session.runShellCommand('page-row:1')
+      await session.page.waitForTimeout(150)
     }
     if (spec.id === 'format-shortcut:Backquote') {
       await session.runShellCommand('format:0.00%')
@@ -137,6 +143,25 @@ async function runCommandOnSide(
     if (spec.id === 'filter-reapply' || spec.id === 'filter-clear') {
       await session.runUniverCommand('genoffice.ctx.filter-by', { by: 'value' })
       await session.page.waitForTimeout(200)
+      if (spec.id === 'filter-reapply') {
+        await session.page.evaluate(() => {
+          const api = (
+            window as {
+              __genofficeDebug?: {
+                univerAPI?: {
+                  getActiveWorkbook(): {
+                    getActiveSheet(): {
+                      getRange(a1: string): { setValue(v: string): void }
+                    } | null
+                  } | null
+                }
+              }
+            }
+          ).__genofficeDebug?.univerAPI
+          api?.getActiveWorkbook()?.getActiveSheet()?.getRange('A2').setValue('West')
+        })
+        await session.page.waitForTimeout(200)
+      }
     }
     if (spec.id === 'merge') {
       await selectSheetAndRange(session.page, 'Summary', 'A5:B6')
@@ -148,7 +173,7 @@ async function runCommandOnSide(
       await selectSheetAndRange(session.page, 'Data', 'A1:E5')
     }
     if (spec.id === 'pivot-edit') {
-      await selectSheetAndRange(session.page, 'Pivot', 'A2')
+      await selectSheetAndRange(session.page, 'Pivot', 'A4')
       await session.page
         .locator('.pivot-fields-pane button[aria-label*="Close"], .pivot-fields-pane .watch-close')
         .first()
@@ -156,15 +181,11 @@ async function runCommandOnSide(
         .catch(() => {})
       await session.page.waitForTimeout(150)
     }
-    if (spec.id === 'data-table-open') {
-      await selectSheetAndRange(session.page, 'Data', 'D2:E3')
-    }
 
     const before = await captureSheetsSnapshot(session.page)
     if (recorder) await recorder.shot('before')
 
-    let nativeFilePath: string | undefined
-    if (spec.nativeFile) nativeFilePath = await session.queueNativeFile(spec.nativeFile)
+    if (spec.nativeFile) await session.queueNativeFile(spec.nativeFile)
 
     if (spec.expectedAbsent) {
       // Do not invoke expected-absent AI commands; check UI absence only.
@@ -203,11 +224,9 @@ async function runCommandOnSide(
       dialogObs = await useOpenSheetsDialog({
         page: session.page,
         kind: spec.dialog,
-        nativeFilePath,
         isBrowser: session.side === 'browser',
       })
       await session.page.waitForTimeout(250)
-      // Browser CSV export shows a formula-loss confirm dialog followed by Save As dialog
       if (
         spec.id === 'menu:export-csv' &&
         (await session.page.locator('dialog.co-dialog[open]').count()) > 0
@@ -215,7 +234,6 @@ async function runCommandOnSide(
         dialogObs = await useOpenSheetsDialog({
           page: session.page,
           kind: 'co-save',
-          nativeFilePath,
           isBrowser: session.side === 'browser',
         })
         await session.page.waitForTimeout(250)
@@ -226,7 +244,6 @@ async function runCommandOnSide(
         dialogObs = await useOpenSheetsDialog({
           page: session.page,
           kind: 'co-save',
-          nativeFilePath,
           isBrowser: session.side === 'browser',
         })
         await session.page.waitForTimeout(250)
@@ -314,7 +331,6 @@ async function runCommandOnSide(
 async function runExtraOnSide(
   session: SheetsParitySession,
   spec: SheetsExtraSpec,
-  fixtures: SheetsParityFixtures,
   menuEntries: MenuEntryInfo[],
   recordDir?: string,
 ): Promise<SheetsSideObservation> {
@@ -324,13 +340,11 @@ async function runExtraOnSide(
   let dialogObs: DialogObservation = NO_DIALOG
 
   try {
-    await prepareSheetsContext(session, spec.context, fixtures)
+    await prepareSheetsContext(session, spec.context)
     const before = await captureSheetsSnapshot(session.page)
     if (recorder) await recorder.shot('before')
 
-    const nativeFilePath = spec.nativeFile
-      ? await session.queueNativeFile(spec.nativeFile)
-      : undefined
+    if (spec.nativeFile) await session.queueNativeFile(spec.nativeFile)
     const actionRes = await runSheetsExtraAction(session, spec, menuEntries)
     if (recorder) await recorder.shot('mid')
 
@@ -338,7 +352,6 @@ async function runExtraOnSide(
       dialogObs = await useOpenSheetsDialog({
         page: session.page,
         kind: spec.dialog,
-        nativeFilePath,
         isBrowser: session.side === 'browser',
       })
       await session.page.waitForTimeout(200)
@@ -355,6 +368,22 @@ async function runExtraOnSide(
     }
     if (actionRes.note) messages.push(actionRes.note)
     messages.push(...fx.browserAlerts)
+    for (const ev of fx.nativeEvents) {
+      if (ev.kind === 'native-message' || ev.kind === 'native-error') {
+        const text = [ev.message, ev.detail].filter(Boolean).join(': ')
+        if (text) messages.push(text)
+      }
+      if (!dialogObs.opened && (ev.kind === 'native-open' || ev.kind === 'native-save')) {
+        dialogObs = {
+          opened: true,
+          kind: ev.kind,
+          title: ev.title || ev.kind,
+          buttons: ['OK'],
+          usedAction: ev.returned ? `selected ${ev.returned.split('/').at(-1)}` : 'canceled',
+          closedAfterUse: true,
+        }
+      }
+    }
 
     const wbDiff = summarizeWorkbookDiff(before.workbookModel, after.workbookModel)
     const uiDiff = diffSheetsUi(before, after)
@@ -518,8 +547,8 @@ async function main(): Promise<void> {
             `${String(index + 1).padStart(3, '0')}-${spec.id.replace(/[^a-z0-9_-]/gi, '_')}`,
           )
         : undefined
-      const dRes = await runCommandOnSide(desktopSession, spec, fixtures, recDir)
-      const bRes = await runCommandOnSide(browserSession, spec, fixtures, recDir)
+      const dRes = await runCommandOnSide(desktopSession, spec, recDir)
+      const bRes = await runCommandOnSide(browserSession, spec, recDir)
       if (dRes.savedBytes && bRes.savedBytes) {
         const partDiffs = differentParts(dRes.savedBytes, bRes.savedBytes).map(
           (d) => `${d.part}: ${d.at}`,
@@ -555,8 +584,8 @@ async function main(): Promise<void> {
             `${String(index + 1).padStart(3, '0')}-${spec.id.replace(/[^a-z0-9_-]/gi, '_')}`,
           )
         : undefined
-      const dObs = await runExtraOnSide(desktopSession, spec, fixtures, desktopMenu, recDir)
-      const bObs = await runExtraOnSide(browserSession, spec, fixtures, browserMenu, recDir)
+      const dObs = await runExtraOnSide(desktopSession, spec, desktopMenu, recDir)
+      const bObs = await runExtraOnSide(browserSession, spec, browserMenu, recDir)
       const row = judgeSheetsRow(
         { id: spec.id, surface: spec.surface, category: spec.surface, label: spec.label, spec },
         dObs,
@@ -567,15 +596,6 @@ async function main(): Promise<void> {
       console.log(
         `[${index}/${totalItems}] ${row.verdict.padEnd(9)} ${row.id} — ${row.reason.slice(0, 100)}`,
       )
-      // toggle-right-to-left throws an upstream Univer CommandService error that leaves the desktop layout engine dirty.
-      if (spec.id === 'toggle-right-to-left') {
-        console.log('Restarting sessions after toggle-right-to-left upstream layout error...')
-        await Promise.allSettled([desktopSession.close(), browserSession.close()])
-        ;[desktopSession, browserSession] = await Promise.all([
-          launchSheetsDesktopSession(checkout, fixtures),
-          launchSheetsBrowserSession(join(repository, 'web/dist'), fixtures),
-        ])
-      }
     }
 
     const surgical = runSurgical

@@ -23,10 +23,14 @@ function uniq(list: Iterable<string>): string[] {
   return [...new Set(list)].sort()
 }
 
-/**
- * Extracts every command dispatched or handled in GenOffice's Excel source files.
- * Unit tests assert that the parity specification covers every extracted entry.
- */
+function mustIndexOf(src: string, marker: string, label: string, fromIndex = 0): number {
+  const idx = src.indexOf(marker, fromIndex)
+  if (idx === -1) {
+    throw new Error(`Inventory anchor not found for ${label}: ${marker}`)
+  }
+  return idx
+}
+
 export function extractGenOfficeExcelInventory(): ExtractedInventory {
   const mainSrc = read('apps/sheets/src/main/sheets-main.ts')
   const appSrc = read('apps/sheets/src/renderer/App.tsx')
@@ -36,29 +40,47 @@ export function extractGenOfficeExcelInventory(): ExtractedInventory {
   const visualSrc = read('apps/sheets/src/renderer/visual-arrange-actions.ts')
   const pageLayoutSrc = read('apps/sheets/src/renderer/page-layout-actions.ts')
   const shortcutsSrc = read('apps/sheets/src/renderer/excel-shortcuts.ts')
+  const jumpNavSrc = read('apps/sheets/src/renderer/excel-jump-nav.ts')
   const formatShortcutsSrc = read('apps/sheets/src/renderer/excel-format-shortcuts.ts')
   const globalShortcutsSrc = read('apps/sheets/src/renderer/global-shortcuts.ts')
   const ctxMenuSrc = read('apps/sheets/src/renderer/cell-context-menu.ts')
   const redactSrc = read('apps/sheets/src/renderer/redact-menu.ts')
 
-  // 1. Menu actions sent from installApplicationMenu in sheets-main.ts
-  const menuSlice = mainSrc.slice(mainSrc.indexOf('function installApplicationMenu()'))
+  const menuSlice = mainSrc.slice(
+    mustIndexOf(mainSrc, 'function installApplicationMenu()', 'sheets-main menu'),
+  )
   const menuActions = uniq(
     [...menuSlice.matchAll(/sendMenuAction\('([^']+)'\)/g)].map((m) => `menu:${m[1]}`),
   )
 
-  // 2. App.tsx handleRibbonCommand early branches
-  const appFnStart = appSrc.indexOf('function handleRibbonCommand(command: string): void {')
-  const appFnEnd = appSrc.indexOf('handleRibbonCommandImpl(ribbonContext(), command)', appFnStart)
+  const appFnStart = mustIndexOf(
+    appSrc,
+    'function handleRibbonCommand(command: string): void {',
+    'App.tsx handleRibbonCommand start',
+  )
+  const appFnEnd = mustIndexOf(
+    appSrc,
+    'handleRibbonCommandImpl(ribbonContext(), command)',
+    'App.tsx handleRibbonCommand end',
+    appFnStart,
+  )
   const appFn = appSrc.slice(appFnStart, appFnEnd)
   const appCommands = uniq([
     ...[...appFn.matchAll(/command === '([^']+)'/g)].map((m) => m[1]!),
     ...[...appFn.matchAll(/command\.startsWith\('([^']+)'\)/g)].map((m) => m[1]!),
   ])
 
-  // 3. ExcelShell.tsx dispatchCommand branches
-  const shellFnStart = shellSrc.indexOf('const dispatchCommand = (command: string): void => {')
-  const shellFnEnd = shellSrc.indexOf('else onCommand(command)', shellFnStart)
+  const shellFnStart = mustIndexOf(
+    shellSrc,
+    'const dispatchCommand = (command: string): void => {',
+    'ExcelShell dispatchCommand start',
+  )
+  const shellFnEnd = mustIndexOf(
+    shellSrc,
+    'else onCommand(command)',
+    'ExcelShell dispatchCommand end',
+    shellFnStart,
+  )
   const shellFn = shellSrc.slice(shellFnStart, shellFnEnd)
   const shellCommands = uniq([
     ...[...shellFn.matchAll(/command === '([^']+)'/g)].map((m) => m[1]!),
@@ -66,9 +88,10 @@ export function extractGenOfficeExcelInventory(): ExtractedInventory {
     ...(shellFn.includes('PASTE_SPECIAL_OPEN_SHELL_COMMAND') ? ['paste-special-open'] : []),
   ])
 
-  // 4. ribbon-actions.ts switch cases & prefix handlers
   const ribbonSwitchCases = uniq([...ribbonSrc.matchAll(/^\s*case '([^']+)':/gm)].map((m) => m[1]!))
-  const ribbonFn = ribbonSrc.slice(ribbonSrc.indexOf('export function handleRibbonCommand('))
+  const ribbonFn = ribbonSrc.slice(
+    mustIndexOf(ribbonSrc, 'export function handleRibbonCommand(', 'ribbon-actions handler'),
+  )
   const ribbonPrefixCommands = uniq([
     ...[...ribbonFn.matchAll(/command === '([^']+)'/g)].map((m) => m[1]!),
     ...[...ribbonFn.matchAll(/command\.startsWith\('([^']+)'\)/g)]
@@ -78,49 +101,51 @@ export function extractGenOfficeExcelInventory(): ExtractedInventory {
     'shape-outline:',
   ])
 
-  // 5. table-design-actions.ts commands
-  const tableFn = tableSrc.slice(tableSrc.indexOf('export function handleTableDesignCommand('))
+  const tableFn = tableSrc.slice(
+    mustIndexOf(tableSrc, 'export function handleTableDesignCommand(', 'table-design handler'),
+  )
   const tableCommands = uniq([
     ...[...tableFn.matchAll(/command\.startsWith\('([^']+)'\)/g)].map((m) => m[1]!),
     ...[...tableFn.matchAll(/command === '([^']+)'/g)].map((m) => m[1]!),
   ])
 
-  // 6. visual-arrange-actions.ts commands
-  const visualFn = visualSrc.slice(visualSrc.indexOf('export function handleVisualCommand('))
-  const visualSwitch = visualFn.slice(visualFn.indexOf('switch (group)'))
+  const visualFn = visualSrc.slice(
+    mustIndexOf(visualSrc, 'export function handleVisualCommand(', 'visual-arrange handler'),
+  )
+  const visualSwitch = visualFn.slice(mustIndexOf(visualFn, 'switch (group)', 'visual switch'))
   const visualCommands = uniq([
     'visual:paste',
     ...[...visualSwitch.matchAll(/^\s*case '([^']+)':/gm)].map((m) => `visual:${m[1]}`),
   ])
 
-  // 7. page-layout-actions.ts commands
-  const plSwitch = pageLayoutSrc.slice(pageLayoutSrc.indexOf('switch (key)'))
+  const plSwitch = pageLayoutSrc.slice(
+    mustIndexOf(pageLayoutSrc, 'switch (key)', 'page-layout switch'),
+  )
   const pageLayoutCommands = uniq(
     [...plSwitch.matchAll(/^\s*case '([^']+)':/gm)].map((m) => `page-layout:${m[1]}`),
   )
 
-  // 8. excel-shortcuts.ts registered command IDs
-  const shortcutCommands = uniq(
-    [...shortcutsSrc.matchAll(/const [A-Z0-9_]+_ID = '(genoffice\.command\.[^']+)'/g)].map(
+  const shortcutCommands = uniq([
+    ...[...shortcutsSrc.matchAll(/const [A-Z0-9_]+_ID = '(genoffice\.command\.[^']+)'/g)].map(
       (m) => m[1]!,
     ),
-  )
+    ...[...jumpNavSrc.matchAll(/const [A-Z0-9_]+_ID = '(genoffice\.command\.[^']+)'/g)].map(
+      (m) => m[1]!,
+    ),
+  ])
 
-  // 9. excel-format-shortcuts.ts number & border shortcut codes
   const formatShortcuts = uniq([
     ...[...formatShortcutsSrc.matchAll(/^\s*(Backquote|Digit\d|Minus):/gm)].map(
       (m) => `format-shortcut:${m[1]}`,
     ),
   ])
 
-  // 10. global-shortcuts.ts actions
   const globalShortcutCommands = uniq([
     ...[...globalShortcutsSrc.matchAll(/command\('([^']+)'\)/g)].map((m) => m[1]!),
     'format-cells',
     'goto-open',
   ])
 
-  // 11. cell-context-menu.ts + redact-menu.ts commands
   const contextMenuCommands = uniq([
     ...[...ctxMenuSrc.matchAll(/export const [A-Z_]+_COMMAND_ID = '([^']+)'/g)]
       .map((m) => m[1]!)

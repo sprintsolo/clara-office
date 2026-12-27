@@ -44,7 +44,8 @@ export const SHEETS_EXTRA_CONTROLS: readonly SheetsExtraSpec[] = [
     label: 'QAT AutoSave toggle',
     context: 'cell-number',
     action: 'qat-autosave',
-    outOfScope: oos('later-spec', 'AutoSave hands a new download per save in browser'),
+    expectedAbsent: true,
+    outOfScope: oos('browser-cannot', 'every AutoSave of a standalone page is a download'),
   },
   {
     id: 'qat:name-with-ai',
@@ -400,7 +401,10 @@ export const SHEETS_EXTRA_CONTROLS: readonly SheetsExtraSpec[] = [
     context: 'cell-number',
     action: 'app-menu-settings',
     expectedAbsent: true,
-    outOfScope: oos('later-spec', 'the settings window belongs to the embedding contract'),
+    outOfScope: oos(
+      'browser-cannot',
+      'desktop Settings window is replaced by embedding settings and Help > Forget My Settings',
+    ),
   },
   {
     id: 'app-menu:window-minimize',
@@ -448,6 +452,36 @@ async function clickTab(session: SheetsParitySession, name: string): Promise<boo
     await session.page.waitForTimeout(150)
   }
   return true
+}
+
+async function expandFoldedGroupIfNeeded(
+  session: SheetsParitySession,
+  tab: string,
+  groupId: string,
+): Promise<void> {
+  const foldBtn = session.page
+    .locator(
+      `[data-ribbon-body="${tab}"] section[data-group="${groupId}"] button.ribbon-group-fold:visible`,
+    )
+    .first()
+  if ((await foldBtn.count()) > 0) {
+    await foldBtn.click()
+    await session.page.waitForTimeout(150)
+  }
+}
+
+async function readContextMenuLabels(session: SheetsParitySession): Promise<string[]> {
+  return session.page.evaluate(() => {
+    const items = [
+      ...document.querySelectorAll<HTMLElement>(
+        'section.univer-popup button, .univer-menu button, [role="menu"] [role="menuitem"], [role="menu"] button',
+      ),
+    ]
+      .filter((el) => el.getClientRects().length > 0)
+      .map((el) => el.textContent?.trim().replace(/\s+/g, ' ') || '')
+      .filter(Boolean)
+    return [...new Set(items)]
+  })
 }
 
 export async function runSheetsExtraAction(
@@ -508,7 +542,9 @@ export async function runSheetsExtraAction(
     }
     case 'qat-autosave': {
       const toggle = page.locator('label.autosave-toggle').first()
-      if ((await toggle.count()) === 0) return { controlPresent: false }
+      if ((await toggle.count()) === 0 || !(await toggle.isVisible())) {
+        return { controlPresent: false }
+      }
       await toggle.click()
       await page.waitForTimeout(150)
       const on = await toggle.evaluate((el) => el.classList.contains('on'))
@@ -576,9 +612,10 @@ export async function runSheetsExtraAction(
     }
     case 'ribbon-home-numfmt': {
       await clickTab(session, 'Home')
+      await expandFoldedGroupIfNeeded(session, 'Home', 'appGroupNumber')
       const btn = page
         .locator(
-          '[data-ribbon-body="Home"] button[aria-label*="Percent" i]:visible, [data-ribbon-body="Home"] button[data-tip*="Percent" i]:visible, [data-ribbon-body="Home"] button:has-text("%"):visible',
+          '[data-ribbon-body="Home"] section[data-group="appGroupNumber"] button[aria-label*="Percent" i]:visible, [data-ribbon-body="Home"] section[data-group="appGroupNumber"] button[data-tip*="Percent" i]:visible',
         )
         .first()
       if ((await btn.count()) === 0) return { controlPresent: false }
@@ -588,6 +625,7 @@ export async function runSheetsExtraAction(
     }
     case 'ribbon-home-cell-styles': {
       await clickTab(session, 'Home')
+      await expandFoldedGroupIfNeeded(session, 'Home', 'appGroupStyles')
       const btn = page
         .locator(
           '[data-ribbon-body="Home"] button[aria-label*="Cell Styles" i]:visible, [data-ribbon-body="Home"] button[data-tip*="Cell Styles" i]:visible',
@@ -605,9 +643,10 @@ export async function runSheetsExtraAction(
     }
     case 'ribbon-home-clear': {
       await clickTab(session, 'Home')
+      await expandFoldedGroupIfNeeded(session, 'Home', 'appGroupEditing')
       const btn = page
         .locator(
-          '[data-ribbon-body="Home"] button[aria-label="Clear"]:visible, [data-ribbon-body="Home"] button[data-tip="Clear"]:visible',
+          '[data-ribbon-body="Home"] section[data-group="appGroupEditing"] button[aria-label="Clear"]:visible, [data-ribbon-body="Home"] section[data-group="appGroupEditing"] [data-tip="Clear"] button:visible, [data-ribbon-body="Home"] button[data-tip="Clear"]:visible',
         )
         .first()
       if ((await btn.count()) === 0) return { controlPresent: false }
@@ -715,81 +754,95 @@ export async function runSheetsExtraAction(
       const ok = await clickTab(session, 'Table Design')
       if (!ok) return { controlPresent: false }
       const totalCheck = page
-        .locator('[data-ribbon-body="Table Design"] input[type="checkbox"]')
+        .locator('[data-ribbon-body="Table Design"] button.check-item:visible')
+        .filter({ hasText: /Total Row/i })
         .first()
-      if ((await totalCheck.count()) > 0) await totalCheck.click().catch(() => {})
+      if ((await totalCheck.count()) === 0) return { controlPresent: false }
+      await totalCheck.click()
       await page.waitForTimeout(200)
       return { controlPresent: true, controlEnabled: true }
     }
     case 'ribbon-contextual-chart': {
       const ok = await clickTab(session, 'Chart Design')
       if (!ok) return { controlPresent: false }
-      await session.runShellCommand('chart-format-pane')
+      const fmtBtn = page
+        .locator('[data-ribbon-body="Chart Design"] button:visible')
+        .filter({ hasText: /Format/i })
+        .first()
+      if ((await fmtBtn.count()) === 0) return { controlPresent: false }
+      await fmtBtn.click()
       await page.waitForTimeout(200)
       return { controlPresent: true, controlEnabled: true }
     }
     case 'ribbon-contextual-shape': {
       const ok = await clickTab(session, 'Shape Format')
       if (!ok) return { controlPresent: false }
-      await session.runShellCommand('visual:rotate:90')
+      const rotBtn = page
+        .locator('[data-ribbon-body="Shape Format"] button[aria-label*="Rotate" i]:visible')
+        .first()
+      if ((await rotBtn.count()) === 0) return { controlPresent: false }
+      await rotBtn.click()
+      await page.waitForTimeout(120)
+      const opt = page
+        .locator('[role="menuitem"]:visible, [role="option"]:visible')
+        .filter({ hasText: /Rotate Right/i })
+        .first()
+      if ((await opt.count()) > 0) await opt.click()
       await page.waitForTimeout(150)
       return { controlPresent: true, controlEnabled: true }
     }
     case 'ribbon-contextual-picture': {
       const ok = await clickTab(session, 'Picture Format')
       if (!ok) return { controlPresent: false }
-      await session.runShellCommand('visual:rotate:90')
+      const rotBtn = page
+        .locator('[data-ribbon-body="Picture Format"] button[aria-label*="Rotate" i]:visible')
+        .first()
+      if ((await rotBtn.count()) === 0) return { controlPresent: false }
+      await rotBtn.click()
+      await page.waitForTimeout(120)
+      const opt = page
+        .locator('[role="menuitem"]:visible, [role="option"]:visible')
+        .filter({ hasText: /Rotate Right/i })
+        .first()
+      if ((await opt.count()) > 0) await opt.click()
       await page.waitForTimeout(150)
       return { controlPresent: true, controlEnabled: true }
     }
 
-    // Context Menus
     case 'ctx-cell-menu': {
       const canvas = page.locator('canvas[id^=univer-sheet-main-canvas]').first()
       await canvas.click({ position: { x: 140, y: 110 }, button: 'right' })
       await page.waitForTimeout(250)
-      const fmtBtn = page
-        .locator('button:visible')
-        .filter({ hasText: /Format Cells/i })
-        .first()
-      const hasFormatCells = (await fmtBtn.count()) > 0
+      const items = await readContextMenuLabels(session)
       await page.keyboard.press('Escape')
       return {
-        controlPresent: hasFormatCells,
-        controlEnabled: hasFormatCells,
-        note: `cell ctx formatCells=${hasFormatCells}`,
+        controlPresent: items.length > 0,
+        controlEnabled: items.length > 0,
+        note: `cell ctx (${items.length}): ${items.join(', ')}`,
       }
     }
     case 'ctx-row-header': {
       const canvas = page.locator('canvas[id^=univer-sheet-main-canvas]').first()
       await canvas.click({ position: { x: 20, y: 110 }, button: 'right' })
       await page.waitForTimeout(250)
-      const fmtBtn = page
-        .locator('button:visible')
-        .filter({ hasText: /Format Cells/i })
-        .first()
-      const hasFormatCells = (await fmtBtn.count()) > 0
+      const items = await readContextMenuLabels(session)
       await page.keyboard.press('Escape')
       return {
-        controlPresent: hasFormatCells,
-        controlEnabled: hasFormatCells,
-        note: `row header ctx formatCells=${hasFormatCells}`,
+        controlPresent: items.length > 0,
+        controlEnabled: items.length > 0,
+        note: `row header ctx (${items.length}): ${items.join(', ')}`,
       }
     }
     case 'ctx-col-header': {
       const canvas = page.locator('canvas[id^=univer-sheet-main-canvas]').first()
       await canvas.click({ position: { x: 140, y: 16 }, button: 'right' })
       await page.waitForTimeout(250)
-      const fmtBtn = page
-        .locator('button:visible')
-        .filter({ hasText: /Format Cells/i })
-        .first()
-      const hasFormatCells = (await fmtBtn.count()) > 0
+      const items = await readContextMenuLabels(session)
       await page.keyboard.press('Escape')
       return {
-        controlPresent: hasFormatCells,
-        controlEnabled: hasFormatCells,
-        note: `col header ctx formatCells=${hasFormatCells}`,
+        controlPresent: items.length > 0,
+        controlEnabled: items.length > 0,
+        note: `col header ctx (${items.length}): ${items.join(', ')}`,
       }
     }
     case 'ctx-sheet-tab-insert':
@@ -801,7 +854,7 @@ export async function runSheetsExtraAction(
       const tabName =
         spec.action === 'ctx-sheet-tab-insert'
           ? 'Data'
-          : spec.action === 'ctx-sheet-tab-delete'
+          : spec.action === 'ctx-sheet-tab-delete' || spec.action === 'ctx-sheet-tab-hide-unhide'
             ? 'Pivot'
             : 'Summary'
       const tab = page
@@ -830,7 +883,18 @@ export async function runSheetsExtraAction(
         const swatch = menu.locator('.sheet-tab-menu-pop button').nth(2)
         if ((await swatch.count()) > 0) await swatch.click()
       } else if (spec.action === 'ctx-sheet-tab-hide-unhide') {
-        await menu.getByRole('menuitem', { name: /^Unhide/i }).click()
+        await menu.getByRole('menuitem', { name: /^Hide$/i }).click()
+        await page.waitForTimeout(200)
+        const dataTab = page
+          .locator('#univer-container [data-u-comp="slide-tab-item"]')
+          .filter({ hasText: /^Data$/ })
+          .first()
+        await dataTab.click({ button: 'right' })
+        await page.waitForTimeout(200)
+        await page
+          .locator('.sheet-tab-menu[role="menu"]')
+          .getByRole('menuitem', { name: /^Unhide/i })
+          .click()
       }
       await page.waitForTimeout(200)
       return { controlPresent: true, controlEnabled: true }
@@ -858,8 +922,18 @@ export async function runSheetsExtraAction(
       return { controlPresent: true, controlEnabled: true }
     }
     case 'status-zoom-dialog': {
+      const zoomOut = page.locator('footer.status-bar .zoom-control button').first()
+      const zoomIn = page.locator('footer.status-bar .zoom-control button').nth(1)
       const btn = page.locator('footer.status-bar button.zoom-value').first()
       if ((await btn.count()) === 0) return { controlPresent: false }
+      if ((await zoomIn.count()) > 0) {
+        await zoomIn.click()
+        await page.waitForTimeout(100)
+      }
+      if ((await zoomOut.count()) > 0) {
+        await zoomOut.click()
+        await page.waitForTimeout(100)
+      }
       await btn.click()
       await page.waitForTimeout(150)
       return { controlPresent: true, controlEnabled: true }
@@ -904,7 +978,7 @@ export async function runSheetsExtraAction(
         const sh = wb?.getSheetByName('Pivot')
         if (wb && sh) {
           wb.setActiveSheet(sh)
-          sh.getRange('A2').activate()
+          sh.getRange('A4').activate()
         }
       })
       await page.waitForTimeout(300)
@@ -992,7 +1066,7 @@ export async function runSheetsExtraAction(
       return { controlPresent: Boolean(entry) }
     }
     case 'app-menu-settings': {
-      const entry = menuEntries.find((e) => /Settings/i.test(e.label))
+      const entry = menuEntries.find((e) => /> Settings…$/i.test(e.label))
       return { controlPresent: Boolean(entry) }
     }
     case 'app-menu-window': {

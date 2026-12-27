@@ -4,7 +4,6 @@ import type { DialogObservation } from './types.ts'
 export interface SheetsDialogUseContext {
   page: Page
   kind: string
-  nativeFilePath?: string
   isBrowser: boolean
 }
 
@@ -179,7 +178,6 @@ export async function useOpenSheetsDialog(ctx: SheetsDialogUseContext): Promise<
   }
 
   if (kind === 'cf-open' || kind === 'dv-open') {
-    // Univer sidebar panels (Conditional Formatting / Data Validation)
     const side = page
       .locator('.univer-sidebar:visible, [data-u-comp="sidebar"]:visible, aside:visible')
       .last()
@@ -192,18 +190,44 @@ export async function useOpenSheetsDialog(ctx: SheetsDialogUseContext): Promise<
             .innerText()
             .catch(() => '')
         ).trim() || (kind === 'cf-open' ? 'Conditional Formatting' : 'Data Validation')
-      const addBtn = side.getByRole('button', { name: /Add|New|Rule/i }).first()
-      let action = 'opened sidebar'
-      if ((await addBtn.count()) > 0 && (await addBtn.isEnabled())) {
-        await addBtn.click().catch(() => {})
-        await page.waitForTimeout(150)
-        const confirmBtn = side.getByRole('button', { name: /Confirm|OK|Save|Done/i }).first()
+      const addIcon = side
+        .locator(
+          'a:has(svg.univerjs-icon-increase-icon), button:has(svg.univerjs-icon-increase-icon)',
+        )
+        .first()
+      const addTextBtn = side
+        .locator('button:visible')
+        .filter({ hasText: /Add|New|Rule/i })
+        .first()
+      const addTarget = (await addIcon.count()) > 0 ? addIcon : addTextBtn
+      let action: string
+      let cancelled = true
+      if ((await addTarget.count()) > 0) {
+        await addTarget.click().catch(() => {})
+        await page.waitForTimeout(300)
+        if (kind === 'cf-open') {
+          const valInput = side
+            .locator('input:not([type="checkbox"]):not([type="radio"]):visible')
+            .last()
+          if ((await valInput.count()) > 0) {
+            await valInput.fill('100').catch(() => {})
+            await page.waitForTimeout(100)
+          }
+        }
+        const confirmBtn = side
+          .locator('button:visible')
+          .filter({ hasText: /^(Submit|Confirm|OK|Save|Done)$/i })
+          .last()
         if ((await confirmBtn.count()) > 0 && (await confirmBtn.isEnabled())) {
           await confirmBtn.click().catch(() => {})
+          await page.waitForTimeout(200)
           action = 'added rule & confirmed'
+          cancelled = false
         } else {
-          action = 'clicked Add Rule'
+          action = 'clicked Add Rule without Confirm'
         }
+      } else {
+        action = 'missing Add Rule button'
       }
       return {
         opened: true,
@@ -212,6 +236,7 @@ export async function useOpenSheetsDialog(ctx: SheetsDialogUseContext): Promise<
         buttons: [],
         usedAction: action,
         closedAfterUse: false,
+        ...(cancelled ? { cancelled: true } : {}),
       }
     }
   }
@@ -301,10 +326,21 @@ export async function useOpenSheetsDialog(ctx: SheetsDialogUseContext): Promise<
     case 'table-create':
     case 'insert-cells':
     case 'delete-cells':
-    case 'subtotal':
-    case 'pivot-create': {
+    case 'subtotal': {
       const btn = await clickPrimary(page, /^(OK|Apply|Create|Sort|Insert|Delete|Remove)$/i)
       usedAction = btn ? `clicked ${btn}` : 'missing primary button'
+      cancelled = !btn
+      break
+    }
+
+    case 'pivot-create': {
+      const targetInput = modal.locator('input:not([readonly])').first()
+      if ((await targetInput.count()) > 0) {
+        await targetInput.fill('H1')
+        await page.waitForTimeout(80)
+      }
+      const btn = await clickPrimary(page, /^(Create|OK|Apply)$/i)
+      usedAction = btn ? `set target H1 & clicked ${btn}` : 'missing Create button'
       cancelled = !btn
       break
     }
@@ -373,31 +409,57 @@ export async function useOpenSheetsDialog(ctx: SheetsDialogUseContext): Promise<
       if (count >= 3) {
         await inputs.nth(0).fill('D2')
         await inputs.nth(1).fill('2000')
-        await inputs.nth(2).fill('B2')
+        await inputs.nth(2).fill('C2')
       }
-      const btn = await clickPrimary(page, /^(OK|Solve|Run|Apply)$/i)
-      await page.waitForTimeout(250)
-      if ((await page.locator(MODAL_SELECTOR).count()) > 0) {
-        await clickPrimary(page, /^(OK|Keep|Close)$/i, true)
+      const btn = await clickPrimary(page, /^(Solve|OK|Run|Apply)$/i)
+      if (btn) {
+        await modal
+          .locator('.dialog-note')
+          .filter({ hasText: /Found a solution|No solution/i })
+          .first()
+          .waitFor({ state: 'visible', timeout: 8000 })
+          .catch(() => {})
+        await page.waitForTimeout(150)
+        const closeBtn = await clickPrimary(page, /^(Close|OK|Keep)$/i, true)
+        usedAction = closeBtn
+          ? `solved D2=2000 by changing C2 (${btn} -> ${closeBtn})`
+          : `solved without Close (${btn})`
+        cancelled = !closeBtn
+      } else {
+        usedAction = 'missing Solve'
+        cancelled = true
       }
-      usedAction = btn ? `solved D2=2000 by changing B2 (${btn})` : 'missing OK'
-      cancelled = !btn
       break
     }
 
     case 'data-table': {
       const inputs = modal.locator('input')
-      if ((await inputs.count()) >= 2) await inputs.nth(1).fill('B2')
+      if ((await inputs.count()) >= 3) {
+        await inputs.nth(2).fill('C2')
+      }
       const btn = await clickPrimary(page, /^(OK|Apply|Create)$/i)
-      usedAction = btn ? `entered row input B2 & clicked ${btn}` : 'missing OK'
-      cancelled = !btn
+      if (btn) {
+        await modal
+          .locator('button.primary-action:not([disabled])')
+          .waitFor({ state: 'visible', timeout: 8000 })
+          .catch(() => {})
+        await page.waitForTimeout(150)
+        const closeBtn = await clickPrimary(page, /^(Close|Done)$/i, true)
+        usedAction = closeBtn
+          ? `column input C2 (${btn} -> ${closeBtn})`
+          : `applied without Close (${btn})`
+        cancelled = !closeBtn
+      } else {
+        usedAction = 'missing OK'
+        cancelled = true
+      }
       break
     }
 
     case 'consolidate': {
       const refInput = modal.locator('input[type="text"], input:not([type])').first()
       if ((await refInput.count()) > 0) {
-        await refInput.fill('Data!A1:B5').catch(() => {})
+        await refInput.fill('Data!B2:C5').catch(() => {})
         await page.waitForTimeout(80)
       }
       const addBtn = modal.getByRole('button', { name: /^Add$/i }).first()
@@ -406,7 +468,7 @@ export async function useOpenSheetsDialog(ctx: SheetsDialogUseContext): Promise<
         await page.waitForTimeout(100)
       }
       const btn = await clickPrimary(page, /^(OK|Consolidate|Apply)$/i)
-      usedAction = btn ? `added Data!A1:B5 & clicked ${btn}` : 'missing OK'
+      usedAction = btn ? `added Data!B2:C5 & clicked ${btn}` : 'missing OK'
       cancelled = !btn
       break
     }
@@ -457,21 +519,30 @@ export async function useOpenSheetsDialog(ctx: SheetsDialogUseContext): Promise<
     }
 
     case 'symbol': {
-      const glyph = modal.locator('button.symbol-cell, .symbol-grid button').first()
-      if ((await glyph.count()) > 0) await glyph.click().catch(() => {})
-      const btn = await clickPrimary(page, /^(Insert|OK)$/i)
-      usedAction = btn ? `picked glyph & clicked ${btn}` : 'picked glyph'
-      if (!btn && (await modal.count()) > 0) {
-        await clickPrimary(page, /^(Close|Done)$/i, true)
+      const glyph = modal.locator('.symbol-grid button').first()
+      if ((await glyph.count()) > 0) {
+        await glyph.click()
+        await page.waitForTimeout(120)
+        const closeBtn = await clickPrimary(page, /^(Close|Done)$/i, true)
+        usedAction = closeBtn ? `inserted symbol & clicked ${closeBtn}` : 'inserted symbol'
+        cancelled = !closeBtn
+      } else {
+        usedAction = 'missing symbol glyph'
+        cancelled = true
       }
       break
     }
 
     case 'icons': {
-      const iconBtn = modal.locator('.icons-grid button, .icon-tile, button.icon-cell').first()
-      if ((await iconBtn.count()) > 0) await iconBtn.click().catch(() => {})
-      const btn = await clickPrimary(page, /^(Insert|OK)$/i)
-      usedAction = btn ? `picked icon & clicked ${btn}` : 'picked icon'
+      const iconBtn = modal.locator('.icons-grid button:not([disabled])').first()
+      if ((await iconBtn.count()) > 0) {
+        await iconBtn.click()
+        await page.waitForTimeout(300)
+        usedAction = 'picked icon'
+      } else {
+        usedAction = 'missing icon button'
+        cancelled = true
+      }
       break
     }
 
@@ -490,10 +561,15 @@ export async function useOpenSheetsDialog(ctx: SheetsDialogUseContext): Promise<
     }
 
     case 'recommended-charts': {
-      const firstRec = modal.locator('.rec-chart-card, .recommended-chart-item, button').first()
-      if ((await firstRec.count()) > 0) await firstRec.click().catch(() => {})
-      const btn = await clickPrimary(page, /^(OK|Insert)$/i)
-      usedAction = btn ? `picked chart & clicked ${btn}` : 'picked chart'
+      const firstRec = modal.locator('.recommended-charts-grid button').first()
+      if ((await firstRec.count()) > 0) {
+        await firstRec.click()
+        await page.waitForTimeout(200)
+        usedAction = 'picked recommended chart'
+      } else {
+        usedAction = 'missing recommended chart option'
+        cancelled = true
+      }
       break
     }
 
@@ -557,21 +633,53 @@ export async function useOpenSheetsDialog(ctx: SheetsDialogUseContext): Promise<
     }
 
     case 'spelling': {
-      await page.waitForTimeout(700)
-      const actionBtn = modal
-        .getByRole('button', { name: /^(Change|Ignore Once|Ignore All|Recheck|Close|OK)$/i })
-        .first()
-      if ((await actionBtn.count()) > 0 && (await actionBtn.isEnabled())) {
-        const text = (await actionBtn.innerText()).trim()
-        await actionBtn.click()
-        await page.waitForTimeout(200)
-        usedAction = `clicked ${text}`
-        if ((await page.locator(MODAL_SELECTOR).count()) > 0) {
-          await clickPrimary(page, /^(Close|OK|Done)$/i, true)
+      await page
+        .waitForFunction(
+          () => {
+            const spell = (window as { nativeSpell?: { isWordMisspelled(w: string): boolean } })
+              .nativeSpell
+            return Boolean(spell?.isWordMisspelled('mispelled'))
+          },
+          undefined,
+          { timeout: 5000 },
+        )
+        .catch(() => {})
+      let findingRow = modal.locator('.fr-results tbody tr').first()
+      if ((await findingRow.count()) === 0) {
+        const recheckBtn = modal.getByRole('button', { name: /^Recheck$/i }).first()
+        if ((await recheckBtn.count()) > 0) {
+          await recheckBtn.click()
+          await page.waitForTimeout(250)
+        }
+        findingRow = modal.locator('.fr-results tbody tr').first()
+      }
+      if ((await findingRow.count()) > 0) {
+        await findingRow.click()
+        await page.waitForTimeout(150)
+        const suggestionBtn = modal.locator('.spell-suggestions button.spell-suggestion').first()
+        if ((await suggestionBtn.count()) > 0) {
+          await suggestionBtn.click()
+          await page.waitForTimeout(200)
+          const closeBtn = await clickPrimary(page, /^Close$/i, true)
+          usedAction = closeBtn ? `applied suggestion & clicked ${closeBtn}` : 'applied suggestion'
+          cancelled = !closeBtn
+        } else {
+          const ignoreBtn = modal.locator('.spell-actions button').first()
+          if ((await ignoreBtn.count()) > 0) {
+            const label = (await ignoreBtn.innerText()).trim()
+            await ignoreBtn.click()
+            await page.waitForTimeout(150)
+            const closeBtn = await clickPrimary(page, /^Close$/i, true)
+            usedAction = closeBtn ? `clicked ${label} & ${closeBtn}` : `clicked ${label}`
+            cancelled = !closeBtn
+          } else {
+            usedAction = 'no suggestion or ignore button'
+            cancelled = true
+          }
         }
       } else {
-        const closeBtn = await clickPrimary(page, /^(Close|OK|Done)$/i, true)
-        usedAction = closeBtn ? `clicked ${closeBtn}` : 'no action button'
+        usedAction = 'no spelling findings'
+        cancelled = true
       }
       break
     }

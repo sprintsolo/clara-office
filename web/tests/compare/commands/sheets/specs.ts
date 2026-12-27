@@ -72,7 +72,7 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
   }),
   menuCmd('menu:export-pdf', 'export-pdf', 'cell-number', {
     nativeFile: 'save-pdf',
-    outOfScope: oos('later-spec', 'direct PDF export opens the browser print dialog instead'),
+    outOfScope: oos('browser-cannot', 'writing a PDF without the browser print dialog'),
   }),
   menuCmd('menu:export-csv', 'export-csv', 'cell-number', {
     nativeFile: 'save-csv',
@@ -82,7 +82,7 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
   menuCmd('menu:redo', 'redo', 'redo-ready'),
   cmd('export-pdf', 'File & App Menu', 'cell-number', {
     nativeFile: 'save-pdf',
-    outOfScope: oos('later-spec', 'direct PDF export opens the browser print dialog instead'),
+    outOfScope: oos('browser-cannot', 'writing a PDF without the browser print dialog'),
   }),
 
   // Clipboard & History
@@ -126,20 +126,20 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
   cmd('format', 'Font & Formatting', 'cell-number', { wireCommand: 'format:0.00%' }),
   cmd('decimal-inc', 'Font & Formatting', 'cell-number'),
   cmd('decimal-dec', 'Font & Formatting', 'cell-number'),
-  cmd('cell-style', 'Font & Formatting', 'cell-text', { wireCommand: 'cell-style:Good' }),
+  cmd('cell-style', 'Font & Formatting', 'cell-text', { wireCommand: 'cell-style:good' }),
   cmd('cellprot', 'Font & Formatting', 'cell-text', {
     wireCommand: 'cellprot:locked-off:hidden-off',
   }),
   cmd('format-cells', 'Font & Formatting', 'cell-text', { dialog: 'format-cells' }),
-  cmd('cf-open', 'Font & Formatting', 'cell-range', { dialog: 'cf-open', dialogReadOnly: true }),
+  cmd('cf-open', 'Font & Formatting', 'cell-range', { dialog: 'cf-open' }),
 
   // Cells, Rows, Columns & Editing
   cmd('insert-cells', 'Cells & Structure', 'cell-number', { dialog: 'insert-cells' }),
   cmd('delete-cells', 'Cells & Structure', 'cell-number', { dialog: 'delete-cells' }),
   cmd('insert-row-here', 'Cells & Structure', 'cell-number'),
-  cmd('delete-row-here', 'Cells & Structure', 'cell-number'),
+  cmd('delete-row-here', 'Cells & Structure', 'cell-unreferenced-row'),
   cmd('insert-col-here', 'Cells & Structure', 'cell-number'),
-  cmd('delete-col-here', 'Cells & Structure', 'cell-number'),
+  cmd('delete-col-here', 'Cells & Structure', 'cell-unreferenced-col'),
   cmd('insert-sheet', 'Cells & Structure', 'cell-number'),
   cmd('row-height', 'Cells & Structure', 'cell-number', { wireCommand: 'row-height:36' }),
   cmd('row-height-open', 'Cells & Structure', 'cell-number', { dialog: 'row-height' }),
@@ -164,7 +164,7 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
   cmd('find', 'Cells & Structure', 'cell-number', { dialog: 'find', dialogReadOnly: true }),
   cmd('replace', 'Cells & Structure', 'cell-number', { dialog: 'replace' }),
   cmd('goto-open', 'Cells & Structure', 'cell-number', { dialog: 'goto' }),
-  cmd('scroll-to-active', 'Cells & Structure', 'cell-number', { allowNoOp: true }),
+  cmd('scroll-to-active', 'Cells & Structure', 'cell-number'),
 
   // Insert (Tables, Visuals, Charts, Links, Symbols, Sparklines, Pivots)
   cmd('format-as-table', 'Insert & Tables', 'cell-duplicates', {
@@ -256,10 +256,10 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
   }),
   cmd('visual:embed-in-cell', 'Shape & Picture Format', 'cell-picture'),
   cmd('visual:z', 'Shape & Picture Format', 'cell-shape', { wireCommand: 'visual:z:front' }),
-  cmd('visual:align', 'Shape & Picture Format', 'cell-two-shapes', {
+  cmd('visual:align', 'Shape & Picture Format', 'cell-three-shapes', {
     wireCommand: 'visual:align:left',
   }),
-  cmd('visual:distribute', 'Shape & Picture Format', 'cell-two-shapes', {
+  cmd('visual:distribute', 'Shape & Picture Format', 'cell-three-shapes', {
     wireCommand: 'visual:distribute:horizontal',
   }),
   cmd('visual:rotate', 'Shape & Picture Format', 'cell-shape', { wireCommand: 'visual:rotate:90' }),
@@ -312,7 +312,7 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
   cmd('autofn', 'Formulas', 'cell-range', { wireCommand: 'autofn:SUM' }),
   cmd('insert-function-open', 'Formulas', 'cell-text', { dialog: 'insert-function' }),
   cmd('name-manager-open', 'Formulas', 'cell-number', { dialog: 'name-manager' }),
-  cmd('use-in-formula', 'Formulas', 'cell-text', { wireCommand: 'use-in-formula:SalesTotal' }),
+  cmd('use-in-formula', 'Formulas', 'cell-empty', { wireCommand: 'use-in-formula:SalesTotal' }),
   cmd('create-names:top', 'Formulas', 'cell-range'),
   cmd('create-names:left', 'Formulas', 'cell-range'),
   cmd('trace-precedents', 'Formulas', 'cell-formula'),
@@ -339,9 +339,9 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
   cmd('remove-duplicates', 'Data', 'cell-duplicates', { wireCommand: 'remove-duplicates:1' }),
   cmd('dv-open', 'Data', 'cell-number', { dialog: 'dv-open' }),
   cmd('dv-dropdown-open', 'Data', 'cell-dv'),
-  cmd('consolidate-open', 'Data', 'cell-range', { dialog: 'consolidate' }),
+  cmd('consolidate-open', 'Data', 'cell-empty', { dialog: 'consolidate' }),
   cmd('goal-seek-open', 'Data', 'cell-formula', { dialog: 'goal-seek' }),
-  cmd('data-table-open', 'Data', 'cell-range', { dialog: 'data-table' }),
+  cmd('data-table-open', 'Data', 'cell-data-table', { dialog: 'data-table' }),
   cmd('subtotal-open', 'Data', 'cell-range', { dialog: 'subtotal' }),
   cmd('outline-group:rows', 'Data', 'cell-range'),
   cmd('outline-group:cols', 'Data', 'cell-range'),
@@ -361,19 +361,17 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
   cmd('refresh-all', 'Data', 'cell-pivot'),
   cmd('queries-open', 'Data', 'cell-number', { dialog: 'readonly', dialogReadOnly: true }),
   cmd('query-refresh', 'Data', 'cell-number', {
-    wireCommand: 'query-refresh:none',
+    wireCommand: 'query-refresh:1',
     outOfScope: oos(
       'browser-cannot',
       'refreshing external web query connections makes outbound HTTP requests',
     ),
-    allowNoOp: true,
   }),
   cmd('external-links-panel', 'Data', 'external-links'),
 
   // Review & Comments
   cmd('spell-check', 'Review & Comments', 'cell-misspelled', {
     dialog: 'spelling',
-    dialogReadOnly: true,
   }),
   cmd('spellcheck-toggle', 'Review & Comments', 'cell-number'),
   cmd('workbook-statistics', 'Review & Comments', 'cell-number'),
@@ -452,6 +450,12 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
   univerCmd('genoffice.command.expand-sheet-home', 'Excel Shortcuts', 'cell-formula'),
   univerCmd('genoffice.command.expand-sheet-end', 'Excel Shortcuts', 'cell-number'),
   univerCmd('genoffice.command.select-current-region', 'Excel Shortcuts', 'cell-number'),
+  univerCmd('genoffice.command.move-selection-excel-jump', 'Excel Shortcuts', 'cell-text', {
+    direction: 2,
+  }),
+  univerCmd('genoffice.command.expand-selection-excel-jump', 'Excel Shortcuts', 'cell-text', {
+    direction: 2,
+  }),
 
   // Format Shortcuts (excel-format-shortcuts.ts)
   fmtShortcut('format-shortcut:Backquote', 'ControlOrMeta+Shift+Backquote', 'General format'),
