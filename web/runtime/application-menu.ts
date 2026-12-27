@@ -12,7 +12,7 @@ import {
   type Menu,
 } from './electron-menu'
 import { isViewing } from './host'
-import { language } from './language'
+import { inChosenLanguage } from './language'
 import { FORGET, OPEN_RECENT } from './protocol'
 import { placeInRecentFiles } from './recent-files'
 
@@ -50,13 +50,13 @@ const entriesOfTheShell: (keyof AppMenuLabels)[] = ['checkUpdates']
 export const hideEntries = (...names: (keyof AppMenuLabels)[]): void =>
   void entriesOfTheShell.push(...names)
 
-const LABEL_OF_FORGET = {
-  en: 'Forget My Settings…',
-  ko: '내 설정 지우기…',
-}
+const labels = inChosenLanguage({
+  en: { forget: 'Forget My Settings…' },
+  ko: { forget: '내 설정 지우기…' },
+})
 const forget = (): MenuItem =>
   new MenuItem({
-    label: LABEL_OF_FORGET[language.startsWith('ko') ? 'ko' : 'en'],
+    label: labels.forget,
     click: () => post({ type: 'event', channel: FORGET, args: [] }),
   })
 

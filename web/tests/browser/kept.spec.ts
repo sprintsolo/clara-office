@@ -131,6 +131,29 @@ test('PowerPoint: a template is in the gallery of the next tab', async ({ contex
   expect({ ...(await everythingHeld(second)), localStorage: {}, databases: {} }).toEqual(NOTHING)
 })
 
+test('a document that is saved after a template is handed over', async ({ context }) => {
+  for (const [editor, saveTemplate, saveDocument] of [
+    ['docs', 'file-save-as-template', 'save-as'],
+    ['slides', 'save-as-template', 'save-as'],
+  ] as const) {
+    const page = await context.newPage()
+    await page.goto(`/${editor}.html?lang=en`)
+    await expect(page.locator(READY[editor]).first()).toBeVisible({ timeout: 30_000 })
+    const downloads = collectDownloads(page)
+    const send = editor === 'docs' ? sendMenuCommand : sendSlidesCommand
+    await send(page, saveTemplate)
+    await saveAs(page, 'Save', 'Letter')
+    await expect(page.locator('dialog.co-dialog')).toHaveCount(0)
+    await expect(page.locator('body')).toContainText(/Letter\.(dotx|potx)/)
+    await send(page, saveDocument)
+    await saveAs(page, 'Save', 'Contract')
+    await expect
+      .poll(() => downloads.map(({ name }) => name))
+      .toEqual([editor === 'docs' ? 'Contract.docx' : 'Contract.pptx'])
+    await page.close({ runBeforeUnload: false })
+  }
+})
+
 test('a template is asked about before it replaces another, and can be saved as a file', async ({
   context,
 }) => {
@@ -240,6 +263,27 @@ test('another open tab follows, and keeps its own changes', async ({ context }) 
   await expect.poll(() => namesIn(second)).toEqual(['Letter.dotx'])
 })
 
+test('tabs that made the same choices in another order do not answer each other for ever', async ({
+  context,
+}) => {
+  const first = await openIn(context, 'docs')
+  await first.evaluate(() =>
+    localStorage.setItem(
+      'clara-office:settings',
+      '{"measurementUnit":"pt","legacyImportSkipConfirm":{"ods":true}}',
+    ),
+  )
+  const second = await openIn(context, 'docs')
+  await first.evaluate(() => {
+    window.changes = 0
+    addEventListener('storage', () => window.changes++)
+  })
+  await chooseUnit(second, 'pi')
+  await expect.poll(() => first.evaluate(() => window.changes)).toBeGreaterThan(0)
+  await first.waitForTimeout(500)
+  expect(await first.evaluate(() => window.changes)).toBeLessThan(3)
+})
+
 test('a person can clear what was kept, in all three editors at once', async ({ context }) => {
   const word = await openIn(context, 'docs')
   await sendMenuCommand(word, 'tools-customize-keyboard')
@@ -261,12 +305,9 @@ test('a person can clear what was kept, in all three editors at once', async ({ 
   await forget('Cancel')
   expect(await everythingHeld(excel)).not.toEqual(NOTHING)
   await forget('Forget')
-  const asOpenEditorStarts = { ...NOTHING, localStorage: { 'aidocs.spellcheck': '1' } }
-  await expect.poll(() => everythingHeld(excel)).toEqual(asOpenEditorStarts)
-  expect(await keysOfBold(word)).not.toContain('Ctrl+Alt+J')
-  await word.close({ runBeforeUnload: false })
-  await forget('Forget')
   await expect.poll(() => everythingHeld(excel)).toEqual(NOTHING)
+  expect(await keysOfBold(word)).not.toContain('Ctrl+Alt+J')
+  expect(await everythingHeld(word)).toEqual(NOTHING)
 })
 
 test('a browser that keeps nothing still edits, and says that a template was not saved', async ({
@@ -294,6 +335,7 @@ declare global {
     kept: Kept
     refuseToKeep: boolean
     opened: unknown[]
+    changes: number
   }
 }
 /** The page keeps what the editors hand over, as a server would. */
@@ -308,6 +350,7 @@ async function keepOnPage(page: Page, kept: Kept = {}) {
         typeof value === 'string' ? value : new Uint8Array(value),
       ]),
     )
+    Object.assign(items, { 'Templates/deleted.dotx': null, 'from a newer editor': 'unknown' })
     const personal = {
       items,
       async onChange(name: string, value: string | Uint8Array | null) {
@@ -446,7 +489,11 @@ for (const [editor, name] of [
         { name: 'other', id: 8 },
       ]
       const recent = { files, onOpen: (file: unknown) => void window.opened.push(file) }
-      window.embedEditor = (container, options) => embedEditor(container, { ...options, recent })
+      window.embedEditor = (container, options) => {
+        const embedded = embedEditor(container, { ...options, recent })
+        files.unshift({ name: 'newer', id: 9 })
+        return embedded
+      }
     }, name)
     const { name: open, file: bytes } = EDITORS[editor]
     const frame = await embed(page, baseURL!, editor, { name: open, bytes })

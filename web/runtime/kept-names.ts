@@ -1,7 +1,10 @@
-/** Where GenOffice keeps the settings of the user, on the in-memory disk. */
 export const USER_DATA = '/home/.app'
 
-export const KEYBOARD = 'clara-office:keyboard'
+/** Other keys are free on a Mac, and GenOffice drops the ones that a computer does not have. */
+export const KEYBOARDS = {
+  mac: 'clara-office:keyboard-mac',
+  other: 'clara-office:keyboard',
+} as const
 export const APP_SETTINGS = 'clara-office:settings'
 export const SPELL_DICTIONARY = 'clara-office:spell-dictionary'
 export const LANGUAGES_CHECKED = 'clara-office:spell-languages'
@@ -89,9 +92,9 @@ export const NAMES_LEFT_OUT = [
   'slides-ai-rewrite-ack',
 ]
 
-export const HELD_BY_WORKER = [KEYBOARD, APP_SETTINGS]
 export const KEPT_TEXTS: readonly string[] = [
-  ...HELD_BY_WORKER,
+  ...Object.values(KEYBOARDS),
+  APP_SETTINGS,
   SPELL_DICTIONARY,
   LANGUAGES_CHECKED,
   ...NAMES_OF_GENOFFICE,
@@ -100,7 +103,6 @@ export const KEPT_TEXTS: readonly string[] = [
 export const KEPT_FOLDERS = ['Templates', 'Themes'] as const
 export type KeptFolder = (typeof KEPT_FOLDERS)[number]
 export interface KeptFile {
-  /** With its folder, such as `Templates/Letter.dotx`. */
   name: string
   bytes: Uint8Array
 }

@@ -30,8 +30,8 @@ import {
   writeKeptText,
 } from './kept'
 import { askToForgetEverything, askWhereToSave } from './kept-dialogs'
-import { HELD_BY_WORKER, type KeptFolder } from './kept-names'
-import { changeLanguage, inChosenLanguage, language } from './language'
+import { APP_SETTINGS, KEYBOARDS, type KeptFolder } from './kept-names'
+import { changeLanguage, inChosenLanguage, language, onMac } from './language'
 import { takeHandover, type HandedDocument } from './new-tab'
 import { FORGET, KEPT_ELSEWHERE, OPEN_RECENT, RENAME, SET } from './protocol'
 import {
@@ -130,6 +130,7 @@ async function startOf(
   }
 }
 
+const HELD_BY_WORKER: string[] = [onMac ? KEYBOARDS.mac : KEYBOARDS.other, APP_SETTINGS]
 const POLL_MS = 50
 const UNSAVED_POLL_MS = 200
 

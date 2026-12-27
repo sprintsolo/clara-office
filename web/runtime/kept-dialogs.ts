@@ -1,7 +1,7 @@
 import { askFileName, showMessage, type Filter } from './dialog'
 import { isEmbedded } from './embedded'
 import { forgetEverything, isKeptByApplication, readKeptFiles } from './kept'
-import { KEPT_FOLDERS, USER_DATA, type KeptFolder } from './kept-names'
+import { KEPT_FOLDERS, nameOfKeptFile, USER_DATA, type KeptFolder } from './kept-names'
 import { inChosenLanguage } from './language'
 
 const LABELS = {
@@ -38,8 +38,11 @@ const labels = inChosenLanguage(LABELS)
 const isOutOfReach = (folder: KeptFolder): boolean =>
   folder === 'Templates' && isEmbedded && !isKeptByApplication()
 
-const folderOf = (path: string): KeptFolder | undefined =>
-  KEPT_FOLDERS.find((folder) => path.startsWith(`${USER_DATA}/${folder}/`) && !isOutOfReach(folder))
+/** GenOffice suggests the folder of the last save for the next one, whatever is saved then. */
+const folderOf = (path: string): KeptFolder | undefined => {
+  const name = nameOfKeptFile(path)
+  return KEPT_FOLDERS.find((folder) => name?.startsWith(`${folder}/`) && !isOutOfReach(folder))
+}
 
 async function mayTakeName(folder: KeptFolder, name: string): Promise<boolean> {
   const files = await readKeptFiles(folder)

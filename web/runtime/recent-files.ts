@@ -12,8 +12,11 @@ let areSupplied = false
 export const areRecentFilesSupplied = (): boolean => areSupplied
 
 export function supplyRecentFiles(names: readonly string[]): void {
-  areSupplied = names.length > 0
-  const paths = names.map((name, index) => `${FOLDER}/${index}/${name.replace(/[/\\]/g, '-')}`)
+  const paths = names.flatMap((given, index) => {
+    const name = given.replace(/[/\\]/g, '-')
+    return /^\.*$/.test(name) ? [] : `${FOLDER}/${index}/${name}`
+  })
+  areSupplied = paths.length > 0
   for (const path of paths) {
     makeDirs(dirname(path))
     placeFile(path, '')

@@ -17,7 +17,6 @@ export type ToWorker =
       language: string
       systemLocale?: string
       embedded?: boolean
-      /** By name. What is not kept is `null`. */
       kept?: Record<string, string | null>
       recentFiles?: string[]
     }

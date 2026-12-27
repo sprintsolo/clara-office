@@ -24,7 +24,7 @@ Based on GenOffice v0.15.259 and the commits after it, up to `048c683e`.
 - In the Word editor the keys for bold and other letter formats leave the document alone while you type in a comment or another text field.
 - The Zotero tab of the Word editor is hidden. The fields of a document are kept.
 - The ruler and the dialogs of the Word editor follow the unit chosen in its preferences.
-- Keyboard shortcuts, the dictionary, saved templates and themes, AutoText and options are there after the tab was closed, and other open tabs follow a change. Save as Template and saving a theme put the file into the gallery, and offer it as a download too. `Forget My Settings…` in the menu deletes all of it. No document is kept, and neither is what you searched for.
+- Keyboard shortcuts, the dictionary, saved templates and themes, AutoText and options are there after the tab was closed, and other open tabs follow a change. In the stand-alone pages Save as Template and saving a theme put the file into the gallery, and offer it as a download too. `Forget My Settings…` in the menu deletes all of it. No document is kept, and neither is what you searched for.
 - Printing from the three editors. Each page of a document or a sheet, each slide, handout and notes page becomes one sheet of its own paper size. The print dialog of the browser can save a PDF.
 - Export of slides as pictures. Several pictures arrive in one zip file.
 - Korean text on slides has the width of its font, and a changed text box keeps the size that GenOffice gives it.

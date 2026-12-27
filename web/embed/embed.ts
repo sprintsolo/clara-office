@@ -83,11 +83,11 @@ export interface PersonalSettings {
   onChange(name: string, value: string | Uint8Array | null): void | Promise<void>
 }
 
-export interface RecentFiles<File extends { name: string } = { name: string }> {
+export interface RecentFiles {
   /** The latest first. The menu shows the first ten. */
-  files: readonly File[]
+  files: readonly { name: string }[]
   /** The person chose one of `files`. The editor goes on showing its document. */
-  onOpen(file: File): void
+  onOpen(file: { name: string }): void
 }
 
 export interface EmbedOptions {
@@ -191,12 +191,11 @@ const copyOf = (bytes: OfficeFile['bytes']): ArrayBuffer => new Uint8Array(bytes
 
 interface Sharing {
   editors: Set<MessagePort>
-  /** The last call of `onChange` for each name. */
-  calls: Map<string, Promise<unknown>>
+  lastCalls: Map<string, Promise<unknown>>
 }
 const sharing = new WeakMap<PersonalSettings, Sharing>()
 function sharingOf(personal: PersonalSettings): Sharing {
-  const known = sharing.get(personal) ?? { editors: new Set(), calls: new Map() }
+  const known = sharing.get(personal) ?? { editors: new Set(), lastCalls: new Map() }
   sharing.set(personal, known)
   return known
 }
@@ -205,22 +204,26 @@ async function keep(
   from: MessagePort,
   { name, value }: KeepRequest,
 ): Promise<void> {
-  const { editors, calls } = sharingOf(personal)
-  const before = calls.get(name)
+  const { editors, lastCalls } = sharingOf(personal)
+  const before = lastCalls.get(name)
   const call = (async () => {
     await before?.catch(() => {})
     await personal.onChange(name, value)
   })()
-  calls.set(name, call)
+  lastCalls.set(name, call)
+  const tellTheOthers = () => {
+    const change: ToEditor = { type: 'kept', name, value }
+    for (const editor of editors) if (editor !== from) editor.postMessage(change)
+  }
+  if (typeof value === 'string') tellTheOthers()
   await call
-  if (calls.get(name) !== call) return
-  const change: ToEditor = { type: 'kept', name, value }
-  for (const editor of editors) if (editor !== from) editor.postMessage(change)
+  if (typeof value !== 'string' && lastCalls.get(name) === call) tellTheOthers()
 }
 
 export function embedEditor(container: Element, options: EmbedOptions): EmbeddedEditor {
   const { editor, from, document: given, settings, personal, recent } = options
   const { onSave, onUnsavedChange } = options
+  const recentFiles = recent && [...recent.files]
   const folder = new URL(from, window.location.href)
   if (!folder.pathname.endsWith('/')) folder.pathname += '/'
   const address = new URL(PAGES[editor], folder)
@@ -279,7 +282,7 @@ export function embedEditor(container: Element, options: EmbedOptions): Embedded
         void answerAfter(() => onSave({ kind, name, bytes }), port1, id)
       } else if (data.type === 'keep')
         void answerAfter(() => personal && keep(personal, port1, data), port1, data.id)
-      else if (data.type === 'open-recent') recent?.onOpen(recent.files[data.index]!)
+      else if (data.type === 'open-recent') recent?.onOpen(recentFiles![data.index]!)
       else if (data.type === 'unsaved') onUnsavedChange?.(data.unsaved)
       else if (data.type === 'done' || data.type === 'not-done') {
         waiting.get(data.id)?.(data)
@@ -291,12 +294,16 @@ export function embedEditor(container: Element, options: EmbedOptions): Embedded
       version: CONTRACT_VERSION,
       document: toOpen,
       ...(settings && { settings }),
-      ...(personal && { personal: personal.items }),
-      ...(recent && { recent: recent.files.map(({ name }) => name) }),
+      ...(personal && { personal: { ...personal.items } }),
+      ...(recentFiles && { recent: recentFiles.map(({ name }) => name) }),
     }
     if (personal) sharingOf(personal).editors.add(port1)
     const transfer = toOpen === 'new' ? [port2] : [port2, toOpen.bytes]
-    frame.contentWindow!.postMessage(message, address.origin, transfer)
+    try {
+      frame.contentWindow!.postMessage(message, address.origin, transfer)
+    } catch (error) {
+      fail('failed', String(error))
+    }
   }
   function onGreeting({ source, origin, data }: MessageEvent<Greeting | null>): void {
     if (source !== frame.contentWindow || origin !== address.origin) return

@@ -98,7 +98,8 @@ function personalIn(given: unknown): Personal | null {
   if (given === undefined) return null
   if (typeof given !== 'object' || given === null) throw new Error('personal is not an object')
   for (const [name, value] of Object.entries(given))
-    if (!isPersonalValue(value)) throw new Error(`"${name}" of personal is no text and no bytes`)
+    if (value != null && !isPersonalValue(value))
+      throw new Error(`"${name}" of personal is no text and no bytes`)
   return given as Personal
 }
 function recentIn(given: unknown = []): string[] {

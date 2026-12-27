@@ -10,12 +10,21 @@ import {
   type WebContents,
 } from './electron-main'
 import { makeDirs } from './fs-tree'
-import { APP_SETTINGS, KEYBOARD, USER_DATA, type KeptFile, type KeptFolder } from './kept-names'
-import { onReplaced, placeFile, rmSync } from './node/fs'
+import {
+  APP_SETTINGS,
+  isKeptFile,
+  KEYBOARDS,
+  USER_DATA,
+  type KeptFile,
+  type KeptFolder,
+} from './kept-names'
+import { onMac } from './language'
+import { onReplaced, placeFile, readdirSync, rmSync } from './node/fs'
 import { basename } from './node/path'
 import { KEPT_ELSEWHERE } from './protocol'
 import { APP_SETTINGS_FILE, tellEditorsOfUnit } from './settings'
 
+const KEYBOARD = onMac ? KEYBOARDS.mac : KEYBOARDS.other
 const KEYBOARD_FILE = `${USER_DATA}/docs-keyboard.json`
 const SET_KEYBOARD = 'docs:set-key-overrides'
 
@@ -32,8 +41,13 @@ function objectIn(text: string | null): Record<string, unknown> {
     return {}
   }
 }
+const inOrder = (_name: string, value: unknown): unknown =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([one], [other]) => (one < other ? -1 : 1)))
+    : value
+/** Two tabs may have made the same choices in another order. */
 const textUnlessEmpty = (value: object): string | null =>
-  Object.keys(value).length > 0 ? JSON.stringify(value) : null
+  Object.keys(value).length > 0 ? JSON.stringify(value, inOrder) : null
 
 interface HeldText {
   file: string
@@ -92,8 +106,10 @@ const USES_FOLDER: Record<string, KeptFolder> = {
 /** Another tab may have added a file, and a person with many large ones needs them only here. */
 async function bring(folder: KeptFolder): Promise<void> {
   const files = await ask<KeptFile[]>('kept-files', folder, true)
-  rmSync(`${USER_DATA}/${folder}`, { recursive: true, force: true })
-  makeDirs(`${USER_DATA}/${folder}`)
+  const onDisk = `${USER_DATA}/${folder}`
+  makeDirs(onDisk)
+  for (const name of readdirSync(onDisk) as string[])
+    if (isKeptFile(`${folder}/${name}`)) rmSync(`${onDisk}/${name}`)
   for (const { name, bytes } of files) placeFile(`${USER_DATA}/${name}`, bytes)
 }
 
@@ -136,9 +152,19 @@ export function takeWhatIsKept(texts: Record<string, string | null>): void {
   for (const [name, text] of Object.entries(texts)) take(name, text)
 }
 
-ipcMain.handle(KEPT_ELSEWHERE, async (event, name, text) => {
-  const held = HELD[name as string]!
-  if (text === held.read()) return
-  take(name as string, text as string | null)
-  await held.afterChangeElsewhere((event as { sender: WebContents }).sender, text as string | null)
-})
+async function changedElsewhere(
+  sender: WebContents,
+  name: string,
+  text: string | null,
+): Promise<void> {
+  if (textUnlessEmpty(objectIn(text)) === HELD[name]!.read()) return
+  take(name, text)
+  await HELD[name]!.afterChangeElsewhere(sender, text)
+}
+ipcMain.handle(KEPT_ELSEWHERE, (event, name, text) =>
+  changedElsewhere(
+    (event as { sender: WebContents }).sender,
+    name as string,
+    text as string | null,
+  ),
+)
