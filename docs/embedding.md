@@ -84,8 +84,9 @@ The editor calls `onSave({ kind, name, bytes })` and waits.
 `name` can differ from the name you gave, and the editor goes on under the new name:
 
 - With Save As the person chose another name. Decide whether that makes another file on your side. The example above writes over the first one.
-- A file of another format is saved in the present one: `.xls`, `.ods`, `.ots` and `.tsv` as `.xlsx`, and `.ppt`, `.odp` and `.otp` as `.pptx`.
+- A file of another format is saved in the present one: `.xls`, `.ods`, `.ots` and `.tsv` as `.xlsx`, and `.ppt`, `.odp` and `.otp` as `.pptx`. Store it with the new extension, or it will not open again.
 - A new document has a name that the editor chose. Excel asks the person for one at the first save.
+- When you refuse a file that has a new name, Excel keeps that name, and the next save offers the workbook under it. Word and PowerPoint keep the old one.
 
 A file that was opened with a password is saved with it, so the bytes stay locked. The password is not handed over.
 
