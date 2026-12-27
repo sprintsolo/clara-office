@@ -10,7 +10,7 @@
     .slicer-panel,
     .streamed-filter-panel,
     .tc-link,
-    .tc-thread :is(textarea, input),
+    .tc-thread :is(textarea, input, button),
     .find-replace-panel [role='tab']:last-child,
     [data-u-comp='sheet-bar-append-button'],
     [data-u-comp='formula-bar'] div:has(> span > svg)
