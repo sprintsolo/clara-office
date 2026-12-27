@@ -1,5 +1,5 @@
 import { CJK_FAMILY_ALIASES } from '@genoffice/i18n'
-import { familyNamesIn } from './font-names'
+import { familyNamesInBlob } from './font-names'
 
 export interface LocalFont {
   family: string
@@ -43,8 +43,9 @@ async function readNames(fonts: Map<string, LocalFont[]>): Promise<Map<string, s
   let isComplete = true
   for (const [family, [font]] of fonts) {
     try {
-      const file = await (await font!.blob()).arrayBuffer()
-      for (const name of familyNamesIn(file, family)) names.set(name.toLowerCase(), family)
+      const file = await font!.blob()
+      for (const name of await familyNamesInBlob(file, family))
+        names.set(name.toLowerCase(), family)
     } catch (error) {
       isComplete = false
       console.warn(`the names of ${family} cannot be read`, error)
@@ -61,6 +62,7 @@ export async function fontsNamedIfAllowed(
 ): Promise<Map<string, LocalFont[]>> {
   if (!(await mayReadFonts())) return new Map()
   const fonts = byFamily(await listOnce())
+  const byLower = new Map([...fonts.keys()].map((family) => [family.toLowerCase(), family]))
   const found = new Map<string, LocalFont[]>()
   for (const name of names) {
     const spellings = Object.entries(CJK_FAMILY_ALIASES)
@@ -68,7 +70,8 @@ export async function fontsNamedIfAllowed(
       .find((group) => group.includes(name))
     const family = spellings
       ? spellings.find((spelling) => fonts.has(spelling))
-      : (await (read ??= readNames(fonts))).get(name.toLowerCase())
+      : (byLower.get(name.toLowerCase()) ??
+        (await (read ??= readNames(fonts))).get(name.toLowerCase()))
     if (family) found.set(name, fonts.get(family)!)
   }
   return found
