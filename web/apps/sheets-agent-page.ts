@@ -8,12 +8,20 @@ import type { AnswersToAgent } from '../runtime/protocol'
 import { isViewing } from '../runtime/viewing'
 import {
   boundsOf,
+  meet,
   findsHiddenBehind,
   whyOpsAreRefused,
   type Op,
   type WorkbookWithHiddenCells,
 } from './sheets-hidden-cells'
 import { keepingTheSelection } from './sheets-agent-selection'
+import {
+  areFormulasInFileLoaded,
+  loadFormulasInFile,
+  resultsBesideTheirFormula,
+  resultsInFile,
+  type ResultsOfFormula,
+} from './sheets-formulas-outside-grid'
 
 const NOT_READY = 'the workbook is still being read: retry in a moment'
 const USER_IS_TYPING =
@@ -64,9 +72,37 @@ export function whyNothingCanChange(): { ok: false; reason: string } | null {
 export const afterSwitchToViewing = <T>(outcome: T) =>
   isViewing() ? { ok: false as const, reason: SWITCHED_TO_VIEWING } : outcome
 
-function workbookWithHiddenCells(): WorkbookWithHiddenCells {
+async function readFormulasInFile(): Promise<void> {
+  const { hidden } = openWorkbook()
+  const state = context!.lazyWorkbookRef.current
+  if (state && !hidden.isEmpty) await loadFormulasInFile(state)
+}
+
+type FormulasOutsideOfGrid = (sheetId: string) => ResultsOfFormula[]
+function formulasOutsideOfGrid(): FormulasOutsideOfGrid {
+  const { univer, workbook, hidden } = openWorkbook()
+  const state = context!.lazyWorkbookRef.current
+  if (state && !hidden.isEmpty && !areFormulasInFileLoaded(state)) throw new Error(NOT_READY)
+  const found = new Map<string, ResultsOfFormula[]>()
+  return (sheetId) => {
+    const known = found.get(sheetId)
+    if (known) return known
+    const formulaAt = (row: number, column: number) =>
+      workbook.getSheetBySheetId(sheetId)?.getRange(row, column).getFormula() ?? ''
+    const injector = univer.univer.__getInjector()
+    const results = [
+      ...(state ? resultsInFile(state, sheetId) : []),
+      ...resultsBesideTheirFormula(injector, workbook.getId(), sheetId, formulaAt),
+    ]
+    found.set(sheetId, results)
+    return results
+  }
+}
+
+function workbookWithHiddenCells(outsideOfGrid: FormulasOutsideOfGrid): WorkbookWithHiddenCells {
   const { workbook, hidden } = openWorkbook()
   const formulas = new Map<string, string[][] | null>()
+  const missingInGrid = new Map<string, ResultsOfFormula[]>()
   const allOf = (sheetId: string) => {
     const sheet = workbook.getSheetBySheetId(sheetId)
     if (!sheet) return null
@@ -82,33 +118,56 @@ function workbookWithHiddenCells(): WorkbookWithHiddenCells {
       id: sheet.getSheetId(),
       name: sheet.getSheetName(),
     })),
-    formulasIn(sheetId, { startRow, endRow, startColumn, endColumn }) {
+    formulasIn(sheetId, bounds) {
+      const { startRow, endRow, startColumn, endColumn } = bounds
       if (!formulas.has(sheetId)) formulas.set(sheetId, hasAllFormulas ? allOf(sheetId) : null)
       const rows = formulas.get(sheetId)
-      return (
-        rows &&
-        rows
-          .slice(startRow, endRow + 1)
-          .flatMap((row) => row.slice(startColumn, endColumn + 1).filter((each) => each !== ''))
-      )
+      if (!rows) return null
+      const inGrid = rows
+        .slice(startRow, endRow + 1)
+        .flatMap((row) => row.slice(startColumn, endColumn + 1).filter((each) => each !== ''))
+      if (!missingInGrid.has(sheetId)) {
+        const isMissing = ({
+          bounds: { startRow, endRow, startColumn, endColumn },
+        }: ResultsOfFormula) =>
+          startRow !== endRow || startColumn !== endColumn || !rows[startRow]?.[startColumn]
+        missingInGrid.set(sheetId, outsideOfGrid(sheetId).filter(isMissing))
+      }
+      const results = missingInGrid.get(sheetId)!.filter((each) => meet(each.bounds, bounds))
+      return [...inGrid, ...results.map(({ formula }) => formula)]
     },
   }
 }
 
 export function refuseOps(ops: readonly Op[]): void {
   if (ops.some(({ op }) => op === 'add_image')) throw new Error(NO_PICTURES)
-  const reason = whyOpsAreRefused(ops, workbookWithHiddenCells())
+  const reason = whyOpsAreRefused(ops, workbookWithHiddenCells(formulasOutsideOfGrid()))
   if (reason) throw new Error(reason)
 }
 
 type Cell = { value: unknown; formula?: string }
-export function withoutResultsOfHiddenCells(): <C extends Cell>(cell: C, sheetId: string) => C {
-  if (openWorkbook().hidden.isEmpty) return (cell) => cell
-  const showsHidden = findsHiddenBehind(workbookWithHiddenCells())
-  return (cell, sheetId) =>
-    cell.formula && showsHidden(cell.formula, sheetId)
+export function withoutResultsOfHiddenCells(): <C extends Cell>(
+  cell: C,
+  address: string,
+  sheetId: string,
+) => C {
+  const { hidden } = openWorkbook()
+  if (hidden.isEmpty) return (cell) => cell
+  const outsideOfGrid = formulasOutsideOfGrid()
+  const showsHidden = findsHiddenBehind(workbookWithHiddenCells(outsideOfGrid))
+  return (cell, address, sheetId) => {
+    if (cell.value === null && !cell.formula) return cell
+    const place = parseRange(address)
+    if (hidden.labelAt(sheetId, place.startRow, place.startColumn) !== null) return cell
+    const formulas = cell.formula
+      ? [cell.formula]
+      : outsideOfGrid(sheetId)
+          .filter(({ bounds }) => meet(bounds, place))
+          .map(({ formula }) => formula)
+    return formulas.some((formula) => showsHidden(formula, sheetId))
       ? { ...cell, value: FROM_HIDDEN_CELLS, display: undefined }
       : cell
+  }
 }
 
 /** GenOffice copies the steps when it opens a saved workbook again, with what it does not know on them. */
@@ -157,6 +216,7 @@ async function undo(): Promise<{ undone: true }> {
 }
 
 async function visibleSelection(): Promise<unknown> {
+  await readFormulasInFile()
   const { workbook } = openWorkbook()
   const selected = (await selection()) as { range?: string; values?: unknown[][] }
   if (!selected.values) return selected
@@ -168,7 +228,7 @@ async function visibleSelection(): Promise<unknown> {
       const address = formatAddress(startRow + row, startColumn + column)
       const cell = readCells(context!, [address], sheetId)[address]!
       const isHidden = openWorkbook().hidden.labelAt(sheetId, startRow + row, startColumn + column)
-      const seen = asAgentSees(cell, sheetId)
+      const seen = asAgentSees(cell, address, sheetId)
       return isHidden === null && seen === cell ? value : seen.value
     }),
   )
@@ -196,6 +256,7 @@ function refuseOutsideOfTheSheet(input: unknown): void {
 
 export const answersToAgent: AnswersToAgent = {
   undo,
+  readFormulasInFile,
   selection: visibleSelection,
   async goTo(input) {
     refuseWhileUserIsAtIt()

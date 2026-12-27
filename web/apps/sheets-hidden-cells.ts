@@ -122,17 +122,14 @@ export function boundsOf(cells: string): Bounds {
   return parseRange(`${first}:${last}`)
 }
 
-function reachesHidden(sheetId: string, bounds: Bounds, { hidden }: WorkbookWithHiddenCells) {
-  return hidden
-    .marksFor(sheetId)
-    .some(
-      (mark) =>
-        mark.startRow <= bounds.endRow &&
-        mark.endRow >= bounds.startRow &&
-        mark.startColumn <= bounds.endColumn &&
-        mark.endColumn >= bounds.startColumn,
-    )
-}
+export const meet = (one: Bounds, other: Bounds): boolean =>
+  one.startRow <= other.endRow &&
+  one.endRow >= other.startRow &&
+  one.startColumn <= other.endColumn &&
+  one.endColumn >= other.startColumn
+
+const reachesHidden = (sheetId: string, bounds: Bounds, { hidden }: WorkbookWithHiddenCells) =>
+  hidden.marksFor(sheetId).some((mark) => meet(mark, bounds))
 
 type Reference = { sheetId: string; bounds: Bounds }
 

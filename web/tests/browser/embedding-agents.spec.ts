@@ -550,6 +550,100 @@ test('excel: a formula of the person does not show an agent what is hidden', asy
   expect(await read(page, 'apply_sheet_ops', { ops: [chain] })).toContain('a result of what')
 })
 
+const workbookWithStoredResults = () => {
+  const parts = unzipSync(workbookThatHides())
+  const cells: Record<number, string> = {
+    4: '<c r="J4"><f t="array" ref="J4:J6">C4:C6</f><v>7001</v></c><c r="K4"><f t="array" ref="K4:K6">C7:C9</f><v>8001</v></c>',
+    5: '<c r="J5"><v>7002</v></c><c r="K5"><v>8002</v></c><c r="L5"><f>Hidden_total*1</f><v>7003</v></c>',
+    6: '<c r="J6"><v>7004</v></c><c r="K6"><v>8003</v></c><c r="L6"><f>J5+1</f><v>7005</v></c>',
+  }
+  let sheet = strFromU8(parts['xl/worksheets/sheet1.xml']!)
+  for (const [row, added] of Object.entries(cells))
+    sheet = sheet.replace(new RegExp(`(<row r="${row}"[^>]*>.*?)</row>`, 's'), `$1${added}</row>`)
+  parts['xl/worksheets/sheet1.xml'] = strToU8(sheet)
+  const name = '<definedName name="Hidden_total">매출!$C$5</definedName>'
+  const workbook = strFromU8(parts['xl/workbook.xml']!)
+  parts['xl/workbook.xml'] = strToU8(
+    workbook.includes('<definedNames>')
+      ? workbook.replace('<definedNames>', `<definedNames>${name}`)
+      : workbook.replace('</sheets>', `</sheets><definedNames>${name}</definedNames>`),
+  )
+  return Buffer.from(zipSync(parts))
+}
+
+test('excel: a stored result without its formula does not show an agent what is hidden', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'excel', {}, workbookWithStoredResults())
+  const addresses = ['J4', 'J5', 'J6', 'L5', 'L6', 'K4', 'K5', 'K6']
+  const results = async () => {
+    const { cells } = JSON.parse(await read(page, 'read_sheet', { sheet: '매출', addresses }))
+    return addresses.map((address) => cells[address].value)
+  }
+  const withheld = '{{a result of what the user hides}}'
+  await expect.poll(results).toEqual([...Array(5).fill(withheld), 8001, 8002, 8003])
+  await ask(page, 'go_to_range', { range: 'J4:L6' })
+  expect(await read(page, 'get_sheet_selection')).not.toMatch(/700\d/)
+  const copy = { op: 'copy_range', sheet: '매출', source: 'J4:J6', target: 'N4' }
+  expect(await refusal(page, 'apply_sheet_ops', { ops: [copy] })).toContain('Write the formulas')
+
+  await ask(page, 'go_to_range', { range: 'L5' })
+  await EDITORS.excel.ready(frame).focus()
+  await page.keyboard.type('12')
+  await page.keyboard.press('Enter')
+  await expect.poll(results).toEqual([withheld, withheld, withheld, 12, withheld, 8001, 8002, 8003])
+  await press(page, 'z')
+  await expect.poll(results).toEqual([...Array(5).fill(withheld), 8001, 8002, 8003])
+
+  await ask(page, 'go_to_range', { range: 'A2' })
+  await EDITORS.excel.ready(frame).click({ position: { x: 15, y: 52 }, button: 'right' })
+  await frame.getByText('Delete Selected Row').click()
+  await expect
+    .poll(() => read(page, 'read_sheet', { sheet: '매출', addresses: ['J3', 'J4', 'J5', 'L4'] }))
+    .toMatch(/^(?!.*700\d).*(a result of what.*){4}$/)
+})
+
+test('excel: results beside the array formula that a person types do not show what is hidden', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'excel', {}, workbookThatHides())
+  await expect.poll(() => cellsNear(page, 'C', 5)).toContain('{{sales}}')
+  await ask(page, 'go_to_range', { range: '매출!N4' })
+  await EDITORS.excel.ready(frame).focus()
+  await page.keyboard.type('=C4:C6')
+  await page.keyboard.press('Enter')
+  const spilled = () => read(page, 'read_sheet', { sheet: '매출', addresses: ['N4', 'N5', 'N6'] })
+  await expect.poll(async () => (await spilled()).match(/a result of what/g)?.length).toBe(3)
+  expect(await spilled()).not.toContain(HIDDEN_VALUE)
+})
+
+test('excel: no result of a workbook too large to load whole reaches an agent while something is hidden', async ({
+  page,
+  baseURL,
+}) => {
+  const parts = unzipSync(workbookThatHides())
+  const row = (number: number) =>
+    `<row r="${number}"><c r="A${number}"><v>1</v></c><c r="C${number}"><f>A${number}+4</f><v>5</v></c></row>`
+  const rows = Array.from({ length: 60_000 }, (_, index) => row(index + 1)).join('')
+  const sheet = strFromU8(parts['xl/worksheets/sheet1.xml']!)
+  parts['xl/worksheets/sheet1.xml'] = strToU8(
+    `${sheet.slice(0, sheet.indexOf('<worksheet'))}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData></worksheet>`,
+  )
+  const workbook = strFromU8(parts['xl/workbook.xml']!)
+  parts['xl/workbook.xml'] = strToU8(workbook.replace(/<calcPr[^>]*\/>/, ''))
+  await open(page, baseURL!, 'excel', {}, Buffer.from(zipSync(parts)))
+  const cells = async () =>
+    JSON.parse(await read(page, 'read_sheet', { sheet: '매출', addresses: ['A6', 'C5', 'C6'] }))
+      .cells
+  await expect.poll(cells).toEqual({
+    A6: { value: 1 },
+    C5: { value: '{{sales}}' },
+    C6: { value: '{{a result of what the user hides}}' },
+  })
+})
+
 test('excel: an agent waits while the person names what to hide', async ({ page, baseURL }) => {
   const frame = await open(page, baseURL!, 'excel', KOREAN)
   const position = { x: 110, y: 97 }

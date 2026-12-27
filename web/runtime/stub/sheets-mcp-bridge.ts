@@ -11,7 +11,7 @@ import {
 export * from '../../../apps/sheets/src/renderer/mcp-bridge'
 
 type Outcome = {
-  formulaValues?: { sheetId: string; value: unknown; formula?: string }[]
+  formulaValues?: { sheetId: string; address: string; value: unknown; formula?: string }[]
 }
 const NOT_SAVED = 'the workbook could not be saved'
 
@@ -30,7 +30,7 @@ export const installSheetsMcpBridge: typeof original.installSheetsMcpBridge = (h
       return Object.fromEntries(
         Object.entries(handlers.readCells(addresses, sheetId)).map(([address, cell]) => [
           address,
-          asAgentSees(cell, sheetId ?? idOfActiveSheet()),
+          asAgentSees(cell, address, sheetId ?? idOfActiveSheet()),
         ]),
       )
     },
@@ -40,7 +40,9 @@ export const installSheetsMcpBridge: typeof original.installSheetsMcpBridge = (h
       noteBatchOfAgent(batch)
       const outcome = (await handlers.applyOps(steps, dryRun, batch)) as Outcome
       const asAgentSees = withoutResultsOfHiddenCells()
-      const formulaValues = outcome.formulaValues?.map((cell) => asAgentSees(cell, cell.sheetId))
+      const formulaValues = outcome.formulaValues?.map((cell) =>
+        asAgentSees(cell, cell.address, cell.sheetId),
+      )
       return { ...outcome, ...(formulaValues && { formulaValues }) }
     },
     focusSheet: keepWhatTheUserTypesOutOfTheCellsOfTheAgent,
