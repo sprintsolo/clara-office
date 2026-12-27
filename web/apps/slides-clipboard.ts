@@ -11,6 +11,7 @@ import {
   copyHtml,
   hasAddressOnly,
   insertAtCaret,
+  isDialogOpen,
   isTextTarget,
   mayReadUnasked,
   parse,
@@ -18,12 +19,14 @@ import {
   readClipboard,
   say,
   sayIfPicturesAreLeftOut,
+  watchForNewerCopy,
   watchPastesForPicturesLeftOut,
   type Contents,
 } from '../runtime/clipboard'
 import { ipcRenderer } from '../runtime/electron-renderer'
 import { onMac } from '../runtime/language'
 import { rangeOfCells } from './clipboard-table'
+import { unpack, type Copied } from './slides-copies'
 import type { Arrival, CopyAnswer, CopyMark } from './slides-transfer'
 
 const ID = 'data-clara-copy'
@@ -66,10 +69,11 @@ async function writeCopy(
   notCopied: unknown,
   whenWritten: (html: string) => void,
 ): Promise<unknown> {
+  const isOvertaken = watchForNewerCopy()
   const { answer, copy } = (await ipcRenderer.askWorker(channel, args)) as CopyAnswer
   if (!copy) return answer
   const html = carrier(copy)
-  if (!(await copyHtml(html.outerHTML))) {
+  if (isOvertaken() || !(await copyHtml(html.outerHTML))) {
     say('notCopied')
     return notCopied
   }
@@ -87,13 +91,24 @@ async function completeWithPicture(token: string, pngBase64: string): Promise<bo
   return write({ html: html.outerHTML, png: blobOfDataUrl(url) })
 }
 
-async function copyIn(html: string): Promise<CopyMark | null> {
+/** Any page can write such HTML. */
+function unpackOrSay(packed: string): Copied | null {
+  try {
+    return unpack(packed)
+  } catch (error) {
+    console.error(error)
+    say('unreadable')
+    return null
+  }
+}
+
+async function copyIn(html: string): Promise<Arrival['copy']> {
   const id = ID_IN_HTML.exec(html)?.[1]
   if (!id) return null
-  if (await ipcRenderer.askWorker('clipboard:holds', [id])) return { id, packed: null }
+  if (await ipcRenderer.askWorker('clipboard:holds', [id])) return { id, copied: null }
   const packed = parse(html).querySelector(`[${ID}]`)?.getAttribute(PACKED) ?? null
   if (packed === null) say('tooLarge')
-  return { id, packed }
+  return { id, copied: packed === null ? null : unpackOrSay(packed) }
 }
 
 /** Some applications put a picture on the clipboard only inside the HTML. */
@@ -122,7 +137,7 @@ async function handOver(contents: Contents | null, isPlainPaste: boolean): Promi
 }
 
 let contentsOfPasteUnderWay: Contents | null = null
-let isSlideHandedOver = false
+let isHandedOver = false
 
 async function takeClipboard(isPlainPaste = false): Promise<void> {
   const fromPaste = contentsOfPasteUnderWay
@@ -145,8 +160,8 @@ function pasteWhenTheBrowserDoes(): void {
   window.addEventListener(
     'keydown',
     (event) => {
-      if (event.isTrusted && isPasteKey(event) && !isTextTarget(event.target))
-        event.stopImmediatePropagation()
+      if (!event.isTrusted || !isPasteKey(event) || isTextTarget(event.target)) return
+      event.stopImmediatePropagation()
     },
     { capture: true },
   )
@@ -162,6 +177,7 @@ function pasteWhenTheBrowserDoes(): void {
         return
       }
       event.preventDefault()
+      if (isDialogOpen()) return
       contentsOfPasteUnderWay = contents
       event.target!.dispatchEvent(
         new KeyboardEvent('keydown', {
@@ -214,12 +230,13 @@ export function connectSlidesClipboard(): void {
   ipcRenderer.answerInPage('slides:clipboard-external', async (only?: 'image' | 'text') => {
     await takeClipboard(only === undefined)
     const found = await ipcRenderer.askWorker('slides:clipboard-external', [only])
-    isSlideHandedOver = (found as { kind: string }).kind === 'slide'
+    isHandedOver = ['slide', 'internal'].includes((found as { kind: string }).kind)
     return found
   })
-  ipcRenderer.answerInPage('slides:paste-slide', async (op: unknown) => {
-    if (!isSlideHandedOver) await takeClipboard()
-    isSlideHandedOver = false
-    return ipcRenderer.askWorker('slides:paste-slide', [op])
-  })
+  for (const channel of ['slides:paste-slide', 'slides:paste-elements'])
+    ipcRenderer.answerInPage(channel, async (op: unknown) => {
+      if (!isHandedOver) await takeClipboard()
+      isHandedOver = false
+      return ipcRenderer.askWorker(channel, [op])
+    })
 }

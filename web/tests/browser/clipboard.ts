@@ -38,6 +38,23 @@ export async function anotherApplication(page: Page) {
       await press(other, 'c')
       await page.bringToFront()
     },
+    async copyRange() {
+      await other.bringToFront()
+      await show('')
+      await other.evaluate(
+        ([html, text]) => {
+          const write = (event: ClipboardEvent) => {
+            event.clipboardData!.setData('text/html', html)
+            event.clipboardData!.setData('text/plain', text)
+            event.preventDefault()
+          }
+          document.addEventListener('copy', write, { once: true })
+          document.execCommand('copy')
+        },
+        [RANGE, '분기\t매출\n1분기\t1,200\n\t1,350\n합계\t'] as const,
+      )
+      await page.bringToFront()
+    },
     async copyPicture(address?: string) {
       await other.bringToFront()
       await other.evaluate(
@@ -49,6 +66,23 @@ export async function anotherApplication(page: Page) {
           ])
         },
         [String(drawnPicture), address] as const,
+      )
+      await page.bringToFront()
+    },
+    /** Microsoft Excel puts a picture of the cells beside them. */
+    async copyRangeWithPicture() {
+      await other.bringToFront()
+      await other.evaluate(
+        async ([draw, html]) => {
+          const png = await (0, eval)(`(${draw})()`)
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              'image/png': png,
+              'text/html': new Blob([html], { type: 'text/html' }),
+            }),
+          ])
+        },
+        [String(drawnPicture), RANGE] as const,
       )
       await page.bringToFront()
     },
@@ -76,7 +110,10 @@ export async function anotherApplication(page: Page) {
         const items = await navigator.clipboard.read()
         const item = items.find(({ types }) => types.includes('image/png'))
         if (!item) return null
-        const { width, height } = await createImageBitmap(await item.getType('image/png'))
+        // The other page may write in the meantime.
+        const png = await item.getType('image/png').catch(() => null)
+        if (!png) return null
+        const { width, height } = await createImageBitmap(png)
         return { width, height }
       })
       await page.bringToFront()
@@ -95,8 +132,10 @@ export async function dismiss(page: Page, text: string) {
 export const REFUSED = '클립보드를 읽지 못했습니다'
 export const LEFT_OUT = '그림을 빼고 붙여 넣었습니다'
 
-export const RANGE =
+/** A copied range as Microsoft Excel writes it, with its formats in a style sheet. */
+const RANGE =
+  '<html><head><style><!-- .xl1 {font-weight:700; background:#ffff00;} --></style></head><body>' +
   '<table style="border-collapse:collapse"><colgroup><col width="120"><col width="60"></colgroup>' +
-  '<tr style="height:30px"><td style="font-weight:bold;background-color:#ffff00">분기</td><td>매출</td></tr>' +
-  '<tr><td>1분기</td><td style="text-align:right;color:#ff0000">1,200</td></tr>' +
-  '<tr><td colspan="2">합계</td></tr></table>'
+  '<tr style="height:30px"><td class="xl1">분기</td><td>매출</td></tr>' +
+  '<tr><td rowspan="2">1분기</td><td style="text-align:right;color:#ff0000">1,200</td></tr>' +
+  '<tr><td>1,350</td></tr><tr><td colspan="2">합계</td></tr></table></body></html>'

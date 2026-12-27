@@ -1,6 +1,7 @@
 import { chordsLikeliestFirst, readAccelerator } from './accelerator'
-import { isTextTarget } from './clipboard'
+import { isDialogOpen, isTextTarget } from './clipboard'
 import { ipcRenderer } from './electron-renderer'
+import { onMac } from './language'
 
 let acceleratorOfChord = new Map<string, string>()
 
@@ -14,12 +15,12 @@ const isUndoOfTextField = (event: KeyboardEvent, chord: string) =>
 /** The browser runs these, as Electron's roles do. */
 const KEYS_OF_THE_CLIPBOARD = ['CmdOrCtrl+X', 'CmdOrCtrl+C', 'CmdOrCtrl+V']
 /** In a text the browser does this without asking for its permission to read the clipboard. */
-const PASTES_TEXT_ONLY = ['CmdOrCtrl+Alt+Shift+V', 'CmdOrCtrl+Shift+V']
+const PASTES_TEXT_ONLY = onMac ? 'CmdOrCtrl+Alt+Shift+V' : 'CmdOrCtrl+Shift+V'
 const SAVES = ['CmdOrCtrl+S', 'Shift+CmdOrCtrl+S', 'CmdOrCtrl+Shift+S']
 
 export const isPasteOfTextOnly = (event: KeyboardEvent): boolean =>
   isTextTarget(event.target) &&
-  PASTES_TEXT_ONLY.some((each) => chordsLikeliestFirst(event).includes(readAccelerator(each).chord))
+  chordsLikeliestFirst(event).includes(readAccelerator(PASTES_TEXT_ONLY).chord)
 
 function whenNothingUsed(event: KeyboardEvent, act: () => void): void {
   let settled = false
@@ -39,8 +40,6 @@ function whenNothingUsed(event: KeyboardEvent, act: () => void): void {
   }
 }
 
-const isNativeDialogOpen = () => document.querySelector('dialog:modal') !== null
-
 export function runApplicationMenuFromUnusedKeys(): void {
   ipcRenderer.on('application-menu:accelerators', (_event: unknown, accelerators: string[]) => {
     acceleratorOfChord = new Map(
@@ -57,7 +56,7 @@ export function runApplicationMenuFromUnusedKeys(): void {
       whenNothingUsed(event, () => {
         event.preventDefault()
         const accelerator = acceleratorOfChord.get(chord)!
-        if (isNativeDialogOpen() || (event.repeat && SAVES.includes(accelerator))) return
+        if (isDialogOpen() || (event.repeat && SAVES.includes(accelerator))) return
         ipcRenderer.send('application-menu:press', accelerator, isInTextField(event))
       })
     },

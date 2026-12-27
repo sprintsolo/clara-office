@@ -1,15 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
-import {
-  LEFT_OUT,
-  RANGE,
-  REFUSED,
-  anotherApplication,
-  dismiss,
-  message,
-  permit,
-  press,
-} from './clipboard'
+import { LEFT_OUT, REFUSED, anotherApplication, dismiss, message, permit, press } from './clipboard'
 import { open, sample, save } from './editor'
 import { choose } from './menu'
 
@@ -94,15 +85,16 @@ test('Word: a copied picture is a bitmap in another application', async ({ page 
 test('Word: a range of cells becomes a table', async ({ page }) => {
   const problems = await openReport(page)
   const other = await anotherApplication(page)
-  await other.copy(RANGE)
+  await other.copyRange()
   await toNewLastLine(page)
   await press(page, 'v')
   await expect(page.locator('.ProseMirror table').last()).toContainText('1분기')
   const xml = await documentXml(page)
   expect(count(xml, /<w:tbl>/g)).toBe(count(before, /<w:tbl>/g) + 1)
   const table = xml.slice(xml.lastIndexOf('<w:tbl>'))
-  for (const text of ['분기', '매출', '1,200', '합계']) expect(table).toContain(text)
+  for (const text of ['분기', '매출', '1,200', '1,350', '합계']) expect(table).toContain(text)
   expect(table).toContain('<w:gridSpan w:val="2"/>')
+  expect(table).toMatch(/<w:vMerge/)
   expect(problems).toEqual([])
 })
 
@@ -123,6 +115,8 @@ for (const [place, paste] of PASTES) {
     await toNewLastLine(page)
     await paste(page)
     await expect(page.locator('.ProseMirror.doc-page')).toContainText('# 허락을 받은 글')
+    const bold = page.locator('.ProseMirror.doc-page strong', { hasText: '허락' })
+    await expect(bold).toHaveCount(place === 'Paste and Match Formatting' ? 0 : 1)
     expect(problems).toEqual([])
   })
 

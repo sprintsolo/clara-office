@@ -12,11 +12,12 @@ import {
   parse,
   pasteEvent,
   addressesOfThisDocument,
+  watchForNewerCopy,
   type Contents,
 } from '../runtime/clipboard'
 import { blobUrl, loadedMedia } from '../runtime/electron-renderer'
 
-const MARK = 'data-clara-copy'
+const MARK = 'data-clara-picture'
 const ADDRESS = 'data-clara-address'
 const MOST_PICTURE_BYTES = 50_000_000
 
@@ -69,8 +70,9 @@ export function copyPicture(source: string, meta: string): Promise<boolean> | un
     void addBitmap(url, html, mark)
     return Promise.resolve(true)
   }
+  const isOvertaken = watchForNewerCopy()
   return blobUrl(source).then((loaded) => {
-    if (!loaded.startsWith('blob:')) return false
+    if (!loaded.startsWith('blob:') || isOvertaken()) return false
     const html = pictureHtml(loaded, meta, mark)
     if (!copyAtOnce(html)) return false
     void addBitmap(loaded, html, mark)
@@ -134,7 +136,7 @@ export function connectDocsClipboard(): void {
   window.addEventListener(
     'paste',
     (event) => {
-      if (!event.isTrusted || !isTextTarget(event.target)) return
+      if (!isTextTarget(event.target)) return
       const contents = contentsOfEvent(event)
       const prepared = forWord(contents)
       if (prepared === contents) return

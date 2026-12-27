@@ -1,9 +1,11 @@
 import { isGridKeyTarget } from '../../apps/sheets/src/renderer/clear-selection-keyboard'
+import { pickTransferImage } from '../../apps/sheets/src/renderer/picture-paste'
 import {
   answerEditorsThatRead,
   contentsOfEvent,
   isTextTarget,
   pasteEvent,
+  readClipboard,
   sayIfPicturesAreLeftOut,
   watchPastesForPicturesLeftOut,
   type Contents,
@@ -11,7 +13,7 @@ import {
 
 export const OBJECT_MARK = 'data-clara-sheets-object'
 
-export interface CopiedObject {
+interface CopiedObject {
   mark: string
   tryPaste(): boolean
 }
@@ -38,7 +40,8 @@ export async function lookAtClipboard<T>(read: () => Promise<T>): Promise<T> {
 function pasteObjectOfButton(contents: Contents): boolean {
   if (isOnlyLooking) return false
   if (pasteCopiedObject(contents)) return true
-  if (!contents.image) {
+  const { clipboardData } = pasteEvent(contents)
+  if (!pickTransferImage(clipboardData!)) {
     sayIfPicturesAreLeftOut(contents)
     return false
   }
@@ -55,6 +58,17 @@ window.addEventListener('focusin', ({ target }) => {
     field = target
 })
 
+function pasteIntoField(contents: Contents): void {
+  field!.focus()
+  field!.dispatchEvent(pasteEvent(contents))
+}
+
+/** The Paste of the menus on a cell and on a picture. */
+export async function pasteIntoSheet(): Promise<void> {
+  const contents = await readClipboard()
+  if (contents && !pasteCopiedObject(contents) && field?.isConnected) pasteIntoField(contents)
+}
+
 export function connectSheetsClipboard(): void {
   watchPastesForPicturesLeftOut()
   answerEditorsThatRead(pasteObjectOfButton)
@@ -63,11 +77,10 @@ export function connectSheetsClipboard(): void {
     (event) => {
       if (!isGridKeyTarget(event.target as Element)) return
       const contents = contentsOfEvent(event)
-      const isForField = event.isTrusted && !isTextTarget(event.target) && field?.isConnected
+      const isForField = !isTextTarget(event.target) && field?.isConnected
       if (!pasteCopiedObject(contents)) {
         if (!isForField) return
-        field!.focus()
-        field!.dispatchEvent(pasteEvent(contents))
+        pasteIntoField(contents)
       }
       event.preventDefault()
       event.stopImmediatePropagation()

@@ -1,15 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
-import {
-  LEFT_OUT,
-  RANGE,
-  REFUSED,
-  anotherApplication,
-  dismiss,
-  message,
-  permit,
-  press,
-} from './clipboard'
+import { LEFT_OUT, REFUSED, anotherApplication, dismiss, message, permit, press } from './clipboard'
 import { open, save, sendSlidesCommand } from './editor'
 import { choose, lookWhenStill } from './menu'
 
@@ -60,6 +51,25 @@ test('PowerPoint: the last copy is pasted, whichever application it came from', 
   expect(texts(xml)).toEqual(['사업 계획', '기획팀', '밖에서 복사한 글', '사업 계획'])
   expect(count(xml, /<p:pic>/g)).toBe(1)
   await expect(message(page)).toHaveCount(0)
+  expect(problems).toEqual([])
+})
+
+test('PowerPoint: Paste Special pastes nothing older than the clipboard', async ({ page }) => {
+  await permit(page.context())
+  const problems = await openDeck(page)
+  const other = await anotherApplication(page)
+  await stage(page).click({ position: TITLE })
+  await press(page, 'c')
+  await expect.poll(() => other.bitmap()).not.toBeNull()
+  await choose(page, '편집', '선택하여 붙여넣기…')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('option').first()).toBeVisible()
+  await other.copy('나중에 복사한 글')
+  await dialog.getByRole('option').first().dblclick()
+  await expect(dialog).toHaveCount(0)
+  await sendSlidesCommand(page, 'new-slide')
+  await expect(thumbs(page)).toHaveCount(4)
+  expect(texts(await slideXml(page))).toEqual(['사업 계획', '기획팀'])
   expect(problems).toEqual([])
 })
 
@@ -136,18 +146,24 @@ test('PowerPoint: a copied object is a picture in another application', async ({
 test('PowerPoint: a range of cells becomes a table', async ({ page }) => {
   const problems = await openDeck(page)
   const other = await anotherApplication(page)
-  await other.copy(RANGE)
+  await other.copyRangeWithPicture()
+  await press(page, 'v')
+  await lookWhenStill(page)
+  expect(await slideXml(page)).toMatch(/<a:tbl>/)
+  await press(page, 'z')
+  await other.copyRange()
   await press(page, 'v')
   await lookWhenStill(page)
   const xml = await slideXml(page)
   const [table] = /<a:tbl>.*<\/a:tbl>/s.exec(xml)!
-  expect(texts(table).filter(Boolean)).toEqual(['분기', '매출', '1분기', '1,200', '합계'])
+  expect(texts(table).filter(Boolean)).toEqual(['분기', '매출', '1분기', '1,200', '1,350', '합계'])
   expect([...table.matchAll(/<a:gridCol w="(\d+)"/g)].map(([, width]) => Number(width))).toEqual([
     1143000, 571500,
   ])
   expect(table).toMatch(/<a:rPr[^>]* b="1"[^>]*>(?:(?!<a:t>).)*<a:t>분기/s)
   expect(table).toContain('<a:srgbClr val="FFFF00"/>')
   expect(table).toMatch(/algn="r".*<a:srgbClr val="FF0000"\/>.*1,200/s)
+  expect(table).toMatch(/<a:tc rowSpan="2">.*1분기.*<a:tc vMerge="1">/s)
   expect(table).toMatch(/<a:tc gridSpan="2">.*합계.*<a:tc hMerge="1">/s)
   expect(problems).toEqual([])
 })
@@ -190,7 +206,7 @@ for (const [place, paste] of PASTES) {
 test('PowerPoint: a picture with only an address is left out with a message', async ({ page }) => {
   const problems = await openDeck(page)
   const other = await anotherApplication(page)
-  await other.copy('본문 <img src="https://example.com/picture.png" alt=""> 끝')
+  await other.copy('본문 <b>굵게</b> <img src="https://example.com/picture.png" alt=""> 끝')
   await press(page, 'v')
   await dismiss(page, LEFT_OUT)
   await lookWhenStill(page)
@@ -202,5 +218,6 @@ test('PowerPoint: a picture with only an address is left out with a message', as
   const xml = await slideXml(page)
   expect(xml).not.toContain('<p:pic>')
   expect(texts(xml).join('')).toContain('본문')
+  expect(xml).toMatch(/<a:rPr[^>]* b="1"[^>]*>(?:(?!<a:t>).)*<a:t>굵게/s)
   expect(problems).toEqual([])
 })

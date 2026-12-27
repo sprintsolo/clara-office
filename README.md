@@ -30,7 +30,7 @@ To switch a language off, right-click a marked word and choose **Language**. The
 
 ## Copy and paste
 
-Text, tables and pictures go between the three editors, other browser tabs and other applications. What was copied last is what is pasted. A range of cells becomes a table in Word and in PowerPoint, up to 75 rows and columns in PowerPoint; a larger range becomes text there. Slides and shapes go from one presentation to another in another tab and stay editable.
+Text, tables and pictures go between the three editors, other browser tabs and other applications. What was copied last is what is pasted. A range of cells becomes a table in Word and in PowerPoint, up to 75 rows and columns in PowerPoint; a larger range becomes text there. Text pasted on a slide becomes a text box without formatting, as in GenOffice; pasted into a text that you are editing, it keeps its formatting. Slides and shapes go from one presentation to another in another tab and stay editable.
 
 The keyboard works without a permission. The Paste buttons and menu entries read the clipboard, for which the browser asks you once. If you refuse, the page says how to paste.
 
@@ -40,6 +40,7 @@ A browser limits what a page can put on the clipboard and take from it:
 - RTF, metafiles (EMF, WMF), PDF, files, and the own formats of Microsoft Office and other applications cannot be written or read. So a shape or a slide object is a picture in Microsoft PowerPoint, and a whole slide cannot be pasted there. A shape copied in Excel stays in its workbook, as in GenOffice.
 - A picture that is on the clipboard only by its web address is left out, with a message, because the page loads nothing from other sites. The same goes for the pictures inside a text copied from Microsoft Word, which it names by a file on your disk.
 - Copies of slides or objects over about 200 MB can be pasted only in their own tab, and pictures inside a copied Word passage reach another tab or application up to 50 MB in all.
+- The picture of a copied object, and the pictures inside a copied Word passage, are added a moment after the copy. If you switch to another window at once, they are missing there.
 
 ## Command line
 

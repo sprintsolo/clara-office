@@ -2,7 +2,7 @@ import { t } from '../../../apps/sheets/src/renderer/i18n/locale'
 import * as original from '../../../apps/sheets/src/renderer/visual-arrange-actions'
 import { workbookMediaDataUrl } from '../../../apps/sheets/src/renderer/workbook-media'
 import { selectedVisualIds } from '../../../apps/sheets/src/renderer/WorkbookVisuals'
-import { OBJECT_MARK, rememberCopiedObject } from '../../apps/sheets-clipboard'
+import { OBJECT_MARK, pasteIntoSheet, rememberCopiedObject } from '../../apps/sheets-clipboard'
 import { asPng, blobOfDataUrl, completeLater, copyHtml, say } from '../clipboard'
 
 export * from '../../../apps/sheets/src/renderer/visual-arrange-actions'
@@ -22,7 +22,7 @@ async function shownPicture(sessionId: string, visual: Visual): Promise<Blob | n
 }
 
 /** GenOffice keeps a copied picture or shape to itself, and the next paste would bring what was copied before it. */
-async function putOnClipboard(ctx: Context, sessionId: string, visual: Visual): Promise<void> {
+async function putOnClipboard(ctx: Context, sessionId: string, visual: Visual): Promise<boolean> {
   const mark = crypto.randomUUID()
   const html = `<span ${OBJECT_MARK}="${mark}"></span>`
   rememberCopiedObject({
@@ -32,10 +32,15 @@ async function putOnClipboard(ctx: Context, sessionId: string, visual: Visual): 
       return original.handleVisualCommand(ctx, 'visual:paste')
     },
   })
-  if (!(await copyHtml(html))) return say('notCopied')
+  if (!(await copyHtml(html))) {
+    say('notCopied')
+    return false
+  }
   const write = completeLater(mark)
-  const png = await shownPicture(sessionId, visual).catch(() => null)
-  if (png) await write({ html, png })
+  void shownPicture(sessionId, visual)
+    .then((png) => png && write({ html, png }))
+    .catch(() => null)
+  return true
 }
 
 export const handleVisualCommand: typeof original.handleVisualCommand = (
@@ -43,22 +48,25 @@ export const handleVisualCommand: typeof original.handleVisualCommand = (
   command,
   targetId,
 ) => {
+  if (command === 'visual:paste') {
+    void pasteIntoSheet()
+    return true
+  }
   const state = ctx.lazyWorkbookRef.current
   const id = targetId ?? selectedVisualIds().at(-1)
   const visual = state && id ? original.liveVisual(state, id) : null
   if (!visual || (command !== 'visual:copy' && command !== 'visual:cut'))
     return original.handleVisualCommand(ctx, command, targetId)
-  const whenCopied = () => void putOnClipboard(ctx, state!.file.sessionId, visual)
+  const copy = () => putOnClipboard(ctx, state!.file.sessionId, visual)
   const told: Context = {
     ...ctx,
     setMessage(message) {
-      if (message === t('appVisualCopied')) whenCopied()
+      if (message === t('appVisualCopied')) void copy()
       ctx.setMessage(message)
     },
     shapeEditRef: {
       current(...edit) {
-        whenCopied()
-        ctx.shapeEditRef.current(...edit)
+        void copy().then((isCopied) => isCopied && ctx.shapeEditRef.current(...edit))
       },
     },
   }

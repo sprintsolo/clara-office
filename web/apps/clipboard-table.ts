@@ -12,6 +12,7 @@ type Run = Paragraphs[number]['runs'][number]
 const COLUMN = 72
 const ROW = 20
 const MOST_PER_SIDE = 75
+const MOST_PIXELS = 10_000
 /** Spreadsheets write black where no color was chosen, and a slide may be dark. */
 const NO_CHOICE = '#000000'
 const ALIGNMENTS = ['left', 'center', 'right', 'justify'] as const
@@ -31,20 +32,21 @@ function inlineStyleSheets(document: Document): void {
   for (const [element, css] of styles) element.style.cssText = `${css};${element.style.cssText}`
 }
 
-const paint = new OffscreenCanvas(1, 1).getContext('2d')!
-function hex(color: string): string | null {
+const paint = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!
+function hexUnlessTransparent(color: string): string | null {
   if (!color) return null
-  paint.fillStyle = '#010203'
+  paint.fillStyle = 'transparent'
   paint.fillStyle = color
-  const read = paint.fillStyle as string
-  if (read.startsWith('#')) return read === '#010203' ? null : read
-  const [r, g, b, alpha] = read.match(/[\d.]+/g)!.map(Number)
-  return alpha === 0 ? null : `#${[r, g, b].map((n) => n!.toString(16).padStart(2, '0')).join('')}`
+  paint.clearRect(0, 0, 1, 1)
+  paint.fillRect(0, 0, 1, 1)
+  const [r, g, b, alpha] = paint.getImageData(0, 0, 1, 1).data
+  if (!alpha) return null
+  return `#${[r, g, b].map((n) => n!.toString(16).padStart(2, '0')).join('')}`
 }
 
 const pixels = (size: string | null | undefined): number => {
   const value = Number.parseFloat(size ?? '')
-  if (!(value > 0) || size!.endsWith('%')) return 0
+  if (!(value > 0 && value < MOST_PIXELS) || size!.endsWith('%')) return 0
   return size!.endsWith('pt') ? value / 0.75 : value
 }
 
@@ -66,7 +68,9 @@ function formatOf(node: Node, table: Element, isFilled: boolean): Omit<Run, 'tex
   const weight = first(({ style }) => style.fontWeight)
   const lines = elements.map(({ style }) => `${style.textDecoration} ${style.textDecorationLine}`)
   const fontSize = pixels(first(({ style }) => style.fontSize)) * 0.75
-  const color = hex(first((element) => element.style.color || element.getAttribute('color')))
+  const color = hexUnlessTransparent(
+    first((element) => element.style.color || element.getAttribute('color')),
+  )
   const slant = first(({ style }) => style.fontStyle)
   return {
     bold: weight ? weight === 'bold' || Number(weight) >= 600 : isInside('b, strong, th'),
@@ -118,6 +122,8 @@ export function rangeOfCells(html: string): Grid | null {
   const tables = document.querySelectorAll('table')
   const [table] = tables
   if (tables.length !== 1 || table!.rows.length > MOST_PER_SIDE) return null
+  const spans = [...table!.querySelectorAll('col')].reduce((sum, { span }) => sum + span, 0)
+  if (spans > MOST_PER_SIDE) return null
   inlineStyleSheets(document)
   const outside = document.body.cloneNode(true) as HTMLElement
   outside.querySelectorAll('table, style').forEach((element) => element.remove())
@@ -129,25 +135,29 @@ export function rangeOfCells(html: string): Grid | null {
     Array<number>(column.span).fill(pixels(column.getAttribute('width') ?? column.style.width)),
   )
   const shown = [...table!.rows].filter(isShown)
-  shown.forEach((row, at) => {
+  for (const [at, row] of shown.entries()) {
     rows[at] ??= []
     heights[at] = pixels(row.style.height || row.getAttribute('height'))
     let column = 0
     for (const cell of [...row.cells].filter(isShown)) {
       while (rows[at]![column]) column++
       const down = Math.min(cell.rowSpan || shown.length, shown.length - at)
-      const fill = hex(
+      if (column + cell.colSpan > MOST_PER_SIDE) return null
+      const fill = hexUnlessTransparent(
         cell.style.backgroundColor || cell.getAttribute('bgcolor') || row.style.backgroundColor,
       )
       const anchor =
         ANCHORS[(cell.style.verticalAlign || cell.vAlign.toLowerCase()) as keyof typeof ANCHORS]
       for (let y = 0; y < down; y++)
-        for (let x = 0; x < cell.colSpan; x++)
-          (rows[at + y] ??= [])[column + x] = {
+        for (let x = 0; x < cell.colSpan; x++) {
+          const row = (rows[at + y] ??= [])
+          if (row[column + x]) return null
+          row[column + x] = {
             ...(x ? { hMerge: true } : {}),
             ...(y ? { vMerge: true } : {}),
             ...(fill ? { fillColor: fill } : {}),
           }
+        }
       Object.assign(rows[at]![column]!, {
         paragraphs: paragraphsOf(cell, table!, fill !== null),
         ...(cell.colSpan > 1 ? { gridSpan: cell.colSpan } : {}),
@@ -158,9 +168,9 @@ export function rangeOfCells(html: string): Grid | null {
         widths[column] ||= pixels(cell.style.width || cell.getAttribute('width'))
       column += cell.colSpan
     }
-  })
+  }
   const columns = Math.max(0, ...rows.map((row) => row.length))
-  if (rows.length * columns < 2 || columns > MOST_PER_SIDE) return null
+  if (rows.length * columns < 2) return null
   return {
     widthsPx: Array.from({ length: columns }, (_, at) => widths[at] || COLUMN),
     heightsPx: heights.map((height) => height || ROW),

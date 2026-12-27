@@ -23,6 +23,11 @@ const MESSAGES = {
       message: 'The copy is too large for another tab',
       detail: 'Copy fewer slides or objects at a time, or save the file and use Reuse Slides.',
     },
+    unreadable: {
+      message: 'The copied slides or objects could not be read',
+      detail:
+        'The clipboard holds a copy that is damaged or that another version made. Copy again.',
+    },
   },
   ko: {
     refused: {
@@ -42,6 +47,10 @@ const MESSAGES = {
       message: '다른 탭에 붙여 넣기에는 너무 큽니다',
       detail:
         '슬라이드나 개체를 나눠서 복사하거나, 파일로 저장한 뒤 슬라이드 다시 사용으로 가져오세요.',
+    },
+    unreadable: {
+      message: '복사한 슬라이드나 개체를 읽지 못했습니다',
+      detail: '클립보드의 내용이 손상되었거나 다른 버전에서 복사한 것입니다. 다시 복사하세요.',
     },
   },
 } satisfies Record<string, Record<string, MessageOptions>>
@@ -81,10 +90,10 @@ async function readUnchanged(read: NonNullable<typeof browserRead>): Promise<Cli
   }
 }
 
-async function readItems(sanitized = false): Promise<ClipboardItems | null> {
+async function readItems(): Promise<ClipboardItems | null> {
   try {
     if (!browserRead) throw new Error('this page has no clipboard')
-    return await (sanitized ? browserRead() : readUnchanged(browserRead))
+    return await readUnchanged(browserRead)
   } catch {
     say('refused')
     return null
@@ -106,10 +115,20 @@ async function contentsOf(items: ClipboardItems): Promise<Contents> {
   return contents
 }
 
-export async function readClipboard(sanitized = false): Promise<Contents | null> {
-  const items = await readItems(sanitized)
-  return items && contentsOf(items)
+async function readAll(): Promise<{ items: ClipboardItems; contents: Contents } | null> {
+  const items = await readItems()
+  if (!items) return null
+  try {
+    return { items, contents: await contentsOf(items) }
+  } catch (error) {
+    const isChangedMeanwhile = error instanceof DOMException && error.name === 'InvalidStateError'
+    if (!isChangedMeanwhile) throw error
+    return readAll()
+  }
 }
+
+export const readClipboard = async (): Promise<Contents | null> =>
+  (await readAll())?.contents ?? null
 
 export const contentsOfEvent = ({ clipboardData }: ClipboardEvent): Contents => ({
   html: clipboardData!.getData('text/html'),
@@ -134,14 +153,16 @@ export function answerEditorsThatRead(
 ): void {
   if (!browserRead) return
   navigator.clipboard.read = async () => {
-    const items = await readItems()
-    return items?.length && !isPastedAlready(await contentsOf(items))
-      ? items
+    const read = await readAll()
+    return read?.items.length && !isPastedAlready(read.contents)
+      ? read.items
       : [new ClipboardItem({ 'text/plain': new Blob([], { type: 'text/plain' }) })]
   }
 }
 
 const TEXT_FIELD = 'input, textarea, select'
+export const isDialogOpen = (): boolean => document.querySelector('dialog:modal') !== null
+
 const HIDDEN_FIELD_FOR_INPUT_METHODS = '[data-clara-ime-catcher]'
 export const isTextTarget = (target: EventTarget | null): boolean =>
   target instanceof Element &&
@@ -158,7 +179,7 @@ export function pasteEvent({ html, text, image }: Contents): ClipboardEvent {
 
 export async function pasteAtFocus(textOnly = false): Promise<void> {
   const target = document.activeElement ?? document.body
-  const read = await readClipboard(true)
+  const read = await readClipboard()
   if (!read) return
   const contents = textOnly ? { ...NOTHING, text: read.text } : read
   // Word keeps this for half a second, and the browser's question can take longer.
@@ -166,10 +187,14 @@ export async function pasteAtFocus(textOnly = false): Promise<void> {
   if (target.dispatchEvent(pasteEvent(contents)) && isTextTarget(target)) insertAtCaret(contents)
 }
 
+const NO_PART_OF_A_TEXT =
+  'style, script, link, iframe, object, embed, img, video, audio, source, svg, math, input'
 export function insertAtCaret({ html, text }: Contents): void {
   const { body } = parse(html)
-  for (const element of body.querySelectorAll('style, link, iframe, object, embed, img'))
-    if (!(element instanceof HTMLImageElement) || isAddressOnly(element)) element.remove()
+  body.querySelectorAll(NO_PART_OF_A_TEXT).forEach((element) => element.remove())
+  for (const element of body.querySelectorAll('*'))
+    for (const { name, value } of [...element.attributes])
+      if (/^on|^background$/i.test(name) || /url\(/i.test(value)) element.removeAttribute(name)
   // A field of plain text refuses HTML.
   const isInserted = body.innerHTML && document.execCommand('insertHTML', false, body.innerHTML)
   if (!isInserted && text) document.execCommand('insertText', false, text)
@@ -178,7 +203,7 @@ export function insertAtCaret({ html, text }: Contents): void {
 export const parse = (html: string): Document => new DOMParser().parseFromString(html, 'text/html')
 
 const isAddressOnly = (picture: HTMLImageElement): boolean => {
-  const address = picture.getAttribute('src') ?? ''
+  const address = picture.getAttribute('src') || picture.srcset
   return address !== '' && !/^(data|blob):/i.test(address)
 }
 
@@ -200,7 +225,7 @@ export function sayIfPicturesAreLeftOut(contents: Contents): void {
   if (!/<img\b/i.test(contents.html) || isOnePicture(contents)) return
   const addresses = [...parse(contents.html).querySelectorAll('img')]
     .filter(isAddressOnly)
-    .map((picture) => picture.getAttribute('src')!)
+    .map((picture) => picture.getAttribute('src') ?? '')
     .filter((address) => !addressesOfThisDocument.has(address))
   if (!addresses.length) return
   addresses.forEach((address) => addressesLeftOut.add(address))
@@ -250,16 +275,31 @@ export async function copyHtml(html: string): Promise<boolean> {
 let changes = 0
 for (const type of ['copy', 'cut']) window.addEventListener(type, () => void changes++, true)
 window.addEventListener('blur', () => void changes++)
+for (const name of ['write', 'writeText'] as const) {
+  const write = navigator.clipboard?.[name].bind(navigator.clipboard) as
+    ((data: never) => Promise<void>) | undefined
+  if (write)
+    navigator.clipboard[name] = (data: never) => {
+      changes++
+      return write(data)
+    }
+}
+
+/** Tells whether the clipboard may hold something newer by now. */
+export function watchForNewerCopy(): () => boolean {
+  const at = changes
+  return () => changes !== at
+}
 
 /** Only the asynchronous clipboard takes a picture for other applications. */
 export function completeLater(mark: string): (parts: Completion) => Promise<boolean> {
-  const at = changes
+  const isOvertaken = watchForNewerCopy()
   const isStillThere = async () => {
-    if (changes !== at) return false
+    if (isOvertaken()) return false
     if (!(await mayReadUnasked())) return true
     const [item] = await readUnchanged(browserRead!)
     if (!item?.types.includes('text/html')) return false
-    return (await (await item.getType('text/html')).text()).includes(mark) && changes === at
+    return (await (await item.getType('text/html')).text()).includes(mark) && !isOvertaken()
   }
   return async ({ html, text, png }) => {
     try {
@@ -277,7 +317,7 @@ export function completeLater(mark: string): (parts: Completion) => Promise<bool
     }
   }
 }
-export interface Completion {
+interface Completion {
   html: string
   text?: string
   png?: Blob

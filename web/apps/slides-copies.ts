@@ -67,7 +67,7 @@ const matching =
     check(typeof value === 'string' && pattern.test(value))
     return value
   }
-const text = matching(/^/)
+const text = matching(/^\P{Cc}*$/u)
 const optional =
   <T>(read: Read<T>): Read<T | undefined> =>
   (value) =>
@@ -95,7 +95,7 @@ const record =
 const id = matching(/^[\w.-]+$/)
 const relationshipType = matching(/^[\w:/.#-]+$/)
 const contentType = matching(/^[\w.+/;= -]+$/)
-const path = matching(/^(?!\/)(?!.*(?:^|\/)\.{1,2}(?:\/|$))[^"<>&\\]+$/)
+const path = matching(/^(?!\/|_rels\/)(?!.*(?:^|\/)\.{1,2}(?:\/|$))[^"'<>&\\$[\]\p{Cc}]+$/su)
 const extensionOrPath: Read<string> = (value) =>
   typeof value === 'string' && value.includes('/') ? path(value) : matching(/^\w+$/)(value)
 const base64 = matching(/^[A-Za-z0-9+/]*={0,2}$/)
@@ -103,7 +103,38 @@ const length: Read<number> = (value) => {
   check(Number.isSafeInteger(value) && (value as number) > 0)
   return value as number
 }
-const xml = matching(/^\s*</)
+// The engine finds elements by their text and would find them in a comment as well.
+const markup = matching(/^(?![^]*<!)\s*</)
+function rootOf(document: string): Element {
+  const read = new DOMParser().parseFromString(document, 'application/xml')
+  check(read.doctype === null && read.getElementsByTagName('parsererror').length === 0)
+  return read.documentElement
+}
+const slideDocument: Read<string> = (value) => {
+  const xml = markup(value)
+  check(rootOf(xml).localName === 'sld')
+  return xml
+}
+const OBJECTS = ['sp', 'pic', 'graphicFrame', 'grpSp', 'cxnSp', 'AlternateContent']
+/** An element uses the namespaces that its slide declares. */
+const xmlOfObject: Read<string> = (value) => {
+  const xml = markup(value)
+  const prefixes = new Set(
+    [...xml.matchAll(/[\s</]([A-Za-z_][\w.-]*):[\w.-]+/g)].map(([, prefix]) => prefix!),
+  )
+  for (const reserved of ['xml', 'xmlns']) prefixes.delete(reserved)
+  const declared = [...prefixes].map((prefix) => ` xmlns:${prefix}="any"`).join('')
+  const { children } = rootOf(`<slide${declared}>${xml}</slide>`)
+  check([...children].every(({ localName }) => OBJECTS.includes(localName)))
+  return xml
+}
+function checkPart(name: string, base64: string): void {
+  if (!/\.(?:xml|rels)$/i.test(name)) return
+  const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
+  const isUtf16 = (first: number, second: number) => bytes[0] === first && bytes[1] === second
+  const encoding = isUtf16(0xff, 0xfe) ? 'utf-16le' : isUtf16(0xfe, 0xff) ? 'utf-16be' : 'utf-8'
+  rootOf(new TextDecoder(encoding).decode(bytes))
+}
 
 const defined = <T extends object>(value: T): T =>
   Object.fromEntries(Object.entries(value).filter(([, each]) => each !== undefined)) as T
@@ -111,6 +142,7 @@ const defined = <T extends object>(value: T): T =>
 export function unpack(packed: string): Copied {
   const { kind, parts: all, items, pngs } = fields(JSON.parse(packed))
   const bytes = record(path, base64)(all)
+  for (const [name, part] of Object.entries(bytes)) checkPart(name, part)
   const partsOf: Read<Record<string, string>> = (names) =>
     Object.fromEntries(
       list(path)(names).map((name) => {
@@ -123,7 +155,7 @@ export function unpack(packed: string): Copied {
   const item: Read<ElementClipboardItem> = (value) => {
     const one = fields(value)
     return defined({
-      xml: xml(one.xml),
+      xml: xmlOfObject(one.xml),
       rels: list((each) => {
         const rel = fields(each)
         return defined({
@@ -142,7 +174,7 @@ export function unpack(packed: string): Copied {
     const chain = one.chain === undefined ? undefined : fields(one.chain)
     const size = one.slideSize === undefined ? undefined : fields(one.slideSize)
     return defined({
-      slideXml: xml(one.slideXml),
+      slideXml: slideDocument(one.slideXml),
       rels: list((each) => {
         const rel = fields(each)
         return defined({

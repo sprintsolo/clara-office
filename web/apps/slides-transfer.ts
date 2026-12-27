@@ -6,7 +6,7 @@ import type { CopyElementsOp, CopySlidesOp } from '../../apps/slides/src/shared/
 import { ipcMain, nativeImage, wrapHandler, type Handler } from '../runtime/electron-main'
 import { clipboard } from '../runtime/image'
 import type { Grid } from './clipboard-table'
-import { pack, reading, unpack, type Copied } from './slides-copies'
+import { pack, reading, type Copied } from './slides-copies'
 
 export interface CopyMark {
   id: string
@@ -15,7 +15,8 @@ export interface CopyMark {
 export interface Arrival {
   text: string
   png: Uint8Array | null
-  copy: CopyMark | null
+  /** `copied` is null when the worker holds the copy already, or when it cannot be read. */
+  copy: { id: string; copied: Copied | null } | null
   table: Grid | null
 }
 export interface CopyAnswer {
@@ -140,27 +141,12 @@ export function shareCopiesWithOtherTabs(): void {
     }
   }
 
-  /** Any page can write such HTML. */
-  const copyArrivingIfValid = (event: unknown, id: string, packed: string): boolean => {
-    let copied: Copied
-    try {
-      copied = unpack(packed)
-    } catch (error) {
-      console.error(error)
-      return false
-    }
-    return copyArriving(event, id, copied)
-  }
-
   ipcMain.handle('clipboard:arrived', (event, arrival) => {
     const { text, png, copy, table } = arrival as Arrival
     onClipboard = null
     clipboard.write({ text, ...(png ? { image: nativeImage.createFromBuffer(png) } : {}) })
     if (copy) {
-      if (
-        isHeld(copy.id) ||
-        (copy.packed !== null && copyArrivingIfValid(event, copy.id, copy.packed))
-      )
+      if (isHeld(copy.id) || (copy.copied && copyArriving(event, copy.id, copy.copied)))
         putOnClipboard(copy.id, png)
       return
     }
