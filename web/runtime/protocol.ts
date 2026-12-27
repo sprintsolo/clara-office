@@ -13,6 +13,8 @@ export type ToWorker =
   | { type: 'media'; id: number; url: string }
   | { type: 'answer'; id: number; value: unknown }
   | { type: 'agent'; id: number; command: string; payload?: unknown }
+  | { type: 'window-open-result'; id: number; ok: boolean; port?: MessagePort }
+  | { type: 'window-closed'; id: number }
 
 export interface OpenFailure {
   file: string
@@ -36,6 +38,9 @@ export type ToPage =
   | { type: 'unsaved'; unsaved: boolean }
   | { type: 'agent-result'; id: number; value?: unknown; error?: string }
   | { type: 'spell-word'; word: string; known: boolean; persist?: boolean }
+  | { type: 'open-window'; id: number; url: string; width?: number; height?: number }
+  | { type: 'close-window'; id: number }
+  | { type: 'focus-window'; id?: number }
 
 export type PageRole = 'cut' | 'copy' | 'selectAll' | 'togglefullscreen'
 export type MenuAction = { role: PageRole } | { id: number }

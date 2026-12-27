@@ -5,6 +5,8 @@ import {
   app,
   answered,
   eventFrom,
+  handleWindowClosed,
+  handleWindowOpenResult,
   invoke,
   ipcMain,
   post,
@@ -13,7 +15,7 @@ import {
 } from './electron-main'
 import { makeDirs, onFileWritten } from './fs-tree'
 import { placeFile, readFileSync } from './node/fs'
-import type { ToWorker } from './protocol'
+import type { ToPage, ToWorker } from './protocol'
 
 /** Worker-only; TypeScript's DOM and worker libraries cannot be loaded together. */
 declare class FileReaderSync {
@@ -81,6 +83,36 @@ export function serve({ open, hasUnsavedEdits, runAgentCommand }: Editor): void 
     if (writesNotHandedOver.delete(path)) return
     if (sender && isWork(path) && !path.endsWith('.tmp')) handOver(path)
   })
+  const handleWindowMessage = async (
+    wc: WebContents,
+    reply: (message: ToPage, transfer?: Transferable[]) => void,
+    message: ToWorker,
+    fromMain: boolean,
+  ): Promise<void> => {
+    switch (message.type) {
+      case 'invoke':
+        try {
+          const value = await invoke(wc, message.channel, message.args)
+          if (fromMain) handOverDraft(message.channel, value)
+          return reply({ type: 'result', id: message.id, value })
+        } catch (error) {
+          return reply({ type: 'result', id: message.id, error: String(error) })
+        }
+      case 'send':
+        return void ipcMain.emit(message.channel, eventFrom(wc), ...message.args)
+      case 'media': {
+        const media = await readScheme(message.url)
+        return reply({
+          type: 'media',
+          id: message.id,
+          body: media?.body ?? null,
+          mime: media?.mime ?? '',
+        })
+      }
+      default:
+        return
+    }
+  }
   const onMessage = async (message: ToWorker): Promise<void> => {
     switch (message.type) {
       case 'open': {
@@ -93,31 +125,34 @@ export function serve({ open, hasUnsavedEdits, runAgentCommand }: Editor): void 
         return post({ type: 'opened' })
       }
       case 'invoke':
-        try {
-          const value = await invoke(sender!, message.channel, message.args)
-          handOverDraft(message.channel, value)
-          return post({ type: 'result', id: message.id, value })
-        } catch (error) {
-          return post({ type: 'result', id: message.id, error: String(error) })
-        }
       case 'send':
-        return void ipcMain.emit(message.channel, eventFrom(sender!), ...message.args)
+      case 'media':
+        return handleWindowMessage(sender!, post, message, true)
       case 'file':
         makeDirs(message.path.slice(0, message.path.lastIndexOf('/')))
         unreadFiles.set(message.path, message.file)
         placeFile(message.path, new FileReaderSync().readAsArrayBuffer(message.file))
         return void unreadFiles.delete(message.path)
-      case 'media': {
-        const media = await readScheme(message.url)
-        return post({
-          type: 'media',
-          id: message.id,
-          body: media?.body ?? null,
-          mime: media?.mime ?? '',
-        })
-      }
       case 'answer':
         return answered(message.id, message.value)
+      case 'window-open-result': {
+        const wc = handleWindowOpenResult(message.id, message.ok, message.port)
+        const port = message.port
+        if (wc && port) {
+          const reply = (replyMessage: ToPage, transfer: Transferable[] = []): void => {
+            if (!wc.isDestroyed()) port.postMessage(replyMessage, transfer)
+          }
+          port.addEventListener('message', (event: MessageEvent<ToWorker>) => {
+            handleWindowMessage(wc, reply, event.data, false)
+              .catch((error: unknown) => console.error(error))
+              .finally(reportUnsaved)
+          })
+          port.start()
+        }
+        return
+      }
+      case 'window-closed':
+        return handleWindowClosed(message.id)
       case 'agent':
         try {
           if (!runAgentCommand) throw new Error('this editor takes no commands from agents')

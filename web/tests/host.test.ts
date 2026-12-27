@@ -11,7 +11,8 @@ Object.assign(globalThis, {
   },
 })
 
-const { app, invoke, WebContents } = await import('../runtime/electron-main')
+const { app, BrowserWindow, invoke, ipcMain, screen, WebContents } =
+  await import('../runtime/electron-main')
 const { makeDirs } = await import('../runtime/fs-tree')
 const { placeFile, unlinkSync } = await import('../runtime/node/fs')
 const { serve } = await import('../runtime/host')
@@ -52,4 +53,72 @@ test('open sets app.getSystemLocale independently from the UI language', async (
   await send({ type: 'open', name: '', bytes: null, language: 'ko' })
   expect(app.getLocale()).toBe('ko')
   expect(app.getSystemLocale()).toBe('ko')
+})
+
+test('a second BrowserWindow routes IPC and events through its MessagePort and cleans up on close', async () => {
+  expect(screen.getAllDisplays().length).toBeGreaterThanOrEqual(2)
+  expect(() => new BrowserWindow({ webPreferences: { javascript: false } })).toThrow()
+
+  posted.length = 0
+  const win = new BrowserWindow({ width: 1280, height: 720 })
+  let readyFired = false
+  let closedFired = false
+  win.once('ready-to-show', () => {
+    readyFired = true
+  })
+  win.once('closed', () => {
+    closedFired = true
+  })
+  await win.loadURL('genoffice-app://slides/index.html?mode=audience')
+  expect(posted.at(-1)).toEqual({
+    type: 'open-window',
+    id: win.id,
+    url: 'genoffice-app://slides/index.html?mode=audience',
+    width: 1280,
+    height: 720,
+  })
+
+  const { port1, port2 } = new MessageChannel()
+  const received: ToPage[] = []
+  port2.addEventListener('message', (event) => received.push(event.data as ToPage))
+  port2.start()
+
+  const opening = win.waitForOpen()
+  await send({ type: 'window-open-result', id: win.id, ok: true, port: port1 })
+  expect(await opening).toBe(true)
+  expect(readyFired).toBe(true)
+  expect(BrowserWindow.fromWebContents(win.webContents)).toBe(win)
+
+  ipcMain.handle(
+    'test:who',
+    (event) => (event as { sender: InstanceType<typeof WebContents> }).sender.id,
+  )
+  port2.postMessage({ type: 'invoke', id: 7, channel: 'test:who', args: [] } satisfies ToWorker)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(received).toContainEqual({ type: 'result', id: 7, value: win.webContents.id })
+
+  win.webContents.send('test:ping', 'hello')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(received).toContainEqual({ type: 'event', channel: 'test:ping', args: ['hello'] })
+
+  await send({ type: 'window-closed', id: win.id })
+  expect(closedFired).toBe(true)
+  expect(win.isDestroyed()).toBe(true)
+  expect(win.webContents.isDestroyed()).toBe(true)
+  expect(BrowserWindow.fromId(win.id)).toBeNull()
+  port2.close()
+})
+
+test('a blocked second BrowserWindow closes cleanly and resolves waitForOpen to false', async () => {
+  const win = new BrowserWindow({ width: 800, height: 600 })
+  let closed = false
+  win.once('closed', () => {
+    closed = true
+  })
+  await win.loadURL('genoffice-app://slides/index.html?mode=audience')
+  const opening = win.waitForOpen()
+  await send({ type: 'window-open-result', id: win.id, ok: false })
+  expect(await opening).toBe(false)
+  expect(closed).toBe(true)
+  expect(win.isDestroyed()).toBe(true)
 })

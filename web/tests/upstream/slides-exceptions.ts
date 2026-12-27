@@ -116,14 +116,6 @@ export const slidesExceptions: ExceptionGroup[] = [
     ],
   },
   {
-    reason: '#38 will fix it',
-    because: 'Presenter View does not open a second audience window yet',
-    fails: ['Test timeout of 180000ms exceeded.'],
-    tests: [
-      'slides-show-commit-linked-deck-audience-menu.spec.ts › the audience window of Presenter View has the show menu on right-click, and the presenter carries out what is picked',
-    ],
-  },
-  {
     reason: '#40 will fix it',
     because: 'it reads or writes the system clipboard',
     fails: ['the page gives a test no electron.clipboard'],

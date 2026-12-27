@@ -1,3 +1,4 @@
+import { isChildWindow } from '../runtime/child-windows'
 import { installDomSpelling } from '../runtime/dom-spell'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
 import { language, workerName } from '../runtime/language'
@@ -8,8 +9,9 @@ import { isPainted, startOfficeSpellingAfterFirstPaint } from './office-spelling
 import { runClipboardOperation } from './slides-clipboard'
 import { enableSlidesImeInput } from './slides-ime'
 import './slides-local-fonts'
-import './slides-print'
 import { DECK_REPLACED } from './slides-page-channels'
+import { installSlidesPresentation } from './slides-present'
+import './slides-print'
 import { finishTyping, isTextUnfinished } from './slides-typing'
 
 // Chrome 159 defines `HTMLCanvasElement.prototype.content` as a string enum; TransitionCanvas
@@ -33,41 +35,48 @@ if (canvasContent?.configurable) {
   })
 }
 
-// Konva fires synthetic `dblclick` on any button's `mouseup` within its double-click window; a
-// right-click immediately after closing the picture viewer would otherwise reopen it on top of
-// the context menu.
-window.addEventListener(
-  'mouseup',
-  (event) => {
-    if (event.button !== 0 && (event.target as Element | null)?.closest('.konvajs-content'))
-      event.stopPropagation()
-  },
-  true,
-)
+const childWindows = isChildWindow() ? undefined : installSlidesPresentation()
 
-ipcRenderer.answerInPage('slides:native-clipboard', runClipboardOperation)
-ipcRenderer.answerInPage('slides:set-spell-languages', async () => {})
-setSpellBackend({ isWordMisspelled, getWordSuggestions })
-const domSpelling = installDomSpelling({ language })
-startOfficeSpellingAfterFirstPaint({
-  isReady: () => isPainted('.stage-wrap canvas') && document.querySelectorAll('.thumb').length > 0,
-  onLanguageReady: () => domSpelling.refresh(),
-  onDictionaryChange: () => domSpelling.refresh(),
-})
-ipcRenderer.prepareBeforeSending('slides:new-from-template', finishTyping)
-ipcRenderer.on(DECK_REPLACED, () =>
-  document.querySelector<HTMLElement>('.master-close-btn')?.click(),
-)
-enableSlidesImeInput()
-runApplicationMenuFromUnusedKeys()
+if (!isChildWindow()) {
+  // Konva fires synthetic `dblclick` on any button's `mouseup` within its double-click window; a
+  // right-click immediately after closing the picture viewer would otherwise reopen it on top of
+  // the context menu.
+  window.addEventListener(
+    'mouseup',
+    (event) => {
+      if (event.button !== 0 && (event.target as Element | null)?.closest('.konvajs-content'))
+        event.stopPropagation()
+    },
+    true,
+  )
+
+  ipcRenderer.answerInPage('slides:native-clipboard', runClipboardOperation)
+  ipcRenderer.answerInPage('slides:set-spell-languages', async () => {})
+  setSpellBackend({ isWordMisspelled, getWordSuggestions })
+  const domSpelling = installDomSpelling({ language })
+  startOfficeSpellingAfterFirstPaint({
+    isReady: () =>
+      isPainted('.stage-wrap canvas') && document.querySelectorAll('.thumb').length > 0,
+    onLanguageReady: () => domSpelling.refresh(),
+    onDictionaryChange: () => domSpelling.refresh(),
+  })
+  ipcRenderer.prepareBeforeSending('slides:new-from-template', finishTyping)
+  ipcRenderer.on(DECK_REPLACED, () =>
+    document.querySelector<HTMLElement>('.master-close-btn')?.click(),
+  )
+  enableSlidesImeInput()
+  runApplicationMenuFromUnusedKeys()
+}
 
 void startPage({
-  worker: new Worker(new URL('./slides.worker.ts', import.meta.url), {
-    type: 'module',
-    name: workerName,
-  }),
+  worker: () =>
+    new Worker(new URL('./slides.worker.ts', import.meta.url), {
+      type: 'module',
+      name: workerName,
+    }),
   preload: () => import('../../apps/slides/src/preload/index'),
   renderer: () => import('./slides-renderer'),
   mediaScheme: 'genoffice-slide-media:',
   editsUnknownToWorker: isTextUnfinished,
+  childWindows,
 })
