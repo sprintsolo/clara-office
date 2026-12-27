@@ -14,6 +14,7 @@ import {
 } from '../runtime/spell'
 import {
   readDictionary,
+  snapshotMemory,
   SPELL_LANGUAGES,
   type SpellDictionaryText,
   type SpellImage,
@@ -32,11 +33,9 @@ const english = dictionary('en')
 async function buildImage(language: SpellLanguage): Promise<SpellImage> {
   const m = await createModule({ wasmBinary: new Uint8Array(wasmBytes) })
   const handle = readDictionary(m, language, language === 'ko' ? dictionary('ko') : english)
-  const wasm = wasmBytes.buffer.slice(
-    wasmBytes.byteOffset,
-    wasmBytes.byteOffset + wasmBytes.byteLength,
-  )
-  return { language, wasm, memory: m.HEAPU8.slice().buffer as ArrayBuffer, handle }
+  const wasm = await WebAssembly.compile(wasmBytes)
+  const { memory, memoryBytes } = snapshotMemory(m.HEAPU8)
+  return { language, wasm, memory, memoryBytes, handle }
 }
 
 let checker: SpellChecker
@@ -88,6 +87,29 @@ describe('English spell checker image', () => {
     expect(checker.isMisspelled('claraoffice')).toBe(false)
 
     reference.dispose()
+  })
+
+  test('trimmed snapshot detaches its transfer buffer after restoring the WASM module', async () => {
+    const image = await buildImage('en-US')
+    expect(image.memory.byteLength).toBeLessThan(image.memoryBytes!)
+    const restored = await createSpellCheckerFromImage(image)
+    expect(image.memory.byteLength).toBe(0)
+    expect(restored.isMisspelled('recieve')).toBe(true)
+    expect(restored.isMisspelled('receive')).toBe(false)
+  })
+
+  test('failed WASM restoration still detaches the transferred snapshot buffer', async () => {
+    const memory = new ArrayBuffer(1024)
+    await expect(
+      createSpellCheckerFromImage({
+        language: 'en-US',
+        wasm: new ArrayBuffer(8),
+        memory,
+        memoryBytes: 65536,
+        handle: 1,
+      }),
+    ).rejects.toThrow()
+    expect(memory.byteLength).toBe(0)
   })
 
   test('updateSpellWord distinguishes permanent additions from session ignores', () => {

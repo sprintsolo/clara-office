@@ -82,9 +82,39 @@ const REPLACED_MODULES = [
     stub: 'stub/docs-file-actions.ts',
   },
   {
+    id: '../../../../packages/doc2docx/src',
+    importer: 'apps/docs/src/main/docs-main.ts',
+    stub: 'stub/doc2docx-lazy.ts',
+  },
+  {
+    id: '../../../../packages/odf2ooxml/src',
+    importer: 'apps/docs/src/main/docs-main.ts',
+    stub: 'stub/odf2ooxml-lazy.ts',
+  },
+  {
     id: '../../../../packages/hwp2docx/src',
     importer: 'apps/docs/src/main/docs-main.ts',
     stub: 'stub/hwp2docx.ts',
+  },
+  {
+    id: '../../../../packages/html2docx/src',
+    importer: 'apps/docs/src/main/docs-main.ts',
+    stub: 'stub/html2docx.ts',
+  },
+  {
+    id: '../../../../packages/html2docx/src/drivers/electron',
+    importer: 'apps/docs/src/main/docs-main.ts',
+    stub: 'stub/html2docx-driver.ts',
+  },
+  {
+    id: './pdf-links',
+    importer: 'apps/docs/src/main/docs-main.ts',
+    stub: 'stub/docs-pdf-links.ts',
+  },
+  {
+    id: './spell-marks',
+    importer: 'apps/docs/src/renderer/editor/extensions.ts',
+    stub: 'stub/docs-spell-marks.ts',
   },
   {
     id: './system-fonts',
@@ -94,6 +124,11 @@ const REPLACED_MODULES = [
   {
     id: './parse-off-thread',
     importer: 'apps/docs/src/renderer/file-actions.ts',
+    stub: 'stub/docs-parse.ts',
+  },
+  {
+    id: './parse-off-thread',
+    importer: 'apps/docs/src/renderer/App.tsx',
     stub: 'stub/docs-parse.ts',
   },
   {

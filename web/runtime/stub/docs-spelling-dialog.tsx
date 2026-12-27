@@ -1,10 +1,11 @@
-import { useSyncExternalStore, type ComponentProps } from 'react'
+import { useEffect, useSyncExternalStore, type ComponentProps } from 'react'
 import * as original from '../../../apps/docs/src/renderer/components/SpellingDialog'
 import {
   useModalHoldsFocus,
   useModalKeys,
 } from '../../../apps/docs/src/renderer/components/modal-keys'
 import { useI18n } from '../../../apps/docs/src/renderer/i18n/locale'
+import { ensureOfficeSpellingStarted } from '../../apps/office-spelling'
 import { getSpellState, subscribeSpellState } from '../spell'
 
 const COPY = {
@@ -18,16 +19,11 @@ const COPY = {
   },
 }
 
-export function SpellingDialog(props: ComponentProps<typeof original.SpellingDialog>) {
-  const spell = useSyncExternalStore(subscribeSpellState, getSpellState)
+function SpellingStatusModal({ failed, onClose }: { failed: boolean; onClose: () => void }) {
   const { t, lang } = useI18n()
-  const keys = useModalKeys(props.onClose)
+  const keys = useModalKeys(onClose)
   useModalHoldsFocus(keys.ref)
-
-  if (spell.status === 'ready') return <original.SpellingDialog {...props} />
-
   const copy = COPY[lang.startsWith('ko') ? 'ko' : 'en']
-  const failed = spell.status === 'failed'
 
   return (
     <div
@@ -42,7 +38,7 @@ export function SpellingDialog(props: ComponentProps<typeof original.SpellingDia
         noValidate
         onSubmit={(event) => {
           event.preventDefault()
-          props.onClose()
+          onClose()
         }}
       >
         <h2>{t('appSpellingTitle')}</h2>
@@ -61,7 +57,7 @@ export function SpellingDialog(props: ComponentProps<typeof original.SpellingDia
               {t('appOk')}
             </button>
           ) : (
-            <button type="button" onClick={props.onClose}>
+            <button type="button" onClick={onClose}>
               {t('appClose')}
             </button>
           )}
@@ -69,4 +65,15 @@ export function SpellingDialog(props: ComponentProps<typeof original.SpellingDia
       </form>
     </div>
   )
+}
+
+export function SpellingDialog(props: ComponentProps<typeof original.SpellingDialog>) {
+  const spell = useSyncExternalStore(subscribeSpellState, getSpellState)
+
+  useEffect(() => {
+    if (spell.status === 'idle') ensureOfficeSpellingStarted()
+  }, [spell.status])
+
+  if (spell.status === 'ready') return <original.SpellingDialog {...props} />
+  return <SpellingStatusModal failed={spell.status === 'failed'} onClose={props.onClose} />
 }

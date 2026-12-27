@@ -3,10 +3,132 @@ import * as original from '../../../apps/docs/src/renderer/parse-off-thread'
 
 export * from '../../../apps/docs/src/renderer/parse-off-thread'
 
+const IDLE_TERMINATE_MS = 300
+
+function createIdleWorkerProxy(
+  OrigWorker: typeof Worker,
+  url: string | URL,
+  options?: WorkerOptions,
+): Worker {
+  let real: Worker | null = null
+  let inFlight = 0
+  let idleTimer: ReturnType<typeof setTimeout> | null = null
+  let onMessage: Worker['onmessage'] = null
+  let onError: Worker['onerror'] = null
+  let onMessageError: Worker['onmessageerror'] = null
+
+  const clearIdle = () => {
+    if (idleTimer !== null) {
+      clearTimeout(idleTimer)
+      idleTimer = null
+    }
+  }
+
+  const dropReal = () => {
+    clearIdle()
+    if (!real) return
+    const target = real
+    real = null
+    target.onmessage = null
+    target.onerror = null
+    target.onmessageerror = null
+    target.terminate()
+  }
+
+  const scheduleIdle = () => {
+    if (inFlight > 0 || !real) return
+    clearIdle()
+    idleTimer = setTimeout(() => {
+      idleTimer = null
+      if (inFlight === 0) dropReal()
+    }, IDLE_TERMINATE_MS)
+  }
+
+  const ensureWorker = (): Worker => {
+    clearIdle()
+    if (real) return real
+    const created = new OrigWorker(url, options)
+    created.onmessage = (event) => {
+      if (real !== created) return
+      inFlight = Math.max(0, inFlight - 1)
+      scheduleIdle()
+      onMessage?.call(proxy, event)
+    }
+    created.onerror = (event) => {
+      if (real !== created) return
+      inFlight = 0
+      dropReal()
+      onError?.call(proxy, event)
+    }
+    created.onmessageerror = (event) => {
+      if (real !== created) return
+      inFlight = 0
+      dropReal()
+      if (onMessageError) onMessageError.call(proxy, event)
+      else onError?.call(proxy, new ErrorEvent('error', { message: 'parse worker unreadable' }))
+    }
+    real = created
+    return created
+  }
+
+  const proxy = {
+    get onmessage() {
+      return onMessage
+    },
+    set onmessage(fn: Worker['onmessage']) {
+      onMessage = fn
+    },
+    get onerror() {
+      return onError
+    },
+    set onerror(fn: Worker['onerror']) {
+      onError = fn
+    },
+    get onmessageerror() {
+      return onMessageError
+    },
+    set onmessageerror(fn: Worker['onmessageerror']) {
+      onMessageError = fn
+    },
+    postMessage(message: unknown, transfer?: Transferable[] | StructuredSerializeOptions) {
+      const target = ensureWorker()
+      inFlight++
+      try {
+        if (Array.isArray(transfer)) target.postMessage(message, transfer)
+        else target.postMessage(message, transfer)
+      } catch (error) {
+        inFlight = Math.max(0, inFlight - 1)
+        scheduleIdle()
+        throw error
+      }
+    },
+    terminate() {
+      inFlight = 0
+      dropReal()
+    },
+  } as unknown as Worker
+
+  return proxy
+}
+
 export const parseDocxOffThread: typeof original.parseDocxOffThread = async (bytes, options) => {
   const isOpeningFile = options?.owned === true
+  const OrigWorker = globalThis.Worker
+  let parsePromise: ReturnType<typeof original.parseDocxOffThread>
+  if (typeof OrigWorker === 'function') {
+    globalThis.Worker = function (url: string | URL, workerOptions?: WorkerOptions) {
+      return createIdleWorkerProxy(OrigWorker, url, workerOptions)
+    } as unknown as typeof Worker
+    try {
+      parsePromise = original.parseDocxOffThread(bytes, options)
+    } finally {
+      globalThis.Worker = OrigWorker
+    }
+  } else {
+    parsePromise = original.parseDocxOffThread(bytes, options)
+  }
   try {
-    return await original.parseDocxOffThread(bytes, options)
+    return await parsePromise
   } catch (error) {
     throw isOpeningFile ? inPlainWords(error) : error
   }
