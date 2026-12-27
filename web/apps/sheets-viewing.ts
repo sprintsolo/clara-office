@@ -8,7 +8,7 @@ import { ThreadStore } from '../../apps/sheets/src/renderer/threaded-comments'
 import { journalSuppression } from '../../apps/sheets/src/renderer/univer-state'
 import { vetoUniverCommand } from '../../apps/sheets/src/renderer/very-hidden-sheets'
 import { onMac } from '../runtime/language'
-import { isViewing } from '../runtime/viewing'
+import { isOneOfKeys, isViewing } from '../runtime/viewing'
 import './sheets-viewing.css'
 
 const REFUSAL = 'the workbook is open for viewing only'
@@ -105,7 +105,7 @@ const isField = (target: EventTarget | null) =>
 const holdsModifier = (event: KeyboardEvent) => (onMac ? event.metaKey : event.ctrlKey)
 function onlyReads(event: KeyboardEvent): boolean {
   if (holdsModifier(event) && !event.altKey)
-    return READS_WITH_MODIFIER.includes(event.key.toLowerCase()) || MOVES.test(event.key)
+    return isOneOfKeys(READS_WITH_MODIFIER, event) || MOVES.test(event.key)
   return MOVES.test(event.key) && !event.altKey
 }
 

@@ -458,6 +458,48 @@ test('word: while viewing neither code nor an agent changes the document', async
   await insert()
 })
 
+test('word: shortcuts while viewing go by the letter and by the place of the key', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const { name, file } = EDITORS.word
+  await embed(page, baseURL!, 'word', { name, bytes: file }, { mode: 'viewing' })
+  expect(await outcome(page)).toBe('opened')
+  const isTaken = (init: { key: string; code: string; shiftKey?: boolean }) =>
+    innerFrame(page).evaluate((init) => {
+      const onMac = /mac/i.test(navigator.platform)
+      const modifier = { ctrlKey: !onMac, metaKey: onMac }
+      const event = { ...init, ...modifier, bubbles: true, cancelable: true }
+      let arrived = false
+      document.body.addEventListener('keydown', () => (arrived = true), { once: true })
+      document.body.dispatchEvent(new KeyboardEvent('keydown', event))
+      return !arrived
+    }, init)
+  expect(await isTaken({ key: 'f', code: 'KeyE', shiftKey: true })).toBe(true)
+  expect(await asksBeforeLeaving(page)).toBe(false)
+  expect(await isTaken({ key: 'с', code: 'KeyC' })).toBe(false)
+  expect(await isTaken({ key: 'и', code: 'KeyB' })).toBe(true)
+})
+
+for (const editor of NAMES)
+  test(`${editor}: the application can set something while it stores a file`, async ({
+    page,
+    baseURL,
+  }) => {
+    await visit(page)
+    const { name, file, type } = EDITORS[editor]
+    const frame = await embed(page, baseURL!, editor, { name, bytes: file })
+    expect(await outcome(page)).toBe('opened')
+    await type(page, frame, 'typed ')
+    await page.evaluate(() => {
+      window.answer = () => window.editor.set({ mode: 'viewing' })
+    })
+    await press(page, 's')
+    await expect.poll(async () => (await received(page)).length).toBe(1)
+    await expect.poll(() => asksBeforeLeaving(page)).toBe(false)
+  })
+
 test('word: the ruler, which moves the margins, goes while viewing', async ({ page, baseURL }) => {
   await page.addInitScript(() => localStorage.setItem('aidocs.showRuler', '1'))
   await visit(page)

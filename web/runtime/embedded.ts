@@ -154,7 +154,7 @@ export async function untilApplicationConnects(): Promise<Application> {
     }
     throw new Error(`this editor has no request "${(request as { type: unknown }).type}"`)
   }
-  const inTurn = oneAtATime(async (request: EditorRequest) => {
+  const answer = async (request: EditorRequest) => {
     const { id } = request
     try {
       post({ type: 'done', id, name: await carryOut(request) })
@@ -165,12 +165,16 @@ export async function untilApplicationConnects(): Promise<Application> {
         message: error instanceof Error ? error.message : String(error),
       })
     }
-  })
+  }
+  const setInTurn = oneAtATime(answer)
+  /** A rename waits for a save, and a save for the application, which may set something before it answers. */
+  const renameInTurn = oneAtATime(answer)
   port.onmessage = ({ data }: MessageEvent<ToEditor | null>) => {
     if (data?.type === 'stored' || data?.type === 'not-stored') {
       waiting.get(data.id)?.(data)
       waiting.delete(data.id)
-    } else if (typeof data?.id === 'number') void inTurn(data)
+    } else if (typeof data?.id === 'number')
+      void (data.type === 'rename' ? renameInTurn(data) : setInTurn(data))
   }
   return {
     document,

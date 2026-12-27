@@ -24,7 +24,10 @@ export * from '../../../apps/docs/src/renderer/file-actions'
 export const writeRecoveryCopy = async (): Promise<void> => {}
 
 let saving: Promise<void> = Promise.resolve()
-awaitSavesWith(() => saving)
+awaitSavesWith(async () => {
+  let last
+  while (last !== saving) await (last = saving)
+})
 let writing: Promise<void> = Promise.resolve()
 let settingPassword: Promise<void> = Promise.resolve()
 let pendingPasswords = 0
