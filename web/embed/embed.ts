@@ -25,12 +25,15 @@ export interface SavedFile {
   bytes: Uint8Array
 }
 
-/** What one command made from the document in several files, such as a picture of every slide. */
+/** An export of several files that belong together, such as a picture of every slide. */
 export interface SavedFiles {
-  kind: 'files'
+  kind: 'export'
   /** A name for all of them, without an extension. */
   name: string
-  /** A name can begin with a folder, as in `report_files/image1.png`. The files refer to each other by these names. */
+  /**
+   * A name can begin with a folder, as in `report_files/image1.png`. A file refers to another one by this name as it is
+   * written in an address, with `%20` for a space.
+   */
   files: { name: string; bytes: Uint8Array }[]
 }
 

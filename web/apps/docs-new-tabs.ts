@@ -1,10 +1,11 @@
 import { setDocsShellHooks } from '../../apps/docs/src/main/docs-main'
 import { materializeLazyDocx } from '../../apps/docs/src/main/lazy-media'
 import { ipcMain, post, wrapHandler } from '../runtime/electron-main'
-import { documentName, handOverTogether, type Outcome } from '../runtime/host'
+import { handOverTogether, type Outcome } from '../runtime/host'
 import { readFileSync } from '../runtime/node/fs'
 import { basename } from '../runtime/node/path'
 import { unavailable } from '../runtime/unavailable'
+import { pathOfDocument } from './docs-passwords'
 
 const withoutFolder = (result: Outcome): Outcome =>
   result.path ? { ...result, path: basename(result.path) } : result
@@ -55,6 +56,9 @@ export function openTabsAndHandOverExports(): void {
     'docs:merge-output',
     (writeMerged) =>
       (...args) =>
-        handOverTogether(async () => (await writeMerged(...args)) as Outcome, documentName),
+        handOverTogether(
+          async () => (await writeMerged(...args)) as Outcome,
+          () => basename(pathOfDocument() ?? 'Documents', '.docx'),
+        ),
   )
 }

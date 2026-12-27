@@ -13,7 +13,7 @@ import {
   untilAskedToStoreWithoutAnswering,
   visit,
 } from './application'
-import { collectDownloads, open } from './editor'
+import { changedParts, collectDownloads, open } from './editor'
 
 const AUTO_SAVE = { autoSave: true }
 const TOGGLE = '.autosave-toggle'
@@ -31,13 +31,12 @@ async function leaveEditor(page: Page) {
     button.remove()
   })
 }
-/** Long enough for a save that must not come. */
 const settle = (page: Page) => page.waitForTimeout(1_500)
 const count = async (page: Page) => (await received(page)).length
 const unsaved = (page: Page) => page.evaluate(() => window.unsaved.at(-1))
 
 for (const editor of NAMES) {
-  const { name, file, type } = EDITORS[editor]
+  const { name, file, type, changed } = EDITORS[editor]
   const openWithAutoSave = async (page: Page, baseURL: string) => {
     const problems = await visit(page)
     const frame = await embed(page, baseURL, editor, { name, bytes: file }, AUTO_SAVE)
@@ -63,6 +62,8 @@ for (const editor of NAMES) {
       await expect.poll(() => count(page)).toBe(index + 1)
       const saved = (await received(page)).at(-1)!
       expect(saved).toMatchObject({ kind: 'document', name })
+      const changes = changedParts(file, saved.bytes).changed
+      expect(changes.filter((part) => !changed.test(part))).toEqual([])
       expect(textIn(saved.bytes)).toContain(word)
       await expect.poll(() => unsaved(page)).toBe(false)
       await leaveEditor(page)
@@ -81,6 +82,7 @@ for (const editor of NAMES) {
     const { frame } = await openWithAutoSave(page, baseURL!)
     await type(page, frame, 'Quokka')
     await finishTyping(page)
+    await expect.poll(() => unsaved(page)).toBe(true)
     const asked = untilAskedToStoreWithoutAnswering(page)
     await leaveEditor(page)
     await asked
@@ -157,7 +159,7 @@ for (const editor of NAMES) {
 }
 
 for (const editor of ['word', 'excel'] as const)
-  test(`${editor}: AutoSave stores a new document after the time that GenOffice waits`, async ({
+  test(`${editor}: AutoSave stores a new document although nobody leaves the editor`, async ({
     page,
     baseURL,
   }) => {
@@ -165,10 +167,8 @@ for (const editor of ['word', 'excel'] as const)
     await visit(page)
     const frame = await embed(page, baseURL!, editor, 'new', AUTO_SAVE)
     expect(await outcome(page)).toBe('opened')
-    const began = Date.now()
     await EDITORS[editor].type(page, frame, 'begun')
     await expect.poll(() => count(page), { timeout: 45_000 }).toBe(1)
-    expect(Date.now() - began).toBeGreaterThan(20_000)
     const [saved] = await received(page)
     expect(saved).toMatchObject({
       kind: 'document',
@@ -208,6 +208,28 @@ for (const document of ['given', 'new'] as const)
     expect(texts[1]).toContain('Wombat')
   })
 
+test('excel: a new workbook still gets a name when the application refused the AutoSave', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const frame = await embed(page, baseURL!, 'excel', 'new', AUTO_SAVE)
+  expect(await outcome(page)).toBe('opened')
+  await EDITORS.excel.type(page, frame, 'Quokka')
+  await refuseWith(page, 'The shelf is full')
+  await leaveEditor(page)
+  await expect(frame.getByText(/The shelf is full/).first()).toBeVisible()
+  await accept(page)
+  await page.locator('iframe').focus()
+  await press(page, 's')
+  await frame.locator('.co-dialog input').fill('Plan')
+  await frame.locator('.co-dialog button.primary').click()
+  await expect.poll(() => count(page)).toBe(1)
+  const [saved] = await received(page)
+  expect(saved!.name).toBe('Plan.xlsx')
+  expect(textIn(saved!.bytes)).toContain('Quokka')
+})
+
 test('excel: a new workbook that AutoSave stored keeps its name when the person saves it', async ({
   page,
   baseURL,
@@ -227,6 +249,7 @@ test('excel: a new workbook that AutoSave stored keeps its name when the person 
   expect(textIn(second!.bytes)).toContain('Wombat')
 })
 
+const ASKS_BEFORE_LEAVING = () => !dispatchEvent(new Event('beforeunload', { cancelable: true }))
 const ALONE = { word: 'docs', excel: 'sheets', powerpoint: 'slides' }
 const KEYS = {
   word: 'aidocs.autoSave',
@@ -245,7 +268,9 @@ for (const editor of NAMES)
     await expect(page.locator(TOGGLE)).toBeHidden()
     await type(page, page as never, 'typed')
     if (editor === 'powerpoint') await page.keyboard.press('Escape')
+    await expect.poll(() => page.evaluate(ASKS_BEFORE_LEAVING)).toBe(true)
     await page.evaluate(() => void window.dispatchEvent(new Event('blur')))
     await settle(page)
-    expect(downloads).toEqual([])
+    await press(page, 's')
+    await expect.poll(() => downloads.length).toBe(1)
   })

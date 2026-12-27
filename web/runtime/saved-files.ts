@@ -14,7 +14,7 @@ function revoke(name: string): void {
 }
 
 const download: Deliver = async (saved) => {
-  if (saved.kind === 'files') throw new Error('a download is one file')
+  if ('files' in saved) throw new Error('a download is one file')
   const { name, bytes } = saved
   revoke(name)
   const url = URL.createObjectURL(new Blob([bytes as BlobPart]))

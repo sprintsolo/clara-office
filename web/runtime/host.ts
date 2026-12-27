@@ -99,13 +99,10 @@ export const handOverWritesTo = (path: string): void => void writesNotHandedOver
 
 interface Written {
   path: string
+  isNew: boolean
   bytes: Uint8Array<ArrayBuffer>
 }
 let together: Written[] | null = null
-
-let documentPath: string | null = null
-const stemOf = (path: string) => basename(path, extname(path))
-export const documentName = (): string => (documentPath ? stemOf(documentPath) : 'Documents')
 
 export interface Outcome {
   ok: boolean
@@ -116,7 +113,7 @@ export interface Outcome {
 async function storeTogether(name: string, written: Written[]): Promise<string | undefined> {
   const files = written.map(({ path, bytes }) => ({ name: path.slice(WORK.length + 1), bytes }))
   if (files.length === 1) await moveToPageAndStore({ kind: 'export', ...files[0]! })
-  else if (embedded) await moveToPageAndStore({ kind: 'files', name, files })
+  else if (embedded) await moveToPageAndStore({ kind: 'export', name, files })
   else {
     const bytes = zipSync(Object.fromEntries(files.map((each) => [each.name, each.bytes])), {
       level: 0,
@@ -126,22 +123,28 @@ async function storeTogether(name: string, written: Written[]): Promise<string |
   }
   return undefined
 }
-/** Hands over what a command writes into the user's folder as one set, and nothing of it when the command fails. */
-export const handOverTogether = oneAtATime(
-  async (write: () => Promise<Outcome>, name: (outcome: Outcome) => string): Promise<Outcome> => {
-    const written: Written[] = (together = [])
-    try {
-      const outcome = await write().finally(() => (together = null))
-      if (!outcome.ok || written.length === 0) return outcome
-      const path = await storeTogether(name(outcome), written)
-      return path ? { ...outcome, path } : outcome
-    } catch (error) {
-      return { ok: false, error: String(error) }
-    } finally {
-      for (const { path } of written) rmSync(path, { force: true })
-    }
-  },
-)
+const collectWrites = oneAtATime(async (write: () => Promise<Outcome>) => {
+  const written: Written[] = (together = [])
+  try {
+    return { outcome: await write(), written }
+  } finally {
+    together = null
+    for (const { path, isNew } of written) if (isNew) rmSync(path, { force: true })
+  }
+})
+export async function handOverTogether(
+  write: () => Promise<Outcome>,
+  name: (outcome: Outcome) => string,
+): Promise<Outcome> {
+  try {
+    const { outcome, written } = await collectWrites(write)
+    if (!outcome.ok || written.length === 0) return outcome
+    const path = await storeTogether(name(outcome), written)
+    return path ? { ...outcome, path } : outcome
+  } catch (error) {
+    return { ok: false, error: String(error) }
+  }
+}
 
 export const unreadFiles = new Map<string, File>()
 
@@ -166,6 +169,7 @@ export function serve({
   setViewing,
 }: Editor): void {
   let sender: WebContents | null = null
+  let documentPath: string | null = null
   ipcMain.handle(SET, async (_event, settings) => {
     const { mode, ...rest } = settings as Partial<EditorSettings>
     const { id } = sender!
@@ -193,7 +197,8 @@ export function serve({
     if (writesNotHandedOver.delete(path)) return
     if (!sender || !(isWork(path) || isOpenDocumentOutsideWork?.(sender.id, path))) return
     const kind = kindOf(path)
-    if (together && kind === 'export') return void together.push({ path, bytes: copyBytes() })
+    if (together && kind === 'export')
+      return void together.push({ path, isNew: !existsSync(path), bytes: copyBytes() })
     await moveToPageAndStore({ kind, name: basename(path), bytes: copyBytes() })
     if (kind === 'document') documentPath = path
   })

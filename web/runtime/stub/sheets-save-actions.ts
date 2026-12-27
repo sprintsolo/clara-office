@@ -1,6 +1,7 @@
 import * as original from '../../../apps/sheets/src/renderer/save-actions'
 import { IPC_CHANNELS } from '../../../apps/sheets/src/shared/ipc-channels'
 import { markSaveStarted } from '../../apps/sheets-undo-keeps-formulas'
+import { isAutoSaveOn } from '../auto-save'
 import { ipcRenderer } from '../electron-renderer'
 import { isDocumentNew } from '../given-document'
 import { awaitSavesWith } from '../saves-in-page'
@@ -60,6 +61,7 @@ async function untilFullyLoaded(
  * again after the last step that succeeded, and counts the edits as saved.
  */
 const save: typeof original.handleSave = async (ctx, mode, quiet, ...rest) => {
+  if (mode === 'recovery' && isAutoSaveOn()) return { ok: false }
   const workbook = ctx.lazyWorkbookRef.current
   if (workbook && mode !== 'recovery') markSaveStarted(workbook.editJournal)
   const refusals: Error[] = []
@@ -108,7 +110,6 @@ const save: typeof original.handleSave = async (ctx, mode, quiet, ...rest) => {
       quiet,
       ...rest,
     )
-    if (outcome.ok && mode !== 'recovery') needsName = false
   } finally {
     await delivery
     await deliver(handOverHeldFiles)
@@ -120,6 +121,8 @@ const save: typeof original.handleSave = async (ctx, mode, quiet, ...rest) => {
       outcome = { ok: true }
     }
   }
+  const nameStays = !quiet || refusals.length === 0
+  if (outcome.ok && nameStays && mode !== 'recovery') needsName = false
   if (refusals.length > 0) {
     const { message } = refusals[0]!
     ctx.setMessage(message)

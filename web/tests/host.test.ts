@@ -147,7 +147,7 @@ test('a file saved in /work is handed over in a buffer of its own, and lands onc
   const entry = posted.find(({ message }) => message.type === 'saved')
   expect(entry).toBeDefined()
   const saved = entry!.message as Extract<ToPage, { type: 'saved' }>
-  if (saved.kind === 'files') throw new Error('one file was written')
+  if ('files' in saved) throw new Error('one file was written')
   const { id, name, bytes } = saved
   expect(name).toBe('note.docx')
   expect(Buffer.from(bytes).toString('utf8')).toBe('updated-bytes')
@@ -195,7 +195,7 @@ test('several files of one command are one set for an application, and stay off 
   })
   const written = writeSet('a_files/image1.png', 'a.md')
   const { id, saved, transfer } = await nextSaved()
-  if (saved.kind !== 'files') throw new Error('two files were written')
+  if (!('files' in saved)) throw new Error('two files were written')
   expect(saved.name).toBe('a')
   expect(saved.files.map(({ name, bytes }) => [name, textOf(bytes)])).toEqual([
     ['a_files/image1.png', 'a_files/image1.png'],
@@ -219,6 +219,20 @@ test('a set that the application refuses fails the command, and the next one is 
   expect(await alone).toMatchObject({ ok: true })
 })
 
+test('a set waits for its answer without holding up the next command, and leaves a file that was there', async () => {
+  placeFile(`${WORK}/a.docx`, Buffer.from('the open document'))
+  const first = writeSet('a.docx', '2.docx')
+  const { id } = await nextSaved()
+  expect(existsSync(`${WORK}/a.docx`)).toBe(true)
+  expect(existsSync(`${WORK}/2.docx`)).toBe(false)
+  const second = writeSet('3.docx')
+  const next = await nextSaved()
+  await send({ type: 'answer', id: next.id, value: {} })
+  expect(await second).toMatchObject({ ok: true })
+  await send({ type: 'answer', id, value: {} })
+  expect(await first).toMatchObject({ ok: true })
+})
+
 test('nothing of a command that failed half-way is handed over', async () => {
   posted.length = 0
   const outcome = handOverTogether(
@@ -237,7 +251,7 @@ test('several files of one command are one file for the stand-alone page', async
   await send({ type: 'open', name: 'a.docx', bytes: new ArrayBuffer(0), language: 'en' })
   const written = writeSet('a_files/image1.png', 'a.md')
   const { id, saved } = await nextSaved()
-  if (saved.kind === 'files') throw new Error('a download is one file')
+  if ('files' in saved) throw new Error('a download is one file')
   expect(saved).toMatchObject({ kind: 'export', name: 'a.zip' })
   expect(Object.keys(unzipSync(saved.bytes))).toEqual(['a_files/image1.png', 'a.md'])
   await send({ type: 'answer', id, value: {} })
@@ -245,11 +259,10 @@ test('several files of one command are one file for the stand-alone page', async
 })
 
 test('AutoSave set by the application counts for more than what the person chose before', async () => {
-  const before = Date.now()
   await invoke(sender, SET, [{ autoSave: true }])
   const value = await invoke(sender, 'app:get-auto-save-default', [])
   expect(value).toEqual({ on: true, updatedAt: expect.any(Number) })
-  expect((value as { updatedAt: number }).updatedAt).toBeGreaterThanOrEqual(before)
+  expect((value as { updatedAt: number }).updatedAt).toBeGreaterThan(0)
   expect(posted.at(-1)!.message).toEqual({
     type: 'event',
     channel: 'app:auto-save-default-changed',

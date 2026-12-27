@@ -98,7 +98,7 @@ test('a refused document waits to be offered again, and a newer one takes its pl
   deliverInsteadOfDownloading(async (saved) => {
     expect(hasUndeliveredFile()).toBe(true)
     if (isFull) throw new Error('no room')
-    if (saved.kind !== 'files') stored.push(new TextDecoder().decode(saved.bytes))
+    if (!('files' in saved)) stored.push(new TextDecoder().decode(saved.bytes))
   })
   const save = async (content: string) => {
     const handOverHeldFiles = holdDocuments()

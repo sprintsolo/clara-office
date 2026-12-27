@@ -95,7 +95,7 @@ export async function embed(
           } finally {
             window.atOnce--
           }
-          if (saved.kind === 'files') {
+          if ('files' in saved) {
             const files = saved.files.map(({ name, bytes }) => ({ name, bytes: [...bytes] }))
             window.receivedSets.push({ name: saved.name, files })
           } else window.received.push({ ...saved, bytes: [...saved.bytes] })

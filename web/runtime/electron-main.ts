@@ -28,7 +28,7 @@ const ask = <T>(what: Question, options: unknown, raw = false): Promise<T> =>
     }),
   )
 export async function moveToPageAndStore(saved: SavedFile | SavedFiles): Promise<void> {
-  const files = saved.kind === 'files' ? saved.files : [saved]
+  const files = 'files' in saved ? saved.files : [saved]
   const { error } = await untilAnswered<{ error?: string }>((id) =>
     post(
       { type: 'saved', id, ...saved },

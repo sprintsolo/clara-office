@@ -77,7 +77,7 @@ Which files can be opened:
 
 ## Saving
 
-The editor calls `onSave({ kind, name, bytes })` and waits. For several files that one command made it calls `onSave({ kind: 'files', name, files })`, see [Several files at once](#several-files-at-once).
+The editor calls `onSave({ kind, name, bytes })` and waits. For an export of several files it calls `onSave({ kind: 'export', name, files })`, see [Several files at once](#several-files-at-once).
 
 - **Stored.** Return, or let the promise resolve, once the file is stored. Only then does the editor say that it saved.
 - **Not stored.** Throw, or let the promise reject. The save has failed: the editor shows the message of the error, the document still counts as edited, and the next save sends everything again. Write the message for the person who reads it.
@@ -96,11 +96,11 @@ A file that was opened with a password is saved with it, so the bytes stay locke
 
 ### Several files at once
 
-A command that makes several files hands them over in one call, with `kind: 'files'`:
+A command that makes several files hands them over in one call, with `files` in the place of `bytes`:
 
 ```js
 {
-  kind: 'files',
+  kind: 'export',
   name: 'report',
   files: [
     { name: 'report_files/image1.png', bytes },
@@ -109,23 +109,23 @@ A command that makes several files hands them over in one call, with `kind: 'fil
 }
 ```
 
-| Command                                          | Files                                                                             |
-| ------------------------------------------------ | --------------------------------------------------------------------------------- |
-| Export as Markdown, for a document with pictures | The text, and its pictures in a folder beside it. The text names them as they are |
-| A mail merge with one document for each record   | A `.docx` file for each record                                                    |
-| Export as pictures, for a deck of several slides | A `.png` or `.jpg` file for each slide, numbered in their order                   |
+| Command                                          | Files                                                                                                                                |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Export as Markdown, for a document with pictures | The text, and its pictures in a folder beside it. The text refers to them by these names, written as in an address: a space is `%20` |
+| A mail merge with one document for each record   | A `.docx` file for each record                                                                                                       |
+| Export as pictures, for a deck of several slides | A `.png` or `.jpg` file for each slide, numbered in their order                                                                      |
 
-`name` is a name for all of them, without an extension. Like an export, they must not take the document's place. Your answer counts for the whole set: when you refuse it, the command has failed. A command that ends up with one file hands it over as an `'export'`.
+`name` is a name for all of them, without an extension. Your answer counts for the whole set: when you refuse it, the command has failed. A command that ends up with one file hands it over like any other export, with `bytes`.
 
 ### AutoSave
 
 With the setting `autoSave` the editor saves by itself, and calls `onSave` with the document as after a save by the person. It does so as in GenOffice:
 
-- **When.** Every 30 seconds, and when the person leaves the editor, for example for a button of your page. Nothing comes when nothing changed, or while text is being typed into a cell, a table or a text box.
+- **When.** Every 30 seconds, and when the person leaves the editor, for example for a button of your page. Nothing comes when everything is stored, or while text is being typed into a cell, a table or a text box.
 - **One at a time.** The editor does not save the document again before you have answered. What the person changes meanwhile comes with the next save.
 - **Not stored.** The editor says so, in the status bar or in a message. The document stays unsaved, and the next AutoSave tries again.
-- **A new document.** Word and Excel hand it over after the first 30 seconds with edits, under a name that the editor chose. Excel then does not ask the person for one any more. PowerPoint waits until the person saved the presentation once.
-- **Files that are converted.** For a workbook in another format than `.xlsx` or `.xlsm`, the first save has to come from the person, and a `.csv` file is never saved by itself, because it would lose what the format cannot hold.
+- **A new document.** Word hands it over after the first 30 seconds with edits, and Excel like any other, under a name that the editor chose. Excel then does not ask the person for one any more. PowerPoint waits until the person saved the presentation once.
+- **Files that are converted.** A workbook in another format than `.xlsx` or `.xlsm` waits for the first save by the person, and a `.csv` file is never saved by itself, because it would lose what the format cannot hold. A `.ppt`, `.odp` or `.otp` file counts as unsaved from the start, so its new form comes with the first AutoSave, also without an edit.
 
 ## Unsaved edits
 
@@ -137,14 +137,14 @@ Taking an edit back does not always take the `true` back. The editors decide thi
 
 Give settings with the option `settings`, or later with `editor.set(settings)`. Both take any part of these, and what you leave out stays as it is:
 
-| Setting           | Value                                                                                                                                 | At the start, when you leave it out                   |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `mode`            | `'editing'` or `'viewing'`                                                                                                            | `'editing'`                                           |
-| `author`          | The name on the comments and tracked changes that the person makes from then on. Names that are in the document already do not change | A general name, such as `User`                        |
-| `language`        | The language of the interface, such as `'ko'` or `'pt-BR'`. One that the editors do not have becomes English                          | The language of the browser                           |
-| `theme`           | `'light'`, `'dark'` or `'system'`                                                                                                     | `'system'`                                            |
-| `autoSave`        | Whether the editor saves by itself: `true` or `false`. See [AutoSave](#autosave)                                                      | What the person chose here before, otherwise `false`  |
-| `measurementUnit` | The unit of rulers and lengths: `'in'`, `'cm'`, `'mm'`, `'pt'` or `'pi'`                                                              | Inches in English, and centimeters in other languages |
+| Setting           | Value                                                                                                                                 | At the start, when you leave it out                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `mode`            | `'editing'` or `'viewing'`                                                                                                            | `'editing'`                                                         |
+| `author`          | The name on the comments and tracked changes that the person makes from then on. Names that are in the document already do not change | A general name, such as `User`                                      |
+| `language`        | The language of the interface, such as `'ko'` or `'pt-BR'`. One that the editors do not have becomes English                          | The language of the browser                                         |
+| `theme`           | `'light'`, `'dark'` or `'system'`                                                                                                     | `'system'`                                                          |
+| `autoSave`        | Whether the editor saves by itself: `true` or `false`. See [AutoSave](#autosave)                                                      | `false`, or what the person chose in an editor without this setting |
+| `measurementUnit` | The unit of rulers and lengths: `'in'`, `'cm'`, `'mm'`, `'pt'` or `'pi'`                                                              | Inches in English, and centimeters in other languages               |
 
 ```js
 await editor.set({ mode: 'viewing', theme: 'dark' })
@@ -221,19 +221,19 @@ After an error the editor shows the reason and nothing else. An empty document i
 3. The application answers with `{ type: 'clara-office:connect', version, document, settings }` and a `MessagePort`. `document` is `{ name, bytes }`, with `bytes` as an `ArrayBuffer`, or `'new'`. `settings` can be left out. `embed.js` also puts the language into the address as `lang`, so that the page does not load another one first. If the editor refuses, it posts `{ type: 'clara-office:refused', code, message }`.
 4. Everything else goes through the port:
 
-| From        | Message                                            | Meaning                                                                              |
-| ----------- | -------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Editor      | `{ type: 'opened' }`                               | The document is on the screen                                                        |
-| Editor      | `{ type: 'open-failed', code, message }`           | It cannot be opened                                                                  |
-| Editor      | `{ type: 'save', id, kind, name, bytes }`          | Store this file and answer with the same `id`                                        |
-| Editor      | `{ type: 'save', id, kind: 'files', name, files }` | Store these files together, and answer in the same way                               |
-| Editor      | `{ type: 'unsaved', unsaved }`                     | The document has edits that are not stored, or has none any more                     |
-| Application | `{ type: 'set', id, settings }`                    | Change these settings                                                                |
-| Application | `{ type: 'rename', id, name }`                     | Give the document this name                                                          |
-| Editor      | `{ type: 'done', id, name }`                       | The request with this `id` is carried out. `name` is the whole name after a `rename` |
-| Editor      | `{ type: 'not-done', id, message }`                | It is not, and nothing has changed                                                   |
-| Application | `{ type: 'stored', id }`                           | It is stored                                                                         |
-| Application | `{ type: 'not-stored', id, message }`              | It is not. An empty `message` gets a sentence of the editor                          |
+| From        | Message                                   | Meaning                                                                              |
+| ----------- | ----------------------------------------- | ------------------------------------------------------------------------------------ |
+| Editor      | `{ type: 'opened' }`                      | The document is on the screen                                                        |
+| Editor      | `{ type: 'open-failed', code, message }`  | It cannot be opened                                                                  |
+| Editor      | `{ type: 'save', id, kind, name, bytes }` | Store this file and answer with the same `id`                                        |
+| Editor      | `{ type: 'save', id, kind, name, files }` | Store these files together, and answer in the same way                               |
+| Editor      | `{ type: 'unsaved', unsaved }`            | The document has edits that are not stored, or has none any more                     |
+| Application | `{ type: 'set', id, settings }`           | Change these settings                                                                |
+| Application | `{ type: 'rename', id, name }`            | Give the document this name                                                          |
+| Editor      | `{ type: 'done', id, name }`              | The request with this `id` is carried out. `name` is the whole name after a `rename` |
+| Editor      | `{ type: 'not-done', id, message }`       | It is not, and nothing has changed                                                   |
+| Application | `{ type: 'stored', id }`                  | It is stored                                                                         |
+| Application | `{ type: 'not-stored', id, message }`     | It is not. An empty `message` gets a sentence of the editor                          |
 
 Ignore a message whose type you do not know. The editor answers a request that it does not know with `not-done`.
 

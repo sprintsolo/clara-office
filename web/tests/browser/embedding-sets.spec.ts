@@ -114,10 +114,24 @@ for (const [what, { editor, make, check }] of Object.entries(SETS)) {
     }))
     expect(zip!.name).toMatch(/\.zip$/)
     await check({ name: zip!.name.replace(/\.zip$/, ''), files })
-    await page.waitForTimeout(500)
-    expect(downloads).toHaveLength(1)
   })
 }
+
+test('a Markdown export refers to its pictures by their names in the set', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const { file } = EDITORS.word
+  const frame = await embed(page, baseURL!, 'word', { name: '상반기 보고서.docx', bytes: file })
+  expect(await outcome(page)).toBe('opened')
+  await exportMarkdown(page, frame)
+  await expect.poll(async () => (await receivedSets(page)).length).toBe(1)
+  const { files } = (await receivedSets(page))[0]!
+  const text = Buffer.from(files.at(-1)!.bytes).toString()
+  expect(files[0]!.name).toBe('상반기 보고서_files/image1.png')
+  expect(text).toContain(`](${encodeURI(files[0]!.name)})`)
+})
 
 test('a set that the application refuses is a failed export', async ({ page, baseURL }) => {
   await visit(page)

@@ -16,7 +16,7 @@ export const EXTRA_CONTROLS: ExtraControlSpec[] = [
     label: 'QAT > AutoSave toggle',
     context: 'body-caret',
     action: 'qat-autosave',
-    outOfScope: OOS.laterSpec('AutoSave hands a download per save until the embedding contract'),
+    outOfScope: OOS.browserCannot('every AutoSave of a page that stands alone is a download'),
   },
 
   {
@@ -474,7 +474,7 @@ export async function runExtraAction(
   switch (spec.action) {
     case 'qat-autosave': {
       const toggle = page.locator('.autosave-toggle').first()
-      if ((await toggle.count()) === 0) return { controlPresent: false }
+      if (!(await toggle.isVisible())) return { controlPresent: false }
       await toggle.click()
       await page.waitForTimeout(150)
       return { controlPresent: true, controlEnabled: true }
