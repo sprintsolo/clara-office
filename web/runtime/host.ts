@@ -14,7 +14,7 @@ import {
   type WebContents,
 } from './electron-main'
 import { makeDirs, onFileWritten } from './fs-tree'
-import { placeFile, readFileSync } from './node/fs'
+import { placeFile, readBytesCopy, readFileSync } from './node/fs'
 import type { ToPage, ToWorker } from './protocol'
 
 /** Worker-only; TypeScript's DOM and worker libraries cannot be loaded together. */
@@ -52,12 +52,10 @@ ipcMain.handle('app:get-auto-save-default', () => {
 })
 
 const isWork = (path: string): boolean => path.startsWith(`${WORK}/`)
-const handOver = (path: string): void =>
-  post({
-    type: 'saved',
-    name: path.slice(path.lastIndexOf('/') + 1),
-    bytes: readFileSync(path) as Uint8Array,
-  })
+const handOver = (path: string): void => {
+  const bytes = readBytesCopy(path)
+  post({ type: 'saved', name: path.slice(path.lastIndexOf('/') + 1), bytes }, [bytes.buffer])
+}
 
 /** The first save of a new deck goes to the drafts folder, where recovery copies are written too. */
 function handOverDraft(channel: string, result: unknown): void {

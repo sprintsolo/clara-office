@@ -1,11 +1,13 @@
 import { expect, test } from 'vitest'
 import type { ToPage, ToWorker } from '../runtime/protocol'
 
-const posted: ToPage[] = []
+const posted: Array<{ message: ToPage; transfer: Transferable[] }> = []
 const listeners: Array<(event: MessageEvent<ToWorker>) => void> = []
 Object.assign(globalThis, {
   self: {
-    postMessage: (message: ToPage) => void posted.push(message),
+    postMessage: (message: ToPage, transfer: Transferable[] = []) => {
+      posted.push({ message, transfer })
+    },
     addEventListener: (_type: string, fn: (event: MessageEvent<ToWorker>) => void) =>
       void listeners.push(fn),
   },
@@ -14,8 +16,8 @@ Object.assign(globalThis, {
 const { app, BrowserWindow, invoke, ipcMain, screen, WebContents } =
   await import('../runtime/electron-main')
 const { makeDirs } = await import('../runtime/fs-tree')
-const { placeFile, unlinkSync } = await import('../runtime/node/fs')
-const { serve } = await import('../runtime/host')
+const { placeFile, readFileSync, unlinkSync, writeFileSync } = await import('../runtime/node/fs')
+const { serve, WORK } = await import('../runtime/host')
 
 const sender = new WebContents()
 serve({ open: async () => sender })
@@ -70,7 +72,7 @@ test('a second BrowserWindow routes IPC and events through its MessagePort and c
     closedFired = true
   })
   await win.loadURL('genoffice-app://slides/index.html?mode=audience')
-  expect(posted.at(-1)).toEqual({
+  expect(posted.at(-1)?.message).toEqual({
     type: 'open-window',
     id: win.id,
     url: 'genoffice-app://slides/index.html?mode=audience',
@@ -121,4 +123,27 @@ test('a blocked second BrowserWindow closes cleanly and resolves waitForOpen to 
   expect(await opening).toBe(false)
   expect(closed).toBe(true)
   expect(win.isDestroyed()).toBe(true)
+})
+
+test('saving a file in /work transfers its standalone buffer without mutating the fs copy', async () => {
+  makeDirs(WORK)
+  await send({ type: 'open', name: 'note.docx', bytes: new ArrayBuffer(0), language: 'en' })
+  posted.length = 0
+
+  writeFileSync(`${WORK}/note.docx`, Buffer.from('updated-bytes'))
+
+  const entry = posted.find(({ message }) => message.type === 'saved')
+  expect(entry).toBeDefined()
+  const saved = entry!.message as Extract<ToPage, { type: 'saved' }>
+  expect(saved.name).toBe('note.docx')
+  expect(Buffer.from(saved.bytes).toString('utf8')).toBe('updated-bytes')
+  expect(entry!.transfer).toEqual([saved.bytes.buffer])
+  expect(saved.bytes.byteOffset).toBe(0)
+  expect(saved.bytes.byteLength).toBe(saved.bytes.buffer.byteLength)
+
+  expect(saved.bytes.buffer).toBeInstanceOf(ArrayBuffer)
+  const cloned = structuredClone(saved, { transfer: [saved.bytes.buffer] })
+  expect((saved.bytes.buffer as ArrayBuffer).detached).toBe(true)
+  expect(Buffer.from(cloned.bytes).toString('utf8')).toBe('updated-bytes')
+  expect((readFileSync(`${WORK}/note.docx`) as Buffer).toString('utf8')).toBe('updated-bytes')
 })

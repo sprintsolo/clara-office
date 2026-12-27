@@ -145,6 +145,8 @@ export function readFileSync(path: unknown, options?: Options): Buffer | string 
   const { buffer, byteOffset, byteLength } = file.data
   return Buffer.from(buffer, byteOffset, byteLength).toString(encoding as BufferEncoding)
 }
+export const readBytesCopy = (path: unknown): Uint8Array<ArrayBuffer> =>
+  new Uint8Array(needFile(text(path), 'open').data)
 function put(path: string, data: Uint8Array, exclusive = false): void {
   const { dir, name } = parentOf(path, 'open')
   const existing = dir.contents.get(name)
