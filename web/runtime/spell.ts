@@ -37,7 +37,9 @@ const MAX_SUGGESTIONS = 5
 const SCRATCH_BYTES = 256
 const WASM_PAGE_BYTES = 65536
 const OS_PAGE_BYTES = 16384
-const COPY_SLICE_BYTES = 4 * 1024 * 1024
+const COPY_SLICE_BYTES = 256 * 1024
+const COPY_SLICE_MS = 4
+const FRAME_FALLBACK_MS = 100
 
 const normalizeWord = (word: string): string => word.normalize('NFC').replaceAll('’', "'")
 
@@ -76,17 +78,40 @@ const yieldToMain = (): Promise<void> =>
       })
     : new Promise((resolve) => setTimeout(resolve, 0))
 
+const yieldToFrame = (): Promise<void> =>
+  typeof requestAnimationFrame === 'function' &&
+  !(typeof document !== 'undefined' && document.hidden)
+    ? new Promise((resolve) => {
+        let done = false
+        const finish = () => {
+          if (done) return
+          done = true
+          clearTimeout(timer)
+          cancelAnimationFrame(frame)
+          resolve()
+        }
+        const frame = requestAnimationFrame(finish)
+        const timer = setTimeout(finish, FRAME_FALLBACK_MS)
+      })
+    : yieldToMain()
+
 async function copyNonZeroPages(target: Uint8Array, source: Uint8Array): Promise<void> {
   let processed = 0
+  let sliceStart = performance.now()
   for (let offset = 0; offset < source.byteLength; offset += OS_PAGE_BYTES) {
     const end = Math.min(offset + OS_PAGE_BYTES, source.byteLength)
     if (hasNonZero(source, offset, end) || hasNonZero(target, offset, end)) {
       target.set(source.subarray(offset, end), offset)
     }
     processed += end - offset
-    if (processed >= COPY_SLICE_BYTES && end < source.byteLength) {
+    if (
+      processed >= COPY_SLICE_BYTES &&
+      end < source.byteLength &&
+      performance.now() - sliceStart >= COPY_SLICE_MS
+    ) {
       processed = 0
-      await yieldToMain()
+      await yieldToFrame()
+      sliceStart = performance.now()
     }
   }
   const tailStart = source.byteLength

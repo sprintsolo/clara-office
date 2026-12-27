@@ -6,9 +6,8 @@ import { WORK } from '../runtime/host'
 import { readdirSync, statSync } from '../runtime/node/fs'
 import { basename } from '../runtime/node/path'
 import { unavailable } from '../runtime/unavailable'
-import { namesThatWorkWhileViewing, runTool } from './agent-tools/tool'
-import { wordTools } from './agent-tools/word'
 import { saveWithoutMovingThePictures } from './docs-lazy-pictures'
+import type { wordTools as WordToolsFn } from './agent-tools/word'
 
 const bridge = createDocsControl({
   openBlankTab: unavailable('openBlankTab'),
@@ -61,20 +60,42 @@ const withoutLoneSurrogates = (payload: unknown): unknown =>
         ),
       )
 
-const toolsFor = (webContentsId: number, documentPath: string | null) =>
+const loadAgentTools = () =>
+  Promise.all([import('./agent-tools/tool'), import('./agent-tools/word')])
+
+const toolsFor = (
+  wordTools: typeof WordToolsFn,
+  webContentsId: number,
+  documentPath: string | null,
+) =>
   wordTools({
     runCommand: (command, input) => bridge.runCommand(webContentsId, command, input),
     inPage: askPageForAgent,
     save: (input) => save(webContentsId, documentPath, input),
   })
-export const commandsThatRead = namesThatWorkWhileViewing(toolsFor(0, null))
-export const runAgentCommand = (
+let readCommands: Promise<readonly string[]> | null = null
+export const commandsThatRead = (): Promise<readonly string[]> =>
+  (readCommands ??= loadAgentTools()
+    .then(([{ namesThatWorkWhileViewing }, { wordTools }]) =>
+      namesThatWorkWhileViewing(toolsFor(wordTools, 0, null)),
+    )
+    .catch((error) => {
+      readCommands = null
+      throw error
+    }))
+export const runAgentCommand = async (
   webContentsId: number,
   command: string,
   input: unknown,
   documentPath: string | null,
-): Promise<unknown> =>
-  runTool(toolsFor(webContentsId, documentPath), command, withoutLoneSurrogates(input))
+): Promise<unknown> => {
+  const [{ runTool }, { wordTools }] = await loadAgentTools()
+  return runTool(
+    toolsFor(wordTools, webContentsId, documentPath),
+    command,
+    withoutLoneSurrogates(input),
+  )
+}
 
 function keepDocumentAndUndoHistoryAfterSave(): void {
   const leavesTheDocumentAsItIs = { passwordIntentPending: true }

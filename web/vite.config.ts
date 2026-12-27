@@ -6,7 +6,9 @@ import { gzipSync } from 'node:zlib'
 import { defineConfig, type Plugin } from 'vite'
 import { chineseFontsOnDemand } from './chinese-fonts-on-demand'
 import { insertMenuButton } from './menu-button'
+import { jszipMessageChannel } from './jszip-message-channel'
 import { ownName } from './own-name'
+import { skipProseMirrorSelection } from './skip-prosemirror-selection'
 import { splitInterfaceText } from './split-interface-text'
 import { withoutBuiltInAi } from './without-built-in-ai'
 
@@ -363,6 +365,7 @@ function desktop(side: 'main' | 'renderer'): Plugin {
         if (NODE_MISC.includes(node)) return at('node/misc.ts')
         if (id === 'jszip') return at('stub/jszip.ts')
       } else if (id === 'events') return resolve(here, 'node_modules/events/events.js')
+      else if (id === 'jszip' && (!app || app === 'docs')) return at('stub/jszip-fast.ts')
       if (id.endsWith('?asset') && importer) {
         const bare = id.slice(0, -'?asset'.length)
         const file = bare.startsWith('.')
@@ -562,7 +565,12 @@ export default defineConfig({
       }),
     }),
     app && [aiIsGone(app), menuButtonIsPlaced()],
-    app === 'docs' && [wordText.page(), chineseFontsOnDemand(pageOf('docs'))],
+    app === 'docs' && [
+      wordText.page(),
+      chineseFontsOnDemand(pageOf('docs')),
+      skipProseMirrorSelection(),
+      jszipMessageChannel(repo),
+    ],
     listSources(),
   ],
   worker: {
@@ -582,8 +590,9 @@ export default defineConfig({
     outDir: resolve(here, 'dist'),
     emptyOutDir: false,
     target: 'esnext',
-    // GenOffice reads this font's address out of the style sheet and resolves it against the page.
-    assetsInlineLimit: (file) => file.endsWith('/GenOfficePUABlank.woff2'),
+    // GenOffice reads GenOfficePUABlank's address out of the style sheet and resolves it against the page.
+    assetsInlineLimit: (file) =>
+      file.endsWith('/GenOfficePUABlank.woff2') || file.endsWith('/GenOfficeBalancedSpace.woff2'),
     rollupOptions: {
       input: app && { [app]: resolve(here, `apps/${app}.html`) },
       output: {
