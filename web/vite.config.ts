@@ -315,6 +315,25 @@ const REPLACED_MODULES = [
     importer: 'apps/sheets/src/renderer/App.tsx',
     stub: `stub/sheets-${name}.ts`,
   })),
+  ...[
+    ['./op-executor', 'op-executor'],
+    ['./mcp-bridge', 'mcp-bridge'],
+    ['./ai/workbook-readers', 'workbook-readers'],
+  ].map(([id, name]) => ({
+    id: id!,
+    importer: 'apps/sheets/src/renderer/App.tsx',
+    stub: `stub/sheets-${name}.ts`,
+  })),
+  {
+    id: './control',
+    importer: 'apps/slides/src/renderer/App.tsx',
+    stub: 'stub/slides-control.ts',
+  },
+  ...['document', 'sheets', 'slides'].map((family) => ({
+    id: '../headless-cli',
+    importer: `apps/shell/src/main/mcp/tools/${family}-tools.ts`,
+    stub: 'stub/headless-cli.ts',
+  })),
   {
     id: './edit-journal',
     importer: 'apps/sheets/src/renderer/save-actions.ts',

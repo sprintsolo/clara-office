@@ -1,11 +1,13 @@
 import { authorizeMcpDocWrite } from '../../apps/docs/src/main/docs-main'
 import { createDocsControl, installDocsBridge } from '../../apps/shell/src/main/mcp/docs-bridge'
-import type { McpEditorCommandName } from '../../apps/shell/src/main/mcp/tools/document-tools'
+import { askPageForAgent } from '../runtime/agent-in-page'
 import { wrapHandler, type WebContents } from '../runtime/electron-main'
 import { WORK } from '../runtime/host'
 import { readdirSync, statSync } from '../runtime/node/fs'
 import { basename } from '../runtime/node/path'
 import { unavailable } from '../runtime/unavailable'
+import { namesThatWorkWhileViewing, runTool } from './agent-tools/tool'
+import { wordTools } from './agent-tools/word'
 import { saveWithoutMovingThePictures } from './docs-lazy-pictures'
 
 const bridge = createDocsControl({
@@ -25,13 +27,23 @@ function pathOfFileNamed(name: string): string {
   return files.find((path) => comparable(basename(path)) === comparable(name)) ?? `${WORK}/${name}`
 }
 
-async function save(webContentsId: number, payload: unknown): Promise<unknown> {
-  const { path: name, overwrite } = (payload ?? {}) as { path?: unknown; overwrite?: unknown }
-  if (typeof name !== 'string' || !/^[^\\/.][^\\/]*\.docx$/i.test(name))
+async function save(
+  webContentsId: number,
+  documentPath: string | null,
+  input: unknown,
+): Promise<unknown> {
+  const { path: given, overwrite = given === undefined } = input as {
+    path?: string
+    overwrite?: boolean
+  }
+  if (given === undefined && !documentPath)
+    throw new Error('the document has no name yet: pass a file name that ends in .docx as "path"')
+  const name = given ?? basename(documentPath!)
+  if (!/^[^\\/.][^\\/]*\.docx$/i.test(name))
     throw new Error(
-      'save_document takes a file name that ends in .docx as "path", without a folder: the user receives the file as a download',
+      'save_document takes a file name that ends in .docx as "path", without a folder',
     )
-  const path = pathOfFileNamed(name)
+  const path = given === undefined ? documentPath! : pathOfFileNamed(name)
   try {
     const saved = await bridge.runCommand(webContentsId, 'save_document', { path, overwrite })
     return { ...(saved as object), path: basename(path) }
@@ -49,16 +61,20 @@ const withoutLoneSurrogates = (payload: unknown): unknown =>
         ),
       )
 
-export async function runAgentCommand(
+const toolsFor = (webContentsId: number, documentPath: string | null) =>
+  wordTools({
+    runCommand: (command, input) => bridge.runCommand(webContentsId, command, input),
+    inPage: askPageForAgent,
+    save: (input) => save(webContentsId, documentPath, input),
+  })
+export const commandsThatRead = namesThatWorkWhileViewing(toolsFor(0, null))
+export const runAgentCommand = (
   webContentsId: number,
   command: string,
-  payload: unknown,
-): Promise<unknown> {
-  const safe = withoutLoneSurrogates(payload)
-  return command === 'save_document'
-    ? save(webContentsId, safe)
-    : bridge.runCommand(webContentsId, command as McpEditorCommandName, safe)
-}
+  input: unknown,
+  documentPath: string | null,
+): Promise<unknown> =>
+  runTool(toolsFor(webContentsId, documentPath), command, withoutLoneSurrogates(input))
 
 function keepDocumentAndUndoHistoryAfterSave(): void {
   const leavesTheDocumentAsItIs = { passwordIntentPending: true }

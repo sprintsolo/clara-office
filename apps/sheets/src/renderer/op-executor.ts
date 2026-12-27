@@ -614,7 +614,10 @@ async function executeOp(op: PlannedOp, run: OpRun): Promise<void> {
     else sheetById(op.sheetId).showColumns(columnIndex(op.column), op.count)
   } else if (op.op === 'duplicate_sheet') {
     if (!workbook) throw new Error(t('appNoWorkbookOpen'))
+    const sheetCount = workbook.getSheets().length
     const copy = workbook.duplicateSheet(sheetById(op.sheetId))
+    // Modified by clara-office: a canceled copy returns the active sheet, which then got the new name
+    if (workbook.getSheets().length === sheetCount) throw new Error('This sheet cannot be copied.')
     run.markApplied()
     if (op.name) copy.setName(op.name)
   } else if (op.op === 'set_sheet_hidden') {

@@ -61,13 +61,14 @@ Adds an iframe to `container` and fills it. One iframe shows one document. For a
 
 It returns:
 
-| Member          | Meaning                                                                                                                                                    |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `opened`        | A promise. It resolves when the editor shows the document. For a file with a password that is after the person entered it. It rejects with an `EmbedError` |
-| `frame`         | The iframe, for your styles. It fills its container                                                                                                        |
-| `set(settings)` | Changes settings. See [Settings](#settings)                                                                                                                |
-| `rename(name)`  | Gives the document another name. See [Another name](#another-name)                                                                                         |
-| `remove()`      | Takes the editor off the page. Edits that were not saved are lost, and `opened` stays pending if it was                                                    |
+| Member                         | Meaning                                                                                                                                                    |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `opened`                       | A promise. It resolves when the editor shows the document. For a file with a password that is after the person entered it. It rejects with an `EmbedError` |
+| `frame`                        | The iframe, for your styles. It fills its container                                                                                                        |
+| `set(settings)`                | Changes settings. See [Settings](#settings)                                                                                                                |
+| `runAgentCommand(name, input)` | Lets an agent read or change the document. See [Agents](#agents)                                                                                           |
+| `rename(name)`                 | Gives the document another name. See [Another name](#another-name)                                                                                         |
+| `remove()`                     | Takes the editor off the page. Edits that were not saved are lost, and `opened` stays pending if it was. Every other call, waiting or new, rejects         |
 
 Which files can be opened:
 
@@ -146,6 +147,7 @@ Give settings with the option `settings`, or later with `editor.set(settings)`. 
 | `language`        | The language of the interface, such as `'ko'` or `'pt-BR'`. One that the editors do not have becomes English                          | The language of the browser                                         |
 | `theme`           | `'light'`, `'dark'` or `'system'`                                                                                                     | `'system'`                                                          |
 | `autoSave`        | Whether the editor saves by itself: `true` or `false`. See [AutoSave](#autosave)                                                      | `false`, or what the person chose in an editor without this setting |
+| `agents`          | Whether agents may work on the document: `true` or `false`. See [Agents](#agents)                                                     | `false`                                                             |
 | `measurementUnit` | The unit of rulers and lengths: `'in'`, `'cm'`, `'mm'`, `'pt'` or `'pi'`                                                              | Inches in English, and centimeters in other languages               |
 
 ```js
@@ -158,7 +160,7 @@ The person can still choose another unit in the preferences of the Word editor, 
 
 ### Viewing
 
-While `mode` is `'viewing'`, no command, shortcut, paste or drop changes the document, and an agent can only read it. Only your application ends that state. The editors have no button for it, so put one on your page if the person may start to edit.
+While `mode` is `'viewing'`, no command, shortcut, paste or drop changes the document, and an agent can only read it and show places in it. Only your application ends that state. The editors have no button for it, so put one on your page if the person may start to edit.
 
 - **Word** shows its Read Mode, without the button that leaves it. The ribbon is hidden, and its application menu stays, for saving, printing and exporting.
 - **PowerPoint** is in its read-only state, without its Edit Anyway button. The commands stay on the screen, and the editor says that the presentation is read-only when one of them would change it.
@@ -167,6 +169,62 @@ While `mode` is `'viewing'`, no command, shortcut, paste or drop changes the doc
 Edits that were made before stay in the document. The person can still save them, print, and export. Text that is being typed when the state begins is put into the document first, and an open dialog waits, out of sight, until editing is allowed again.
 
 This decides what the person can do in the editor. It is not a protection of the file: whoever has your page open also has the bytes that you handed over.
+
+## Agents
+
+An agent can work on the open document while the person looks on: read it, change it, take its own change back, hear what the person has selected, show the person a place, and save. Your application passes the agent's calls to the editor, wherever the agent runs.
+
+```js
+import { agentTools } from './agent-tools.js'
+
+const editor = embedEditor(container, {
+  editor: 'word',
+  from,
+  document,
+  onSave,
+  settings: { agents: true },
+})
+const tools = agentTools.word // [{ name, description, inputSchema }, …] for your agent or your MCP server
+const answer = await editor.runAgentCommand('read_document', {})
+```
+
+- **You allow it.** Without the setting `agents` every command is refused. You can switch it on and off at any time.
+- **`agent-tools.js`** and `agent-tools.d.ts` are in the build, beside `embed.js`. The file is plain data without dependencies, for a browser and for Node.js. Each tool has a `name`, a `description` and an `inputSchema` in JSON Schema, which is the form in which MCP servers and the APIs of language models take tools. No name occurs twice, so the tools of several editors fit into one list. Take the file again when you take a new build.
+- **`runAgentCommand(name, input)`** resolves with an answer that can be written as JSON. It rejects when the command is refused, and then nothing has changed. There are two exceptions, and the message names them: a batch of Excel operations of which one failed after others were applied, and a command that timed out, for example because your application took more than two minutes to store a file. Pass the message of the error on to the agent: it says why, and what to do instead. Commands run one after the other.
+
+| For                               | Word                                                                                             | Excel                 | PowerPoint           |
+| --------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------- | -------------------- |
+| Reading                           | `read_document`, `read_blocks`                                                                   | `read_sheet`          | `read_deck`          |
+| Changing                          | `insert_content`, `replace_blocks`, `apply_ops`, `insert_picture`, `insert_picture_at_selection` | `apply_sheet_ops`     | `apply_slide_ops`    |
+| Taking its latest change back     | `undo_document`                                                                                  | `undo_sheet`          | `undo_deck`          |
+| What the person has selected      | `get_document_selection`                                                                         | `get_sheet_selection` | `get_deck_selection` |
+| Showing the person a place        | `go_to_block`                                                                                    | `go_to_range`         | `go_to_slide`        |
+| Saving, which calls your `onSave` | `save_document`                                                                                  | `save_sheet`          | `save_deck`          |
+
+Reading, changing and saving are the tools of GenOffice's MCP server, with their descriptions. The others are additions of this port, and so is the wording where a page differs from the desktop.
+
+What an agent can count on, and what the person can:
+
+- **Undo takes back only what the agent did.** When the person has edited since, it is refused, and the edit of the person stays. Called again, it takes back the change before. The person can undo the changes of an agent like their own.
+- **The person can go on working.** An agent's change does not move their caret or their selection. While they type in a cell, in a text box or in another place whose text is not in the document yet, a command that could lose it is refused with that reason, and works a moment later. So is a change while they are naming what to hide.
+- **What the person hides from AI stays hidden.** The agent sees a placeholder such as `{{salary}}` in its place. While something is hidden, commands that could show it in a roundabout way are refused too: a search over it, a formula that reads it, a copy of it, and in Excel a filter, a pivot table and a defined name. In Word the words in text boxes and fields are then left out as well, because they cannot be hidden one by one. An agent cannot hide or show anything itself. In Excel a cell whose formula reads a hidden one, also by way of others, comes with a placeholder in the place of its result. In a workbook that is too large for the editor to load whole, every formula does. Two things are not followed: a result that the person moves, sorts or pastes elsewhere as a value, and the results of a What-If data table. The person sees all of it as before.
+- **While the document is only viewed,** an agent can read, hear the selection and show a place. Everything else is refused.
+- **Pictures.** An agent has to send a picture itself, as a `data:` address, because the page loads nothing from another site. In Excel it cannot insert one.
+- **Saving.** In Word the document still counts as unsaved after `save_document`, so that nothing the person can undo is lost. With a `path` it goes on under that name, as after Save As. `save_sheet` saves only `.xlsx` workbooks, and `save_deck` a presentation that has a name. Leave these tools out of your list if the agent should not save.
+
+Whoever can call `runAgentCommand` can read the document and change it. Text in a document can also try to give an agent orders. Give the tools only to an agent that you would let do this, and let the person see when it is at work.
+
+### Example: an agent outside the browser
+
+[`web/examples/agent`](../web/examples/agent) is a small application with an MCP server. It opens a document of each kind, and an agent such as Claude Code changes them while you watch:
+
+```bash
+cd web
+npm run build
+node examples/agent/server.mjs report.docx budget.xlsx plan.pptx
+```
+
+It prints an address to open in the browser, and the command that adds the server to Claude Code. Tick the box on the page to allow agents. The server hands the page each call through an event stream, the page passes it to `runAgentCommand`, and the answer goes back the same way. Saving writes over the files that you named. The server accepts connections from your own computer only and asks nobody who they are. An application on a network has to check both the person and the agent.
 
 ## What a person sets up
 
@@ -269,22 +327,23 @@ After an error the editor shows the reason and nothing else. An empty document i
 3. The application answers with `{ type: 'clara-office:connect', version, document, settings, personal, recent }` and a `MessagePort`. `document` is `{ name, bytes }`, with `bytes` as an `ArrayBuffer`, or `'new'`. `personal` is the object with the items, and `recent` a list of names. These two and `settings` can be left out. `embed.js` also puts the language into the address as `lang`, so that the page does not load another one first. If the editor refuses, it posts `{ type: 'clara-office:refused', code, message }`.
 4. Everything else goes through the port:
 
-| From        | Message                                   | Meaning                                                                              |
-| ----------- | ----------------------------------------- | ------------------------------------------------------------------------------------ |
-| Editor      | `{ type: 'opened' }`                      | The document is on the screen                                                        |
-| Editor      | `{ type: 'open-failed', code, message }`  | It cannot be opened                                                                  |
-| Editor      | `{ type: 'save', id, kind, name, bytes }` | Store this file and answer with the same `id`                                        |
-| Editor      | `{ type: 'save', id, kind, name, files }` | Store these files together, and answer in the same way                               |
-| Editor      | `{ type: 'unsaved', unsaved }`            | The document has edits that are not stored, or has none any more                     |
-| Editor      | `{ type: 'keep', id, name, value }`       | Keep this item, or delete it when `value` is `null`, and answer with the same `id`   |
-| Editor      | `{ type: 'open-recent', index }`          | The person chose this entry of `recent`                                              |
-| Application | `{ type: 'kept', name, value }`           | Another editor changed this item, or deleted it when `value` is `null`               |
-| Application | `{ type: 'set', id, settings }`           | Change these settings                                                                |
-| Application | `{ type: 'rename', id, name }`            | Give the document this name                                                          |
-| Editor      | `{ type: 'done', id, name }`              | The request with this `id` is carried out. `name` is the whole name after a `rename` |
-| Editor      | `{ type: 'not-done', id, message }`       | It is not, and nothing has changed                                                   |
-| Application | `{ type: 'stored', id }`                  | It is stored                                                                         |
-| Application | `{ type: 'not-stored', id, message }`     | It is not. An empty `message` gets a sentence of the editor                          |
+| From        | Message                                   | Meaning                                                                                                                        |
+| ----------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Editor      | `{ type: 'opened' }`                      | The document is on the screen                                                                                                  |
+| Editor      | `{ type: 'open-failed', code, message }`  | It cannot be opened                                                                                                            |
+| Editor      | `{ type: 'save', id, kind, name, bytes }` | Store this file and answer with the same `id`                                                                                  |
+| Editor      | `{ type: 'save', id, kind, name, files }` | Store these files together, and answer in the same way                                                                         |
+| Editor      | `{ type: 'unsaved', unsaved }`            | The document has edits that are not stored, or has none any more                                                               |
+| Editor      | `{ type: 'keep', id, name, value }`       | Keep this item, or delete it when `value` is `null`, and answer with the same `id`                                             |
+| Editor      | `{ type: 'open-recent', index }`          | The person chose this entry of `recent`                                                                                        |
+| Application | `{ type: 'kept', name, value }`           | Another editor changed this item, or deleted it when `value` is `null`                                                         |
+| Application | `{ type: 'set', id, settings }`           | Change these settings                                                                                                          |
+| Application | `{ type: 'rename', id, name }`            | Give the document this name                                                                                                    |
+| Application | `{ type: 'agent', id, name, input }`      | Carry out this command of an agent                                                                                             |
+| Editor      | `{ type: 'done', id, value }`             | The request with this `id` is carried out. `value` is the whole name after a `rename`, and the answer to a command of an agent |
+| Editor      | `{ type: 'not-done', id, message }`       | It is not, and nothing has changed                                                                                             |
+| Application | `{ type: 'stored', id }`                  | It is stored                                                                                                                   |
+| Application | `{ type: 'not-stored', id, message }`     | It is not. An empty `message` gets a sentence of the editor                                                                    |
 
 Ignore a message whose type you do not know. The editor answers a request that it does not know with `not-done`.
 

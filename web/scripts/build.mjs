@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { writeAgentTools } from './agent-tools.mjs'
 import { writeNotices } from './notices.mjs'
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -35,6 +36,7 @@ const { status } = spawnSync(process.execPath, [typescript, '-p', embed, '--outD
 })
 if (status !== 0) process.exit(status ?? 1)
 copyFileSync(join(embed, 'embed-sites.json'), join(dist, 'embed-sites.json'))
+await writeAgentTools(dist)
 
 const { packages, engine, copied } = writeNotices([...sources], dist)
 console.log(

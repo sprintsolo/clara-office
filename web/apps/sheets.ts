@@ -5,6 +5,7 @@ import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
 import { workerName } from '../runtime/language'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { startPage } from '../runtime/page'
+import type { AnswersToAgent } from '../runtime/protocol'
 import { getWordSuggestions, isWordMisspelled } from '../runtime/spell'
 import { connectSheetsClipboard } from './sheets-clipboard'
 import { isPainted, startOfficeSpellingAfterFirstPaint } from './office-spelling'
@@ -28,6 +29,7 @@ connectSheetsClipboard()
 
 let finishTyping = async () => {}
 let showViewing = (_viewing: boolean) => {}
+let answersToAgent: AnswersToAgent
 void startPage({
   worker: new Worker(new URL('./sheets.worker.ts', import.meta.url), {
     type: 'module',
@@ -35,7 +37,8 @@ void startPage({
   }),
   preload: () => import('../../apps/sheets/src/preload/index'),
   async renderer() {
-    const { finishCell, holdJournal } = await import('./sheets-renderer')
+    const { answersToAgent: answers, finishCell, holdJournal } = await import('./sheets-renderer')
+    answersToAgent = answers
     finishTyping = finishCell
     showViewing = holdJournal
   },
@@ -44,5 +47,6 @@ void startPage({
   isEdited: () => false,
   finishTyping: () => finishTyping(),
   showViewing: async (viewing) => showViewing(viewing),
+  answersToAgent: () => answersToAgent,
   showsGivenOrEmptyDocument: () => !isBusy() && document.querySelector(GRID) !== null,
 })

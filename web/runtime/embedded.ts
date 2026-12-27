@@ -82,6 +82,7 @@ const ALLOWED: Record<keyof EditorSettings, (value: unknown) => boolean> = {
   theme: isOneOf('light', 'dark', 'system'),
   measurementUnit: isOneOf('in', 'cm', 'mm', 'pt', 'pi'),
   autoSave: isOneOf(true, false),
+  agents: isOneOf(true, false),
 }
 function settingsIn(given: unknown): Settings {
   if (typeof given !== 'object' || given === null) throw new Error('settings is not an object')
@@ -146,6 +147,7 @@ type Answer = Extract<ToEditor, { type: 'stored' | 'not-stored' }>
 export interface Controls {
   set(settings: Settings): Promise<void>
   rename(name: string): Promise<string>
+  runAgentCommand(name: string, input: unknown): Promise<unknown>
 }
 export interface Application {
   document: GivenDocument
@@ -182,9 +184,11 @@ export async function untilApplicationConnects(): Promise<Application> {
   let filesBeingStored = 0
   let takeKeptElsewhere: Parameters<Application['onKeptElsewhere']>[0] = () => {}
   let controls: Controls | undefined
-  async function carryOut(request: EditorRequest): Promise<string | undefined> {
+  async function carryOut(request: EditorRequest): Promise<unknown> {
     if (!controls) throw new Error('the document is not open yet')
     if (request.type === 'set') return void (await controls.set(settingsIn(request.settings)))
+    if (request.type === 'agent')
+      return controls.runAgentCommand(String(request.name), request.input)
     if (request.type === 'rename') {
       if (filesBeingStored > 0)
         throw new Error('a file is being stored: rename the document after that')
@@ -195,7 +199,7 @@ export async function untilApplicationConnects(): Promise<Application> {
   const answer = async (request: EditorRequest) => {
     const { id } = request
     try {
-      post({ type: 'done', id, name: await carryOut(request) })
+      post({ type: 'done', id, value: await carryOut(request) })
     } catch (error) {
       post({
         type: 'not-done',
@@ -204,7 +208,9 @@ export async function untilApplicationConnects(): Promise<Application> {
       })
     }
   }
-  const setInTurn = oneAtATime(answer)
+  let earlierSettings: Promise<unknown> = Promise.resolve()
+  const answerAll = oneAtATime(answer)
+  const setInTurn = (request: EditorRequest) => (earlierSettings = answerAll(request))
   /** A rename waits for a save, and a save for the application, which may set something before it answers. */
   const renameInTurn = oneAtATime(answer)
   port.onmessage = ({ data }: MessageEvent<ToEditor | null>) => {
@@ -214,7 +220,8 @@ export async function untilApplicationConnects(): Promise<Application> {
     } else if (data?.type === 'kept') {
       const { name, value } = data
       if (value === null || isPersonalValue(value)) takeKeptElsewhere(name, value)
-    } else if (typeof data?.id === 'number')
+    } else if (data?.type === 'agent') void earlierSettings.then(() => answer(data))
+    else if (typeof data?.id === 'number')
       void (data.type === 'rename' ? renameInTurn(data) : setInTurn(data))
   }
   return {

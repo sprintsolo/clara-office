@@ -185,7 +185,7 @@ test('Word: a refused command changes nothing and says why', async ({ page }) =>
     ['insert_content', { html: ADDED, afterBlockIndex: 900 }, 'valid: -1..43'],
     ['replace_blocks', { startBlockIndex: 9, endBlockIndex: 90, html: ADDED }, 'out of range'],
     ['apply_ops', { ops: [{ op: 'nothing' }] }, 'unknown op "nothing"'],
-    ['nothing', {}, 'unknown MCP command: nothing'],
+    ['nothing', {}, 'this editor has no command "nothing"; it has read_document'],
   ]
   for (const [command, payload, reason] of reasons)
     expect(await refusal(page, command, payload)).toContain(reason)

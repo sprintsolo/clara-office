@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { buffer } from 'node:stream/consumers'
 import { expect, type Download, type Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
+import { SET } from '../../runtime/protocol'
 
 export const sample = (name: string) => readFileSync(new URL(`../samples/${name}`, import.meta.url))
 
@@ -221,9 +222,9 @@ export function askAsAgent(page: Page, editor: string, command: string, payload?
   )
 }
 
-export const runAgentCommand = (page: Page, command: string, payload?: object) =>
+export const runAgentCommand = (page: Page, command: string, input?: object) =>
   workerOf(page, 'docs').evaluate(
-    ([command, payload]) =>
+    ([command, input, allow]) =>
       new Promise<unknown>((resolve, reject) => {
         const worker = globalThis as unknown as {
           postMessage(message: Record<string, unknown>, transfer?: Transferable[]): void
@@ -237,9 +238,9 @@ export const runAgentCommand = (page: Page, command: string, payload?: object) =
           }
           toPage(message, transfer)
         }
-        dispatchEvent(
-          new MessageEvent('message', { data: { type: 'agent', id, command, payload } }),
-        )
+        const receive = (data: object) => dispatchEvent(new MessageEvent('message', { data }))
+        receive(allow)
+        receive({ type: 'agent', id, command, input })
       }),
-    [command, payload] as const,
+    [command, input, { type: 'invoke', id: -1, channel: SET, args: [{ agents: true }] }] as const,
   )
