@@ -79,7 +79,7 @@ The editor calls `onSave({ kind, name, bytes })` and waits.
 - **Not stored.** Throw, or let the promise reject. The save has failed: the editor shows the message of the error, the document still counts as edited, and the next save sends everything again. Write the message for the person who reads it.
 - **Always answer.** The editor waits as long as it takes, and does not save the document again before it has an answer.
 
-`kind` is `'document'` for the open document. It is `'export'` for something made from it: a picture, a web page, a template, a `.csv` file of a sheet, the documents of a mail merge. **Do not store an export in the document's place.**
+`kind` is `'document'` for the open document. It is `'export'` for something made from it: a picture, a web page, a template, a `.csv` file of a sheet, the documents of a mail merge, another document that the Organizer changed. **Do not store an export in the document's place.**
 
 `name` can differ from the name you gave. Save As lets the person choose one. An `.xls`, `.ods` or `.ppt` file is saved in the present format, as `.xlsx` or `.pptx`. A new document has a name that the editor chose, and Excel asks the person for it.
 
@@ -87,18 +87,18 @@ A file that was opened with a password is saved with it, so the bytes stay locke
 
 ## Errors
 
-`opened` rejects with an `EmbedError`. `code` is for your program and `message` is for the person, in the language of the editor.
+`opened` rejects with an `EmbedError`. `code` is for your program. `message` is for the person, in the language of the editor. Only the messages of `failed` and `no-editor` are technical and in English.
 
 | `code`                  | Meaning                                                                                                                                  |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `unsupported-type`      | The editor does not open files with this extension                                                                                       |
 | `damaged`               | The file is damaged, or not what its extension says                                                                                      |
 | `too-large`             | The file is over the limits of the editor                                                                                                |
-| `password-protected`    | The file has a password, and the editor cannot ask for the password of this kind of file, such as a `.pptx` file                         |
+| `password-protected`    | The file has a password, and the editor cannot ask for the password of this kind of file, such as `.pptx`, `.xls` or `.ods`              |
 | `canceled`              | The person closed a question that came before the document, such as the one for its password                                             |
 | `failed`                | The editor could not start                                                                                                               |
 | `site-not-allowed`      | The site of your page is not in `embed-sites.json`                                                                                       |
-| `version-not-supported` | `embed.js` and the editor speak different versions of the contract                                                                       |
+| `version-not-supported` | `embed.js` and the editor speak different versions of the contract, or a `connect` message is not as described below                     |
 | `no-editor`             | Nothing answered ten seconds after the page at `from` had loaded. The address is wrong, or your content security policy blocks the frame |
 
 After an error the editor shows the reason and nothing else. An empty document in the place of a damaged one could otherwise be saved over it.
@@ -106,6 +106,7 @@ After an error the editor shows the reason and nothing else. An empty document i
 ## What is different in an embedded editor
 
 - New, Open, Open Recent, New from Template and New Window are not there, and a document dropped on the window is not opened. Your application decides which document the editor shows.
+- Comparing two documents in Word opens the result in a browser tab of its own. That tab is a stand-alone editor: what is saved there is downloaded.
 - The interface is in the language of the browser.
 - Everything else is as in the stand-alone page.
 

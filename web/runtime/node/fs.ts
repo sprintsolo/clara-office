@@ -406,8 +406,8 @@ class FileHandle {
 type BeforeLanding = (path: string, bytes: () => Uint8Array) => Promise<void>
 let beforeLanding: BeforeLanding = async () => {}
 /**
- * Asked with the finished bytes before a file takes its place under a name, by a rename or an asynchronous write. The
- * file does not land when the answer is a rejection. The bytes belong to the disk and may only be read.
+ * Asked with the finished bytes before a file takes its place under a name, by a rename or an asynchronous write, and
+ * when a file handle that wrote is closed. A rejection fails that call. The bytes belong to the disk and may only be read.
  */
 export const onBeforeLanding = (ask: BeforeLanding): void => void (beforeLanding = ask)
 

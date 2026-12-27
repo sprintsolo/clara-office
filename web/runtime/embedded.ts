@@ -1,17 +1,17 @@
 /** The editor's side of the contract in ../embed/embed.ts: the page of another site gives the document and keeps the files. */
-import type {
-  Connect,
-  EmbedErrorCode,
-  Greeting,
-  SavedFile,
-  ToApplication,
-  ToEditor,
+import {
+  CONTRACT_VERSION,
+  type Connect,
+  type EmbedErrorCode,
+  type Greeting,
+  type SavedFile,
+  type ToApplication,
+  type ToEditor,
 } from '../embed/embed'
 import { showNotice } from './dialog'
 import './embedded.css'
 import { language } from './language'
 
-const VERSION = 1
 /** The person who runs the editor lists here the sites that may embed it. */
 const LIST_OF_SITES = 'embed-sites.json'
 
@@ -79,17 +79,18 @@ function connect(): Promise<Connection> {
       const refuse = (code: 'site-not-allowed' | 'version-not-supported') => {
         const message = sentences[code]
         const greeting: Greeting = { type: 'clara-office:refused', code, message }
-        window.parent.postMessage(greeting, origin)
+        window.parent.postMessage(greeting, '*')
         showNotice(sentences.title, message)
       }
       if (!(await allowed).includes(origin)) return refuse('site-not-allowed')
       const document = documentIn(data.document)
       const port = ports[0]
-      if (data.version !== VERSION || !document || !port) return refuse('version-not-supported')
+      if (data.version !== CONTRACT_VERSION || !document || !port)
+        return refuse('version-not-supported')
       resolve({ port, document })
     }
     window.addEventListener('message', onMessage)
-    const hello: Greeting = { type: 'clara-office:hello', version: VERSION }
+    const hello: Greeting = { type: 'clara-office:hello', version: CONTRACT_VERSION }
     window.parent.postMessage(hello, '*')
   })
 }

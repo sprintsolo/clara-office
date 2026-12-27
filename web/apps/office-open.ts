@@ -6,7 +6,7 @@ import { LARGEST_FILE, REASONS, reasonOf, refusalsIn, type Editor } from './refu
 export function filesOf(editor: Editor, extensions: readonly string[]) {
   const sentences = refusalsIn(editor)
   const isOwn = (path: string) => extensions.includes(extname(path).slice(1).toLowerCase())
-  const refuse = (path: string, reason: 'otherKind' | 'tooLarge' | 'unreadable') =>
+  const refuse = (path: string, reason: 'otherKind' | ReturnType<typeof reasonOf>) =>
     reportOpenFailure({
       reason: REASONS[reason],
       file: basename(path),

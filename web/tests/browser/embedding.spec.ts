@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type FrameLocator, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import { encryptOoxml } from '../../../packages/electron-utils/src/ooxml-encryption'
 import type { EditorName, EmbeddedEditor, EmbedOptions, SavedFile } from '../../embed/embed'
 import { changedParts, collectDownloads, sample } from './editor'
 
@@ -33,6 +34,7 @@ declare global {
     outcome: Promise<string>
     received: { kind: string; name: string; bytes: number[] }[]
     answer: (file: SavedFile) => void | Promise<void>
+    finishStoring: () => void
   }
 }
 
@@ -116,7 +118,6 @@ const EDITORS = {
       await frame.locator('.ProseMirror.doc-page p').first().click()
       await page.keyboard.type(text)
     },
-    damaged: /damaged/,
   },
   excel: {
     name: 'sales.xlsx',
@@ -130,7 +131,6 @@ const EDITORS = {
       await page.keyboard.type(text)
       await page.keyboard.press('Enter')
     },
-    damaged: /damaged/,
   },
   powerpoint: {
     name: 'plan.pptx',
@@ -145,13 +145,23 @@ const EDITORS = {
       await expect(frame.locator('.slide-text-editor')).toBeVisible()
       await page.keyboard.type(text)
     },
-    damaged: /damaged/,
   },
 }
 const NAMES = Object.keys(EDITORS) as (keyof typeof EDITORS)[]
 
+/** The slide of a new presentation is empty. */
+async function drawTextBox(page: Page, frame: FrameLocator) {
+  await frame.locator('button', { hasText: /^Text Box$/ }).click()
+  const { x, y, width, height } = (await frame.locator('.stage-wrap canvas').last().boundingBox())!
+  await page.mouse.move(x + width * 0.3, y + height * 0.3)
+  await page.mouse.down()
+  await page.mouse.move(x + width * 0.7, y + height * 0.5, { steps: 4 })
+  await page.mouse.up()
+  await expect(frame.locator('.slide-text-editor')).toBeVisible()
+}
+
 for (const editor of NAMES) {
-  const { name, file, part, changed, ready, type, damaged } = EDITORS[editor]
+  const { name, file, part, changed, ready, type } = EDITORS[editor]
 
   test(`${editor}: another site opens a file, and a save waits for its answer`, async ({
     page,
@@ -189,8 +199,8 @@ for (const editor of NAMES) {
     const frame = await embed(page, baseURL!, editor, 'new')
     expect(await outcome(page)).toBe('opened')
     if (editor === 'powerpoint') {
-      await frame.locator('.stage-wrap canvas').last().click()
-      await press(page, 'm')
+      await drawTextBox(page, frame)
+      await page.keyboard.type('begun')
     } else await type(page, frame, 'begun')
     await refuseWith(page, 'The shelf is full')
     await press(page, 's')
@@ -203,10 +213,8 @@ for (const editor of NAMES) {
     const [saved] = await received(page)
     expect(saved!.kind).toBe('document')
     expect(saved!.name).toMatch(new RegExp(`\\.${name.split('.')[1]}$`))
-    if (editor !== 'powerpoint') {
-      const texts = Object.values(unzipSync(saved!.bytes)).map((bytes) => strFromU8(bytes))
-      expect(texts.some((text) => text.includes('begun'))).toBe(true)
-    }
+    const texts = Object.values(unzipSync(saved!.bytes)).map((bytes) => strFromU8(bytes))
+    expect(texts.some((text) => text.includes('begun'))).toBe(true)
     expect(downloads).toEqual([])
   })
 
@@ -217,7 +225,7 @@ for (const editor of NAMES) {
     await visit(page)
     const frame = await embed(page, baseURL!, editor, { name, bytes: Buffer.from('not a zip') })
     expect(await outcome(page)).toMatch(/^damaged: ./)
-    await expect(frame.locator('.co-dialog')).toContainText(damaged)
+    await expect(frame.locator('.co-dialog')).toContainText(/damaged/)
     await press(page, 's')
     await page.keyboard.press('Escape')
     await expect(frame.locator('.co-dialog')).toBeVisible()
@@ -247,6 +255,39 @@ test('a file of another kind is refused before the editor starts', async ({ page
   await embed(page, baseURL!, 'word', { name: 'notes.pdf', bytes: Buffer.from('%PDF') })
   expect(await outcome(page)).toMatch(/^unsupported-type: ./)
 })
+
+const spreadsheetWithPassword = zipSync({
+  mimetype: strToU8('application/vnd.oasis.opendocument.spreadsheet'),
+  'content.xml': strToU8('locked'),
+  'META-INF/manifest.xml': strToU8(
+    `<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">
+      <manifest:file-entry manifest:full-path="content.xml"><manifest:encryption-data/></manifest:file-entry>
+    </manifest:manifest>`,
+  ),
+})
+for (const [editor, name, bytes] of [
+  ['powerpoint', 'plan.pptx', encryptOoxml(sample('plan.pptx'), 'secret')],
+  ['excel', 'sales.ods', spreadsheetWithPassword],
+] as const)
+  test(`${editor}: ${name} with a password is reported`, async ({ page, baseURL }) => {
+    await visit(page)
+    const frame = await embed(page, baseURL!, editor, { name, bytes: Buffer.from(bytes) })
+    if (name.endsWith('.ods')) await frame.getByRole('button', { name: 'Convert and open' }).click()
+    expect(await outcome(page)).toMatch(/^password-protected: ./)
+  })
+
+for (const editor of ['word', 'excel'] as const)
+  test(`${editor}: closing the question for the password is reported`, async ({
+    page,
+    baseURL,
+  }) => {
+    await visit(page)
+    const { name, file } = EDITORS[editor]
+    const bytes = Buffer.from(encryptOoxml(file, 'secret'))
+    const frame = await embed(page, baseURL!, editor, { name, bytes })
+    await frame.getByRole('button', { name: 'Cancel', exact: true }).click()
+    expect(await outcome(page)).toMatch(/^canceled: ./)
+  })
 
 test('an address without an editor is reported', async ({ page, baseURL }) => {
   await visit(page)
@@ -302,19 +343,27 @@ test('Excel: an export beside a save that is waiting does not pass for the docum
   const frame = await embed(page, baseURL!, 'excel', { name, bytes: file })
   expect(await outcome(page)).toBe('opened')
   await expect(frame.getByText(/loaded/i).first()).toBeVisible({ timeout: 30_000 })
-  await page.evaluate(() => {
-    window.answer = ({ kind }) =>
-      kind === 'document' ? new Promise((resolve) => setTimeout(resolve, 3_000)) : undefined
-  })
+  const asked = page.evaluate(
+    () =>
+      new Promise<void>((asked) => {
+        window.answer = ({ kind }) => {
+          if (kind === 'export') return
+          asked()
+          return new Promise((stored) => (window.finishStoring = stored))
+        }
+      }),
+  )
   await type(page, frame, 'typed')
   await press(page, 's')
+  await asked
   await frame.getByRole('button', { name: 'Menu', exact: true }).click()
   const menu = frame.getByRole('menu')
   await menu.last().getByRole('menuitem', { name: 'File', exact: true }).click()
   await menu.last().getByRole('menuitem', { name: /CSV/ }).click()
   await frame.getByRole('button', { name: 'Continue as CSV' }).click()
+  await page.evaluate(() => window.finishStoring())
   await frame.locator('.co-dialog button.primary').click()
-  await expect.poll(async () => (await received(page)).length, { timeout: 15_000 }).toBe(2)
+  await expect.poll(async () => (await received(page)).length).toBe(2)
   const kinds = (await received(page)).map(({ kind, name }) => `${kind} ${name}`).sort()
   expect(kinds).toEqual(['document sales.xlsx', expect.stringMatching(/^export .*\.csv$/)])
 })
@@ -337,22 +386,33 @@ test.describe('only the page around the editor, and only from a listed site', ()
 
   test('another frame of the same page is not heard', async ({ page, baseURL }) => {
     await visit(page)
-    await page.evaluate((from) => {
-      const editor = document.createElement('iframe')
-      editor.src = `${from}/sheets.html?embed=1`
-      const stranger = document.createElement('iframe')
-      stranger.srcdoc = `<script>
-        setInterval(() => {
-          const { port2 } = new MessageChannel()
-          parent.frames[0].postMessage(
-            { type: 'clara-office:connect', version: 1, document: 'new' }, '*', [port2])
-        }, 100)
-      <\/script>`
-      document.body.append(editor, stranger)
-    }, baseURL!)
-    await page.waitForTimeout(4_000)
-    const editor = page.frames().find((each) => each.url().includes('embed='))!
-    expect(await editor.locator('canvas, .co-dialog').count()).toBe(0)
+    const heard = await page.evaluate(
+      (from) =>
+        new Promise<string>((resolve) => {
+          const connect = { type: 'clara-office:connect', version: 1, document: 'new' }
+          const stranger = document.createElement('iframe')
+          stranger.srcdoc = `<script>
+            onmessage = ({ data }) => {
+              parent.frames[1].postMessage(data, '*', [new MessageChannel().port2])
+              parent.postMessage('the stranger spoke', '*')
+            }
+          </script>`
+          const editor = document.createElement('iframe')
+          editor.src = `${from}/sheets.html?embed=1`
+          addEventListener('message', ({ data }) => {
+            if (data.type === 'clara-office:hello')
+              stranger.contentWindow!.postMessage(connect, '*')
+            if (data !== 'the stranger spoke') return
+            const { port1, port2 } = new MessageChannel()
+            port1.onmessage = ({ data }) => resolve(data.type)
+            editor.contentWindow!.postMessage(connect, from, [port2])
+          })
+          stranger.onload = () => document.body.append(editor)
+          document.body.append(stranger)
+        }),
+      baseURL!,
+    )
+    expect(heard).toBe('opened')
   })
 
   test('an editor that nothing embeds says so', async ({ page }) => {

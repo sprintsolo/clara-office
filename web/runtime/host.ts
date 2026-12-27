@@ -62,9 +62,8 @@ ipcMain.handle('app:get-auto-save-default', () => {
 
 const isWork = (path: string): boolean => path.startsWith(`${WORK}/`) && !path.endsWith('.tmp')
 
-const SAVES = /:save(-as|-new|-to)?$/
-/** A mail merge writes `.docx` files too, and an export `.csv` files. Only the command tells them from the document. */
-const WRITES_FILES_LIKE_A_DOCUMENT = /:(merge-output|export-csv)$/
+const SAVES = /:(save(-as|-new|-to)?|update-password)$/
+const WRITES_FILES_LIKE_A_DOCUMENT = /:(merge-output|organizer-save|export-csv)$/
 const DOCUMENT = /\.(docx|xlsx|xlsm|csv|pptx)$/i
 let writing: string | null = null
 
