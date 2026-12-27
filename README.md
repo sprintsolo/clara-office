@@ -44,7 +44,7 @@ A browser limits what a page can put on the clipboard and take from it:
 
 ## Embedding
 
-A page of another site can hold an editor. It hands over a document, receives what the person saves, and tells the editor when it could not store a file.
+A page of another site can hold an editor. It hands over a document, receives what the person saves, and tells the editor when it could not store a file. It also knows whether there are unsaved edits, lets the person edit or only view, and sets the author's name, the language, the theme and the unit.
 
 ```js
 import { embedEditor } from './embed.js'
@@ -53,6 +53,7 @@ embedEditor(document.querySelector('#editor'), {
   editor: 'word',
   from: 'https://office.example.com/',
   document: { name: 'report.docx', bytes },
+  settings: { mode: 'editing', author: 'Kim Haneul', language: 'en', theme: 'system' },
   onSave: async ({ kind, name, bytes }) => {
     /* Store the file. Throw if that fails. */
   },
