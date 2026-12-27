@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { expect, test, type FrameLocator, type Page } from '@playwright/test'
+import { expect, type FrameLocator, type Page } from '@playwright/test'
 import type {
   EditorName,
   EditorSettings,
@@ -24,12 +24,12 @@ const application = createServer(({ url }, response) => {
     .writeHead(200, { 'Content-Type': type })
     .end(readFileSync(new URL(file, import.meta.url)))
 })
-let site: string
-test.beforeAll(async () => {
-  await new Promise<void>((resolve) => application.listen(0, '127.0.0.1', resolve))
-  site = `http://127.0.0.1:${(application.address() as AddressInfo).port}`
+const site = new Promise<string>((resolve) => {
+  application.listen(0, '127.0.0.1', () =>
+    resolve(`http://127.0.0.1:${(application.address() as AddressInfo).port}`),
+  )
+  application.unref()
 })
-test.afterAll(() => application.close())
 
 declare global {
   interface Window {
@@ -43,7 +43,8 @@ declare global {
   }
 }
 
-export async function visit(page: Page, sites: unknown = { sites: [site] }) {
+export async function visit(page: Page, sites?: unknown) {
+  const address = await site
   const problems: string[] = []
   page.on('pageerror', (error) => problems.push(error.message))
   page.on('request', (request) => {
@@ -51,11 +52,13 @@ export async function visit(page: Page, sites: unknown = { sites: [site] }) {
     if (/^(https?|wss?):$/.test(protocol) && !['localhost', '127.0.0.1'].includes(hostname))
       problems.push(request.url())
   })
-  await page.route('**/embed-sites.json', (route) => route.fulfill({ json: sites }))
-  await page.goto(site)
+  await page.route('**/embed-sites.json', (route) =>
+    route.fulfill({ json: sites ?? { sites: [address] } }),
+  )
+  await page.goto(address)
   await page.evaluate(async () => {
-    const address = '/embed.js'
-    Object.assign(window, await import(address))
+    const script = '/embed.js'
+    Object.assign(window, await import(script))
     window.received = []
     window.unsaved = []
     window.answer = () => {}

@@ -230,12 +230,13 @@ const LENGTHS = {
   },
   excel: async (frame: FrameLocator) => {
     await frame.getByRole('radio', { name: /^See the sheet page by page/ }).click()
-    return () => frame.frameLocator('iframe').locator('.pl-ruler-h').first().textContent()
+    const ruler = frame.frameLocator('iframe').locator('.pl-ruler-h').first()
+    return async () => (await ruler.locator('.pl-num').allTextContents()).join(' ')
   },
   powerpoint: async (frame: FrameLocator) => {
     await frame.getByRole('button', { name: 'View', exact: true }).click()
     await frame.getByRole('button', { name: 'Ruler', exact: true }).click()
-    return () => frame.locator('.ruler-h').innerText()
+    return async () => (await frame.locator('.ruler-h .ruler-num').allTextContents()).join(' ')
   },
 }
 for (const editor of NAMES)
@@ -249,9 +250,9 @@ for (const editor of NAMES)
     const frame = await embed(page, baseURL!, editor, { name, bytes: file }, start)
     expect(await outcome(page)).toBe('opened')
     const length = await LENGTHS[editor](frame)
-    await expect.poll(length).toMatch(/pt|\d{3}/)
+    await expect.poll(length).toMatch(/pt|\b\d{3}\b/)
     await set(page, { measurementUnit: 'in' })
-    await expect.poll(length).not.toMatch(/pt|\d{3}/)
+    await expect.poll(length).not.toMatch(/pt|\b\d{3}\b/)
   })
 
 for (const editor of NAMES)
