@@ -266,13 +266,13 @@ test('another open tab follows, and keeps its own changes', async ({ context }) 
 test('tabs that made the same choices in another order do not answer each other for ever', async ({
   context,
 }) => {
+  await context.addInitScript(() => {
+    const name = 'clara-office:settings'
+    if (localStorage.getItem(name) === null)
+      localStorage.setItem(name, '{"legacyImportSkipConfirm":{"odt":true}}')
+  })
   const first = await openIn(context, 'docs')
-  await first.evaluate(() =>
-    localStorage.setItem(
-      'clara-office:settings',
-      '{"measurementUnit":"pt","legacyImportSkipConfirm":{"ods":true}}',
-    ),
-  )
+  await chooseUnit(first, 'pt')
   const second = await openIn(context, 'docs')
   await first.evaluate(() => {
     window.changes = 0

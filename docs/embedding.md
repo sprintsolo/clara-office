@@ -207,7 +207,7 @@ After an error the editor shows the reason and nothing else. An empty document i
 ## What is different in an embedded editor
 
 - New, Open, New from Template and New Window are not there, Open Recent shows only what your application supplies, and a document dropped on the window is not opened. Your application decides which document the editor shows.
-- Comparing two documents in Word opens the result in a browser tab of its own. That tab is a stand-alone editor: what is saved there is downloaded.
+- Comparing two documents in Word opens the result in a browser tab of its own. That tab is a stand-alone editor: what is saved there is downloaded, and what the person sets up there stays in the browser.
 - Everything else is as in the stand-alone page.
 
 ## What your page needs
