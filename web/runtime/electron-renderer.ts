@@ -238,6 +238,19 @@ export type PageHost = Record<Question, (options: unknown) => Promise<unknown>> 
   closeWindow?(id: number): void
   focusWindow?(): void
 }
+type AgentResult = Extract<ToPage, { type: 'agent-result' }>
+const agentCalls = new Map<number, (result: AgentResult) => void>()
+let nextAgentCall = 0
+export async function runAgentCommand(command: string, input: unknown): Promise<unknown> {
+  const { value, error } = await new Promise<AgentResult>((resolve) => {
+    const id = ++nextAgentCall
+    agentCalls.set(id, resolve)
+    send({ type: 'agent', id, command, input })
+  })
+  if (error !== undefined) throw new Error(error)
+  return value
+}
+
 function handleSharedMessage(message: ToPage): boolean {
   switch (message.type) {
     case 'result': {
@@ -247,6 +260,10 @@ function handleSharedMessage(message: ToPage): boolean {
       else waiter?.reject(new Error(message.error))
       return true
     }
+    case 'agent-result':
+      agentCalls.get(message.id)?.(message)
+      agentCalls.delete(message.id)
+      return true
     case 'event':
       ipcRenderer.emit(message.channel, {}, ...message.args)
       return true

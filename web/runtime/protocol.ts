@@ -25,7 +25,7 @@ export type ToWorker =
   | { type: 'file'; path: string; file: File }
   | { type: 'media'; id: number; url: string }
   | { type: 'answer'; id: number; value: unknown }
-  | { type: 'agent'; id: number; command: string; payload?: unknown }
+  | { type: 'agent'; id: number; command: string; input?: unknown }
   | { type: 'window-open-result'; id: number; ok: boolean; port?: MessagePort }
   | { type: 'window-closed'; id: number }
 
@@ -43,7 +43,10 @@ export interface OpenFailure {
 
 /** What only a window can do for the main process. */
 export type Question =
-  'message' | 'open' | 'save' | 'external' | 'video-poster' | 'keep' | 'kept-files'
+  'message' | 'open' | 'save' | 'external' | 'video-poster' | 'keep' | 'kept-files' | 'agent'
+
+export type CommandInPage = 'selection' | 'goTo' | 'undo' | 'openText'
+export type AnswersToAgent = Partial<Record<CommandInPage, (input: unknown) => Promise<unknown>>>
 
 export type ToPage =
   | { type: 'ready' }

@@ -8,6 +8,7 @@ import { startPage } from '../runtime/page'
 import { getWordSuggestions, isWordMisspelled } from '../runtime/spell'
 import { isPainted, startOfficeSpellingAfterFirstPaint } from './office-spelling'
 import { refusalsIn } from './refusals'
+import { answersToAgent } from './slides-agent-page'
 import './slides-viewing.css'
 import { connectSlidesClipboard } from './slides-clipboard'
 import { enableSlidesImeInput } from './slides-ime'
@@ -82,6 +83,7 @@ void startPage({
   mediaScheme: 'genoffice-slide-media:',
   isEdited: isTextUnfinished,
   finishTyping,
+  answersToAgent: () => answersToAgent,
   openableExtensions: OPENABLE_DECK_EXTENSIONS,
   refusals: refusalsIn('PowerPoint'),
   showsGivenOrEmptyDocument: () => document.querySelector('.stage-wrap canvas') !== null,

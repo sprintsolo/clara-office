@@ -302,12 +302,22 @@ test('another name keeps the folder and the extension, and is a name', async () 
     await expect(invoke(sender, RENAME, [name])).rejects.toThrow('needs a name')
 })
 
+const command = async (command: string) => {
+  await send({ type: 'agent', id: 1, command })
+  return posted.at(-1)!.message
+}
+
+test('an agent does nothing until the application allows agents', async () => {
+  for (const name of ['read_document', 'apply_ops'])
+    expect(await command(name)).toMatchObject({ error: expect.stringMatching(/does not allow/) })
+  await invoke(sender, SET, [{ agents: true }])
+  expect(await command('read_document')).toMatchObject({ value: 'read_document' })
+  await invoke(sender, SET, [{ agents: false }])
+  expect(await command('read_document')).toMatchObject({ error: expect.any(String) })
+})
+
 test('while viewing, an agent reads and does not write', async () => {
-  const command = async (command: string) => {
-    await send({ type: 'agent', id: 1, command })
-    return posted.at(-1)!.message
-  }
-  await invoke(sender, SET, [{ mode: 'viewing' }])
+  await invoke(sender, SET, [{ mode: 'viewing', agents: true }])
   expect(await command('read_document')).toMatchObject({ value: 'read_document' })
   expect(await command('apply_ops')).toMatchObject({ error: expect.stringMatching(/viewing/) })
   await invoke(sender, SET, [{ mode: 'editing' }])

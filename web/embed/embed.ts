@@ -81,6 +81,8 @@ export interface EditorSettings {
   measurementUnit: 'in' | 'cm' | 'mm' | 'pt' | 'pi'
   /** Whether the editor saves by itself. The person can switch it in the editor until the next change from here. */
   autoSave: boolean
+  /** Whether `runAgentCommand` does anything. Until this is `true` every command is refused. */
+  agents: boolean
 }
 
 /** Text or bytes. Text may be given back as its bytes in UTF-8. */
@@ -146,6 +148,11 @@ export interface EmbeddedEditor {
    * be left out. The next save uses the name. Rejects while `onSave` is at work.
    */
   rename(name: string): Promise<string>
+  /**
+   * Lets an agent work on the open document. `agent-tools.js` describes the commands and their input. Commands run
+   * one after the other. Rejects with a reason that is meant for the agent. Nothing has changed then, unless it says so.
+   */
+  runAgentCommand(name: string, input?: object): Promise<unknown>
   /** Takes the editor off the page, with everything that was not saved. */
   remove(): void
 }
@@ -178,7 +185,7 @@ export type ToApplication =
   | { type: 'opened' }
   | { type: 'open-failed'; code: EmbedErrorCode; message: string }
   | { type: 'unsaved'; unsaved: boolean }
-  | { type: 'done'; id: number; name?: string }
+  | { type: 'done'; id: number; value?: unknown }
   | { type: 'not-done'; id: number; message: string }
   | { type: 'open-recent'; index: number }
   | SaveRequest
@@ -186,6 +193,7 @@ export type ToApplication =
 export type EditorRequest =
   | { type: 'set'; id: number; settings: Partial<EditorSettings> }
   | { type: 'rename'; id: number; name: string }
+  | { type: 'agent'; id: number; name: string; input?: object }
 export type ToEditor =
   | { type: 'stored'; id: number }
   | { type: 'not-stored'; id: number; message: string }
@@ -277,16 +285,22 @@ export function embedEditor<File extends { name: string }>(
   }
   const waiting = new Map<number, (answer: ToApplication) => void>()
   let nextId = 0
+  let endWaiting = () => {}
+  const removed = new Promise<void>((resolve) => (endWaiting = resolve))
   type Request<T = EditorRequest> = T extends EditorRequest ? Omit<T, 'id'> : never
-  async function ask(request: Request): Promise<string | undefined> {
-    await opened
+  async function ask(request: Request): Promise<unknown> {
     const id = ++nextId
-    const answer = await new Promise<ToApplication>((resolve) => {
-      waiting.set(id, resolve)
-      port!.postMessage({ ...request, id })
-    })
+    const answered = opened.then(
+      () =>
+        new Promise<ToApplication>((resolve) => {
+          waiting.set(id, resolve)
+          port!.postMessage({ ...request, id })
+        }),
+    )
+    const answer = await Promise.race([answered, removed])
+    if (!answer) throw new Error('the editor was removed')
     if (answer.type === 'not-done') throw new Error(answer.message)
-    return answer.type === 'done' ? answer.name : undefined
+    return answer.type === 'done' ? answer.value : undefined
   }
   function connect(): void {
     const { port1, port2 } = new MessageChannel()
@@ -344,8 +358,10 @@ export function embedEditor<File extends { name: string }>(
     frame,
     opened,
     set: async (changes) => void (await ask({ type: 'set', settings: changes })),
-    rename: async (name) => (await ask({ type: 'rename', name }))!,
+    rename: async (name) => (await ask({ type: 'rename', name })) as string,
+    runAgentCommand: (name, input) => ask({ type: 'agent', name, ...(input && { input }) }),
     remove() {
+      endWaiting()
       window.removeEventListener('message', onGreeting)
       clearTimeout(giveUp)
       if (personal && port) sharingOf(personal).editors.delete(port)

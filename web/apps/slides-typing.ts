@@ -23,13 +23,14 @@ ipcRenderer.prepareBeforeSending('slides:set-notes', async () => {
   notesUnsent = false
 })
 
+export const openTextOnSlide = (): HTMLElement | null => document.querySelector(TEXT_ON_SLIDE)
 export const isTextUnfinished = (): boolean => notesUnsent || !!typedOnSlide?.isConnected
 
 export async function finishTyping(): Promise<void> {
   const { activeElement } = document
   if (activeElement instanceof HTMLElement && activeElement.matches(`${NOTES}, ${SMART_ART}`))
     activeElement.blur()
-  const onSlide = document.querySelector<HTMLElement>(TEXT_ON_SLIDE)
+  const onSlide = openTextOnSlide()
   if (!onSlide) return
   onSlide.focus()
   onSlide.blur()

@@ -517,7 +517,9 @@ function patchRunProps(runXml: string, run: TextRun): string {
     const fxInner = run.effectsPatch ? patchEffectLstInner(undefined, run.effectsPatch) : ''
     const fx = fxInner ? `<a:effectLst>${fxInner}</a:effectLst>` : ''
     // schema order: line, fill, effects, uFill, the font slots, hlinkClick
-    const inner = ln + color + fx + underlineFillXml(run) + font + hlinkXml(run)
+    // Modified by clara-office: the "withheld from the model" mark, which the schema wants last
+    const redact = run.redact ? `<a:extLst>${redactExtXml(run.redact)}</a:extLst>` : ''
+    const inner = ln + color + fx + underlineFillXml(run) + font + hlinkXml(run) + redact
     const rpr = inner ? `<a:rPr${attrs}>${inner}</a:rPr>` : `<a:rPr${attrs}/>`
     runXml = runXml.replace(/(<a:r(?:\s[^>]*)?>)/, `$1${rpr}`)
   }

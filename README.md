@@ -8,13 +8,13 @@ It runs GenOffice's Word, Excel and PowerPoint editors in the browser as static 
 
 > **Status: early development.** There is no release yet. The table below lists only what has been verified.
 
-|                         | Word        | Excel       | PowerPoint  |
-| ----------------------- | ----------- | ----------- | ----------- |
-| Opens in the browser    | yes         | yes         | yes         |
-| Edit one place and save | yes         | yes         | yes         |
-| Embedding API           | yes         | yes         | yes         |
-| Agents change files     | yes         | yes         | yes         |
-| Agents in an open page  | not started | not started | not started |
+|                         | Word | Excel | PowerPoint |
+| ----------------------- | ---- | ----- | ---------- |
+| Opens in the browser    | yes  | yes   | yes        |
+| Edit one place and save | yes  | yes   | yes        |
+| Embedding API           | yes  | yes   | yes        |
+| Agents change files     | yes  | yes   | yes        |
+| Agents in an open page  | yes  | yes   | yes        |
 
 ## How it works
 
@@ -65,6 +65,8 @@ embedEditor(document.querySelector('#editor'), {
 ```
 
 The sites that may do this are listed in a file beside the editors. [docs/embedding.md](docs/embedding.md) describes every option, event and error.
+
+When you allow it, an agent works on the open document too. It reads, changes, takes its own change back, sees what the person has selected and shows them a place. The build has the tool definitions ready for an agent or an MCP server, and [an example](docs/embedding.md#example-an-agent-outside-the-browser) lets Claude Code change three open documents.
 
 ## Command line
 

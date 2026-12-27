@@ -47,7 +47,12 @@ export interface Editor {
   rename(webContentsId: number, path: string | null, to: (path: string) => string): string
   setViewing?(webContentsId: number, viewing: boolean): Promise<void>
   commandsThatRead?: readonly string[]
-  runAgentCommand?(webContentsId: number, command: string, payload: unknown): Promise<unknown>
+  runAgentCommand?(
+    webContentsId: number,
+    command: string,
+    input: unknown,
+    documentPath: string | null,
+  ): Promise<unknown>
 }
 
 // The editors ask for these even with the AI off; the desktop shell answers them.
@@ -160,6 +165,7 @@ export function moveFileIfThere(from: string, to: string): void {
 export const untilSavesEnd = () =>
   untilCallsInProgressEnd((channel) => /:save(-as|-new|-to)?$/.test(channel))
 
+let agentsAllowed = false
 let viewing = false
 export const isViewing = (): boolean => viewing
 
@@ -176,7 +182,8 @@ export function serve({
   let sender: WebContents | null = null
   let documentPath: string | null = null
   ipcMain.handle(SET, async (_event, settings) => {
-    const { mode, ...rest } = settings as Partial<EditorSettings>
+    const { mode, agents, ...rest } = settings as Partial<EditorSettings>
+    if (agents !== undefined) agentsAllowed = agents
     const { id } = sender!
     await applySettings(rest, () => drawMenu(id))
     if (mode === undefined || (mode === 'viewing') === viewing) return
@@ -191,6 +198,15 @@ export function serve({
     const renamed = (path: string) => `${dirname(path)}/${stem}${extname(path)}`
     documentPath = rename(sender!.id, documentPath, renamed)
     return basename(documentPath)
+  })
+  const runForAgent = oneAtATime(async (command: string, input: unknown): Promise<unknown> => {
+    if (!agentsAllowed)
+      throw new Error('the application does not allow agents to use this document')
+    if (!runAgentCommand) throw new Error('this editor takes no commands from agents')
+    if (!sender) throw new Error('the document is not open yet')
+    if (viewing && !commandsThatRead?.includes(command))
+      throw new Error('the document is open for viewing only, so it cannot be changed or saved')
+    return runAgentCommand(sender.id, command, input, documentPath)
   })
   let unsaved = false
   const reportUnsaved = (): void => {
@@ -287,11 +303,7 @@ export function serve({
         return handleWindowClosed(message.id)
       case 'agent':
         try {
-          if (!runAgentCommand) throw new Error('this editor takes no commands from agents')
-          if (!sender) throw new Error('the document is not open yet')
-          if (viewing && !commandsThatRead?.includes(message.command))
-            throw new Error('the document is open for viewing only')
-          const value = await runAgentCommand(sender.id, message.command, message.payload)
+          const value = await runForAgent(message.command, message.input)
           return post({ type: 'agent-result', id: message.id, value })
         } catch (error) {
           return post({ type: 'agent-result', id: message.id, error: (error as Error).message })

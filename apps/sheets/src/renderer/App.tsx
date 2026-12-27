@@ -195,7 +195,7 @@ import {
 import { InMemoryWorkbookAdapter } from '@genoffice/xlsx-gateway/domain/in-memory-workbook'
 import { cfRuleUnsaveableReason, iconSetSaveable } from '@genoffice/xlsx-gateway/gateway/xlsx-cf'
 import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
-import { statesOnScreen } from './redact-marks-shift'
+import { statesOnScreen, statesUnderPresentNames } from './redact-marks-shift'
 import { installLazyFindBridge } from './lazy-find'
 import { startFullLoad, startProgressiveFullLoad } from './full-load'
 import {
@@ -2122,7 +2122,12 @@ export function App({
     if (!journal) return
     const sheets = getActiveSheetInfo().sheets
     const idByName = new Map(sheets.map((sheet) => [sheet.name, sheet.id]))
-    const onScreen = statesOnScreen(redactionStatesRef.current, (name) => {
+    // Modified by clara-office: a mark names its sheet as it was called when the mark was made
+    const states = statesUnderPresentNames(redactionStatesRef.current, journal, [
+      ...lazyWorkbookRef.current!.file.sheets,
+      ...sheets,
+    ])
+    const onScreen = statesOnScreen(states, (name) => {
       const id = idByName.get(name)
       return id === undefined ? [] : (journal.structuralOps.get(id) ?? [])
     })
@@ -2147,8 +2152,11 @@ export function App({
     const api = univerRef.current?.univerAPI
     if (!api) return
     api.onCommandExecuted((command: { id?: string }) => {
-      if (!command?.id || !STRUCTURAL_EDIT_COMMAND_PATTERN.test(command.id)) return
-      rebuildRedactionIndex()
+      // Modified by clara-office: undo and redo move rows and columns too
+      const movesCells =
+        STRUCTURAL_EDIT_COMMAND_PATTERN.test(command?.id ?? '') ||
+        /^univer\.command\.(undo|redo)$/.test(command?.id ?? '')
+      if (movesCells) rebuildRedactionIndex()
     })
   }
 

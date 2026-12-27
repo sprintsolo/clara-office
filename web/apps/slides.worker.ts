@@ -9,6 +9,7 @@ import {
 import { moveFileIfThere, serve, WORK } from '../runtime/host'
 import { askBeforeReplacing } from '../runtime/replace-document'
 import { sessions } from '../../apps/slides/src/main/session-state'
+import { commandsThatRead, runAgentCommand } from './slides-agent'
 import { prepareFonts } from './slides-fonts'
 import { WebContents } from '../runtime/electron-main'
 import { nameOfKeptFile } from '../runtime/kept-names'
@@ -59,4 +60,6 @@ serve({
     return path
   },
   setViewing,
+  runAgentCommand,
+  commandsThatRead,
 })

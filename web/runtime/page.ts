@@ -13,7 +13,14 @@ import {
   type Filter,
   type MessageOptions,
 } from './dialog'
-import { connect, connectPort, ipcRenderer, sendFile, untilReady } from './electron-renderer'
+import {
+  connect,
+  connectPort,
+  ipcRenderer,
+  runAgentCommand,
+  sendFile,
+  untilReady,
+} from './electron-renderer'
 import { isEmbedded, untilApplicationConnects, type Application } from './embedded'
 import {
   didApplicationTakeFailure,
@@ -34,7 +41,15 @@ import { askToForgetEverything, askWhereToSave } from './kept-dialogs'
 import { APP_SETTINGS, KEYBOARDS, type KeptFolder } from './kept-names'
 import { changeLanguage, inChosenLanguage, language, onMac } from './language'
 import { takeHandover, type HandedDocument } from './new-tab'
-import { FORGET, KEPT_ELSEWHERE, OPEN_RECENT, RENAME, SET } from './protocol'
+import {
+  FORGET,
+  KEPT_ELSEWHERE,
+  OPEN_RECENT,
+  RENAME,
+  SET,
+  type AnswersToAgent,
+  type CommandInPage,
+} from './protocol'
 import {
   deliverInsteadOfDownloading,
   handOver,
@@ -65,6 +80,7 @@ export interface EditorPage {
   isEdited(): boolean
   finishTyping?(): Promise<void>
   showViewing?(viewing: boolean): Promise<void>
+  answersToAgent(): AnswersToAgent
   childWindows?: ChildWindowCallbacks
   openableExtensions: readonly string[]
   refusals: ReturnType<typeof refusalsIn>
@@ -223,6 +239,7 @@ async function openForApplication(
       document.title = given
       return given
     },
+    runAgentCommand,
   })
   reportUnsavedEdits(page, unsaved)
 }
@@ -312,6 +329,14 @@ async function openPage(
         }
       },
       'kept-files': (folder) => readKeptFiles(folder as KeptFolder),
+      async agent(options) {
+        const { command, input } = options as { command: CommandInPage; input: unknown }
+        try {
+          return { value: await page.answersToAgent()[command]!(input) }
+        } catch (error) {
+          return { error: error instanceof Error ? error.message : String(error) }
+        }
+      },
     },
     {
       name,
