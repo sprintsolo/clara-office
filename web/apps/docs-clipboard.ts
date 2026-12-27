@@ -11,6 +11,7 @@ import {
   isTextTarget,
   parse,
   pasteEvent,
+  pictureIn,
   addressesOfThisDocument,
   watchForNewerCopy,
   type Contents,
@@ -115,6 +116,9 @@ async function carryPictures(html: string, text: string): Promise<void> {
 export function forWord(contents: Contents): Contents {
   if (isOnePicture(contents)) return { ...contents, html: '', text: '' }
   const { html, image } = contents
+  // GenOffice shows a picture that comes in HTML into an empty paragraph, and leaves it out of the saved file.
+  const picture = html.includes(' data-image-meta=') ? null : pictureIn(html)
+  if (picture) return { html: '', text: '', image: image ?? picture }
   if (!html.includes(` ${ADDRESS}=`) && !(image && html.includes(' data-image-meta=')))
     return contents
   const { body } = parse(html)

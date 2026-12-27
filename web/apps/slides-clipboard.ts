@@ -16,6 +16,7 @@ import {
   mayReadUnasked,
   parse,
   pasteAtFocus,
+  pictureIn,
   readClipboard,
   say,
   sayIfPicturesAreLeftOut,
@@ -109,16 +110,6 @@ async function copyIn(html: string): Promise<Arrival['copy']> {
   const packed = parse(html).querySelector(`[${ID}]`)?.getAttribute(PACKED) ?? null
   if (packed === null) say('tooLarge')
   return { id, copied: packed === null ? null : unpackOrSay(packed) }
-}
-
-/** Some applications put a picture on the clipboard only inside the HTML. */
-function pictureIn(html: string): Blob | null {
-  if (!/<img\b/i.test(html)) return null
-  const { body } = parse(html)
-  const pictures = body.querySelectorAll('img')
-  const url = pictures[0]!.getAttribute('src') ?? ''
-  const isAll = pictures.length === 1 && !body.textContent!.trim()
-  return isAll && /^data:image\/[\w.+-]+;base64,/.test(url) ? blobOfDataUrl(url) : null
 }
 
 async function handOver(contents: Contents | null, isPlainPaste: boolean): Promise<void> {

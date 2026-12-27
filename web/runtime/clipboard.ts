@@ -209,12 +209,23 @@ const isAddressOnly = (picture: HTMLImageElement): boolean => {
 
 export const addressesOfThisDocument = new Set<string>()
 
+function onlyPictureIn(html: string): HTMLImageElement | null {
+  if (!/<img\b/i.test(html)) return null
+  const { body } = parse(html)
+  const pictures = body.querySelectorAll('img')
+  return pictures.length === 1 && !body.textContent!.trim() ? pictures[0]! : null
+}
+
 /** What a browser's "Copy Image" gives: the bitmap, and HTML with nothing but the address it came from. */
 export function isOnePicture({ html, image }: Contents): boolean {
-  if (!image || !/<img\b/i.test(html)) return false
-  const { body } = parse(html)
-  const pictures = [...body.querySelectorAll('img')]
-  return pictures.length === 1 && isAddressOnly(pictures[0]!) && !body.textContent!.trim()
+  const picture = image && onlyPictureIn(html)
+  return picture !== null && isAddressOnly(picture)
+}
+
+/** Some applications put a picture on the clipboard only inside the HTML. */
+export function pictureIn(html: string): Blob | null {
+  const url = onlyPictureIn(html)?.getAttribute('src') ?? ''
+  return /^data:image\/[\w.+-]+;base64,/.test(url) ? blobOfDataUrl(url) : null
 }
 
 export const hasAddressOnly = ({ html }: Contents): boolean =>

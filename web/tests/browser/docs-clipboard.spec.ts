@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
 import { LEFT_OUT, REFUSED, anotherApplication, dismiss, message, permit, press } from './clipboard'
 import { open, sample, save } from './editor'
-import { choose } from './menu'
+import { choose, lookWhenStill } from './menu'
 
 const pictures = (page: Page) => page.locator('.ProseMirror img:not(.ProseMirror-separator)')
 const drawn = (page: Page) =>
@@ -80,6 +80,28 @@ test('Word: a copied picture is a bitmap in another application', async ({ page 
     .nth(1)
     .evaluate((img: HTMLImageElement) => ({ width: img.naturalWidth, height: img.naturalHeight }))
   expect(await other.bitmap()).toEqual(natural)
+})
+
+test('Word: an object copied in PowerPoint is a picture that is saved', async ({ page }) => {
+  const problems = await openReport(page)
+  const deck = await page.context().newPage()
+  await open(deck, 'slides', 'plan.pptx')
+  await expect(deck.locator('.thumb')).toHaveCount(3, { timeout: 30_000 })
+  await lookWhenStill(deck)
+  const other = await anotherApplication(deck)
+  await deck
+    .locator('canvas')
+    .last()
+    .click({ position: { x: 90, y: 90 } })
+  await press(deck, 'a')
+  await press(deck, 'c')
+  await expect.poll(() => other.bitmap()).not.toBeNull()
+  await page.bringToFront()
+  await toNewLastLine(page)
+  await press(page, 'v')
+  await expect.poll(() => drawn(page)).toBe(4)
+  expect(count(await documentXml(page), /<pic:pic[ >]/g)).toBe(4)
+  expect(problems).toEqual([])
 })
 
 test('Word: a range of cells becomes a table', async ({ page }) => {
