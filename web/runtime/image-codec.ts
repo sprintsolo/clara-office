@@ -36,6 +36,7 @@ const QUALITY_CODE: Record<ResizeQuality, number> = {
 
 let compiled: WebAssembly.Module | null = null
 let instance: CodecExports | null = null
+let loading: Promise<void> | null = null
 
 function startInstance(module: WebAssembly.Module): CodecExports {
   const fds: Fd[] = [
@@ -49,14 +50,25 @@ function startInstance(module: WebAssembly.Module): CodecExports {
   return raw.exports as unknown as CodecExports
 }
 
-export async function loadImageCodec(url: string): Promise<void> {
-  compiled = await WebAssembly.compileStreaming(fetch(url))
-  instance = startInstance(compiled)
+export function loadImageCodec(url: string): Promise<void> {
+  if (instance) return Promise.resolve()
+  if (loading) return loading
+  loading = WebAssembly.compileStreaming(fetch(url))
+    .then((mod) => {
+      compiled = mod
+      instance = startInstance(mod)
+    })
+    .catch((error) => {
+      loading = null
+      throw error
+    })
+  return loading
 }
 
 export function loadImageCodecFromBytes(bytes: BufferSource): void {
   compiled = new WebAssembly.Module(bytes)
   instance = startInstance(compiled)
+  loading = null
 }
 
 export function isImageCodecLoaded(): boolean {

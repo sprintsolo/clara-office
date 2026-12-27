@@ -256,7 +256,12 @@ test('PowerPoint: Compress Pictures shrinks file, preserves non-media parts, and
   )
   const inputPptx = Buffer.from(zipSync(parts))
 
+  const codecRequests: string[] = []
+  page.on('request', (req) => {
+    if (req.url().includes('image-codec')) codecRequests.push(req.url())
+  })
   const problems = await openSlidesDeck(page, inputPptx, 'en')
+  expect(codecRequests).toEqual([])
   const compressed = await page.evaluate(() =>
     (
       window as unknown as {
@@ -270,6 +275,7 @@ test('PowerPoint: Compress Pictures shrinks file, preserves non-media parts, and
       }
     ).slidesApi.compressPictures({ slideIndex: 0, ppi: 96, deleteCropped: true }),
   )
+  expect(codecRequests).toHaveLength(1)
   expect(compressed?.changed).toBe(1)
   expect(compressed!.savedBytes).toBeGreaterThan(500_000)
 

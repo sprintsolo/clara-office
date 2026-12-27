@@ -9,10 +9,13 @@ import {
   uniqueFormats,
   unreadableFormatMessage,
 } from '../runtime/image-format'
+import imageCodecUrl from '../engine/dist/image-codec.wasm?url'
+import { loadImageCodec } from '../runtime/image-codec'
 import { makeDirs } from '../runtime/fs-tree'
 import { placeFile, rmSync } from '../runtime/node/fs'
 
 const COMPRESSIBLE_EXT = new Set(['png', 'jpg', 'jpeg'])
+const ensureImageCodec = () => loadImageCodec(imageCodecUrl)
 
 let nextPosterTemp = 0
 
@@ -72,7 +75,15 @@ function collectUnreadableFormats(senderId: number, op: CompressPicturesOp): str
 }
 
 export function enableSlidesMedia(): void {
+  for (const channel of ['slides:save-as-template', 'slides:image-thumbs', 'slides:insert-image']) {
+    wrapHandler(channel, (handler) => async (...args) => {
+      await ensureImageCodec()
+      return handler(...args)
+    })
+  }
+
   wrapHandler('slides:compress-pictures', (compress) => async (event, op) => {
+    await ensureImageCodec()
     const sender = (event as { sender: WebContents }).sender
     const unreadable = collectUnreadableFormats(sender.id, op as CompressPicturesOp)
     const result = await compress(event, op)

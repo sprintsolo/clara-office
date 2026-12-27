@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 import { unzipSync } from 'fflate'
-import { beforeAll, describe, expect, test } from 'vitest'
+import { beforeAll, describe, expect, test, vi } from 'vitest'
 import { createNativeImage } from '../runtime/image'
 import { loadImageCodecFromBytes } from '../runtime/image-codec'
 import { identifyImageFormat, unreadableFormatMessage } from '../runtime/image-format'
@@ -85,6 +85,26 @@ function makeBmp(width: number, height: number, r: number, g: number, b: number)
 
 beforeAll(() => {
   loadImageCodecFromBytes(wasmBytes)
+})
+
+test('loadImageCodec is idempotent and coalesces concurrent calls', async () => {
+  vi.resetModules()
+  let fetches = 0
+  vi.stubGlobal('fetch', async () => {
+    fetches++
+    return new Response(wasmBytes, { headers: { 'Content-Type': 'application/wasm' } })
+  })
+  try {
+    const fresh = await import('../runtime/image-codec')
+    expect(fresh.isImageCodecLoaded()).toBe(false)
+    await Promise.all([fresh.loadImageCodec('codec.wasm'), fresh.loadImageCodec('codec.wasm')])
+    expect(fresh.isImageCodecLoaded()).toBe(true)
+    expect(fetches).toBe(1)
+    await fresh.loadImageCodec('codec.wasm')
+    expect(fetches).toBe(1)
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 describe('NativeImage backed by image-codec.wasm', () => {

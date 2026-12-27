@@ -19,7 +19,7 @@ import { serve, WORK } from '../runtime/host'
 import { loadImageCodec } from '../runtime/image-codec'
 import { placeFile } from '../runtime/node/fs'
 
-await loadImageCodec(imageCodecUrl)
+const ensureImageCodec = () => loadImageCodec(imageCodecUrl)
 
 const settings = app.getPath('userData')
 /**
@@ -45,6 +45,12 @@ openTabsAndHandOverExports()
 answerMeasurementUnit()
 takeAgentCommands()
 keepPasswordsWithTheirDocument()
+for (const channel of ['docs:save-template', 'docs:copy-image-to-clipboard']) {
+  wrapHandler(channel, (handler) => async (...args) => {
+    await ensureImageCodec()
+    return handler(...args)
+  })
+}
 wrapHandler('docs:link-source-claim', () => () => null)
 
 wrapHandler('docs:spell-add-word', (add) => async (...args) => {
