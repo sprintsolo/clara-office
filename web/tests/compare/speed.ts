@@ -235,11 +235,14 @@ const scrollToStart = (page: Page) =>
 async function runLongUse(
   opened: Opened,
   editStep: (turn: number, chunk: string) => Promise<void>,
+  settleAfterSave?: () => Promise<void>,
 ): Promise<Measured> {
   const { page, save, megabytes, collectGarbage } = opened
   const collect = async () => {
+    if (settleAfterSave) await settleAfterSave()
+    else await page.waitForTimeout(1500)
     await collectGarbage()
-    await page.waitForTimeout(1500)
+    await page.waitForTimeout(500)
     return (await megabytes()).tabOrWindowAndMain
   }
   const start = (await megabytes()).tabOrWindowAndMain
@@ -300,9 +303,16 @@ async function measureWord(side: Side, file: string, longUse: boolean): Promise<
     const grown = longUse
       ? await (async () => {
           await goToFirstParagraph(page)
-          return runLongUse(opened, async (_, chunk) => {
-            await page.keyboard.type(chunk)
-          })
+          return runLongUse(
+            opened,
+            async (_, chunk) => {
+              await page.keyboard.type(chunk)
+            },
+            async () => {
+              await page.waitForTimeout(1500)
+              await settle(page)
+            },
+          )
         })()
       : {}
     await checkWindow(page, untouched)

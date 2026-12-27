@@ -383,7 +383,11 @@ describe('a measurement', () => {
   })
   it('checks whether memory after garbage collection stops growing', () => {
     expect(verdict([4, 6, 8], [20, 25, 30], { stopsGrowing: true })).toBe('holds')
-    expect(verdict([80, 90, 100], [90, 95, 100], { stopsGrowing: true })).toBe('still growing')
+    expect(verdict([18, 22, 24], [20, 25, 30], { stopsGrowing: true })).toBe('holds')
+    expect(verdict([24, 26, 28], [20, 25, 30], { stopsGrowing: true })).toBe('within the spread')
+    expect(verdict([35, 40, 45], [20, 25, 30], { stopsGrowing: true })).toBe('still growing')
+    expect(verdict([80, 90, 100], [5, 8, 10], { stopsGrowing: true })).toBe('still growing')
+    expect(verdict([20, 25, 30], [], { stopsGrowing: true })).toBe('still growing')
   })
   it('does not count a difference smaller than the clock can tell', () => {
     expect(verdict([18.6], [18.3], 50, 8)).toBe('holds')
