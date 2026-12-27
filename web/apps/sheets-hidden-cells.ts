@@ -94,7 +94,7 @@ const PART_OF_FORMULA = new RegExp(
   ].join('|'),
   'iuy',
 )
-const READ_ANY_CELL = ['INDIRECT', 'OFFSET']
+const READS_ANY_CELL = /^(?:INDIRECT|OFFSET|CELL|GETPIVOTDATA|CUBE.*)$/i
 const READ_BESIDE_THEIR_RANGES = ['AVERAGEIF', 'LOOKUP', 'SUMIF']
 
 const LAST = Number.MAX_SAFE_INTEGER
@@ -125,6 +125,10 @@ export function boundsOf(cells: string): Bounds {
   return parseRange(`${first}:${last}`)
 }
 
+const [LAST_ROW, LAST_COLUMN] = [1_048_575, 16_383]
+const isNameLikeCell = ({ startRow, startColumn }: Bounds) =>
+  startRow > LAST_ROW || startColumn > LAST_COLUMN
+
 export const meet = (one: Bounds, other: Bounds): boolean =>
   one.startRow <= other.endRow &&
   one.endRow >= other.startRow &&
@@ -150,7 +154,7 @@ function cellsReadBy(
     if (!part) return 'unknown'
     at = PART_OF_FORMULA.lastIndex
     const { quoted, plain, cells, called } = part.groups!
-    if (called && READ_ANY_CELL.includes(called.toUpperCase())) return 'unknown'
+    if (called && READS_ANY_CELL.test(called)) return 'unknown'
     if (called && READ_BESIDE_THEIR_RANGES.includes(called.toUpperCase())) readsBeside = true
     if (!cells) continue
     const name = quoted?.replaceAll("''", "'") ?? plain
@@ -158,8 +162,9 @@ function cellsReadBy(
       name === undefined
         ? ownSheetId
         : sheets.find((each) => each.name.toLowerCase() === name.toLowerCase())?.id
-    if (sheetId === undefined) return 'unknown'
-    references.push({ sheetId, bounds: boundsOf(cells) })
+    const bounds = boundsOf(cells)
+    if (sheetId === undefined || isNameLikeCell(bounds)) return 'unknown'
+    references.push({ sheetId, bounds })
   }
   return readsBeside ? references.map((each) => ({ ...each, bounds: WHOLE_SHEET })) : references
 }
@@ -188,7 +193,7 @@ export function findsHiddenBehind(
   const { sheets, formulasIn: formulasAt } = workbook
   const showHidden = new Set<string>()
   const showNothingHidden = new Set<string>()
-  const keyOf = ({ formula, sheetId }: Followed) => `${sheetId}${formula}`
+  const keyOf = ({ formula, sheetId }: Followed) => `${sheetId}!${formula}`
 
   return (formula, sheetId) => {
     const toFollow: Followed[] = [{ formula, sheetId }]
@@ -237,6 +242,7 @@ function whyOpIsRefused(op: Op, alone: boolean, workbook: WorkbookWithHiddenCell
     return REFUSALS.operation(op.op)
   if (op.op === 'rename_sheet' && !alone) return REFUSALS.alone(op.op)
   if (/^(delete|insert)_(rows|cols)$/.test(op.op)) {
+    if (!alone) return REFUSALS.alone(op.op)
     const moved = hidden
       .marksFor(sheetId)
       .some((mark) =>

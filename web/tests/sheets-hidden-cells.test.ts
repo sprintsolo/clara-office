@@ -82,6 +82,11 @@ describe('a formula that reads B5, which is hidden,', () => {
     '=A5#',
     '=SUMIF(A1:A9,"x",C1)',
     '=LOOKUP("x",A1:A9,C1:C4)',
+    '=YTD2025',
+    '=SUM(ID2000000)',
+    '=GETPIVOTDATA("Pay",$F$3)',
+    '=CUBEVALUE("model","[Pay]")',
+    '=CELL("contents")',
   ])('%s is found', (formula) => {
     expect(mayReadHidden(formula, 's1', workbook)).toBe(true)
   })
@@ -192,6 +197,24 @@ describe('while cells are hidden', () => {
     { op: 'add_sheet', name: 'New' },
   ])('an agent may send %j', (op) => {
     expect(refused(op)).toBeUndefined()
+  })
+  test('an agent moves rows and columns in a batch of its own only', () => {
+    const insert = { op: 'insert_rows', sheetId: 's1', row: 6, count: 1 }
+    expect(refused(insert)).toBeUndefined()
+    expect(refused(insert, { op: 'set_cell', sheetId: 's1', address: 'A9', value: 1 })).toContain(
+      'in a batch of its own',
+    )
+  })
+  test('an agent may not write over a result of what is hidden that has no formula in the grid', () => {
+    const bounds = { startRow: 0, endRow: 2, startColumn: 3, endColumn: 3 }
+    const write = { op: 'set_cell', sheetId: 's1', address: 'D2', value: 1 }
+    const why = (formula: string) =>
+      whyOpsAreRefused([write], {
+        ...workbook,
+        resultsWithoutFormula: () => [{ formula, bounds }],
+      })
+    expect(why('B4:B6')).toContain('a result of what the user hides')
+    expect(why('C4:C6')).toBeUndefined()
   })
   test('rows do not move inside of a hidden range', () => {
     const range = { ...hidden, marksFor: () => [{ ...at(4, 1), endRow: 8 }] }

@@ -75,20 +75,21 @@ export const afterSwitchToViewing = <T>(outcome: T) =>
 
 export async function readFormulasInFile(): Promise<void> {
   const state = context?.lazyWorkbookRef.current
-  if (state && !context?.redactionIndexRef?.current?.isEmpty) await loadFormulasInFile(state)
+  if (state && context?.redactionIndexRef?.current?.isEmpty === false)
+    await loadFormulasInFile(state)
 }
 export async function areResultsOfHiddenCellsKnown(): Promise<boolean> {
   await readFormulasInFile()
   const hidden = context?.redactionIndexRef?.current
   const state = context?.lazyWorkbookRef.current
-  return Boolean(hidden && (hidden.isEmpty || !state || areFormulasInFileLoaded(state)))
+  return Boolean(hidden && (hidden.isEmpty || (state && areFormulasInFileLoaded(state))))
 }
 
 type FormulasOutsideOfGrid = (sheetId: string) => ResultsOfFormula[]
 function formulasOutsideOfGrid(): FormulasOutsideOfGrid {
   const { univer, workbook, hidden } = openWorkbook()
   const state = context!.lazyWorkbookRef.current
-  if (state && !hidden.isEmpty && !areFormulasInFileLoaded(state)) throw new Error(NOT_READY)
+  if (!hidden.isEmpty && !(state && areFormulasInFileLoaded(state))) throw new Error(NOT_READY)
   const found = new Map<string, ResultsOfFormula[]>()
   return (sheetId) => {
     const known = found.get(sheetId)
@@ -232,11 +233,17 @@ async function undo(): Promise<{ undone: true }> {
 }
 
 async function visibleSelection(): Promise<unknown> {
+  const selected = (await selection()) as {
+    sheet?: string
+    range?: string
+    values?: unknown[][]
+  }
+  if (!selected.values) return selected
   await readFormulasInFile()
   const { workbook } = openWorkbook()
-  const selected = (await selection()) as { range?: string; values?: unknown[][] }
-  if (!selected.values) return selected
-  const sheetId = workbook.getActiveSheet().getSheetId()
+  const sheet = workbook.getSheets().find((each) => each.getSheetName() === selected.sheet)
+  if (!sheet) throw new Error(NOT_READY)
+  const sheetId = sheet.getSheetId()
   const { startRow, startColumn } = boundsOf(selected.range!)
   const asAgentSees = withoutResultsOfHiddenCells()
   const values = selected.values.map((cells, row) =>
