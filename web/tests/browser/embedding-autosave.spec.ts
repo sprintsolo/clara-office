@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
 import {
   accept,
+  drawTextBox,
   EDITORS,
   embed,
   innerFrame,
@@ -185,6 +186,72 @@ for (const editor of ['word', 'excel'] as const)
     expect(next.name).toBe(saved!.name)
     expect(textIn(next.bytes)).toContain('continued')
   })
+
+test('powerpoint: AutoSave stores a new presentation once it has a name', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const frame = await embed(page, baseURL!, 'powerpoint', 'new', AUTO_SAVE)
+  expect(await outcome(page)).toBe('opened')
+  await drawTextBox(page, frame)
+  await page.keyboard.type('Quokka')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => unsaved(page)).toBe(true)
+  await leaveEditor(page)
+  await settle(page)
+  expect(await count(page)).toBe(0)
+  await page.evaluate(() => window.editor.rename('Plan'))
+  await expect
+    .poll(async () => {
+      await leaveEditor(page)
+      return (await received(page)).map(({ name }) => name)
+    })
+    .toEqual(['Plan.pptx'])
+  expect(textIn((await received(page))[0]!.bytes)).toContain('Quokka')
+})
+
+test('excel: a save that the editor refuses is not taken for the AutoSave before it', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const { name, file, type } = EDITORS.excel
+  const frame = await embed(page, baseURL!, 'excel', { name, bytes: file }, AUTO_SAVE)
+  expect(await outcome(page)).toBe('opened')
+  await type(page, frame, 'Quokka')
+  await leaveEditor(page)
+  await expect.poll(() => count(page)).toBe(1)
+  await expect.poll(() => unsaved(page)).toBe(false)
+  const refused = innerFrame(page).evaluate(() => window.desktopApi.saveWorkbookEdits({}))
+  await expect(refused).rejects.toThrow('Invalid')
+})
+
+test('powerpoint: leaving the editor while the application stores the deck stores it once', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const { name, file, type } = EDITORS.powerpoint
+  const frame = await embed(page, baseURL!, 'powerpoint', { name, bytes: file }, AUTO_SAVE)
+  expect(await outcome(page)).toBe('opened')
+  await type(page, frame, 'Quokka')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => unsaved(page)).toBe(true)
+  const asked = untilAskedToStoreWithoutAnswering(page)
+  await press(page, 's')
+  await asked
+  await leaveEditor(page)
+  await accept(page)
+  await page.evaluate(() => window.finishStoring())
+  await expect.poll(() => unsaved(page)).toBe(false)
+  await type(page, frame, 'Wombat')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => unsaved(page)).toBe(true)
+  await leaveEditor(page)
+  await expect.poll(async () => textIn((await received(page)).at(-1)!.bytes)).toMatch(/Wombat/)
+  expect(await count(page)).toBe(2)
+})
 
 for (const document of ['given', 'new'] as const)
   test(`excel: what is typed while AutoSave writes a ${document} workbook is kept`, async ({

@@ -58,7 +58,7 @@ export function openTabsAndHandOverExports(): void {
       (...args) =>
         handOverTogether(
           async () => (await writeMerged(...args)) as Outcome,
-          () => basename(pathOfDocument() ?? 'Documents', '.docx'),
+          () => basename(pathOfDocument() ?? 'Documents').replace(/\.docx$/i, ''),
         ),
   )
 }

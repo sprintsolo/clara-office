@@ -99,7 +99,7 @@ export const handOverWritesTo = (path: string): void => void writesNotHandedOver
 
 interface Written {
   path: string
-  isNew: boolean
+  replaced: Uint8Array | null
   bytes: Uint8Array<ArrayBuffer>
 }
 let together: Written[] | null = null
@@ -129,7 +129,9 @@ const collectWrites = oneAtATime(async (write: () => Promise<Outcome>) => {
     return { outcome: await write(), written }
   } finally {
     together = null
-    for (const { path, isNew } of written) if (isNew) rmSync(path, { force: true })
+    for (const { path, replaced } of written)
+      if (replaced) placeFile(path, replaced)
+      else rmSync(path, { force: true })
   }
 })
 export async function handOverTogether(
@@ -197,8 +199,10 @@ export function serve({
     if (writesNotHandedOver.delete(path)) return
     if (!sender || !(isWork(path) || isOpenDocumentOutsideWork?.(sender.id, path))) return
     const kind = kindOf(path)
-    if (together && kind === 'export')
-      return void together.push({ path, isNew: !existsSync(path), bytes: copyBytes() })
+    if (together && kind === 'export') {
+      const replaced = existsSync(path) ? (readFileSync(path) as Uint8Array) : null
+      return void together.push({ path, replaced, bytes: copyBytes() })
+    }
     await moveToPageAndStore({ kind, name: basename(path), bytes: copyBytes() })
     if (kind === 'document') documentPath = path
   })

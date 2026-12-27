@@ -109,13 +109,13 @@ A command that makes several files hands them over in one call, with `files` in 
 }
 ```
 
-| Command                                          | Files                                                                                                                                |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Export as Markdown, for a document with pictures | The text, and its pictures in a folder beside it. The text refers to them by these names, written as in an address: a space is `%20` |
-| A mail merge with one document for each record   | A `.docx` file for each record                                                                                                       |
-| Export as pictures, for a deck of several slides | A `.png` or `.jpg` file for each slide, numbered in their order                                                                      |
+| Command                                          | Files                                                                                                                                           |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Export as Markdown, for a document with pictures | The text, and its pictures in a folder beside it. The text refers to them by these names, percent-encoded as in an address, so a space is `%20` |
+| A mail merge with one document for each record   | A `.docx` file for each record                                                                                                                  |
+| Export as pictures, for a deck of several slides | A `.png` or `.jpg` file for each slide, numbered in their order                                                                                 |
 
-`name` is a name for all of them, without an extension. Your answer counts for the whole set: when you refuse it, the command has failed. A command that ends up with one file hands it over like any other export, with `bytes`.
+`name` is a name for all of them, without an extension. The names in `files` are all different. A `/` stands between a folder and a file, and no name begins with one or contains `..`. Your answer counts for the whole set: when you refuse it, the command has failed. A command that ends up with one file hands it over like any other export, with `bytes`.
 
 ### AutoSave
 
@@ -124,14 +124,14 @@ With the setting `autoSave` the editor saves by itself, and calls `onSave` with 
 - **When.** Every 30 seconds, and when the person leaves the editor, for example for a button of your page. Nothing comes when everything is stored, or while text is being typed into a cell, a table or a text box.
 - **One at a time.** The editor does not save the document again before you have answered. What the person changes meanwhile comes with the next save.
 - **Not stored.** The editor says so, in the status bar or in a message. The document stays unsaved, and the next AutoSave tries again.
-- **A new document.** Word hands it over after the first 30 seconds with edits, and Excel like any other, under a name that the editor chose. Excel then does not ask the person for one any more. PowerPoint waits until the person saved the presentation once.
+- **A new document.** Word hands it over after the first 30 seconds with edits, and Excel like any other, under a name that the editor chose. Excel then does not ask the person for one any more. PowerPoint waits until the presentation has a name: from the first save by the person, or from `rename`.
 - **Files that are converted.** A workbook in another format than `.xlsx` or `.xlsm` waits for the first save by the person, and a `.csv` file is never saved by itself, because it would lose what the format cannot hold. A `.ppt`, `.odp` or `.otp` file counts as unsaved from the start, so its new form comes with the first AutoSave, also without an edit.
 
 ## Unsaved edits
 
 `onUnsavedChange(true)` comes shortly after an edit, and `onUnsavedChange(false)` after your application stored the document. It is only called when the answer changes, and the first call is with `true`. For a `.ppt`, `.odp` or `.otp` file that call comes without an edit, because no file of yours holds its new form.
 
-Taking an edit back does not always take the `true` back. The editors decide this as in GenOffice.
+Taking an edit back does not always take the `true` back. The editors decide this as in GenOffice. In PowerPoint it can also be missing: when the person takes back the last edit that was stored, the presentation counts as stored until the next edit, although your file still has it.
 
 ## Settings
 

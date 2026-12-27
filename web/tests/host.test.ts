@@ -223,7 +223,7 @@ test('a set waits for its answer without holding up the next command, and leaves
   placeFile(`${WORK}/a.docx`, Buffer.from('the open document'))
   const first = writeSet('a.docx', '2.docx')
   const { id } = await nextSaved()
-  expect(existsSync(`${WORK}/a.docx`)).toBe(true)
+  expect(String(readFileSync(`${WORK}/a.docx`))).toBe('the open document')
   expect(existsSync(`${WORK}/2.docx`)).toBe(false)
   const second = writeSet('3.docx')
   const next = await nextSaved()
