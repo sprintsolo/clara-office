@@ -1,4 +1,5 @@
 import { chordsLikeliestFirst, readAccelerator } from './accelerator'
+import { isTextTarget } from './clipboard'
 import { ipcRenderer } from './electron-renderer'
 
 let acceleratorOfChord = new Map<string, string>()
@@ -12,7 +13,13 @@ const isUndoOfTextField = (event: KeyboardEvent, chord: string) =>
 
 /** The browser runs these, as Electron's roles do. */
 const KEYS_OF_THE_CLIPBOARD = ['CmdOrCtrl+X', 'CmdOrCtrl+C', 'CmdOrCtrl+V']
+/** In a text the browser does this without asking for its permission to read the clipboard. */
+const PASTES_TEXT_ONLY = ['CmdOrCtrl+Alt+Shift+V', 'CmdOrCtrl+Shift+V']
 const SAVES = ['CmdOrCtrl+S', 'Shift+CmdOrCtrl+S', 'CmdOrCtrl+Shift+S']
+
+export const isPasteOfTextOnly = (event: KeyboardEvent): boolean =>
+  isTextTarget(event.target) &&
+  PASTES_TEXT_ONLY.some((each) => chordsLikeliestFirst(event).includes(readAccelerator(each).chord))
 
 function whenNothingUsed(event: KeyboardEvent, act: () => void): void {
   let settled = false
@@ -46,7 +53,7 @@ export function runApplicationMenuFromUnusedKeys(): void {
     'keydown',
     (event) => {
       const chord = chordsLikeliestFirst(event).find((each) => acceleratorOfChord.has(each))
-      if (!chord || isUndoOfTextField(event, chord)) return
+      if (!chord || isUndoOfTextField(event, chord) || isPasteOfTextOnly(event)) return
       whenNothingUsed(event, () => {
         event.preventDefault()
         const accelerator = acceleratorOfChord.get(chord)!

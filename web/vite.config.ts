@@ -226,6 +226,41 @@ const REPLACED_MODULES = [
     importer: 'apps/sheets/src/renderer/SpellingDialog.tsx',
     stub: 'stub/sheets-spellcheck-pref.ts',
   },
+  {
+    id: '@genoffice/pptx-engine',
+    importer: 'apps/slides/src/main/slides-main.ts',
+    stub: 'stub/slides-engine.ts',
+  },
+  ...['components/ContextMenu.tsx', 'components/PasteSpecialDialog.tsx'].map((name) => ({
+    id: '../editor/paste-actions',
+    importer: `apps/docs/src/renderer/${name}`,
+    stub: 'stub/docs-paste-actions.ts',
+  })),
+  {
+    id: '../editor/paste-actions',
+    importer: 'apps/docs/src/renderer/commands/menu-commands.ts',
+    stub: 'stub/docs-paste-actions.ts',
+  },
+  {
+    id: './paste-actions',
+    importer: 'apps/docs/src/renderer/editor/caret-keys.ts',
+    stub: 'stub/docs-paste-actions.ts',
+  },
+  ...['App.tsx', 'ribbon-actions.ts'].map((name) => ({
+    id: './visual-arrange-actions',
+    importer: `apps/sheets/src/renderer/${name}`,
+    stub: 'stub/sheets-visual-arrange-actions.ts',
+  })),
+  {
+    id: './ribbon-actions',
+    importer: 'apps/sheets/src/renderer/App.tsx',
+    stub: 'stub/sheets-ribbon-actions.ts',
+  },
+  {
+    id: './paste-special',
+    importer: 'apps/sheets/src/renderer/App.tsx',
+    stub: 'stub/sheets-paste-special.ts',
+  },
   ...['edit-journal', 'formula-view'].map((name) => ({
     id: `./${name}`,
     importer: 'apps/sheets/src/renderer/App.tsx',

@@ -35,7 +35,7 @@ What an external agent uses stays: the code that reads and changes the open docu
 
 ## The application menu
 
-On the desktop the operating system draws the application menu. GenOffice's main process builds it, and rebuilds it when the document changes the name or the state of an entry. The worker runs the same code. The page asks the worker for the menu when it opens, draws it, and sends back the entry that was chosen, whose own handler then runs in the worker. Cut, Copy, Select All and Full Screen have no handler, because Electron leaves them to the focused window. The page carries them out itself.
+On the desktop the operating system draws the application menu. GenOffice's main process builds it, and rebuilds it when the document changes the name or the state of an entry. The worker runs the same code. The page asks the worker for the menu when it opens, draws it, and sends back the entry that was chosen, whose own handler then runs in the worker. Cut, Copy, Paste, Select All and Full Screen have no handler, because Electron leaves them to the focused window. The page carries them out itself.
 
 - **A page cannot do everything in the menu.** The `web/apps/*-menu.ts` file of each editor lists the commands that are left out, such as those for windows, for the user's folders and for the built-in AI. An Electron role that the page does not know is left out as well, and so is a submenu with nothing in it. A browser test chooses every entry that is left and fails when one has no effect. What the three editors share is in `web/runtime/application-menu.ts`.
 - **The editor does not notice that the menu is open.** A native menu takes no focus. The page's menu needs the focus for the keyboard and for screen readers, so it keeps the focus events from the editor until the focus is back. Otherwise the editor would close a header that is being edited.
@@ -44,6 +44,18 @@ On the desktop the operating system draws the application menu. GenOffice's main
 - **A browser keeps some keys.** Cmd or Ctrl with N, T or W, and the keys that change the tab, never reach a page. The menu, the list of shortcuts and Customize Keyboard do not show them.
 
 The build puts the button in front of the first quick action of the ribbon (`web/menu-button.ts`) and stops when GenOffice no longer has that row.
+
+## The clipboard
+
+GenOffice's main process reads and writes the clipboard of the computer whenever it wants to. A worker cannot reach it at all. A page sees it when the user pastes with the keyboard, or on request with the browser's permission, and it can write only text, HTML and PNG pictures. `web/runtime/clipboard.ts` is the one place that reads and writes it.
+
+- **What the clipboard holds decides, never a copy in memory.** GenOffice keeps the last slide or object in its main process and pastes that when the clipboard still carries its mark. The page writes the mark into the clipboard's HTML at once, before the copy counts as made, and a cut that could not be written deletes nothing. With every paste the page hands the contents to the worker first. The worker pastes its own copy only when the clipboard holds the mark of that copy. After a refusal nothing is pasted: something newer may be there.
+- **A copy travels in the HTML.** Every tab has a worker of its own. The HTML of a copied slide or object carries what GenOffice's engine needs to paste it into another deck: the XML, the relationships, and the pictures, layout and theme it uses, each once (`web/apps/slides-copies.ts`). It needs no storage and no other tab that stays open. In the tab that pastes, `web/runtime/stub/slides-engine.ts` lets GenOffice's own copy command read the arriving copy in the place of the deck, and everything after that is GenOffice's paste. Any web page can write such HTML, so the worker checks every field before the engine sees it. What does not check out is pasted as the picture or the text beside it.
+- **The key waits for the browser.** GenOffice's PowerPoint editor pastes when the key goes down and stops the browser from pasting. The page holds that key back, takes the contents from the paste event that follows, and then gives the editor the key. This needs no permission.
+- **A picture follows a moment later.** Only the asynchronous clipboard takes a bitmap, and drawing one takes time. The page writes the HTML at once and completes it with the PNG picture, unless something else was copied or the window lost the focus in between.
+- **A range of cells is a table.** GenOffice pastes a range into Word as a table and onto a slide as text. Here it is a table on a slide too (`web/apps/clipboard-table.ts`), with the colors, alignment, merged cells and column widths of the range.
+- **Paste commands stay on.** GenOffice greys them when the clipboard is empty. A page would have to ask the user for permission in order to know.
+- **Pictures come along, addresses do not.** The large pictures of a Word document have an address that only its own tab can open. A copied passage gets their bytes, and the address beside them, so that a paste into the same document stores nothing twice. A picture from a web page that has only its address is left out with a message.
 
 ## Saving and opening
 
