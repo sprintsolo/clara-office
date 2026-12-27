@@ -43,7 +43,9 @@ for (const platform of ['MacIntel', 'Win32'])
     const problems = await openSales(page)
     expect((await readMenu(page)).map(({ name }) => name)).toEqual([
       ...FILE.map((label) => `파일 ▸ ${label}`),
-      ...['실행 취소', '다시 실행', '잘라내기', '복사', '모두 선택'].map((l) => `편집 ▸ ${l}`),
+      ...['실행 취소', '다시 실행', '잘라내기', '복사', '붙여넣기', '모두 선택'].map(
+        (l) => `편집 ▸ ${l}`,
+      ),
       '보기 ▸ 전체 화면',
       '도움말 ▸ Clara Office 정보',
     ])

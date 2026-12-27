@@ -1,9 +1,14 @@
 import { LAZY_MEDIA_SCHEME } from '@genoffice/docx-engine/lazy-media'
 import { OPENABLE_EXTENSIONS } from '@genoffice/electron-utils/openable-files'
+import {
+  addressesLeftOut,
+  answerEditorsThatRead,
+  watchPastesForPicturesLeftOut,
+} from '../runtime/clipboard'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
 import { language, workerName } from '../runtime/language'
 import { openOnlyWebAndMailLinks } from '../runtime/links'
-import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
+import { isPasteOfTextOnly, runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { openInNewTab, openInNewTabOrDownload, type HandedDocument } from '../runtime/new-tab'
 import { startPage } from '../runtime/page'
 import {
@@ -13,7 +18,7 @@ import {
   setSpellLanguages,
   updateSpellWord,
 } from '../runtime/spell'
-import { copyPicture } from './docs-picture-copy'
+import { connectDocsClipboard, copyPicture } from './docs-clipboard'
 import { printSheetsOnOwnPaper } from './docs-print'
 import { NO_PICTURE_FROM_ANOTHER_SITE } from './docs-refusals-to-agents'
 import './docs-font-list'
@@ -94,25 +99,15 @@ window.addEventListener('contextmenu', (event) => {
 })
 
 ipcRenderer.answerInPage('docs:copy-image-to-clipboard', copyPicture)
-if (navigator.clipboard?.read) {
-  const readClipboard = navigator.clipboard.read.bind(navigator.clipboard) as (formats?: {
-    unsanitized?: string[]
-  }) => Promise<ClipboardItems>
-  navigator.clipboard.read = (() =>
-    readClipboard({ unsanitized: ['text/html'] }).catch((error: unknown) => {
-      if (
-        error instanceof TypeError ||
-        (error instanceof DOMException && error.name === 'NotSupportedError')
-      )
-        return readClipboard()
-      throw error
-    })) as typeof navigator.clipboard.read
-}
+connectDocsClipboard()
+watchPastesForPicturesLeftOut()
+answerEditorsThatRead()
 ipcRenderer.answerInPage('docs:font-metrics', async (family) => {
   void declareFontsOfOtherNames([family!])
   return (await import('./docs-font-metrics')).measureInstalledFont(family!)
 })
-ipcRenderer.answerInPage('ai:fetch-image', async () => {
+ipcRenderer.answerInPage('ai:fetch-image', async (address: string) => {
+  if (addressesLeftOut.has(address)) return null
   throw new Error(NO_PICTURE_FROM_ANOTHER_SITE)
 })
 ipcRenderer.answerInPage('docs:print', printSheetsOnOwnPaper)
@@ -131,6 +126,13 @@ ipcRenderer.on('docs:open-in-new-tab', (_event: unknown, document: HandedDocumen
 
 const finishTypingInTables = () => window.dispatchEvent(new Event('ai-docs-commit-tables'))
 ipcRenderer.on('docs:close-check', finishTypingInTables)
+window.addEventListener(
+  'keydown',
+  (event) => {
+    if (isPasteOfTextOnly(event)) ipcRenderer.emit('docs:paste-plain', {})
+  },
+  { capture: true },
+)
 runApplicationMenuFromUnusedKeys()
 openOnlyWebAndMailLinks()
 ;(OPENABLE_EXTENSIONS as string[]).push('dotx')

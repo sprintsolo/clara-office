@@ -124,6 +124,12 @@ export class WebContents extends EventEmitter {
     return []
   }
   executeJavaScript = unavailable('webContents.executeJavaScript')
+  paste(): void {
+    this.send('web-contents:paste', false)
+  }
+  pasteAndMatchStyle(): void {
+    this.send('web-contents:paste', true)
+  }
   setZoomFactor(): void {}
   setIgnoreMenuShortcuts(): void {}
   replaceMisspelling(_word: string): void {}

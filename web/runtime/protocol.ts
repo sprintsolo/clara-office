@@ -42,7 +42,7 @@ export type ToPage =
   | { type: 'close-window'; id: number }
   | { type: 'focus-window'; id?: number }
 
-export type PageRole = 'cut' | 'copy' | 'selectAll' | 'togglefullscreen'
+export type PageRole = 'cut' | 'copy' | 'paste' | 'selectAll' | 'togglefullscreen'
 export type MenuAction = { role: PageRole } | { id: number }
 export type MenuEntry =
   | { type: 'separator' }

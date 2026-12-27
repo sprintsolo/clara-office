@@ -31,5 +31,6 @@ Based on GenOffice v0.15.259 and the commits after it, up to `048c683e`.
 - Spelling in the Word editor, in English and Korean, with suggestions, the spelling dialog and your own dictionary. GenOffice checks no Korean. Each language can be switched off.
 - A command line that creates, reads, changes and checks Word, Excel and PowerPoint files with Node.js alone.
 - An MCP server, `clara-office mcp`, with which Claude Code and other agents work on those files.
+- Copy and paste between the three editors, browser tabs and other applications: formatted text, tables and pictures, and slides and shapes that stay editable. What was copied last is what is pasted. A range of cells becomes a table on a slide. The Paste buttons and menu entries work with the browser's permission and say what to do without it.
 - Third-party notices, generated with each build. They cover the npm packages, the Rust crates and standard library, the fonts, and the code and data that GenOffice copied into its sources.
 - Project documents, statement of modifications, and continuous integration.

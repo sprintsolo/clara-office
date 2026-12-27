@@ -23,6 +23,7 @@
     "runtime/stub/docs-lazy-media.ts",
     "runtime/stub/docs-mcp-bridge.ts",
     "runtime/stub/docs-parse.ts",
+    "runtime/stub/docs-paste-actions.ts",
     "runtime/stub/docs-shortcuts.ts",
     "runtime/stub/docs-spell-marks.ts",
     "runtime/stub/docs-system-fonts.ts",
@@ -32,10 +33,15 @@
     "runtime/stub/sheets-edit-journal.ts",
     "runtime/stub/sheets-formula-view.ts",
     "runtime/stub/sheets-page-layout-actions.ts",
+    "runtime/stub/sheets-paste-special.ts",
+    "runtime/stub/sheets-ribbon-actions.ts",
     "runtime/stub/sheets-save-actions.ts",
+    "runtime/stub/sheets-visual-arrange-actions.ts",
+    "runtime/stub/slides-engine.ts",
     "runtime/stub/slides-file-actions.ts",
     "runtime/stub/slides-fonts.ts",
     "tests/docs-questions.test.ts",
+    "tests/slides-copies.test.ts",
     "tests/without-ai-text.test.ts"
   ]
 }

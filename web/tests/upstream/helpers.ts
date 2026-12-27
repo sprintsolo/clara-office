@@ -817,8 +817,15 @@ function application({
           .evaluate(async () => {
             let text = ''
             let html = ''
+            let png = ''
             try {
               for (const item of await navigator.clipboard.read()) {
+                if (!png && item.types.includes('image/png')) {
+                  const bytes = await (await item.getType('image/png')).arrayBuffer()
+                  png = btoa(
+                    Array.from(new Uint8Array(bytes), (byte) => String.fromCharCode(byte)).join(''),
+                  )
+                }
                 if (!text && item.types.includes('text/plain'))
                   text = await (await item.getType('text/plain')).text()
                 if (!html && item.types.includes('text/html'))
@@ -829,10 +836,10 @@ function application({
                 text = await navigator.clipboard.readText()
               } catch {}
             }
-            return { text, html }
+            return { text, html, png }
           })
-          .catch(() => ({ text: '', html: '' }))
-      : { text: '', html: '' }
+          .catch(() => ({ text: '', html: '', png: '' }))
+      : { text: '', html: '', png: '' }
 
     let pendingClipboardWrite:
       | { kind: 'clear' }
@@ -842,14 +849,20 @@ function application({
       {
         readText: () => clipSnapshot.text,
         readHTML: () => clipSnapshot.html,
+        readImage: () => ({
+          isEmpty: () => !clipSnapshot.png,
+          toPNG: () => Buffer.from(clipSnapshot.png, 'base64'),
+        }),
         writeText: (text: string) => {
           clipSnapshot.text = text
           clipSnapshot.html = ''
+          clipSnapshot.png = ''
           pendingClipboardWrite = { kind: 'write', text }
         },
         write: (data: { text?: string; html?: string; image?: ClipboardImage }) => {
           clipSnapshot.text = data.text ?? ''
           clipSnapshot.html = data.html ?? ''
+          clipSnapshot.png = data.image?.png.toString('base64') ?? ''
           pendingClipboardWrite = {
             kind: 'write',
             text: data.text,
@@ -860,11 +873,13 @@ function application({
         writeImage: (image: ClipboardImage) => {
           clipSnapshot.text = ''
           clipSnapshot.html = ''
-          pendingClipboardWrite = { kind: 'write', pngBase64: image.png.toString('base64') }
+          clipSnapshot.png = image.png.toString('base64')
+          pendingClipboardWrite = { kind: 'write', pngBase64: clipSnapshot.png }
         },
         clear: () => {
           clipSnapshot.text = ''
           clipSnapshot.html = ''
+          clipSnapshot.png = ''
           pendingClipboardWrite = { kind: 'clear' }
         },
       },
@@ -894,7 +909,7 @@ function application({
             clipboard,
             nativeImage,
           }
-        : { BrowserWindow, Menu, webContents, app: electronApp, dialog },
+        : { BrowserWindow, Menu, webContents, app: electronApp, dialog, clipboard },
       'electron.',
     )
     const value = await fn(electron, arg)

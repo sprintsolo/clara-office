@@ -70,6 +70,7 @@ export class Menu {
 const ACCELERATOR_OF_PAGE_ROLE: Record<PageRole, () => string> = {
   cut: () => 'CmdOrCtrl+X',
   copy: () => 'CmdOrCtrl+C',
+  paste: () => 'CmdOrCtrl+V',
   selectAll: () => 'CmdOrCtrl+A',
   togglefullscreen: () => (process.platform === 'darwin' ? 'Ctrl+Cmd+F' : 'F11'),
 }
