@@ -7,15 +7,18 @@ import {
   eventFrom,
   handleWindowClosed,
   handleWindowOpenResult,
+  moveToPageAndStore,
   invoke,
   ipcMain,
   post,
   readScheme,
+  wrapHandlers,
   type WebContents,
 } from './electron-main'
-import { makeDirs, onFileWritten } from './fs-tree'
-import { placeFile, readBytesCopy, readFileSync } from './node/fs'
-import type { ToPage, ToWorker } from './protocol'
+import { makeDirs } from './fs-tree'
+import { onBeforeLanding, placeFile, readFileSync } from './node/fs'
+import { oneAtATime } from './one-at-a-time'
+import type { SavedFile, ToPage, ToWorker } from './protocol'
 
 /** Worker-only; TypeScript's DOM and worker libraries cannot be loaded together. */
 declare class FileReaderSync {
@@ -25,9 +28,13 @@ declare class FileReaderSync {
 /** The folder of the user's documents. A file written here is handed to the page. */
 export const WORK = '/work'
 
+let embedded = false
+export const isEmbedded = (): boolean => embedded
+
 export interface Editor {
   /** Shows a document, or a new one, in an editor tab. */
   open(path: string | null, untitled: ArrayBuffer | null): Promise<WebContents>
+  isOpenDocumentOutsideWork?(webContentsId: number, path: string): boolean
   hasUnsavedEdits?(webContentsId: number): boolean
   runAgentCommand?(webContentsId: number, command: string, payload: unknown): Promise<unknown>
 }
@@ -51,17 +58,31 @@ ipcMain.handle('app:get-auto-save-default', () => {
   }
 })
 
-const isWork = (path: string): boolean => path.startsWith(`${WORK}/`)
-const handOver = (path: string): void => {
-  const bytes = readBytesCopy(path)
-  post({ type: 'saved', name: path.slice(path.lastIndexOf('/') + 1), bytes }, [bytes.buffer])
-}
+const isWork = (path: string): boolean => path.startsWith(`${WORK}/`) && !path.endsWith('.tmp')
 
-/** The first save of a new deck goes to the drafts folder, where recovery copies are written too. */
-function handOverDraft(channel: string, result: unknown): void {
-  const { ok, path } = (result ?? {}) as { ok?: boolean; path?: string }
-  if (channel.endsWith(':save') && ok && path && !isWork(path)) handOver(path)
+const SAVES = /:(save(-as|-new|-to)?|update-password)$/
+const WRITES_FILES_LIKE_A_DOCUMENT = /:(merge-output|organizer-save|export-csv)$/
+const DOCUMENT = /\.(docx|xlsx|xlsm|csv|pptx)$/i
+let writing: string | null = null
+
+function tellDocumentsFromExports(): void {
+  const inTurn = oneAtATime(async (channel: string, write: () => unknown) => {
+    writing = channel
+    try {
+      return await write()
+    } finally {
+      writing = null
+    }
+  })
+  wrapHandlers(
+    (channel) => SAVES.test(channel) || WRITES_FILES_LIKE_A_DOCUMENT.test(channel),
+    (channel, handler) =>
+      (...args) =>
+        inTurn(channel, () => handler(...args)),
+  )
 }
+const kindOf = (path: string): SavedFile['kind'] =>
+  writing !== null && SAVES.test(writing) && DOCUMENT.test(path) ? 'document' : 'export'
 
 const writesNotHandedOver = new Set<string>()
 export const doNotHandOverNextWrite = (path: string): void => void writesNotHandedOver.add(path)
@@ -69,7 +90,12 @@ export const handOverWritesTo = (path: string): void => void writesNotHandedOver
 
 export const unreadFiles = new Map<string, File>()
 
-export function serve({ open, hasUnsavedEdits, runAgentCommand }: Editor): void {
+export function serve({
+  open,
+  isOpenDocumentOutsideWork,
+  hasUnsavedEdits,
+  runAgentCommand,
+}: Editor): void {
   let sender: WebContents | null = null
   let unsaved = false
   const reportUnsaved = (): void => {
@@ -77,21 +103,24 @@ export function serve({ open, hasUnsavedEdits, runAgentCommand }: Editor): void 
     unsaved = !unsaved
     post({ type: 'unsaved', unsaved })
   }
-  onFileWritten((path) => {
+  onBeforeLanding(async (path, copyBytes) => {
     if (writesNotHandedOver.delete(path)) return
-    if (sender && isWork(path) && !path.endsWith('.tmp')) handOver(path)
+    if (!sender || !(isWork(path) || isOpenDocumentOutsideWork?.(sender.id, path))) return
+    await moveToPageAndStore({
+      kind: kindOf(path),
+      name: path.slice(path.lastIndexOf('/') + 1),
+      bytes: copyBytes(),
+    })
   })
   const handleWindowMessage = async (
     wc: WebContents,
     reply: (message: ToPage, transfer?: Transferable[]) => void,
     message: ToWorker,
-    fromMain: boolean,
   ): Promise<void> => {
     switch (message.type) {
       case 'invoke':
         try {
           const value = await invoke(wc, message.channel, message.args)
-          if (fromMain) handOverDraft(message.channel, value)
           return reply({ type: 'result', id: message.id, value })
         } catch (error) {
           return reply({ type: 'result', id: message.id, error: String(error) })
@@ -119,13 +148,15 @@ export function serve({ open, hasUnsavedEdits, runAgentCommand }: Editor): void 
         setUiLang(normalizeLang(message.language))
         const path = message.bytes && message.name ? `${WORK}/${message.name}` : null
         if (path) placeFile(path, message.bytes!)
+        embedded = message.embedded ?? false
         sender = await open(path, path ? null : message.bytes)
+        tellDocumentsFromExports()
         return post({ type: 'opened' })
       }
       case 'invoke':
       case 'send':
       case 'media':
-        return handleWindowMessage(sender!, post, message, true)
+        return handleWindowMessage(sender!, post, message)
       case 'file':
         makeDirs(message.path.slice(0, message.path.lastIndexOf('/')))
         unreadFiles.set(message.path, message.file)
@@ -141,7 +172,7 @@ export function serve({ open, hasUnsavedEdits, runAgentCommand }: Editor): void 
             if (!wc.isDestroyed()) port.postMessage(replyMessage, transfer)
           }
           port.addEventListener('message', (event: MessageEvent<ToWorker>) => {
-            handleWindowMessage(wc, reply, event.data, false)
+            handleWindowMessage(wc, reply, event.data)
               .catch((error: unknown) => console.error(error))
               .finally(reportUnsaved)
           })

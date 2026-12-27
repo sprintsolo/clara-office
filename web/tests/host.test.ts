@@ -16,7 +16,7 @@ Object.assign(globalThis, {
 const { app, BrowserWindow, invoke, ipcMain, screen, WebContents } =
   await import('../runtime/electron-main')
 const { makeDirs } = await import('../runtime/fs-tree')
-const { placeFile, readFileSync, unlinkSync, writeFileSync } = await import('../runtime/node/fs')
+const { placeFile, promises, readFileSync, unlinkSync } = await import('../runtime/node/fs')
 const { serve, WORK } = await import('../runtime/host')
 
 const sender = new WebContents()
@@ -125,12 +125,13 @@ test('a blocked second BrowserWindow closes cleanly and resolves waitForOpen to 
   expect(win.isDestroyed()).toBe(true)
 })
 
-test('saving a file in /work transfers its standalone buffer without mutating the fs copy', async () => {
+test('a file saved in /work is handed over in a buffer of its own, and lands once the page kept it', async () => {
   makeDirs(WORK)
   await send({ type: 'open', name: 'note.docx', bytes: new ArrayBuffer(0), language: 'en' })
   posted.length = 0
 
-  writeFileSync(`${WORK}/note.docx`, Buffer.from('updated-bytes'))
+  const written = promises.writeFile(`${WORK}/note.docx`, Buffer.from('updated-bytes'))
+  await expect.poll(() => posted.length).toBe(1)
 
   const entry = posted.find(({ message }) => message.type === 'saved')
   expect(entry).toBeDefined()
@@ -145,5 +146,9 @@ test('saving a file in /work transfers its standalone buffer without mutating th
   const cloned = structuredClone(saved, { transfer: [saved.bytes.buffer] })
   expect((saved.bytes.buffer as ArrayBuffer).detached).toBe(true)
   expect(Buffer.from(cloned.bytes).toString('utf8')).toBe('updated-bytes')
-  expect((readFileSync(`${WORK}/note.docx`) as Buffer).toString('utf8')).toBe('updated-bytes')
+  const onDisk = () => (readFileSync(`${WORK}/note.docx`) as Buffer).toString('utf8')
+  expect(onDisk()).toBe('')
+  await send({ type: 'answer', id: saved.id, value: {} })
+  await written
+  expect(onDisk()).toBe('updated-bytes')
 })

@@ -2,7 +2,8 @@ import * as nodeFs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
-import { type File, lookup, makeDirs, onFileWritten } from '../runtime/fs-tree'
+import { type File, lookup, makeDirs } from '../runtime/fs-tree'
+import { onBeforeLanding } from '../runtime/node/fs'
 import * as webFs from '../runtime/node/fs'
 
 type Fs = typeof nodeFs
@@ -132,18 +133,42 @@ test('errors carry the codes the editors branch on', () => {
   for (const script of failing) sameAsNode(script)
 })
 
-test('a finished save is reported once, under its final name', () => {
+test('a file lands after everyone agreed, once and under its final name', async () => {
   makeDirs('/work')
-  const seen: string[] = []
-  const stop = onFileWritten((path) => seen.push(path))
-  webFs.placeFile('/work/opened.xlsx', 'bytes from the page')
-  const fd = webFs.openSync('/work/opened.xlsx.1.tmp', 'w')
-  webFs.writeSync(fd, 'part one')
-  webFs.writeSync(fd, 'part two')
-  webFs.closeSync(fd)
-  webFs.renameSync('/work/opened.xlsx.1.tmp', '/work/opened.xlsx')
-  stop()
-  expect(seen).toEqual(['/work/opened.xlsx.1.tmp', '/work/opened.xlsx'])
+  makeDirs('/tmp')
+  const { promises: disk } = webFs
+  const asked: string[] = []
+  onBeforeLanding(async (path, bytes) => {
+    asked.push(`${path}: ${Buffer.from(bytes()).toString()}`)
+    if (path.endsWith('refused.xlsx')) throw new Error('no room')
+  })
+  webFs.placeFile('/work/refused.xlsx', 'old')
+
+  await disk.writeFile('/work/a.csv', 'direct')
+  await disk.writeFile('/tmp/b', 'renamed')
+  await disk.rename('/tmp/b', '/work/b.xlsx')
+  await disk.writeFile('/tmp/c', 'new')
+  await expect(disk.rename('/tmp/c', '/work/refused.xlsx')).rejects.toThrow('no room')
+  await expect(disk.writeFile('/work/refused.xlsx', 'new')).rejects.toThrow('no room')
+  const film = await disk.open('/work/film.mp4', 'w')
+  await film.write(Buffer.from('fi'))
+  await film.write(Buffer.from('lm'))
+  await film.close()
+  const read = await disk.open('/work/film.mp4', 'r+')
+  await read.close()
+  onBeforeLanding(async () => {})
+
+  expect(asked).toEqual([
+    '/work/a.csv: direct',
+    '/tmp/b: renamed',
+    '/work/b.xlsx: renamed',
+    '/tmp/c: new',
+    '/work/refused.xlsx: new',
+    '/work/refused.xlsx: new',
+    '/work/film.mp4: film',
+  ])
+  expect(webFs.readFileSync('/work/refused.xlsx', 'utf8')).toBe('old')
+  expect(webFs.readFileSync('/tmp/c', 'utf8')).toBe('new')
 })
 
 const FREED = { detached: true }

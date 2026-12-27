@@ -26,6 +26,7 @@ vi.mock('../apps/docs-refusals-to-agents', () => ({
   wouldInterruptTheUser: () => false,
 }))
 
+vi.stubGlobal('self', { name: 'other en' })
 const { ipcRenderer } = await import('../runtime/electron-renderer')
 const { loadFile, newFile, save } = await import('../runtime/stub/docs-file-actions')
 

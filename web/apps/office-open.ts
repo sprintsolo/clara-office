@@ -1,15 +1,18 @@
 import { unreadFiles } from '../runtime/host'
 import { basename, extname } from '../runtime/node/path'
 import { reportOpenFailure } from '../runtime/open-files'
-import { reasonOf, refusalsIn, type Editor } from './refusals'
-
-const LARGEST_FILE = 512 * 1024 * 1024
+import { LARGEST_FILE, REASONS, reasonOf, refusalsIn, type Editor } from './refusals'
 
 export function filesOf(editor: Editor, extensions: readonly string[]) {
   const sentences = refusalsIn(editor)
   const isOwn = (path: string) => extensions.includes(extname(path).slice(1).toLowerCase())
-  const refuse = (path: string, reason: 'otherKind' | 'tooLarge' | 'unreadable') =>
-    reportOpenFailure({ file: basename(path), title: sentences.title, detail: sentences[reason] })
+  const refuse = (path: string, reason: 'otherKind' | ReturnType<typeof reasonOf>) =>
+    reportOpenFailure({
+      reason: REASONS[reason],
+      file: basename(path),
+      title: sentences.title,
+      detail: sentences[reason],
+    })
   const refuseUnread = (path: string): boolean => {
     const unread = unreadFiles.get(path)
     if (unread) refuse(path, unread.size > LARGEST_FILE ? 'tooLarge' : 'unreadable')
@@ -18,6 +21,7 @@ export function filesOf(editor: Editor, extensions: readonly string[]) {
   return {
     isOwn,
     leftOut: sentences.leftOut,
+    notHere: sentences.notHere,
     refuseUnread,
     refuseBecauseOf(path: string, error: unknown) {
       console.error(error)

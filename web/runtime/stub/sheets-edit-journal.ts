@@ -1,7 +1,13 @@
 import * as original from '../../../apps/sheets/src/renderer/edit-journal'
 import { takeBackUndoneRecords } from '../../apps/sheets-undo-keeps-formulas'
+import { hasUndeliveredFile } from '../saved-files'
 
 export * from '../../../apps/sheets/src/renderer/edit-journal'
+
+export const journalSize: typeof original.journalSize = (journal) => {
+  const editsInFileNotStored = hasUndeliveredFile() ? 1 : 0
+  return Math.max(original.journalSize(journal), editsInFileNotStored)
+}
 
 export const recordSetRangeValues: typeof original.recordSetRangeValues = (
   journal,

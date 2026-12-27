@@ -5,6 +5,7 @@ import {
   answerEditorsThatRead,
   watchPastesForPicturesLeftOut,
 } from '../runtime/clipboard'
+import { doesWordShowDocument } from '../runtime/given-document'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
 import { language, workerName } from '../runtime/language'
 import { openOnlyWebAndMailLinks } from '../runtime/links'
@@ -23,6 +24,7 @@ import { printSheetsOnOwnPaper } from './docs-print'
 import { NO_PICTURE_FROM_ANOTHER_SITE } from './docs-refusals-to-agents'
 import './docs-font-list'
 import { isPainted, startOfficeSpellingAfterFirstPaint } from './office-spelling'
+import { REFUSALS } from './docs-refusals'
 import { declareFontsOfOtherNames } from './second-names'
 
 let respellPending = false
@@ -154,6 +156,9 @@ void startPage({
     return renderer
   },
   mediaScheme: `${LAZY_MEDIA_SCHEME}:`,
+  openableExtensions: ['docx'],
+  refusals: REFUSALS,
+  showsGivenOrEmptyDocument: doesWordShowDocument,
   editsUnknownToWorker() {
     const state = ipcRenderer.askSync('docs:close-check', 'docs:close-check-result')
     return (state as { dirty: boolean } | undefined)?.dirty ?? false

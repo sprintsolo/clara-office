@@ -1,6 +1,6 @@
 /** Electron's preload-side API over the worker connection. */
 import EventEmitter from 'events'
-import type { OpenFailure, Question, ToPage, ToWorker } from './protocol'
+import type { OpenFailure, Question, SavedFile, ToPage, ToWorker } from './protocol'
 
 interface MessageEndpoint {
   postMessage(message: ToWorker, transfer?: Transferable[]): void
@@ -228,13 +228,10 @@ function installMediaScheme(scheme: string): void {
   }
 }
 
-export interface SavedFile {
-  name: string
-  bytes: Uint8Array
-}
 /** What the page answers when the main process asks for something only a window can do. */
 export type PageHost = Record<Question, (options: unknown) => Promise<unknown>> & {
-  saved(file: SavedFile): void
+  store(file: SavedFile): Promise<void>
+  documentRead(): void
   unsaved(unsaved: boolean): void
   openFailed(failure: OpenFailure): void
   openWindow?(options: { id: number; url: string; width?: number; height?: number }): void
@@ -271,24 +268,33 @@ export function connectPort(port: MessagePort, mediaScheme?: string): void {
   port.start()
 }
 
+/** An event of a worker that fires before somebody listens is lost, and `ready` comes once. */
+export const untilReady = (worker: Worker): Promise<void> =>
+  new Promise((resolve, reject) => {
+    worker.addEventListener('error', ({ message }) =>
+      reject(new Error(message || 'worker failed to start')),
+    )
+    worker.addEventListener('message', ({ data }: MessageEvent<ToPage>) => {
+      if (data.type === 'ready') resolve()
+    })
+  })
+
 export function connect(
   target: Worker,
+  ready: Promise<void>,
   host: PageHost,
-  file: { name: string; bytes: ArrayBuffer | null; language: string; systemLocale?: string },
+  file: Omit<Extract<ToWorker, { type: 'open' }>, 'type'>,
   mediaScheme?: string,
 ): Promise<void> {
   endpoint = target
   if (mediaScheme) installMediaScheme(mediaScheme)
   return new Promise((resolve, reject) => {
-    target.addEventListener('error', (event) =>
-      reject(new Error(event.message || 'worker failed to start')),
-    )
+    ready.then(() => send({ type: 'open', ...file }, file.bytes ? [file.bytes] : []), reject)
+    target.addEventListener('error', ({ message }) => reject(new Error(message)))
     target.addEventListener('message', (event: MessageEvent<ToPage>) => {
       const message = event.data
       if (handleSharedMessage(message)) return
       switch (message.type) {
-        case 'ready':
-          return send({ type: 'open', ...file }, file.bytes ? [file.bytes] : [])
         case 'opened':
           return resolve()
         case 'failed':
@@ -298,7 +304,15 @@ export function connect(
             send({ type: 'answer', id: message.id, value }),
           )
         case 'saved':
-          return host.saved({ name: message.name, bytes: message.bytes })
+          return void host
+            .store({ kind: message.kind, name: message.name, bytes: message.bytes })
+            .then(
+              () => ({}),
+              (error: Error) => ({ error: error.message }),
+            )
+            .then((value) => send({ type: 'answer', id: message.id, value }))
+        case 'given-document-read':
+          return host.documentRead()
         case 'open-failed':
           return host.openFailed(message)
         case 'unsaved':

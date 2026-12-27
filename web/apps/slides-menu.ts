@@ -3,6 +3,7 @@ import type { CommandId } from '../../apps/slides/src/shared/commands'
 import { MENU_LAYOUT, type MenuSlot } from '../../apps/slides/src/shared/menu-layout'
 import { hideEntries, leaveOut } from '../runtime/application-menu'
 import { app, shell } from '../runtime/electron-main'
+import { isEmbedded } from '../runtime/host'
 
 const BUILT_IN_AI: CommandId[] = ['name-with-ai', 'spelling', 'translate']
 const NEEDS_THE_DESKTOP: (CommandId | MenuSlot)[] = [
@@ -17,7 +18,15 @@ const NEEDS_THE_DESKTOP: (CommandId | MenuSlot)[] = [
 leaveOut(MENU_LAYOUT, [...BUILT_IN_AI, ...NEEDS_THE_DESKTOP])
 hideEntries('settings')
 
+const ANOTHER_DOCUMENT: (CommandId | MenuSlot)[] = [
+  'new-presentation',
+  'new-from-template',
+  'open',
+  'open-recent',
+]
+
 export function showSlidesMenu(): void {
+  if (isEmbedded()) leaveOut(MENU_LAYOUT, ANOTHER_DOCUMENT)
   setSlidesNewDeckHook(
     () => void shell.openExternal(`?lang=${encodeURIComponent(app.getLocale())}`),
   )

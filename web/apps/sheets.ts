@@ -1,3 +1,4 @@
+import { OPENABLE_FAMILIES } from '@genoffice/electron-utils/openable-files'
 import { spellcheckEnabled } from '../../apps/sheets/src/renderer/spellcheck-pref'
 import { installDomSpelling } from '../runtime/dom-spell'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
@@ -7,6 +8,7 @@ import { startPage } from '../runtime/page'
 import { getWordSuggestions, isWordMisspelled } from '../runtime/spell'
 import { connectSheetsClipboard } from './sheets-clipboard'
 import { isPainted, startOfficeSpellingAfterFirstPaint } from './office-spelling'
+import { refusalsIn } from './refusals'
 
 ipcRenderer.answerInPage('app:get-ai-panel-prefs', async () => ({ showAiSidebar: false }))
 setSpellBackend({ isWordMisspelled, getWordSuggestions })
@@ -15,10 +17,10 @@ const domSpelling = installDomSpelling({
   shouldCheck: (element) => !element.closest('#univer-container'),
   isEnabled: () => spellcheckEnabled(),
 })
+const GRID = 'canvas[id^=univer-sheet-main-canvas]'
+const isBusy = () => document.querySelector('[aria-busy="true"]') !== null
 startOfficeSpellingAfterFirstPaint({
-  isReady: () =>
-    !document.querySelector('[aria-busy="true"]') &&
-    isPainted('canvas[id^=univer-sheet-main-canvas]'),
+  isReady: () => !isBusy() && isPainted(GRID),
   onLanguageReady: () => domSpelling.refresh(),
   onDictionaryChange: () => domSpelling.refresh(),
 })
@@ -32,4 +34,7 @@ void startPage({
   }),
   preload: () => import('../../apps/sheets/src/preload/index'),
   renderer: () => import('./sheets-renderer'),
+  openableExtensions: OPENABLE_FAMILIES.xlsx,
+  refusals: refusalsIn('Excel'),
+  showsGivenOrEmptyDocument: () => !isBusy() && document.querySelector(GRID) !== null,
 })

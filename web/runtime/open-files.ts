@@ -4,7 +4,7 @@ import {
   USER_FILE_PATHS_SEEN_CHANNEL,
 } from '@genoffice/electron-utils'
 import { dialog, ipcMain, post, untilCallsInProgressEnd, type WebContents } from './electron-main'
-import { doNotHandOverNextWrite, handOverWritesTo, unreadFiles } from './host'
+import { doNotHandOverNextWrite, handOverWritesTo, isEmbedded, unreadFiles } from './host'
 import { rmSync } from './node/fs'
 import { basename } from './node/path'
 import type { OpenFailure } from './protocol'
@@ -25,20 +25,20 @@ export function discard(path: string): void {
 export function openDroppedFiles(
   isOwn: (path: string) => boolean,
   open: (event: OpenEvent, path: string) => Promise<unknown>,
-  leftOut: { title: string; detail: string },
+  why: Record<'leftOut' | 'notHere', Omit<OpenFailure, 'file'>>,
 ): void {
   ipcMain.on(USER_FILE_PATHS_SEEN_CHANNEL, (event: OpenEvent, paths: string[]) =>
     sharedPathGrants().grant(event.sender.id, paths),
   )
   ipcMain.on(DROP_OPEN_CHANNEL, async (event: OpenEvent, paths: string[]) => {
-    const path = paths.findLast(isOwn) ?? paths.at(-1)!
+    const path = isEmbedded() ? null : (paths.findLast(isOwn) ?? paths.at(-1)!)
     const others = paths.filter((other) => other !== path)
     others.forEach(discard)
-    await open(event, path)
+    if (path !== null) await open(event, path)
     if (others.length > 0)
       reportOpenFailure({
         file: others.map((other) => basename(other)).join(', '),
-        ...leftOut,
+        ...(isEmbedded() ? why.notHere : why.leftOut),
       })
   })
 }
@@ -87,17 +87,6 @@ export async function keepConvertedCopy<T>(
   } finally {
     convertedCopies.delete(copy)
     handOverWritesTo(copy)
-  }
-}
-
-export function oneAtATime<Args extends unknown[], T>(
-  run: (...args: Args) => Promise<T>,
-): (...args: Args) => Promise<T> {
-  let last: Promise<unknown> = Promise.resolve()
-  return (...args) => {
-    const result = last.then(() => run(...args))
-    last = result.catch(() => {})
-    return result
   }
 }
 

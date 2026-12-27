@@ -1,3 +1,4 @@
+import { OPENABLE_DECK_EXTENSIONS } from '../../apps/slides/src/shared/deck-open-formats'
 import { isChildWindow } from '../runtime/child-windows'
 import { installDomSpelling } from '../runtime/dom-spell'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
@@ -6,6 +7,7 @@ import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 import { startPage } from '../runtime/page'
 import { getWordSuggestions, isWordMisspelled } from '../runtime/spell'
 import { isPainted, startOfficeSpellingAfterFirstPaint } from './office-spelling'
+import { refusalsIn } from './refusals'
 import { connectSlidesClipboard } from './slides-clipboard'
 import { enableSlidesImeInput } from './slides-ime'
 import './slides-local-fonts'
@@ -78,5 +80,8 @@ void startPage({
   renderer: () => import('./slides-renderer'),
   mediaScheme: 'genoffice-slide-media:',
   editsUnknownToWorker: isTextUnfinished,
+  openableExtensions: OPENABLE_DECK_EXTENSIONS,
+  refusals: refusalsIn('PowerPoint'),
+  showsGivenOrEmptyDocument: () => document.querySelector('.stage-wrap canvas') !== null,
   childWindows,
 })
