@@ -100,6 +100,8 @@ npm run compare:commands                         # every Word command and extra 
 npm run compare:commands -- --record-sample 20   # also record 20 random Word rows on both sides
 npm run compare:commands:sheets                  # every Excel command, extra UI control, and 9 surgical saves, beside the desktop
 npm run compare:commands:sheets -- --record-sample 20  # also record 20 random Excel rows on both sides
+npm run compare:commands:slides                  # every PowerPoint command, extra UI control, and 10 surgical saves, beside the desktop
+npm run compare:commands:slides -- --record-sample 20  # also record 20 random PowerPoint rows on both sides
 ```
 
 It stops when one of the two builds is older than its sources.

@@ -310,6 +310,89 @@ test('PowerPoint: slide text and notes check English and Korean after first slid
   expect(problems).toEqual([])
 })
 
+test('PowerPoint: speaker-notes spelling underlines stay below Presenter View', async ({
+  page,
+}) => {
+  const bytes = buildSpellingPptx('Clean title')
+  const problems = await open(page, 'slides', 'presenter-spelling.pptx', bytes, '', 'en')
+  await waitSlidesReady(page)
+
+  const notes = page.locator('.notes-pane textarea')
+  if (!(await notes.isVisible())) {
+    await page.getByRole('button', { name: /Notes/ }).first().click()
+  }
+  await expect(notes).toBeVisible()
+  await expect
+    .poll(
+      async () => {
+        if ((await notes.inputValue()) !== 'Speaker recieve wrnog notes.') {
+          await notes.fill('Speaker recieve wrnog notes.')
+        }
+        return mirrorMarkedWords(page)
+      },
+      { timeout: 20_000 },
+    )
+    .toEqual(['recieve', 'wrnog'])
+
+  const markBox = (await page
+    .locator('.clara-spell-mirror .clara-spell-mark', { hasText: 'recieve' })
+    .boundingBox())!
+  expect(markBox).not.toBeNull()
+
+  await sendSlidesCommand(page, 'presenter-view')
+  const presenter = page.locator('.presenter')
+  await expect(presenter).toBeVisible({ timeout: 15_000 })
+
+  const stacking = await page.evaluate(() => {
+    const mirror = document.querySelector<HTMLElement>('.clara-spell-mirror')
+    const pv = document.querySelector<HTMLElement>('.presenter')
+    const mirrorZ = mirror ? Number.parseInt(getComputedStyle(mirror).zIndex, 10) : -1
+    const pvZ = pv ? Number.parseInt(getComputedStyle(pv).zIndex, 10) : -1
+    return { mirrorZ, pvZ }
+  })
+
+  expect(stacking.mirrorZ).toBeGreaterThanOrEqual(0)
+  expect(stacking.pvZ).toBeGreaterThan(stacking.mirrorZ)
+
+  const shot = await presenter.screenshot()
+  const redBleed = await page.evaluate(
+    async ({ pngBase64, rx, ry, rw, rh }) => {
+      const img = new Image()
+      img.src = `data:image/png;base64,${pngBase64}`
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = img.width
+      canvas.height = img.height
+      const ctx = canvas.getContext('2d')!
+      ctx.drawImage(img, 0, 0)
+      const dpr = window.devicePixelRatio || 1
+      const x0 = Math.max(0, Math.floor(rx * dpr))
+      const y0 = Math.max(0, Math.floor(ry * dpr))
+      const w = Math.min(img.width - x0, Math.max(1, Math.ceil(rw * dpr)))
+      const h = Math.min(img.height - y0, Math.max(1, Math.ceil(rh * dpr)))
+      const data = ctx.getImageData(x0, y0, w, h).data
+      let redPixels = 0
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i]! > 180 && data[i + 1]! < 90 && data[i + 2]! < 90) redPixels++
+      }
+      return redPixels
+    },
+    {
+      pngBase64: shot.toString('base64'),
+      rx: markBox.x,
+      ry: markBox.y,
+      rw: markBox.width,
+      rh: markBox.height,
+    },
+  )
+  expect(redBleed).toBe(0)
+
+  await page.keyboard.press('Escape')
+  await expect(presenter).toHaveCount(0, { timeout: 10_000 })
+  await expect.poll(() => mirrorMarkedWords(page)).toEqual(['recieve', 'wrnog'])
+  expect(problems).toEqual([])
+})
+
 test('Shared dictionary: a word added in Excel or Word is known across Word, Excel, and PowerPoint', async ({
   page,
 }) => {
