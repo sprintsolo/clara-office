@@ -503,7 +503,6 @@ test('excel: what the person hides reaches an agent by no command', async ({ pag
 })
 
 const HIDDEN_VALUE = '4820000'
-/** The sales of 매출!C5 are hidden. 요약!B2 adds up the ones of that branch. */
 const workbookThatHides = () => {
   const parts = unzipSync(EDITORS.excel.file)
   const marks = [{ startRow: 4, endRow: 4, startColumn: 2, endColumn: 2, label: 'sales' }]
