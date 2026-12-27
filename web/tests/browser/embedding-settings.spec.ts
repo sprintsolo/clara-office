@@ -3,6 +3,7 @@ import { strFromU8, unzipSync } from 'fflate'
 import type { EditorSettings } from '../../embed/embed'
 import {
   accept,
+  drawTextBox,
   EDITORS,
   embed,
   innerFrame,
@@ -12,7 +13,7 @@ import {
   received,
   visit,
 } from './application'
-import { changedParts, sample } from './editor'
+import { changedParts, runAgentCommand, sample } from './editor'
 
 const set = (page: Page, settings: Partial<EditorSettings>) =>
   page.evaluate((settings) => window.editor.set(settings), settings)
@@ -29,8 +30,7 @@ async function save(page: Page, times = 1) {
   return (await received(page)).at(-1)!
 }
 
-/** What a person has at hand: every key with a command, the clipboard, and every button on the screen. */
-async function tryToEdit(page: Page, frame: FrameLocator) {
+async function tryEveryKeyAndButton(page: Page, frame: FrameLocator) {
   const inner = innerFrame(page)
   await inner.evaluate(() => {
     window.print = () => {}
@@ -75,14 +75,20 @@ async function tryToEdit(page: Page, frame: FrameLocator) {
   const names = await buttons.evaluateAll((all) =>
     all.map((each) => each.getAttribute('aria-label') ?? each.textContent ?? ''),
   )
+  let pressed = 0
   for (let index = 0; index < names.length; index++) {
     const button = buttons.nth(index)
     if (/^(Save|Save As|Menu)/.test(names[index]!) || !(await button.isVisible())) continue
-    await button.click({ timeout: 1_000 }).catch(() => {})
+    const isCovered = await button.click({ timeout: 1_000 }).then(
+      () => false,
+      () => true,
+    )
+    if (!isCovered) pressed++
     await page.keyboard.type('intruder')
     await page.keyboard.press('Enter')
     await page.keyboard.press('Escape')
   }
+  expect(pressed).toBeGreaterThan(names.length / 2)
 }
 
 for (const editor of NAMES) {
@@ -107,11 +113,11 @@ for (const editor of NAMES) {
     const frame = await embed(page, baseURL!, editor, { name, bytes: file }, { mode: 'viewing' })
     expect(await outcome(page)).toBe('opened')
     await expect(ready(frame)).toBeVisible()
-    await tryToEdit(page, frame)
+    await tryEveryKeyAndButton(page, frame)
     await set(page, { mode: 'editing' })
-    expect(await unsaved(page)).toEqual([])
     await type(page, frame, 'allowed ')
     const { bytes } = await save(page)
+    await expect.poll(() => unsaved(page)).toEqual([true, false])
     const parts = changedParts(file, bytes)
     expect(parts.after(part)).toContain('allowed')
     expect(textOf(bytes)).not.toContain('intruder')
@@ -129,7 +135,7 @@ for (const editor of NAMES) {
     expect(await outcome(page)).toBe('opened')
     await type(page, frame, 'before ')
     await set(page, { mode: 'viewing' })
-    await tryToEdit(page, frame)
+    await tryEveryKeyAndButton(page, frame)
     await expect.poll(() => unsaved(page)).toEqual([true])
     const { bytes } = await save(page)
     expect(changedParts(file, bytes).after(part)).toContain('before')
@@ -230,7 +236,27 @@ for (const editor of NAMES)
     await expect.poll(length).not.toMatch(/pt|72/)
   })
 
-/** Each writes one comment, the way a person does. */
+const NEW_NAMES = { word: 'Plan.docx', excel: 'Plan.xlsx', powerpoint: 'Plan.pptx' }
+for (const editor of NAMES)
+  test(`${editor}: a new document takes the name that the application gives`, async ({
+    page,
+    baseURL,
+  }) => {
+    await visit(page)
+    const frame = await embed(page, baseURL!, editor, 'new')
+    expect(await outcome(page)).toBe('opened')
+    expect(await rename(page, 'Plan')).toBe(NEW_NAMES[editor])
+    if (editor === 'powerpoint') {
+      await drawTextBox(page, frame)
+      await page.keyboard.type('typed ')
+    } else await EDITORS[editor].type(page, frame, 'typed ')
+    await press(page, 's')
+    if (editor === 'excel') await frame.locator('.co-dialog button.primary').click()
+    await expect
+      .poll(async () => (await received(page)).map(({ kind, name }) => [kind, name]))
+      .toEqual([['document', NEW_NAMES[editor]]])
+  })
+
 const COMMENTS = {
   word: async (frame: FrameLocator, text: string) => {
     await frame.locator('.ProseMirror.doc-page p').first().dblclick()
@@ -294,7 +320,54 @@ for (const editor of NAMES)
     } else expect(text).toContain('Lee Seojun')
   })
 
-/** What a new command, another agent or a file that is still being read would do. */
+test('word: while viewing neither code nor an agent changes the document', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const { name, file } = EDITORS.word
+  await embed(page, baseURL!, 'word', { name, bytes: file }, { mode: 'viewing' })
+  expect(await outcome(page)).toBe('opened')
+  const write = (text: string) =>
+    innerFrame(page).evaluate((text) => {
+      const body = document.querySelector('.ProseMirror.doc-page') as unknown as {
+        editor: { commands: { insertContentAt(at: number, text: string): void } }
+        textContent: string
+      }
+      body.editor.commands.insertContentAt(1, text)
+      return body.textContent.includes(text)
+    }, text)
+  const insert = () => runAgentCommand(page, 'insert_content', { html: '<p>agent</p>' })
+  expect(await write('intruder')).toBe(false)
+  expect(JSON.stringify(await runAgentCommand(page, 'read_document'))).not.toContain('intruder')
+  await expect(insert()).rejects.toThrow('viewing')
+  await set(page, { mode: 'editing' })
+  expect(await write('allowed')).toBe(true)
+  await runAgentCommand(page, 'read_document')
+  await insert()
+})
+
+test('powerpoint: the grid that a reader chose is not written into the presentation', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const { name, file } = EDITORS.powerpoint
+  const viewing = { mode: 'viewing' } as const
+  const frame = await embed(page, baseURL!, 'powerpoint', { name, bytes: file }, viewing)
+  expect(await outcome(page)).toBe('opened')
+  await innerFrame(page).evaluate(async () => {
+    const { slidesApi } = window as unknown as {
+      slidesApi: { setViewSettings(settings: object): Promise<boolean> }
+    }
+    await slidesApi.setViewSettings({ snapToGrid: true, gridSpacingEmu: 100_000 })
+  })
+  await set(page, { mode: 'editing' })
+  await EDITORS.powerpoint.type(page, frame, 'allowed ')
+  const { bytes } = await save(page)
+  expect(changedParts(file, bytes).changed).toEqual(['ppt/slides/slide1.xml'])
+})
+
 test('excel: while viewing no code changes the workbook either', async ({ page, baseURL }) => {
   await page.addInitScript(() => Object.assign(window, { __genofficeDebugHooks: true }))
   await visit(page)
@@ -319,10 +392,25 @@ test('excel: while viewing no code changes the workbook either', async ({ page, 
       return [sheet.getRange('H2').getValue(), sheet.getSheetName()]
     }, text)
   expect(await write('intruder')).toEqual([null, '매출'])
-  expect(await unsaved(page)).toEqual([])
   await set(page, { mode: 'editing' })
   expect(await write('allowed')).not.toEqual([null, '매출'])
   await expect.poll(() => unsaved(page)).toEqual([true])
+})
+
+test('powerpoint: while viewing nothing sends the person to a button that is not there', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const { name, file } = EDITORS.powerpoint
+  const viewing = { mode: 'viewing' } as const
+  const frame = await embed(page, baseURL!, 'powerpoint', { name, bytes: file }, viewing)
+  expect(await outcome(page)).toBe('opened')
+  const bar = frame.locator('.read-only-bar')
+  await expect(bar).toHaveText(/^This presentation is read-only\.(Edit Anyway)?$/)
+  await expect(bar.getByRole('button')).toBeHidden()
+  await set(page, { mode: 'editing' })
+  await expect(bar).toBeHidden()
 })
 
 const DIALOGS = {

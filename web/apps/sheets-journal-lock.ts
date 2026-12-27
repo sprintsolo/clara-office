@@ -1,7 +1,6 @@
 import type { EditJournal } from '../../apps/sheets/src/renderer/edit-journal'
 import { isViewing } from '../runtime/viewing'
 
-/** `flushed` tells which edits are saved, and a save goes on while the person only views. */
 type Part = Exclude<keyof EditJournal, 'flushed'>
 type Collection = Map<unknown, unknown> | Set<unknown>
 type Parts = Record<Part, Collection | object>
@@ -16,13 +15,17 @@ function hold(collection: Collection): () => void {
     delete: () => false,
     clear() {},
   }
+  const releases = [...collection.entries()].flatMap(([key, value]) => {
+    if (Array.isArray(value) && collection instanceof Map) {
+      collection.set(key, Object.freeze([...value]))
+      return [() => collection.set(key, value)]
+    }
+    return typeof value === 'object' && value !== null && isCollection(value) ? [hold(value)] : []
+  })
   Object.assign(collection, without)
-  const inner = [...collection.values()].flatMap((value) =>
-    typeof value === 'object' && value !== null && isCollection(value) ? [hold(value)] : [],
-  )
   return () => {
     for (const name of Object.keys(without)) delete (collection as never)[name]
-    for (const release of inner) release()
+    for (const release of releases) release()
   }
 }
 

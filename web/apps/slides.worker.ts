@@ -48,13 +48,11 @@ serve({
   hasUnsavedEdits: slidesIsDirty,
   drawMenu: installSlidesMenu,
   rename(id, _from, to) {
-    const session = sessions.get(id)!
-    const from = session.path
-    const path = to(from ?? `${WORK}/untitled.pptx`)
+    const from = sessions.get(id)!.path
+    const path = to(from || `${WORK}/untitled.pptx`)
     if (from) moveFileIfThere(from, path)
-    session.path = path
     const view = WebContents.fromId(id) as unknown as Parameters<typeof slidesFileRenamed>[0]
-    slidesFileRenamed(view, path, path)
+    slidesFileRenamed(view, from as string, path)
     return path
   },
   setViewing,

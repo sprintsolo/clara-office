@@ -127,7 +127,6 @@ export interface Controls {
 }
 export interface Application {
   document: GivenDocument
-  /** Throws when a setting is not one of this editor. */
   settings(): Settings
   opened(controls: Controls): void
   unsaved(unsaved: boolean): void

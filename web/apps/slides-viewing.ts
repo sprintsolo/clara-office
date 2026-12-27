@@ -1,5 +1,5 @@
 /** GenOffice refuses every edit of a deck that is open read-only, except those that go back to an earlier state. */
-import { sessions } from '../../apps/slides/src/main/session-state'
+import { sessions, type Session } from '../../apps/slides/src/main/session-state'
 import { invoke, WebContents, wrapHandler, wrapHandlers } from '../runtime/electron-main'
 import { isViewing } from '../runtime/host'
 
@@ -7,6 +7,8 @@ const GO_BACK = ['slides:undo', 'slides:redo', 'slides:ai-snapshot-restore']
 const SET_READ_ONLY = 'slides:set-read-only'
 
 let byApplication = false
+/** GenOffice lets a reader move the guides and writes them into the deck when it can be edited again. */
+let guidesBefore: Session['view']
 
 export function keepDeckAsItIsWhileViewing(): void {
   wrapHandlers(
@@ -35,7 +37,10 @@ export function keepDeckAsItIsWhileViewing(): void {
 
 export async function setViewing(id: number, viewing: boolean): Promise<void> {
   const view = WebContents.fromId(id)!
-  if (!sessions.has(id)) return
+  const session = sessions.get(id)
+  if (!session) return
+  if (viewing) guidesBefore = session.view
+  else session.view = guidesBefore
   byApplication = true
   try {
     await invoke(view, SET_READ_ONLY, [viewing])

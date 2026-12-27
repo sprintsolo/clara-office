@@ -53,9 +53,7 @@ export interface EditorPage {
   renderer(): Promise<unknown>
   mediaScheme?: `${string}:`
   editsUnknownToWorker?(): boolean
-  /** Is asked again and again, so it must not touch the document. */
   isEdited(): boolean
-  /** Puts what is being typed into the document. */
   finishTyping?(): Promise<void>
   showViewing?(viewing: boolean): Promise<void>
   childWindows?: ChildWindowCallbacks

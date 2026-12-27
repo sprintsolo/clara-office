@@ -1,7 +1,6 @@
 import type { Lang } from '@genoffice/i18n'
 
 const arrivals: ((lang: Lang) => void)[] = []
-/** The Word page fetches the text of a language when the language is chosen. */
 export const whenTextArrives = (act: (lang: Lang) => void): void => void arrivals.push(act)
 export const textArrived = (lang: Lang): void => arrivals.forEach((act) => act(lang))
 export function changeText<S>(

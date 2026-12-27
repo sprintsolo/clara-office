@@ -18,7 +18,6 @@ export async function changeLanguage(next: string): Promise<void> {
   language = next
 }
 
-/** Every reading of it is in the language of that moment. */
 export const inChosenLanguage = <T extends object>(text: { en: T; ko: T }): T =>
   new Proxy(text.en, {
     get: (_, name) => Reflect.get(language.startsWith('ko') ? text.ko : text.en, name),

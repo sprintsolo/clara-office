@@ -2,7 +2,6 @@ import type { EmbedErrorCode, SavedFile } from '../embed/embed'
 
 export type { SavedFile }
 
-/** Calls of the page itself, beside those of GenOffice's editors. */
 export const SET = 'embedded:set'
 export const RENAME = 'embedded:rename'
 

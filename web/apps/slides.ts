@@ -80,7 +80,6 @@ void startPage({
   preload: () => import('../../apps/slides/src/preload/index'),
   renderer: () => import('./slides-renderer'),
   mediaScheme: 'genoffice-slide-media:',
-  editsUnknownToWorker: isTextUnfinished,
   isEdited: isTextUnfinished,
   finishTyping,
   openableExtensions: OPENABLE_DECK_EXTENSIONS,

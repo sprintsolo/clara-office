@@ -79,7 +79,7 @@ export interface EmbedOptions {
   settings?: Partial<EditorSettings>
   /**
    * Called with `true` when the document has edits that are not stored, and with `false` when it
-   * has none any more. The editor starts without any.
+   * has none any more. The first call is with `true`.
    */
   onUnsavedChange?(unsaved: boolean): void
   /**

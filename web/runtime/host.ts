@@ -40,10 +40,8 @@ export interface Editor {
   isOpenDocumentOutsideWork?(webContentsId: number, path: string): boolean
   hasUnsavedEdits?(webContentsId: number): boolean
   drawMenu(webContentsId: number): void
-  /** Gives the document at `path`, or the untitled one, the path that `to` makes of its present one. */
   rename(webContentsId: number, path: string | null, to: (path: string) => string): string
   setViewing?(webContentsId: number, viewing: boolean): Promise<void>
-  /** The commands of `runAgentCommand` that leave the document as it is. */
   commandsThatRead?: readonly string[]
   runAgentCommand?(webContentsId: number, command: string, payload: unknown): Promise<unknown>
 }

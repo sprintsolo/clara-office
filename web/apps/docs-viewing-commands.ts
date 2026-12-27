@@ -1,6 +1,5 @@
 import type { CommandId } from '../../apps/docs/src/shared/commands'
 
-/** Every other command is refused while the application lets the person only view the document. */
 export const COMMANDS_WHILE_VIEWING: readonly CommandId[] = [
   'save',
   'save-as',

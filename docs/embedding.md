@@ -96,7 +96,7 @@ A file that was opened with a password is saved with it, so the bytes stay locke
 
 ## Unsaved edits
 
-`onUnsavedChange(true)` comes shortly after an edit, and `onUnsavedChange(false)` after your application stored the document. It is only called when the answer changes, and an editor starts without unsaved edits. A `.ppt`, `.odp` or `.otp` file counts as edited from the start, because no file of yours holds its new form.
+`onUnsavedChange(true)` comes shortly after an edit, and `onUnsavedChange(false)` after your application stored the document. It is only called when the answer changes, and the first call is with `true`. For a `.ppt`, `.odp` or `.otp` file that call comes without an edit, because no file of yours holds its new form.
 
 Taking an edit back does not always take the `true` back. The editors decide this as in GenOffice.
 

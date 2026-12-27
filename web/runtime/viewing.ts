@@ -1,11 +1,9 @@
-/** The application that embeds the editor decides whether the person may change the document. */
 import './viewing.css'
 
 let viewing = false
 export const isViewing = (): boolean => viewing
 
 const root = document.documentElement
-/** A dialog that was open could still write what the person chose in it, so it waits. */
 const DIALOGS = '.modal-backdrop, .dialog-backdrop, [role="dialog"]:not(dialog)'
 
 export function lockDocument(): void {
