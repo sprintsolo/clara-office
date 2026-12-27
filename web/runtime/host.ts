@@ -1,4 +1,5 @@
 /** The worker side of the page connection: what the desktop shell does around an editor tab. */
+import { zipSync } from 'fflate'
 import { defaultAiSettings } from '@genoffice/ai-provider'
 import type { EditorSettings } from '../embed/embed'
 import {
@@ -17,7 +18,7 @@ import {
   type WebContents,
 } from './electron-main'
 import { makeDirs } from './fs-tree'
-import { existsSync, onBeforeLanding, placeFile, readFileSync, renameSync } from './node/fs'
+import { existsSync, onBeforeLanding, placeFile, readFileSync, renameSync, rmSync } from './node/fs'
 import { basename, dirname, extname } from './node/path'
 import { oneAtATime } from './one-at-a-time'
 import { RENAME, SET, type SavedFile, type ToPage, type ToWorker } from './protocol'
@@ -96,6 +97,52 @@ const writesNotHandedOver = new Set<string>()
 export const doNotHandOverNextWrite = (path: string): void => void writesNotHandedOver.add(path)
 export const handOverWritesTo = (path: string): void => void writesNotHandedOver.delete(path)
 
+interface Written {
+  path: string
+  bytes: Uint8Array<ArrayBuffer>
+}
+let together: Written[] | null = null
+
+let documentPath: string | null = null
+const stemOf = (path: string) => basename(path, extname(path))
+export const documentName = (): string => (documentPath ? stemOf(documentPath) : 'Documents')
+
+export interface Outcome {
+  ok: boolean
+  error?: string
+  path?: string
+}
+/** Of several downloads in a row a browser lets the first through and holds the others back until the user agrees. */
+async function storeTogether(name: string, written: Written[]): Promise<string | undefined> {
+  const files = written.map(({ path, bytes }) => ({ name: path.slice(WORK.length + 1), bytes }))
+  if (files.length === 1) await moveToPageAndStore({ kind: 'export', ...files[0]! })
+  else if (embedded) await moveToPageAndStore({ kind: 'files', name, files })
+  else {
+    const bytes = zipSync(Object.fromEntries(files.map((each) => [each.name, each.bytes])), {
+      level: 0,
+    })
+    await moveToPageAndStore({ kind: 'export', name: `${name}.zip`, bytes })
+    return `${WORK}/${name}.zip`
+  }
+  return undefined
+}
+/** Hands over what a command writes into the user's folder as one set, and nothing of it when the command fails. */
+export const handOverTogether = oneAtATime(
+  async (write: () => Promise<Outcome>, name: (outcome: Outcome) => string): Promise<Outcome> => {
+    const written: Written[] = (together = [])
+    try {
+      const outcome = await write().finally(() => (together = null))
+      if (!outcome.ok || written.length === 0) return outcome
+      const path = await storeTogether(name(outcome), written)
+      return path ? { ...outcome, path } : outcome
+    } catch (error) {
+      return { ok: false, error: String(error) }
+    } finally {
+      for (const { path } of written) rmSync(path, { force: true })
+    }
+  },
+)
+
 export const unreadFiles = new Map<string, File>()
 
 export function moveFileIfThere(from: string, to: string): void {
@@ -119,7 +166,6 @@ export function serve({
   setViewing,
 }: Editor): void {
   let sender: WebContents | null = null
-  let documentPath: string | null = null
   ipcMain.handle(SET, async (_event, settings) => {
     const { mode, ...rest } = settings as Partial<EditorSettings>
     const { id } = sender!
@@ -147,6 +193,7 @@ export function serve({
     if (writesNotHandedOver.delete(path)) return
     if (!sender || !(isWork(path) || isOpenDocumentOutsideWork?.(sender.id, path))) return
     const kind = kindOf(path)
+    if (together && kind === 'export') return void together.push({ path, bytes: copyBytes() })
     await moveToPageAndStore({ kind, name: basename(path), bytes: copyBytes() })
     if (kind === 'document') documentPath = path
   })

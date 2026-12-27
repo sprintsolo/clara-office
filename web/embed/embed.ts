@@ -25,6 +25,15 @@ export interface SavedFile {
   bytes: Uint8Array
 }
 
+/** What one command made from the document in several files, such as a picture of every slide. */
+export interface SavedFiles {
+  kind: 'files'
+  /** A name for all of them, without an extension. */
+  name: string
+  /** A name can begin with a folder, as in `report_files/image1.png`. The files refer to each other by these names. */
+  files: { name: string; bytes: Uint8Array }[]
+}
+
 export type EmbedErrorCode =
   /** The editor does not open files with this extension. */
   | 'unsupported-type'
@@ -67,6 +76,8 @@ export interface EditorSettings {
   theme: 'light' | 'dark' | 'system'
   /** Inches, centimeters, millimeters, points or picas. Without it the language decides. */
   measurementUnit: 'in' | 'cm' | 'mm' | 'pt' | 'pi'
+  /** Whether the editor saves by itself. The person can switch it in the editor until the next change from here. */
+  autoSave: boolean
 }
 
 export interface EmbedOptions {
@@ -83,11 +94,11 @@ export interface EmbedOptions {
    */
   onUnsavedChange?(unsaved: boolean): void
   /**
-   * Stores a file. Return, or let the promise resolve, once it is stored. Throw, or let it reject,
+   * Stores a file, or several that belong together. Return, or let the promise resolve, once it is stored. Throw, or let it reject,
    * when it is not: the editor then says so with the message of the error and keeps the edits as
    * unsaved. The editor waits for the answer, however long it takes.
    */
-  onSave(file: SavedFile): void | Promise<void>
+  onSave(saved: SavedFile | SavedFiles): void | Promise<void>
 }
 
 export interface EmbeddedEditor {
@@ -123,7 +134,7 @@ export type Connect = {
   document: { name: string; bytes: ArrayBuffer } | 'new'
   settings?: Partial<EditorSettings>
 }
-export type SaveRequest = { type: 'save'; id: number } & SavedFile
+export type SaveRequest = { type: 'save'; id: number } & (SavedFile | SavedFiles)
 export type ToApplication =
   | { type: 'opened' }
   | { type: 'open-failed'; code: EmbedErrorCode; message: string }
@@ -173,10 +184,10 @@ export function embedEditor(container: Element, options: EmbedOptions): Embedded
     settle.reject(new EmbedError(code, message))
   }
 
-  async function store(to: MessagePort, { id, kind, name, bytes }: SaveRequest) {
+  async function store(to: MessagePort, { type: _, id, ...saved }: SaveRequest) {
     let answer: ToEditor = { type: 'stored', id }
     try {
-      await onSave({ kind, name, bytes })
+      await onSave(saved)
     } catch (error) {
       answer = {
         type: 'not-stored',

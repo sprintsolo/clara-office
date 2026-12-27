@@ -29,9 +29,9 @@ This describes version 1 of the contract. The editors are GenOffice's, ported to
     editor: 'word',
     from: 'https://office.example.com/',
     document: { name: 'report.docx', bytes: await response.arrayBuffer() },
-    async onSave({ kind, name, bytes }) {
-      if (kind === 'export') return offerToThePerson(name, bytes)
-      const stored = await fetch('/files/report.docx', { method: 'PUT', body: bytes })
+    async onSave(saved) {
+      if (saved.kind !== 'document') return offerToThePerson(saved)
+      const stored = await fetch('/files/report.docx', { method: 'PUT', body: saved.bytes })
       if (!stored.ok) throw new Error('The server did not take the file.')
     },
   })
@@ -77,22 +77,55 @@ Which files can be opened:
 
 ## Saving
 
-The editor calls `onSave({ kind, name, bytes })` and waits.
+The editor calls `onSave({ kind, name, bytes })` and waits. For several files that one command made it calls `onSave({ kind: 'files', name, files })`, see [Several files at once](#several-files-at-once).
 
 - **Stored.** Return, or let the promise resolve, once the file is stored. Only then does the editor say that it saved.
 - **Not stored.** Throw, or let the promise reject. The save has failed: the editor shows the message of the error, the document still counts as edited, and the next save sends everything again. Write the message for the person who reads it.
 - **Always answer.** The editor waits as long as it takes, and does not save the document again before it has an answer. The person can go on working, and what they change meanwhile stays unsaved. An export can arrive while a document waits.
 
-`kind` is `'document'` for the open document. It is `'export'` for something made from it: a picture, a web page, a template, a `.csv` file of a sheet, the documents of a mail merge, another document that the Organizer changed. **Do not store an export in the document's place.**
+`kind` is `'document'` for the open document. It is `'export'` for something made from it: a picture, a web page, a template, a `.csv` file of a sheet, another document that the Organizer changed. **Do not store an export in the document's place.**
 
 `name` can differ from the name you gave, and the editor goes on under the new name:
 
 - With Save As the person chose another name. Decide whether that makes another file on your side. The example above writes over the first one.
 - A file of another format is saved in the present one: `.xls`, `.ods`, `.ots` and `.tsv` as `.xlsx`, and `.ppt`, `.odp` and `.otp` as `.pptx`. Store it with the new extension, or it will not open again.
-- A new document has a name that the editor chose. Excel asks the person for one at the first save.
+- A new document has a name that the editor chose. Excel asks the person for one at the first save, unless AutoSave stored the workbook before.
 - When you refuse a file that has a new name, Excel keeps that name, and the next save offers the workbook under it. Word and PowerPoint keep the old one.
 
 A file that was opened with a password is saved with it, so the bytes stay locked. The password is not handed over.
+
+### Several files at once
+
+A command that makes several files hands them over in one call, with `kind: 'files'`:
+
+```js
+{
+  kind: 'files',
+  name: 'report',
+  files: [
+    { name: 'report_files/image1.png', bytes },
+    { name: 'report.md', bytes },
+  ],
+}
+```
+
+| Command                                          | Files                                                                             |
+| ------------------------------------------------ | --------------------------------------------------------------------------------- |
+| Export as Markdown, for a document with pictures | The text, and its pictures in a folder beside it. The text names them as they are |
+| A mail merge with one document for each record   | A `.docx` file for each record                                                    |
+| Export as pictures, for a deck of several slides | A `.png` or `.jpg` file for each slide, numbered in their order                   |
+
+`name` is a name for all of them, without an extension. Like an export, they must not take the document's place. Your answer counts for the whole set: when you refuse it, the command has failed. A command that ends up with one file hands it over as an `'export'`.
+
+### AutoSave
+
+With the setting `autoSave` the editor saves by itself, and calls `onSave` with the document as after a save by the person. It does so as in GenOffice:
+
+- **When.** Every 30 seconds, and when the person leaves the editor, for example for a button of your page. Nothing comes when nothing changed, or while text is being typed into a cell, a table or a text box.
+- **One at a time.** The editor does not save the document again before you have answered. What the person changes meanwhile comes with the next save.
+- **Not stored.** The editor says so, in the status bar or in a message. The document stays unsaved, and the next AutoSave tries again.
+- **A new document.** Word and Excel hand it over after the first 30 seconds with edits, under a name that the editor chose. Excel then does not ask the person for one any more. PowerPoint waits until the person saved the presentation once.
+- **Files that are converted.** For a workbook in another format than `.xlsx` or `.xlsm`, the first save has to come from the person, and a `.csv` file is never saved by itself, because it would lose what the format cannot hold.
 
 ## Unsaved edits
 
@@ -110,6 +143,7 @@ Give settings with the option `settings`, or later with `editor.set(settings)`. 
 | `author`          | The name on the comments and tracked changes that the person makes from then on. Names that are in the document already do not change | A general name, such as `User`                        |
 | `language`        | The language of the interface, such as `'ko'` or `'pt-BR'`. One that the editors do not have becomes English                          | The language of the browser                           |
 | `theme`           | `'light'`, `'dark'` or `'system'`                                                                                                     | `'system'`                                            |
+| `autoSave`        | Whether the editor saves by itself: `true` or `false`. See [AutoSave](#autosave)                                                      | What the person chose here before, otherwise `false`  |
 | `measurementUnit` | The unit of rulers and lengths: `'in'`, `'cm'`, `'mm'`, `'pt'` or `'pi'`                                                              | Inches in English, and centimeters in other languages |
 
 ```js
@@ -118,7 +152,7 @@ await editor.set({ mode: 'viewing', theme: 'dark' })
 
 `set` returns a promise. It resolves when the change is in effect, and rejects when the editor does not know a setting or its value, or cannot fetch the text of a language. Nothing has changed then. An unknown setting at the start ends the opening with the error `failed`, so an editor never goes on without something that you asked for. A call before the document is open waits for it.
 
-The person can still choose another unit in the preferences of the Word editor. Nothing else in the table is offered to them.
+The person can still choose another unit in the preferences of the Word editor, and switch AutoSave at the top of each editor. Your next change of the setting counts for more. Nothing else in the table is offered to them.
 
 ### Viewing
 
@@ -160,6 +194,7 @@ After an error the editor shows the reason and nothing else. An empty document i
 
 - New, Open, Open Recent, New from Template and New Window are not there, and a document dropped on the window is not opened. Your application decides which document the editor shows.
 - Comparing two documents in Word opens the result in a browser tab of its own. That tab is a stand-alone editor: what is saved there is downloaded.
+- AutoSave is offered. The stand-alone page has none, because every save would be another download.
 - Everything else is as in the stand-alone page.
 
 ## What your page needs
@@ -186,18 +221,19 @@ After an error the editor shows the reason and nothing else. An empty document i
 3. The application answers with `{ type: 'clara-office:connect', version, document, settings }` and a `MessagePort`. `document` is `{ name, bytes }`, with `bytes` as an `ArrayBuffer`, or `'new'`. `settings` can be left out. `embed.js` also puts the language into the address as `lang`, so that the page does not load another one first. If the editor refuses, it posts `{ type: 'clara-office:refused', code, message }`.
 4. Everything else goes through the port:
 
-| From        | Message                                   | Meaning                                                                              |
-| ----------- | ----------------------------------------- | ------------------------------------------------------------------------------------ |
-| Editor      | `{ type: 'opened' }`                      | The document is on the screen                                                        |
-| Editor      | `{ type: 'open-failed', code, message }`  | It cannot be opened                                                                  |
-| Editor      | `{ type: 'save', id, kind, name, bytes }` | Store this file and answer with the same `id`                                        |
-| Editor      | `{ type: 'unsaved', unsaved }`            | The document has edits that are not stored, or has none any more                     |
-| Application | `{ type: 'set', id, settings }`           | Change these settings                                                                |
-| Application | `{ type: 'rename', id, name }`            | Give the document this name                                                          |
-| Editor      | `{ type: 'done', id, name }`              | The request with this `id` is carried out. `name` is the whole name after a `rename` |
-| Editor      | `{ type: 'not-done', id, message }`       | It is not, and nothing has changed                                                   |
-| Application | `{ type: 'stored', id }`                  | It is stored                                                                         |
-| Application | `{ type: 'not-stored', id, message }`     | It is not. An empty `message` gets a sentence of the editor                          |
+| From        | Message                                            | Meaning                                                                              |
+| ----------- | -------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Editor      | `{ type: 'opened' }`                               | The document is on the screen                                                        |
+| Editor      | `{ type: 'open-failed', code, message }`           | It cannot be opened                                                                  |
+| Editor      | `{ type: 'save', id, kind, name, bytes }`          | Store this file and answer with the same `id`                                        |
+| Editor      | `{ type: 'save', id, kind: 'files', name, files }` | Store these files together, and answer in the same way                               |
+| Editor      | `{ type: 'unsaved', unsaved }`                     | The document has edits that are not stored, or has none any more                     |
+| Application | `{ type: 'set', id, settings }`                    | Change these settings                                                                |
+| Application | `{ type: 'rename', id, name }`                     | Give the document this name                                                          |
+| Editor      | `{ type: 'done', id, name }`                       | The request with this `id` is carried out. `name` is the whole name after a `rename` |
+| Editor      | `{ type: 'not-done', id, message }`                | It is not, and nothing has changed                                                   |
+| Application | `{ type: 'stored', id }`                           | It is stored                                                                         |
+| Application | `{ type: 'not-stored', id, message }`              | It is not. An empty `message` gets a sentence of the editor                          |
 
 Ignore a message whose type you do not know. The editor answers a request that it does not know with `not-done`.
 

@@ -6,6 +6,7 @@ import {
   type EmbedErrorCode,
   type Greeting,
   type SavedFile,
+  type SavedFiles,
   type ToApplication,
   type ToEditor,
 } from '../embed/embed'
@@ -76,6 +77,7 @@ const ALLOWED: Record<keyof EditorSettings, (value: unknown) => boolean> = {
   language: (value) => typeof value === 'string' && /^[a-z]{2,3}([-_][a-z0-9]+)*$/i.test(value),
   theme: isOneOf('light', 'dark', 'system'),
   measurementUnit: isOneOf('in', 'cm', 'mm', 'pt', 'pi'),
+  autoSave: isOneOf(true, false),
 }
 function settingsIn(given: unknown): Settings {
   if (typeof given !== 'object' || given === null) throw new Error('settings is not an object')
@@ -131,7 +133,7 @@ export interface Application {
   opened(controls: Controls): void
   unsaved(unsaved: boolean): void
   openFailed(code: EmbedErrorCode, message: string): void
-  store(file: SavedFile): Promise<void>
+  store(saved: SavedFile | SavedFiles): Promise<void>
 }
 
 export async function untilApplicationConnects(): Promise<Application> {
@@ -185,11 +187,11 @@ export async function untilApplicationConnects(): Promise<Application> {
     },
     unsaved: (unsaved) => post({ type: 'unsaved', unsaved }),
     openFailed: (code, message) => post({ type: 'open-failed', code, message }),
-    async store(file) {
+    async store(saved) {
       const id = ++nextId
       const answer = await new Promise<Answer>((resolve) => {
         waiting.set(id, resolve)
-        post({ type: 'save', id, ...file })
+        post({ type: 'save', id, ...saved })
       })
       if (answer.type !== 'stored') throw new Error(answer.message || sentences.notStored)
     },

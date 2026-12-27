@@ -19,13 +19,14 @@ Based on GenOffice v0.15.259 and the commits after it, up to `048c683e`.
 - The Excel and PowerPoint editors say when a file cannot be opened, and why.
 - When several documents are dropped, one opens and the page names the others.
 - The Word editor opens the result of Compare or Combine Documents, and a New Window, in another browser tab. When the browser blocks the tab, the editor says so, offers to open it again, and offers the result as a file.
-- The Word editor exports to HTML and to Markdown, without pictures in Markdown.
+- The Word editor exports to HTML and to Markdown. Pictures of a Markdown export are in a folder beside the text.
 - The Word editor opens `http`, `https` and `mailto` links in a new tab that cannot reach the page. Other addresses do not open.
 - In the Word editor the keys for bold and other letter formats leave the document alone while you type in a comment or another text field.
 - The Zotero tab of the Word editor is hidden. The fields of a document are kept.
 - The ruler and the dialogs of the Word editor follow the unit chosen in its preferences, until the tab closes.
 - Printing from the three editors. Each page of a document or a sheet, each slide, handout and notes page becomes one sheet of its own paper size. The print dialog of the browser can save a PDF.
-- Export of slides as pictures. Several pictures arrive in one zip file.
+- Export of slides as pictures.
+- A command that makes several files downloads one zip file: the pictures of the slides, a Markdown export with pictures, or a mail merge with one document for each record.
 - Korean text on slides has the width of its font, and a changed text box keeps the size that GenOffice gives it.
 - A font is found by its Korean and by its English name, once you let the browser list your fonts.
 - Spelling in the Word editor, in English and Korean, with suggestions, the spelling dialog and your own dictionary. GenOffice checks no Korean. Each language can be switched off.
@@ -33,6 +34,7 @@ Based on GenOffice v0.15.259 and the commits after it, up to `048c683e`.
 - An MCP server, `clara-office mcp`, with which Claude Code and other agents work on those files.
 - Embedding: a page of another site opens a document in an editor, or starts a new one, and receives every saved file. When it says that it could not store a file, the save has failed and the edits stay unsaved. A document that cannot be opened is reported with a reason. `embed-sites.json` lists the sites that may embed an editor. This is version 1 of the contract, described in `docs/embedding.md`.
 - Embedding: the application hears when a document has unsaved edits and when it has none any more. It switches between editing and viewing, and the person cannot leave viewing alone. It sets the author of comments and tracked changes, the language, the theme and the unit of measurement, at the start and later, and gives the document another name.
+- Embedding: AutoSave stores the document in the application, which can switch it on and off, and a command that makes several files hands them over together with their names. The stand-alone page has no AutoSave, because every save would be a download.
 - Copy and paste between the three editors, browser tabs and other applications: formatted text, tables and pictures, and slides and shapes that stay editable. What was copied last is what is pasted. A range of cells becomes a table on a slide. The Paste buttons and menu entries work with the browser's permission and say what to do without it.
 - Third-party notices, generated with each build. They cover the npm packages, the Rust crates and standard library, the fonts, and the code and data that GenOffice copied into its sources.
 - Project documents, statement of modifications, and continuous integration.

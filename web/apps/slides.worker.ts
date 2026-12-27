@@ -12,7 +12,7 @@ import { sessions } from '../../apps/slides/src/main/session-state'
 import { prepareFonts } from './slides-fonts'
 import { WebContents } from '../runtime/electron-main'
 import { leaveOutWrites } from '../runtime/left-out-writes'
-import { handOverPicturesAsOneFile } from './slides-export'
+import { handOverPicturesTogether } from './slides-export'
 import { enableSlidesMedia } from './slides-media'
 import { keepDeckAsItIsWhileViewing, setViewing } from './slides-viewing'
 import { showSlidesMenu } from './slides-menu'
@@ -36,7 +36,7 @@ serve({
     const { webContents } = createSlidesView(path)
     openDecks(path, mayReplace)
     askBeforeReplacing('slides:new-from-template', mayReplace, ([, name]) => name !== undefined)
-    handOverPicturesAsOneFile()
+    handOverPicturesTogether()
     showSlidesMenu()
     shareCopiesWithOtherTabs()
     enableSlidesPresentation()

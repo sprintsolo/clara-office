@@ -2,6 +2,7 @@ import * as original from '../../../apps/sheets/src/renderer/save-actions'
 import { IPC_CHANNELS } from '../../../apps/sheets/src/shared/ipc-channels'
 import { markSaveStarted } from '../../apps/sheets-undo-keeps-formulas'
 import { ipcRenderer } from '../electron-renderer'
+import { isDocumentNew } from '../given-document'
 import { awaitSavesWith } from '../saves-in-page'
 import { t } from '../../../apps/sheets/src/renderer/i18n/locale'
 import { showToast } from '../../../apps/sheets/src/renderer/toast-bus'
@@ -32,6 +33,9 @@ Object.assign(desktopApi, {
     reportCloseSaveResult(isSaved && !lastSaveFailed)
   },
 } satisfies Partial<typeof desktopApi>)
+
+/** GenOffice asks for the name of a new workbook when the person saves it first. */
+let needsName = isDocumentNew()
 
 let saving: Promise<unknown> = Promise.resolve()
 async function untilSavedWorkbookIsOpen(): Promise<void> {
@@ -100,10 +104,11 @@ const save: typeof original.handleSave = async (ctx, mode, quiet, ...rest) => {
   try {
     outcome = await original.handleSave(
       { ...ctx, openLazyWorkbook, setMessage },
-      mode,
+      needsName && mode === 'save' && !quiet ? 'save-as' : mode,
       quiet,
       ...rest,
     )
+    if (outcome.ok && mode !== 'recovery') needsName = false
   } finally {
     await delivery
     await deliver(handOverHeldFiles)
