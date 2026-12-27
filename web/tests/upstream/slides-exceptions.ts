@@ -140,14 +140,6 @@ export const slidesExceptions: ExceptionGroup[] = [
       "slides-file-tools.spec.ts › New from Template… lists the templates folder with each template's preview",
     ],
   },
-  {
-    reason: '#52 will fix it',
-    because: 'live light/dark theme switching is not wired into the browser runtime yet',
-    fails: ["Cannot read properties of undefined (reading 'setTheme')"],
-    tests: [
-      'theme-visual-slides.spec.ts › slides chrome darkens while the slide canvas stays paper-white',
-    ],
-  },
   ...(process.platform === 'darwin'
     ? ([
         {

@@ -73,10 +73,6 @@ const NO_ANSWER: Record<string, string[]> = {
   'it asks for the bytes of a picture on another site, which the page does not request': [
     'ai:fetch-image',
   ],
-  'the editor follows the theme of the system without an answer, and no setting of ours changes it':
-    ['app:get-document-theme', 'app:get-theme'],
-  'comments and tracked changes get a general name without an answer, and no setting of ours changes it':
-    ['app:get-author-name'],
   'a page cannot wait for the worker, and the editor does not use the answer': [
     'docs:context-menu-claim',
   ],

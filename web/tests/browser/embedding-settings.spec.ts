@@ -1,0 +1,369 @@
+import { expect, test, type FrameLocator, type Page } from '@playwright/test'
+import { strFromU8, unzipSync } from 'fflate'
+import type { EditorSettings } from '../../embed/embed'
+import {
+  accept,
+  EDITORS,
+  embed,
+  innerFrame,
+  NAMES,
+  outcome,
+  press,
+  received,
+  visit,
+} from './application'
+import { changedParts, sample } from './editor'
+
+const set = (page: Page, settings: Partial<EditorSettings>) =>
+  page.evaluate((settings) => window.editor.set(settings), settings)
+const rename = (page: Page, name: string) =>
+  page.evaluate((name) => window.editor.rename(name), name)
+const unsaved = (page: Page) => page.evaluate(() => window.unsaved)
+const textOf = (bytes: Uint8Array) =>
+  Object.values(unzipSync(bytes))
+    .map((part) => strFromU8(part))
+    .join('\n')
+async function save(page: Page, times = 1) {
+  await press(page, 's')
+  await expect.poll(async () => (await received(page)).length).toBe(times)
+  return (await received(page)).at(-1)!
+}
+
+/** What a person has at hand: every key with a command, the clipboard, and every button on the screen. */
+async function tryToEdit(page: Page, frame: FrameLocator) {
+  const inner = innerFrame(page)
+  await inner.evaluate(() => {
+    window.print = () => {}
+    Element.prototype.requestFullscreen = async () => {}
+  })
+  const middle = async () => {
+    const { x, y, width, height } = (await page.locator('iframe').boundingBox())!
+    return [x + width / 2, y + height / 2] as const
+  }
+  const keys = [
+    'x',
+    'Delete',
+    'Backspace',
+    'Enter',
+    'Escape',
+    'F2',
+    ...['b', 'i', 'u', 'z', 'y', 'x', 'v', 'd', 'e', 'k', ';', '1', 'Shift+z', 'Alt+v'].map(
+      (key) => `ControlOrMeta+${key}`,
+    ),
+    'Shift+F11',
+    'Escape',
+  ]
+  const [x, y] = await middle()
+  await page.mouse.click(x, y)
+  for (const key of keys) await page.keyboard.press(key)
+  await page.mouse.dblclick(x, y)
+  await page.keyboard.type('intruder')
+  await page.keyboard.press('Escape')
+  await inner.evaluate(() => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', 'intruder')
+    clipboardData.setData('text/html', '<p>intruder</p>')
+    const event = { bubbles: true, cancelable: true }
+    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { ...event, clipboardData }))
+    document.activeElement!.dispatchEvent(
+      new DragEvent('drop', { ...event, dataTransfer: clipboardData }),
+    )
+  })
+  const buttons = frame.locator(
+    'button:visible:enabled, [role=button]:visible, [role=radio]:visible',
+  )
+  const names = await buttons.evaluateAll((all) =>
+    all.map((each) => each.getAttribute('aria-label') ?? each.textContent ?? ''),
+  )
+  for (let index = 0; index < names.length; index++) {
+    const button = buttons.nth(index)
+    if (/^(Save|Save As|Menu)/.test(names[index]!) || !(await button.isVisible())) continue
+    await button.click({ timeout: 1_000 }).catch(() => {})
+    await page.keyboard.type('intruder')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Escape')
+  }
+}
+
+for (const editor of NAMES) {
+  const { name, file, part, changed, ready, type } = EDITORS[editor]
+
+  test(`${editor}: the application hears of edits and of their end`, async ({ page, baseURL }) => {
+    await visit(page)
+    const frame = await embed(page, baseURL!, editor, { name, bytes: file })
+    expect(await outcome(page)).toBe('opened')
+    await type(page, frame, 'typed ')
+    await expect.poll(() => unsaved(page)).toEqual([true])
+    await save(page)
+    await expect.poll(() => unsaved(page)).toEqual([true, false])
+  })
+
+  test(`${editor}: while viewing nothing changes the document, until the application allows it`, async ({
+    page,
+    baseURL,
+  }) => {
+    test.slow()
+    await visit(page)
+    const frame = await embed(page, baseURL!, editor, { name, bytes: file }, { mode: 'viewing' })
+    expect(await outcome(page)).toBe('opened')
+    await expect(ready(frame)).toBeVisible()
+    await tryToEdit(page, frame)
+    await set(page, { mode: 'editing' })
+    expect(await unsaved(page)).toEqual([])
+    await type(page, frame, 'allowed ')
+    const { bytes } = await save(page)
+    const parts = changedParts(file, bytes)
+    expect(parts.after(part)).toContain('allowed')
+    expect(textOf(bytes)).not.toContain('intruder')
+    expect(parts.changed.filter((each) => !changed.test(each))).toEqual([])
+  })
+
+  test(`${editor}: edits made before viewing stay, and can be saved but not undone`, async ({
+    page,
+    baseURL,
+  }) => {
+    test.slow()
+    await visit(page)
+    await accept(page)
+    const frame = await embed(page, baseURL!, editor, { name, bytes: file })
+    expect(await outcome(page)).toBe('opened')
+    await type(page, frame, 'before ')
+    await set(page, { mode: 'viewing' })
+    await tryToEdit(page, frame)
+    await expect.poll(() => unsaved(page)).toEqual([true])
+    const { bytes } = await save(page)
+    expect(changedParts(file, bytes).after(part)).toContain('before')
+    expect(textOf(bytes)).not.toContain('intruder')
+    await expect.poll(() => unsaved(page)).toEqual([true, false])
+  })
+
+  test(`${editor}: language and theme apply at the start and later`, async ({ page, baseURL }) => {
+    await visit(page)
+    const frame = await embed(
+      page,
+      baseURL!,
+      editor,
+      { name, bytes: file },
+      { language: 'de', theme: 'dark' },
+    )
+    expect(await outcome(page)).toBe('opened')
+    const root = frame.locator('html')
+    await expect(root).toHaveAttribute('lang', 'de-DE')
+    await expect(root).toHaveAttribute('data-theme', 'dark')
+    await expect(frame.getByRole('button', { name: 'Einfügen', exact: true }).first()).toBeVisible()
+    const color = () =>
+      root.evaluate((each) => {
+        const { x, y } = each.querySelector('[data-application-menu]')!.getBoundingClientRect()
+        return document
+          .elementsFromPoint(x, y)
+          .map((element) => getComputedStyle(element).backgroundColor)
+          .find((color) => color !== 'rgba(0, 0, 0, 0)')
+      })
+    const dark = await color()
+
+    await set(page, { language: 'ja', theme: 'light' })
+    await expect(root).toHaveAttribute('lang', 'ja-JP')
+    await expect(root).toHaveAttribute('data-theme', 'light')
+    await expect(frame.getByRole('button', { name: '挿入', exact: true }).first()).toBeVisible()
+    expect(await color()).not.toBe(dark)
+    await frame.locator('[data-application-menu]').click()
+    await expect(
+      frame.getByRole('menuitem', { name: 'ファイル', exact: true }).first(),
+    ).toBeVisible()
+  })
+
+  test(`${editor}: another name is the title and the name of the next save`, async ({
+    page,
+    baseURL,
+  }) => {
+    await visit(page)
+    const frame = await embed(page, baseURL!, editor, { name, bytes: file })
+    expect(await outcome(page)).toBe('opened')
+    const extension = name.split('.')[1]!
+    expect(await rename(page, 'Plan v2.1')).toBe(`Plan v2.1.${extension}`)
+    await expect.poll(() => innerFrame(page).evaluate(() => document.title)).toContain('Plan v2.1')
+    await type(page, frame, 'typed ')
+    expect((await save(page)).name).toBe(`Plan v2.1.${extension}`)
+    expect(await rename(page, `last.${extension}`)).toBe(`last.${extension}`)
+    await type(page, frame, 'again ')
+    expect((await save(page, 2)).name).toBe(`last.${extension}`)
+  })
+
+  test(`${editor}: what the editor does not know is refused`, async ({ page, baseURL }) => {
+    await visit(page)
+    await embed(page, baseURL!, editor, 'new', { mode: 'reading' } as never)
+    expect(await outcome(page)).toMatch(/^failed: .*"reading".*"mode"/)
+  })
+}
+
+const LENGTHS = {
+  word: async (frame: FrameLocator) => {
+    await frame.getByRole('button', { name: 'Layout', exact: true }).click()
+    return () => frame.locator('.layout-num input').first().inputValue()
+  },
+  excel: async (frame: FrameLocator) => {
+    await frame
+      .getByRole('button', { name: /^See the sheet page by page/ })
+      .last()
+      .click()
+    return () => frame.locator('.pl-ruler-h').first().innerText()
+  },
+  powerpoint: async (frame: FrameLocator) => {
+    await frame.getByRole('button', { name: 'View', exact: true }).click()
+    await frame.getByLabel('Ruler', { exact: true }).check()
+    return () => frame.locator('.ruler-h').innerText()
+  },
+}
+for (const editor of NAMES)
+  test(`${editor}: lengths are in the unit that the application chose`, async ({
+    page,
+    baseURL,
+  }) => {
+    await visit(page)
+    const { name, file } = EDITORS[editor]
+    const start = { measurementUnit: 'pt' } as const
+    const frame = await embed(page, baseURL!, editor, { name, bytes: file }, start)
+    expect(await outcome(page)).toBe('opened')
+    const length = await LENGTHS[editor](frame)
+    await expect.poll(length).toMatch(/pt|72/)
+    await set(page, { measurementUnit: 'in' })
+    await expect.poll(length).not.toMatch(/pt|72/)
+  })
+
+/** Each writes one comment, the way a person does. */
+const COMMENTS = {
+  word: async (frame: FrameLocator, text: string) => {
+    await frame.locator('.ProseMirror.doc-page p').first().dblclick()
+    await frame.getByRole('button', { name: 'Review', exact: true }).click()
+    await frame
+      .getByRole('button', { name: /^New Comment/ })
+      .first()
+      .click()
+    await frame.locator('.comment-compose textarea').fill(text)
+    await frame.locator('.comment-compose button.primary').click()
+  },
+  excel: async (frame: FrameLocator, text: string) => {
+    await frame.getByRole('button', { name: 'Review', exact: true }).click()
+    await frame.getByRole('button', { name: /New Comment/ }).click()
+    await frame.locator('.threaded-comments-pane textarea').first().fill(text)
+    await frame.getByRole('button', { name: 'Post', exact: true }).click()
+  },
+  powerpoint: async (frame: FrameLocator, text: string) => {
+    await frame.getByRole('button', { name: 'Review', exact: true }).click()
+    const field = frame.locator('.comment-new textarea')
+    if (!(await field.isVisible()))
+      await frame
+        .getByRole('button', { name: /Comment/ })
+        .first()
+        .click()
+    await field.fill(text)
+    await frame.locator('.comment-new button').click()
+  },
+}
+for (const editor of NAMES)
+  test(`${editor}: the name that the application gives is the author in the saved file`, async ({
+    page,
+    baseURL,
+  }) => {
+    await visit(page)
+    const { name, file, type } = EDITORS[editor]
+    const frame = await embed(
+      page,
+      baseURL!,
+      editor,
+      { name, bytes: file },
+      { author: 'Kim Haneul' },
+    )
+    expect(await outcome(page)).toBe('opened')
+    await COMMENTS[editor](frame, 'first remark')
+    await set(page, { author: 'Lee Seojun' })
+    if (editor === 'word') {
+      await frame
+        .locator('button.rb-big', { hasText: /^Track Changes$/ })
+        .first()
+        .click()
+      await type(page, frame, 'tracked ')
+    } else await COMMENTS[editor](frame, 'second remark')
+    const { bytes } = await save(page)
+    const text = textOf(bytes)
+    expect(text).toContain('Kim Haneul')
+    if (editor === 'word') {
+      const parts = unzipSync(bytes)
+      expect(strFromU8(parts['word/comments.xml']!)).toMatch(/w:author="Kim Haneul"/)
+      expect(strFromU8(parts['word/document.xml']!)).toMatch(/<w:ins [^>]*w:author="Lee Seojun"/)
+    } else expect(text).toContain('Lee Seojun')
+  })
+
+/** What a new command, another agent or a file that is still being read would do. */
+test('excel: while viewing no code changes the workbook either', async ({ page, baseURL }) => {
+  await page.addInitScript(() => Object.assign(window, { __genofficeDebugHooks: true }))
+  await visit(page)
+  const { name, file } = EDITORS.excel
+  await embed(page, baseURL!, 'excel', { name, bytes: file }, { mode: 'viewing' })
+  expect(await outcome(page)).toBe('opened')
+  const write = (text: string) =>
+    innerFrame(page).evaluate(async (text) => {
+      const { univerAPI } = (window as unknown as { __genofficeDebug: { univerAPI: any } })
+        .__genofficeDebug
+      const sheet = univerAPI.getActiveWorkbook().getActiveSheet()
+      const attempts = [
+        () => sheet.getRange('H2').setValue(text),
+        () => sheet.insertRowsBefore(1, 1),
+        () => univerAPI.undo(),
+        () => sheet.setName(text),
+      ]
+      for (const attempt of attempts)
+        await Promise.resolve()
+          .then(attempt)
+          .catch(() => {})
+      return [sheet.getRange('H2').getValue(), sheet.getSheetName()]
+    }, text)
+  expect(await write('intruder')).toEqual([null, '매출'])
+  expect(await unsaved(page)).toEqual([])
+  await set(page, { mode: 'editing' })
+  expect(await write('allowed')).not.toEqual([null, '매출'])
+  await expect.poll(() => unsaved(page)).toEqual([true])
+})
+
+const DIALOGS = {
+  word: async (page: Page, frame: FrameLocator) => {
+    await frame.locator('.ProseMirror.doc-page p').first().click()
+    await press(page, 'd')
+  },
+  excel: async (page: Page, frame: FrameLocator) => {
+    await frame
+      .locator('canvas[id^=univer-sheet-main-canvas]')
+      .click({ position: { x: 110, y: 97 } })
+    await press(page, '1')
+  },
+}
+for (const editor of ['word', 'excel'] as const)
+  test(`${editor}: a dialog that is open waits until editing is allowed again`, async ({
+    page,
+    baseURL,
+  }) => {
+    await visit(page)
+    const { name, file } = EDITORS[editor]
+    const frame = await embed(page, baseURL!, editor, { name, bytes: file })
+    expect(await outcome(page)).toBe('opened')
+    await DIALOGS[editor](page, frame)
+    const dialog = frame.locator('.modal-backdrop, .dialog-backdrop')
+    await expect(dialog).toBeVisible()
+    await set(page, { mode: 'viewing' })
+    await expect(dialog).toBeHidden()
+    await page.keyboard.press('Enter')
+    expect(await unsaved(page)).toEqual([])
+    await set(page, { mode: 'editing' })
+    await expect(dialog).toBeVisible()
+  })
+
+test('a request that the editor does not know is answered, and does not end in silence', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  await embed(page, baseURL!, 'word', { name: 'report.docx', bytes: sample('report.docx') })
+  expect(await outcome(page)).toBe('opened')
+  await expect(set(page, { colour: 'red' } as never)).rejects.toThrow('no setting "colour"')
+  await expect(rename(page, ' .docx')).rejects.toThrow('needs a name')
+})

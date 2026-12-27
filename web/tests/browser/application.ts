@@ -1,0 +1,180 @@
+import { readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { expect, test, type FrameLocator, type Page } from '@playwright/test'
+import type {
+  EditorName,
+  EditorSettings,
+  EmbeddedEditor,
+  EmbedOptions,
+  SavedFile,
+} from '../../embed/embed'
+import { sample } from './editor'
+
+/** The editors are on `localhost`. For a browser the number of this computer is another site. */
+const PAGES: Record<string, [type: string, file: string]> = {
+  '/': ['text/html', 'embedding.html'],
+  '/embed.js': ['text/javascript', '../../dist/embed.js'],
+}
+const application = createServer(({ url }, response) => {
+  const page = PAGES[url!]
+  if (!page) return response.writeHead(404).end()
+  const [type, file] = page
+  response
+    .writeHead(200, { 'Content-Type': type })
+    .end(readFileSync(new URL(file, import.meta.url)))
+})
+let site: string
+test.beforeAll(async () => {
+  await new Promise<void>((resolve) => application.listen(0, '127.0.0.1', resolve))
+  site = `http://127.0.0.1:${(application.address() as AddressInfo).port}`
+})
+test.afterAll(() => application.close())
+
+declare global {
+  interface Window {
+    embedEditor(container: Element, options: EmbedOptions): EmbeddedEditor
+    editor: EmbeddedEditor
+    outcome: Promise<string>
+    received: { kind: string; name: string; bytes: number[] }[]
+    unsaved: boolean[]
+    answer: (file: SavedFile) => void | Promise<void>
+    finishStoring: () => void
+  }
+}
+
+export async function visit(page: Page, sites: unknown = { sites: [site] }) {
+  const problems: string[] = []
+  page.on('pageerror', (error) => problems.push(error.message))
+  page.on('request', (request) => {
+    const { protocol, hostname } = new URL(request.url())
+    if (/^(https?|wss?):$/.test(protocol) && !['localhost', '127.0.0.1'].includes(hostname))
+      problems.push(request.url())
+  })
+  await page.route('**/embed-sites.json', (route) => route.fulfill({ json: sites }))
+  await page.goto(site)
+  await page.evaluate(async () => {
+    const address = '/embed.js'
+    Object.assign(window, await import(address))
+    window.received = []
+    window.unsaved = []
+    window.answer = () => {}
+  })
+  return problems
+}
+
+export async function embed(
+  page: Page,
+  baseURL: string,
+  editor: EditorName,
+  document: { name: string; bytes: Buffer } | 'new',
+  settings?: Partial<EditorSettings>,
+): Promise<FrameLocator> {
+  const given = document === 'new' ? document : { ...document, bytes: [...document.bytes] }
+  await page.evaluate(
+    ([from, editor, given, settings]) => {
+      window.editor = window.embedEditor(window.document.querySelector('#editor')!, {
+        from,
+        editor,
+        document: given === 'new' ? given : { ...given, bytes: new Uint8Array(given.bytes) },
+        settings,
+        onUnsavedChange: (unsaved) => void window.unsaved.push(unsaved),
+        async onSave(file) {
+          await window.answer(file)
+          window.received.push({ ...file, bytes: [...file.bytes] })
+        },
+      })
+      window.outcome = window.editor.opened.then(
+        () => 'opened',
+        (error) => `${error.code}: ${error.message}`,
+      )
+    },
+    [baseURL, editor, given, settings] as const,
+  )
+  return page.frameLocator('iframe')
+}
+export const outcome = (page: Page) => page.evaluate(() => window.outcome)
+export const received = async (page: Page) =>
+  (await page.evaluate(() => window.received)).map((file) => ({
+    ...file,
+    bytes: Buffer.from(file.bytes),
+  }))
+export const refuseWith = (page: Page, reason: string) =>
+  page.evaluate((reason) => {
+    window.answer = () => {
+      throw new Error(reason)
+    }
+  }, reason)
+export const accept = (page: Page) =>
+  page.evaluate(() => {
+    window.answer = () => {}
+  })
+export const untilAskedToStoreWithoutAnswering = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((asked) => {
+        window.answer = ({ kind }) => {
+          if (kind === 'export') return
+          asked()
+          return new Promise((stored) => (window.finishStoring = stored))
+        }
+      }),
+  )
+export const press = (page: Page, key: string) => page.keyboard.press(`ControlOrMeta+${key}`)
+export const innerFrame = (page: Page) =>
+  page.frames().find((each) => each.url().includes('embed='))!
+export const asksBeforeLeaving = (page: Page) =>
+  innerFrame(page).evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })))
+
+export const SHEET = 'xl/worksheets/sheet1.xml'
+export const EDITORS = {
+  word: {
+    name: 'report.docx',
+    file: sample('report.docx'),
+    part: 'word/document.xml',
+    changed: /^word\/|^docProps\//,
+    ready: (frame: FrameLocator) => frame.locator('.ProseMirror.doc-page').first(),
+    async type(page: Page, frame: FrameLocator, text: string) {
+      await frame.locator('.ProseMirror.doc-page p').first().click()
+      await page.keyboard.type(text)
+    },
+  },
+  excel: {
+    name: 'sales.xlsx',
+    file: sample('sales.xlsx'),
+    part: SHEET,
+    changed: /^xl\/(styles|worksheets\/sheet1)\.xml$/,
+    ready: (frame: FrameLocator) => frame.locator('canvas[id^=univer-sheet-main-canvas]'),
+    async type(page: Page, frame: FrameLocator, text: string) {
+      const grid = frame.locator('canvas[id^=univer-sheet-main-canvas]')
+      await grid.click({ position: { x: 110, y: 97 } })
+      await page.keyboard.type(text)
+      await page.keyboard.press('Enter')
+    },
+  },
+  powerpoint: {
+    name: 'plan.pptx',
+    file: sample('plan.pptx'),
+    part: 'ppt/slides/slide1.xml',
+    changed: /^ppt\/slides\/slide1\.xml$/,
+    ready: (frame: FrameLocator) => frame.locator('.thumb').first(),
+    async type(page: Page, frame: FrameLocator, text: string) {
+      const slide = frame.locator('.stage-wrap canvas').last()
+      const { width, height } = (await slide.boundingBox())!
+      await slide.dblclick({ position: { x: width / 2, y: height * 0.38 } })
+      await expect(frame.locator('.slide-text-editor')).toBeVisible()
+      await page.keyboard.type(text)
+    },
+  },
+}
+export const NAMES = Object.keys(EDITORS) as (keyof typeof EDITORS)[]
+
+export async function drawTextBox(page: Page, frame: FrameLocator) {
+  await frame.locator('button', { hasText: /^Text Box$/ }).click()
+  const { x, y, width, height } = (await frame.locator('.stage-wrap canvas').last().boundingBox())!
+  await page.mouse.move(x + width * 0.3, y + height * 0.3)
+  await page.mouse.down()
+  await page.mouse.move(x + width * 0.7, y + height * 0.5, { steps: 4 })
+  await page.mouse.up()
+  await expect(frame.locator('.slide-text-editor')).toBeVisible()
+}
