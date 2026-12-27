@@ -22,12 +22,15 @@ export * from '../../../apps/docs/src/renderer/file-actions'
  */
 export const writeRecoveryCopy = async (): Promise<void> => {}
 
-let saving: Promise<unknown> = Promise.resolve()
-let writing: Promise<unknown> = Promise.resolve()
-let settingPassword: Promise<unknown> = Promise.resolve()
+let saving: Promise<void> = Promise.resolve()
+let writing: Promise<void> = Promise.resolve()
+let settingPassword: Promise<void> = Promise.resolve()
 let pendingPasswords = 0
 let documentGeneration = 0
 const pendingWrites: (() => void)[] = []
+
+const waitAfter = (previous: Promise<unknown>, next: Promise<unknown>): Promise<void> =>
+  Promise.allSettled([previous, next]).then(() => undefined)
 
 const SAVE_WRITE_CHANNELS = new Set(['docs:save', 'docs:save-as', 'docs:save-new', 'docs:save-to'])
 
@@ -88,7 +91,7 @@ export const save: typeof original.save = (...args) => {
     resolveWrite()
   }
   pendingWrites.push(finishWrite)
-  writing = Promise.allSettled([writing, writeFinished])
+  writing = waitAfter(writing, writeFinished)
   const nextArgs = [guardSaveContext(ctx, gen), ...args.slice(1)] as Parameters<
     typeof original.save
   >
@@ -102,7 +105,7 @@ export const save: typeof original.save = (...args) => {
       finishWrite()
       releaseParseWorker()
     })
-  saving = Promise.allSettled([saving, saved])
+  saving = waitAfter(saving, saved)
   return saved
 }
 
@@ -126,7 +129,7 @@ ipcRenderer.invoke = (channel: string, ...args: unknown[]) => {
     .finally(() => {
       pendingPasswords--
     })
-  settingPassword = Promise.allSettled([settingPassword, afterCallerMarksDirty])
+  settingPassword = waitAfter(settingPassword, afterCallerMarksDirty)
   return applied
 }
 

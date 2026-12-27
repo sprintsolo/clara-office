@@ -33,9 +33,10 @@ beforeEach(() => {
     contents.set(url, blob as Blob)
     return url
   })
-  vi.useFakeTimers({ toFake: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 })
 afterEach(() => {
+  vi.runAllTimers()
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -70,6 +71,25 @@ test('an export does not wait for the save that is running', async () => {
   await expect.poll(() => received).toEqual(['table.csv: export'])
   await handOverHeldFiles()
   await expect.poll(() => received).toEqual(['table.csv: export', 'book.xlsx: held'])
+})
+
+test('repeated saves revoke superseded URLs at once and clear the last one after the grace window', () => {
+  const revoked: string[] = []
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => void revoked.push(url))
+
+  handOver(file('doc.docx', 'first'))
+  handOver(file('other.csv', 'separate'))
+  expect(revoked).toEqual([])
+
+  vi.advanceTimersByTime(1_000)
+  handOver(file('doc.docx', 'second'))
+  expect(revoked).toEqual(['blob:0'])
+
+  vi.advanceTimersByTime(9_000)
+  expect(revoked).toEqual(['blob:0', 'blob:1'])
+
+  vi.advanceTimersByTime(1_000)
+  expect(revoked).toEqual(['blob:0', 'blob:1', 'blob:2'])
 })
 
 test('a refused document waits to be offered again, and a newer one takes its place', async () => {

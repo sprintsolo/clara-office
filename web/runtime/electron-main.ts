@@ -18,9 +18,14 @@ const untilAnswered = <T>(send: (id: number) => void): Promise<T> =>
     asks.set(id, resolve as (value: unknown) => void)
     send(id)
   })
-const ask = <T>(what: Question, options: unknown): Promise<T> =>
+const ask = <T>(what: Question, options: unknown, raw = false): Promise<T> =>
   untilAnswered((id) =>
-    post({ type: 'ask', id, what, options: JSON.parse(JSON.stringify(options ?? {})) }),
+    post({
+      type: 'ask',
+      id,
+      what,
+      options: raw ? options : JSON.parse(JSON.stringify(options ?? {})),
+    }),
   )
 /** Takes the bytes along. Rejects when whoever keeps the file did not store it. */
 export async function handToPage(file: SavedFile): Promise<void> {
@@ -359,7 +364,42 @@ export const shell = {
 }
 export { Menu }
 export { clipboard }
-export const nativeImage = createNativeImage((path) => readFileSync(path) as Uint8Array)
+const VIDEO_MIME: Record<string, string> = {
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  mov: 'video/mp4',
+  webm: 'video/webm',
+  ogg: 'video/ogg',
+  ogv: 'video/ogg',
+  avi: 'video/x-msvideo',
+}
+
+async function videoThumbnailFromPath(path: string, maxSize: { width: number; height: number }) {
+  let bytes: Uint8Array
+  try {
+    bytes = readFileSync(path) as Uint8Array
+  } catch {
+    return nativeImage.createEmpty()
+  }
+  const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
+  const mime = VIDEO_MIME[ext] ?? 'video/mp4'
+  const png = await ask<Uint8Array | null>(
+    'video-poster',
+    {
+      bytes,
+      mime,
+      maxWidth: maxSize.width,
+      maxHeight: maxSize.height,
+    },
+    true,
+  )
+  return png && png.byteLength > 0 ? nativeImage.createFromBuffer(png) : nativeImage.createEmpty()
+}
+
+export const nativeImage = createNativeImage(
+  (path) => readFileSync(path) as Uint8Array,
+  videoThumbnailFromPath,
+)
 type SchemeHandler = (request: Request | { url: string }) => Response | Promise<Response>
 const schemes = new Map<string, SchemeHandler>()
 export const protocol = {

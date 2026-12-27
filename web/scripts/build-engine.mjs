@@ -27,6 +27,7 @@ execFileSync(
     'build',
     '--release',
     '--locked',
+    '--workspace',
     '--target',
     TARGET,
     '--manifest-path',
@@ -39,3 +40,4 @@ execFileSync(
 )
 mkdirSync(`${engine}dist`, { recursive: true })
 copyFileSync(`${target}/${TARGET}/release/xlsx_engine_wasm.wasm`, `${engine}dist/xlsx-engine.wasm`)
+copyFileSync(`${target}/${TARGET}/release/image_codec_wasm.wasm`, `${engine}dist/image-codec.wasm`)
