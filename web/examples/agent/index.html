@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="UTF-8" />
+  <title>Documents that an agent works on</title>
+  <style>
+    body {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      margin: 0;
+      font: 14px system-ui;
+    }
+    header {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      padding: 8px;
+    }
+    label {
+      margin-left: auto;
+    }
+    main {
+      position: relative;
+      flex: 1;
+    }
+    main > div {
+      position: absolute;
+      inset: 0;
+    }
+  </style>
+  <header>
+    <nav></nav>
+    <label><input type="checkbox" disabled /> Agents may work on these documents</label>
+  </header>
+  <main></main>
+  <script type="module">
+    import { embedEditor } from '/office/embed.js'
+
+    const tabs = document.querySelector('nav')
+    const allowed = document.querySelector('input')
+    const editors = {}
+    const places = {}
+
+    let inFront = 0
+    const show = (editor) => (places[editor].style.zIndex = ++inFront)
+
+    async function open({ editor, name }) {
+      const address = `/documents/${editor}`
+      places[editor] = document.querySelector('main').appendChild(document.createElement('div'))
+      const tab = tabs.appendChild(document.createElement('button'))
+      tab.textContent = name
+      tab.onclick = () => show(editor)
+      editors[editor] = embedEditor(places[editor], {
+        editor,
+        from: '/office/',
+        document: { name, bytes: await (await fetch(address)).arrayBuffer() },
+        async onSave(saved) {
+          if (saved.kind !== 'document' || saved.name !== name)
+            throw new Error('This example stores a document only under its own name.')
+          const stored = await fetch(address, { method: 'PUT', body: saved.bytes })
+          if (!stored.ok) throw new Error('The server did not take the file.')
+        },
+      })
+      await editors[editor].opened
+    }
+
+    async function carryOut({ editor, name, input }) {
+      if (name.startsWith('go_to_')) show(editor)
+      return editors[editor].runAgentCommand(name, input)
+    }
+
+    allowed.onchange = () =>
+      Promise.all(Object.values(editors).map((each) => each.set({ agents: allowed.checked })))
+
+    const documents = await (await fetch('/documents')).json()
+    await Promise.all(documents.map(open))
+    show(documents[0].editor)
+    allowed.disabled = false
+
+    new EventSource('/calls').onmessage = async ({ data }) => {
+      const call = JSON.parse(data)
+      const answer = await carryOut(call).then(
+        (value) => ({ id: call.id, value }),
+        (error) => ({ id: call.id, error: error.message }),
+      )
+      await fetch('/answers', { method: 'POST', body: JSON.stringify(answer) })
+    }
+  </script>
+</html>
