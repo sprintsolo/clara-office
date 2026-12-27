@@ -24,6 +24,7 @@
     "runtime/stub/docs-mcp-bridge.ts",
     "runtime/stub/docs-parse.ts",
     "runtime/stub/docs-paste-actions.ts",
+    "runtime/stub/docs-reduce-pictures.ts",
     "runtime/stub/docs-shortcuts.ts",
     "runtime/stub/docs-spell-marks.ts",
     "runtime/stub/docs-system-fonts.ts",

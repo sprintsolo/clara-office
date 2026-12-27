@@ -132,20 +132,11 @@ export const slidesExceptions: ExceptionGroup[] = [
     ],
   },
   {
-    reason: '#41 will fix it',
+    reason: 'a browser cannot do it',
     because:
-      'picture compression and template thumbnail encoding need image decoding and resizing in the worker',
-    fails: [
-      'nativeImage.resize is not available in the browser',
-      'nativeImage.toBitmap is not available in the browser',
-      'slides-compress-fills-layouts.spec.ts:183',
-      'slides-file-tools.spec.ts:851',
-    ],
+      'a browser tab keeps no recovery copy on disk, so New from Template… asks before discarding unsaved edits',
+    fails: ['slides-file-tools.spec.ts:867'],
     tests: [
-      'slides-compress-fills-layouts.spec.ts › Compress Pictures on the whole file resamples a picture fill and a layout picture, and one Undo restores them',
-      'slides-compress-fills-layouts.spec.ts › a selected shape offers Picture Format, and Selected pictures only compresses the picture that fills it',
-      'slides-compress-fills-layouts.spec.ts › Compress Pictures runs in Slide Master view, takes the slide background, and rewrites an opaque PNG as a JPEG at On-screen',
-      'slides-compress-fills-layouts.spec.ts › Compress Pictures runs in Handout Master and Notes Master view on the picture selected there',
       "slides-file-tools.spec.ts › New from Template… lists the templates folder with each template's preview",
     ],
   },

@@ -1,6 +1,7 @@
 import { inAny, matches } from './upstream.mjs'
 
 export const ENGINE = 'web/engine/dist/xlsx-engine.wasm'
+export const IMAGE_CODEC = 'web/engine/dist/image-codec.wasm'
 export const RUST_LIBRARY = 'RUST-STANDARD-LIBRARY.html'
 
 const FONTS = 'apps/docs/src/renderer/fonts'
@@ -139,14 +140,14 @@ export const COPIED = [
     name: 'Rust standard library',
     license: 'MIT OR Apache-2.0, with exceptions',
     url: 'https://github.com/rust-lang/rust',
-    files: [ENGINE],
+    files: [ENGINE, IMAGE_CODEC],
     note: `Its notices are in ${RUST_LIBRARY}, next to this file.`,
   },
   {
     name: 'wasi-libc',
     license: 'MIT AND BSD-2-Clause AND CC0-1.0',
     url: 'https://github.com/WebAssembly/wasi-libc',
-    files: [ENGINE],
+    files: [ENGINE, IMAGE_CODEC],
     text: 'web/licenses/wasi-libc.txt',
   },
   {

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ENGINE, entriesFor, LICENSE_FILE, RUST_LIBRARY } from './copied.mjs'
+import { ENGINE, entriesFor, IMAGE_CODEC, LICENSE_FILE, RUST_LIBRARY } from './copied.mjs'
 import { TARGET, TOOLCHAIN } from './engine-target.mjs'
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -87,7 +87,11 @@ function npmPackage(directory) {
 }
 
 function engineParts() {
-  const { packages, resolve: graph } = JSON.parse(
+  const {
+    packages,
+    resolve: graph,
+    workspace_members: members,
+  } = JSON.parse(
     execFileSync(
       'cargo',
       [
@@ -109,7 +113,7 @@ function engineParts() {
     for (const { pkg, dep_kinds: kinds } of nodes.get(id).deps)
       if (kinds.some(({ kind }) => kind === null)) visit(pkg)
   }
-  visit(graph.root)
+  for (const id of members ?? [graph.root]) visit(id)
   const parts = packages.filter(({ id }) => linked.has(id))
   const crates = parts
     .filter(({ source }) => source)
@@ -146,7 +150,9 @@ const read = (path) => readFileSync(join(repo, path), 'utf8')
 const list = (path) => readdirSync(join(repo, path))
 
 function copiedComponent({ files, note, text, ...entry }) {
-  const here = files.filter((file) => !/(?:^|\/)node_modules\//.test(file) && file !== ENGINE)
+  const here = files.filter(
+    (file) => !/(?:^|\/)node_modules\//.test(file) && file !== ENGINE && file !== IMAGE_CODEC,
+  )
   return {
     ...entry,
     details: [text && note, here.length && `In clara-office: ${here.join(', ')}`].filter(Boolean),
@@ -162,7 +168,7 @@ export function writeNotices(absoluteSources, out) {
   if (!directories.size) throw new Error('the build listed no npm package')
   const { crates, sources } = engineParts()
   const inRepo = [...slashed, ...sources].map((file) => relative(repo, file).replaceAll('\\', '/'))
-  const copied = entriesFor([...inRepo, ENGINE], { read, list })
+  const copied = entriesFor([...inRepo, ENGINE, IMAGE_CODEC], { read, list })
   const packages = [...directories].map(npmPackage).sort(byName)
   const engine = crates.sort(byName)
   const { version } = JSON.parse(read('web/package.json'))
@@ -176,7 +182,7 @@ export function writeNotices(absoluteSources, out) {
       ...entries(copied.map(copiedComponent)),
       heading(`npm packages (${packages.length})`),
       ...entries(packages),
-      heading(`Rust crates in the Excel engine (${engine.length})`),
+      heading(`Rust crates in WebAssembly modules (${engine.length})`),
       ...entries(engine),
     ].join(''),
   )

@@ -762,7 +762,8 @@ function application({
     )
     const BrowserWindow = throwOnUnknown({ getAllWindows: () => [win] }, 'BrowserWindow.')
     const worker = await openedWorker(page)
-    if (worker && editor === 'docs') await syncUserDataSubdirs(page, userDataDir, syncedSubdirs)
+    if (worker && (editor === 'docs' || editor === 'slides'))
+      await syncUserDataSubdirs(page, userDataDir, syncedSubdirs)
     const chosen: number[] = []
     const menu =
       worker &&

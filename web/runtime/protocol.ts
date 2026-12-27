@@ -23,7 +23,7 @@ export interface OpenFailure {
 }
 
 /** What only a window can do for the main process. */
-export type Question = 'message' | 'open' | 'save' | 'external'
+export type Question = 'message' | 'open' | 'save' | 'external' | 'video-poster'
 
 export type ToPage =
   | { type: 'ready' }
