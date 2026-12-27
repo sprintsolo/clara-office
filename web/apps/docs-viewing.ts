@@ -5,6 +5,7 @@ import { ANCHOR_REBASE_META } from '../../apps/docs/src/renderer/editor/anchor-r
 import type { ActionCommandId } from '../../apps/docs/src/shared/commands'
 import { ipcRenderer } from '../runtime/electron-renderer'
 import { isViewing } from '../runtime/viewing'
+import { noticeTyping } from './docs-edited'
 import './docs-viewing.css'
 import { COMMANDS_WHILE_VIEWING } from './docs-viewing-commands'
 
@@ -30,7 +31,10 @@ const states = EditorState.prototype as unknown as {
 }
 const { filterTransaction } = states
 states.filterTransaction = function (transaction, ignore) {
-  if (isViewing() && transaction.docChanged && !isOfTheEditor(transaction)) return false
+  if (transaction.docChanged && !isOfTheEditor(transaction)) {
+    if (isViewing()) return false
+    noticeTyping(document.activeElement)
+  }
   return filterTransaction.call(this, transaction, ignore)
 }
 

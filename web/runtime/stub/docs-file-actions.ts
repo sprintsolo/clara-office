@@ -13,6 +13,7 @@ import {
 } from '../given-document'
 import * as original from '../../../apps/docs/src/renderer/file-actions'
 import { holdParseWorker } from '../parse-worker-hold'
+import { awaitSavesWith } from '../saves-in-page'
 
 export * from '../../../apps/docs/src/renderer/file-actions'
 
@@ -23,6 +24,7 @@ export * from '../../../apps/docs/src/renderer/file-actions'
 export const writeRecoveryCopy = async (): Promise<void> => {}
 
 let saving: Promise<void> = Promise.resolve()
+awaitSavesWith(() => saving)
 let writing: Promise<void> = Promise.resolve()
 let settingPassword: Promise<void> = Promise.resolve()
 let pendingPasswords = 0

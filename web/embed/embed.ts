@@ -101,7 +101,7 @@ export interface EmbeddedEditor {
   set(settings: Partial<EditorSettings>): Promise<void>
   /**
    * Gives the open document another name, and resolves with it. The extension stays as it is and can
-   * be left out. The next save uses the name.
+   * be left out. The next save uses the name. Rejects while `onSave` is at work.
    */
   rename(name: string): Promise<string>
   /** Takes the editor off the page, with everything that was not saved. */

@@ -26,7 +26,13 @@ import { guardImeEnter } from './ime-enter'
 import { changeLanguage, inChosenLanguage, language } from './language'
 import { takeHandover, type HandedDocument } from './new-tab'
 import { RENAME, SET } from './protocol'
-import { deliverInsteadOfDownloading, handOver, hasUndeliveredFile } from './saved-files'
+import {
+  deliverInsteadOfDownloading,
+  handOver,
+  hasUndeliveredFile,
+  renameUndeliveredFile,
+} from './saved-files'
+import { untilSavesEndInPage } from './saves-in-page'
 import { extractVideoPoster, type VideoPosterRequest } from './video-poster'
 import { lockDocument, unlockDocument } from './viewing'
 
@@ -201,7 +207,9 @@ async function openForApplication(
         await page.showViewing?.(viewing)
       }),
     rename: async (name) => {
+      await untilSavesEndInPage()
       const given = (await ipcRenderer.invoke(RENAME, name)) as string
+      renameUndeliveredFile(given)
       document.title = given
       return given
     },

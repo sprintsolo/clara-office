@@ -9,7 +9,6 @@ import { journalSuppression } from '../../apps/sheets/src/renderer/univer-state'
 import { vetoUniverCommand } from '../../apps/sheets/src/renderer/very-hidden-sheets'
 import { onMac } from '../runtime/language'
 import { isViewing } from '../runtime/viewing'
-import { untilWorkbookIsSaved } from './sheets-saving'
 import './sheets-viewing.css'
 
 const REFUSAL = 'the workbook is open for viewing only'
@@ -70,10 +69,8 @@ class LockedWhileViewing extends FUniver {
 }
 FUniver.extend(LockedWhileViewing)
 
-/** GenOffice carries edits made during a save over into the workbook it opens after it, so the save ends first. */
 export async function finishCell(): Promise<void> {
   await finishEditing()
-  await untilWorkbookIsSaved()
 }
 
 /** Comments are kept beside the journal and are written with it. */

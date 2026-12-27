@@ -11,6 +11,8 @@ import {
   outcome,
   press,
   received,
+  refuseWith,
+  untilAskedToStoreWithoutAnswering,
   visit,
 } from './application'
 import { changedParts, runAgentCommand, sample } from './editor'
@@ -236,6 +238,80 @@ for (const editor of NAMES)
     await expect.poll(length).not.toMatch(/pt|72/)
   })
 
+for (const editor of NAMES)
+  test(`${editor}: another name waits for a save, and the save after it uses the name`, async ({
+    page,
+    baseURL,
+  }) => {
+    await visit(page)
+    const { name, file, type } = EDITORS[editor]
+    const frame = await embed(page, baseURL!, editor, { name, bytes: file })
+    expect(await outcome(page)).toBe('opened')
+    await type(page, frame, 'first ')
+    const asked = untilAskedToStoreWithoutAnswering(page)
+    await press(page, 's')
+    await asked
+    await expect(rename(page, 'Plan')).rejects.toThrow('being stored')
+    await accept(page)
+    await page.evaluate(() => window.finishStoring())
+    const extension = name.split('.')[1]!
+    expect(await rename(page, 'Plan')).toBe(`Plan.${extension}`)
+    await type(page, frame, 'second ')
+    await save(page, 2)
+    expect((await received(page)).map(({ name }) => name)).toEqual([name, `Plan.${extension}`])
+  })
+
+for (const editor of NAMES)
+  test(`${editor}: a file that the application refused is offered under the new name`, async ({
+    page,
+    baseURL,
+  }) => {
+    await visit(page)
+    const { name, file, type } = EDITORS[editor]
+    const frame = await embed(page, baseURL!, editor, { name, bytes: file })
+    expect(await outcome(page)).toBe('opened')
+    await type(page, frame, 'typed ')
+    await refuseWith(page, 'That name is taken.')
+    await press(page, 's')
+    await expect(frame.getByText(/That name is taken/).first()).toBeVisible()
+    const given = await rename(page, 'Plan')
+    await accept(page)
+    expect((await save(page)).name).toBe(given)
+  })
+
+test('excel: what was typed during a save stays when viewing begins', async ({ page, baseURL }) => {
+  await visit(page)
+  const { name, file, type } = EDITORS.excel
+  const frame = await embed(page, baseURL!, 'excel', { name, bytes: file })
+  expect(await outcome(page)).toBe('opened')
+  await type(page, frame, 'first')
+  const asked = untilAskedToStoreWithoutAnswering(page)
+  await press(page, 's')
+  await asked
+  await type(page, frame, 'second')
+  await set(page, { mode: 'viewing' })
+  await accept(page)
+  await page.evaluate(() => window.finishStoring())
+  await expect.poll(async () => (await received(page)).length).toBe(1)
+  expect(textOf((await save(page, 2)).bytes)).toContain('second')
+})
+
+test('word: a password for a new document stays when it gets a name', async ({ page, baseURL }) => {
+  await visit(page)
+  const frame = await embed(page, baseURL!, 'word', 'new')
+  expect(await outcome(page)).toBe('opened')
+  await innerFrame(page).evaluate(async () => {
+    const { desktop } = window as unknown as {
+      desktop: { setDocPassword(path: string | null, password: string): Promise<unknown> }
+    }
+    await desktop.setDocPassword(null, 'secret')
+  })
+  await rename(page, 'Plan')
+  await EDITORS.word.type(page, frame, 'typed ')
+  const { bytes } = await save(page)
+  expect(bytes.subarray(0, 4).toString('hex')).toBe('d0cf11e0')
+})
+
 const NEW_NAMES = { word: 'Plan.docx', excel: 'Plan.xlsx', powerpoint: 'Plan.pptx' }
 for (const editor of NAMES)
   test(`${editor}: a new document takes the name that the application gives`, async ({
@@ -366,6 +442,26 @@ test('powerpoint: the grid that a reader chose is not written into the presentat
   await EDITORS.powerpoint.type(page, frame, 'allowed ')
   const { bytes } = await save(page)
   expect(changedParts(file, bytes).changed).toEqual(['ppt/slides/slide1.xml'])
+})
+
+test('excel: the menu of a cell changes its language too', async ({ page, baseURL }) => {
+  await visit(page)
+  const { name, file } = EDITORS.excel
+  const start = { language: 'de' } as const
+  const frame = await embed(page, baseURL!, 'excel', { name, bytes: file }, start)
+  expect(await outcome(page)).toBe('opened')
+  const grid = frame.locator('canvas[id^=univer-sheet-main-canvas]')
+  const menu = async () => {
+    await grid.click({ position: { x: 110, y: 97 }, button: 'right' })
+    const text = await frame.locator('[data-u-comp=context-menu], .univer-menu').first().innerText()
+    await page.keyboard.press('Escape')
+    return text
+  }
+  await expect.poll(menu).toContain('Kopieren')
+  await set(page, { language: 'ja' })
+  await expect.poll(menu).toContain('コピー')
+  await set(page, { language: 'nl' })
+  await expect.poll(menu).toContain('Copy')
 })
 
 test('excel: while viewing no code changes the workbook either', async ({ page, baseURL }) => {

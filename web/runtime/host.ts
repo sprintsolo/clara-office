@@ -103,7 +103,7 @@ export function moveFileIfThere(from: string, to: string): void {
 }
 
 export const untilSavesEnd = () =>
-  untilCallsInProgressEnd((channel) => /:save(-as)?$/.test(channel))
+  untilCallsInProgressEnd((channel) => /:save(-as|-new|-to)?$/.test(channel))
 
 let viewing = false
 export const isViewing = (): boolean => viewing

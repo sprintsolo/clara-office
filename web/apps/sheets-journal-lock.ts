@@ -49,6 +49,15 @@ export function holdJournal(viewing: boolean): void {
   release = viewing && open ? holdParts(open as unknown as Parts) : null
 }
 
+export function whileJournalIsOpen<T>(write: () => T): T {
+  holdJournal(false)
+  try {
+    return write()
+  } finally {
+    holdJournal(isViewing())
+  }
+}
+
 export function journalIsOpen<T extends EditJournal>(journal: T): T {
   open = journal
   release = null

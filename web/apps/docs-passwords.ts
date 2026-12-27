@@ -6,6 +6,14 @@ type Saved = { ok: boolean; path?: string }
 let openPath: string | null = null
 export const documentHasPath = (path: string | null): void => void (openPath = path)
 
+export function documentGetsPath(webContentsId: number, path: string): void {
+  if (openPath === null) {
+    const { password } = snapshotDocPassword(webContentsId, null)
+    if (password !== null) setDocPassword(webContentsId, path, password)
+  }
+  documentHasPath(path)
+}
+
 /**
  * GenOffice finds a password by the path that the page names. After a save under another name the page names the old one
  * until it has read the file again, and for an agent it names none. Either way the file would lose its password.

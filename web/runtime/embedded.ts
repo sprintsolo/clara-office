@@ -143,10 +143,15 @@ export async function untilApplicationConnects(): Promise<Application> {
   const post = (message: ToApplication) => port.postMessage(message)
   const waiting = new Map<number, (answer: Answer) => void>()
   let nextId = 0
-  let controls: Controls
+  let controls: Controls | undefined
   async function carryOut(request: EditorRequest): Promise<string | undefined> {
+    if (!controls) throw new Error('the document is not open yet')
     if (request.type === 'set') return void (await controls.set(settingsIn(request.settings)))
-    if (request.type === 'rename') return controls.rename(String(request.name))
+    if (request.type === 'rename') {
+      if (waiting.size > 0)
+        throw new Error('a file is being stored: rename the document after that')
+      return controls.rename(String(request.name))
+    }
     throw new Error(`this editor has no request "${(request as { type: unknown }).type}"`)
   }
   const inTurn = oneAtATime(async (request: EditorRequest) => {

@@ -9,14 +9,14 @@ const text = new Map<Lang, unknown[]>()
 
 async function fetchText(lang: Lang): Promise<boolean> {
   if (text.has(lang)) return false
-  const file = await textFiles[lang]?.().catch((error: unknown) => {
-    console.error(`The interface stays in English: ${error}`)
-  })
+  const file = await textFiles[lang]?.()
   if (file) text.set(lang, file.default)
   return file !== undefined
 }
 
-await fetchText(normalizeLang(language))
+await fetchText(normalizeLang(language)).catch((error: unknown) => {
+  console.error(`The interface stays in English: ${error}`)
+})
 
 export function withChosenText<T extends Table>(index: number, table: T): T {
   tables[index] = table

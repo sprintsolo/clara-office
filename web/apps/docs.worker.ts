@@ -14,7 +14,7 @@ import { runAgentCommand, takeAgentCommands } from './docs-agent'
 import { showDocsMenu } from './docs-menu'
 import { openTabsAndHandOverExports } from './docs-new-tabs'
 import { openOtherFiles } from './docs-open'
-import { documentHasPath, keepPasswordsWithTheirDocument } from './docs-passwords'
+import { documentGetsPath, keepPasswordsWithTheirDocument } from './docs-passwords'
 import { app, dialog, post, WebContents, wrapHandler } from '../runtime/electron-main'
 import { moveFileIfThere, serve, WORK } from '../runtime/host'
 import { loadImageCodec } from '../runtime/image-codec'
@@ -87,7 +87,7 @@ serve({
     if (from) moveFileIfThere(from, path)
     const view = WebContents.fromId(id) as unknown as Parameters<typeof docsFileRenamed>[0]
     docsFileRenamed(view, from as string, path)
-    documentHasPath(path)
+    documentGetsPath(id, path)
     return path
   },
   runAgentCommand,

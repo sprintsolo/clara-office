@@ -116,7 +116,7 @@ Give settings with the option `settings`, or later with `editor.set(settings)`. 
 await editor.set({ mode: 'viewing', theme: 'dark' })
 ```
 
-`set` returns a promise. It resolves when the change is in effect, and rejects when the editor does not know a setting or its value. Nothing has changed then. An unknown setting at the start ends the opening with the error `failed`, so an editor never goes on without something that you asked for. A call before the document is open waits for it.
+`set` returns a promise. It resolves when the change is in effect, and rejects when the editor does not know a setting or its value, or cannot fetch the text of a language. Nothing has changed then. An unknown setting at the start ends the opening with the error `failed`, so an editor never goes on without something that you asked for. A call before the document is open waits for it.
 
 The person can still choose another unit in the preferences of the Word editor. Nothing else in the table is offered to them.
 
@@ -136,7 +136,7 @@ This decides what the person can do in the editor. It is not a protection of the
 
 `editor.rename(name)` gives the open document another name. The next save hands it over under that name, and the title of the editor's page follows. The promise resolves with the whole name. The extension stays, so `rename('Plan')` gives `Plan.docx`. A slash becomes a hyphen, and a name with nothing in it is refused.
 
-Renaming is not an edit, and nothing is saved. For a new workbook Excel still asks the person for a name at the first save, and suggests yours. A workbook that is converted, such as an `.xls` file, keeps its old extension until that save.
+Renaming is not an edit, and nothing is saved. While your application stores a file, `rename` rejects, so do it after `onSave` has ended. For a new workbook Excel still asks the person for a name at the first save, and suggests yours. A workbook that is converted, such as an `.xls` file, keeps its old extension until that save.
 
 ## Errors
 
