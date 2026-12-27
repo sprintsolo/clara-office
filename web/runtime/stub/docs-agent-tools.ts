@@ -35,12 +35,20 @@ interface Op {
 const searches = ({ find, text, target }: Op) =>
   find !== undefined || text !== undefined || target?.containsText !== undefined
 
+type Block = Editor['state']['doc']
+const isMarked = (block: Block): boolean => redactionCount(block.toJSON()) > 0
+/** GenOffice marks no words in a text box, a field or a formula, also when the user hides all that is around it. */
+const cannotBeMarked = ({ type, attrs }: Block): boolean =>
+  type.name === 'docProtected' && Boolean(attrs.previewText || attrs.formulaDisplay)
+
 const read = new WeakSet<Editor>()
 
 function whyRefused(editor: Editor, { name, input }: Call): string | undefined {
   if (!REWRITES.includes(name)) return undefined
   const blocks = editor.state.doc.children
-  const hideText = (some: typeof blocks) => some.some((block) => redactionCount(block.toJSON()) > 0)
+  const hidesText = blocks.some(isMarked)
+  const hideText = (some: typeof blocks) =>
+    hidesText && some.some((block) => isMarked(block) || cannotBeMarked(block))
   const ops = (Array.isArray(input.ops) ? (input.ops as (Op | null)[]) : []).filter((op) => !!op)
   const mayReachHiddenText = ({ target }: Op) =>
     Array.isArray(target?.blockIndexes)
@@ -63,15 +71,26 @@ function whyRefused(editor: Editor, { name, input }: Call): string | undefined {
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
 
+const MAY_BE_HIDDEN = '(not shown, because the user hides text in this document)'
+
 /** GenOffice lists a paragraph whose deletion is tracked with all of its text, the hidden one too. */
-const hideInDeletedBlocks = (list: string, { state }: Editor): string =>
-  list.replace(/^(\d+)(\|[^|]*\|\[tracked deletion\] ).*$/gm, (line, index, start) => {
-    const block = state.doc.child(Number(index))
-    const shown = oneLine(modelTextOf(block.toJSON()))
-    return shown === oneLine(block.textContent)
-      ? line
-      : index + start + shown.slice(0, LONGEST_PREVIEW)
-  })
+const hideInList = (list: string, { state }: Editor): string =>
+  list.replace(
+    /^(\d+)(\|[^|]*\|)(\[tracked deletion\] )?.*$/gm,
+    (line, index, start, deleted = '') => {
+      const block = state.doc.child(Number(index))
+      if (cannotBeMarked(block)) return index + start + deleted + MAY_BE_HIDDEN
+      const shown = oneLine(modelTextOf(block.toJSON()))
+      return !deleted || shown === oneLine(block.textContent)
+        ? line
+        : index + start + deleted + shown.slice(0, LONGEST_PREVIEW)
+    },
+  )
+const hideInHtml = (html: string): string =>
+  html
+    .replace(/^(<p>\[Protected content: .*?) — visible text: ".*(, kept as is\]<\/p>)$/gm, '$1$2')
+    .replace(/^<p>\[Protected formula: .*\]<\/p>$/gm, '<p>[Protected formula, kept as is]</p>')
+    .replace(/^<formula>[^<]*<\/formula>$/gm, '<p>[Protected formula, kept as is]</p>')
 
 export const executeTool: typeof original.executeTool = async (editor, call, ...rest) => {
   const reason = whyRefused(editor, call)
@@ -79,7 +98,10 @@ export const executeTool: typeof original.executeTool = async (editor, call, ...
   const execute = () => original.executeTool(editor, call, ...rest)
   const execution = await (READS.includes(call.name) ? execute() : asStepOfAgent(editor, execute))
   if (READS.includes(call.name) && !execution.isError) read.add(editor)
-  return call.name === 'get_document_context'
-    ? { ...execution, output: hideInDeletedBlocks(execution.output, editor) }
-    : execution
+  if (!READS.includes(call.name) || !editor.state.doc.children.some(isMarked)) return execution
+  const { output } = execution
+  return {
+    ...execution,
+    output: call.name === 'read_blocks' ? hideInHtml(output) : hideInList(output, editor),
+  }
 }

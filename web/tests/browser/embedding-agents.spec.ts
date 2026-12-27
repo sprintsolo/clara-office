@@ -336,6 +336,30 @@ test('word: what the person hides reaches an agent neither by a selection nor by
   ).toContain('would delete it')
 })
 
+test('word: a text box inside of what the person hides does not reach an agent', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word', KOREAN)
+  const inTheBox = '핵심 지표 한눈에 보기'
+  const readBox = async () =>
+    (await readAll(page, 'word')) +
+    (await read(page, 'read_blocks', { startBlockIndex: 7, endBlockIndex: 9 }))
+  expect((await readBox()).split(inTheBox)).toHaveLength(3)
+  const first = frame.locator('.doc-page p').first()
+  await first.click()
+  await press(page, 'a')
+  await first.click({ button: 'right' })
+  await frame.locator('.ctx-menu').getByRole('button', { name: HIDE_FROM_AI }).click()
+  await confirmHidingIn(frame, '전부')
+  await expect.poll(readBox).toContain('{{전부}}')
+  expect(await readBox()).not.toContain(inTheBox)
+  expect(await readBox()).toContain('[Protected content: Text box, kept as is]')
+  expect(await read(page, 'get_document_selection')).not.toContain(inTheBox)
+  const search = { op: 'findReplace', find: '핵심', replace: 'x', target: { blockIndexes: [8] } }
+  expect(await refusal(page, 'apply_ops', { ops: [search] })).toContain('it is not searched')
+})
+
 test('excel: what the person hides reaches an agent by no command', async ({ page, baseURL }) => {
   const frame = await open(page, baseURL!, 'excel', KOREAN)
   const grid = EDITORS.excel.ready(frame)
