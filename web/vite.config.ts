@@ -310,6 +310,11 @@ const REPLACED_MODULES = [
     importer: 'apps/sheets/src/renderer/App.tsx',
     stub: `stub/sheets-${name}.ts`,
   })),
+  {
+    id: './edit-journal',
+    importer: 'apps/sheets/src/renderer/save-actions.ts',
+    stub: 'stub/sheets-late-edits.ts',
+  },
 ]
 
 /** Swaps what the desktop provides (Electron, Node) for ../runtime; the app sources stay as they are. */

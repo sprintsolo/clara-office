@@ -3,6 +3,7 @@ import { strFromU8, unzipSync } from 'fflate'
 import type { EditorSettings } from '../../embed/embed'
 import {
   accept,
+  asksBeforeLeaving,
   drawTextBox,
   EDITORS,
   embed,
@@ -49,9 +50,23 @@ async function tryEveryKeyAndButton(page: Page, frame: FrameLocator) {
     'Enter',
     'Escape',
     'F2',
-    ...['b', 'i', 'u', 'z', 'y', 'x', 'v', 'd', 'e', 'k', ';', '1', 'Shift+z', 'Alt+v'].map(
-      (key) => `ControlOrMeta+${key}`,
-    ),
+    ...[
+      'b',
+      'i',
+      'u',
+      'z',
+      'y',
+      'x',
+      'v',
+      'd',
+      'e',
+      'k',
+      ';',
+      '1',
+      'Shift+z',
+      'Shift+e',
+      'Alt+v',
+    ].map((key) => `ControlOrMeta+${key}`),
     'Shift+F11',
     'Escape',
   ]
@@ -116,6 +131,7 @@ for (const editor of NAMES) {
     expect(await outcome(page)).toBe('opened')
     await expect(ready(frame)).toBeVisible()
     await tryEveryKeyAndButton(page, frame)
+    expect(await asksBeforeLeaving(page)).toBe(false)
     await set(page, { mode: 'editing' })
     await type(page, frame, 'allowed ')
     const { bytes } = await save(page)
@@ -285,13 +301,28 @@ test('excel: what was typed during a save stays when viewing begins', async ({ p
   const frame = await embed(page, baseURL!, 'excel', { name, bytes: file })
   expect(await outcome(page)).toBe('opened')
   await type(page, frame, 'first')
-  const asked = untilAskedToStoreWithoutAnswering(page)
+  await innerFrame(page).evaluate(() => {
+    const inside = window as unknown as {
+      desktopApi: { saveWorkbookEdits(...args: unknown[]): Promise<unknown> }
+      isSaving: boolean
+      finishSave(): void
+    }
+    const { saveWorkbookEdits } = inside.desktopApi
+    const finished = new Promise<void>((resolve) => (inside.finishSave = resolve))
+    inside.desktopApi.saveWorkbookEdits = async (...args) => {
+      const saved = await saveWorkbookEdits(...args)
+      inside.isSaving = true
+      await finished
+      return saved
+    }
+  })
   await press(page, 's')
-  await asked
+  await expect
+    .poll(() => innerFrame(page).evaluate(() => (window as never as { isSaving?: true }).isSaving))
+    .toBe(true)
   await type(page, frame, 'second')
   await set(page, { mode: 'viewing' })
-  await accept(page)
-  await page.evaluate(() => window.finishStoring())
+  await innerFrame(page).evaluate(() => (window as unknown as { finishSave(): void }).finishSave())
   await expect.poll(async () => (await received(page)).length).toBe(1)
   expect(textOf((await save(page, 2)).bytes)).toContain('second')
 })
@@ -421,6 +452,46 @@ test('word: while viewing neither code nor an agent changes the document', async
   expect(await write('allowed')).toBe(true)
   await runAgentCommand(page, 'read_document')
   await insert()
+})
+
+test('word: the ruler, which moves the margins, goes while viewing', async ({ page, baseURL }) => {
+  await page.addInitScript(() => localStorage.setItem('aidocs.showRuler', '1'))
+  await visit(page)
+  const { name, file } = EDITORS.word
+  const frame = await embed(page, baseURL!, 'word', { name, bytes: file })
+  expect(await outcome(page)).toBe('opened')
+  const margins = frame.locator('.ruler [role=slider]').filter({ visible: true })
+  await expect(margins).not.toHaveCount(0)
+  await set(page, { mode: 'viewing' })
+  await expect(margins).toHaveCount(0)
+})
+
+test('powerpoint: a slide that was pasted before viewing cannot be taken out again', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const { name, file } = EDITORS.powerpoint
+  const frame = await embed(page, baseURL!, 'powerpoint', { name, bytes: file })
+  expect(await outcome(page)).toBe('opened')
+  const call = (method: string, options: object) =>
+    innerFrame(page).evaluate(
+      ([method, options]) => {
+        const { slidesApi } = window as unknown as {
+          slidesApi: Record<string, (options: object) => Promise<unknown>>
+        }
+        return slidesApi[method]!({ fitWidthPx: 960, ...options })
+      },
+      [method, options] as const,
+    )
+  await call('copySlides', { slideIndexes: [0] })
+  expect(await call('pasteSlide', { afterIndex: 0, mode: 'keep' })).not.toBeNull()
+  await set(page, { mode: 'viewing' })
+  await call('repasteSlide', { mode: 'picture' })
+  const slides = (bytes: Uint8Array) =>
+    Object.keys(unzipSync(bytes)).filter((part) => /^ppt\/slides\/slide\d+\.xml$/.test(part)).length
+  await expect(frame.locator('.thumb').first()).toBeVisible()
+  expect(slides((await save(page)).bytes)).toBe(slides(file) + 1)
 })
 
 test('powerpoint: the grid that a reader chose is not written into the presentation', async ({

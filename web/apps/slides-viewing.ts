@@ -3,7 +3,7 @@ import { sessions, type Session } from '../../apps/slides/src/main/session-state
 import { invoke, WebContents, wrapHandler, wrapHandlers } from '../runtime/electron-main'
 import { isViewing } from '../runtime/host'
 
-const GO_BACK = ['slides:undo', 'slides:redo', 'slides:ai-snapshot-restore']
+const GO_BACK = ['slides:undo', 'slides:redo', 'slides:ai-snapshot-restore', 'slides:repaste-slide']
 const SET_READ_ONLY = 'slides:set-read-only'
 
 let byApplication = false

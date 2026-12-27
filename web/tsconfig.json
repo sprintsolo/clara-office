@@ -36,6 +36,7 @@
     "runtime/stub/sheets-cell-fonts.ts",
     "runtime/stub/sheets-edit-journal.ts",
     "runtime/stub/sheets-formula-view.ts",
+    "runtime/stub/sheets-late-edits.ts",
     "runtime/stub/sheets-page-layout-actions.ts",
     "runtime/stub/sheets-paste-special.ts",
     "runtime/stub/sheets-ribbon-actions.ts",
