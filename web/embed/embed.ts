@@ -25,6 +25,18 @@ export interface SavedFile {
   bytes: Uint8Array
 }
 
+/** An export of several files that belong together, such as a picture of every slide. */
+export interface SavedFiles {
+  kind: 'export'
+  /** A name for all of them, without an extension. */
+  name: string
+  /**
+   * A name can begin with a folder, as in `report_files/image1.png`. A file refers to another one by this name as it is
+   * written in an address, percent-encoded.
+   */
+  files: { name: string; bytes: Uint8Array }[]
+}
+
 export type EmbedErrorCode =
   /** The editor does not open files with this extension. */
   | 'unsupported-type'
@@ -67,6 +79,8 @@ export interface EditorSettings {
   theme: 'light' | 'dark' | 'system'
   /** Inches, centimeters, millimeters, points or picas. Without it the language decides. */
   measurementUnit: 'in' | 'cm' | 'mm' | 'pt' | 'pi'
+  /** Whether the editor saves by itself. The person can switch it in the editor until the next change from here. */
+  autoSave: boolean
 }
 
 /** Text or bytes. Text may be given back as its bytes in UTF-8. */
@@ -111,11 +125,11 @@ export interface EmbedOptions<File extends { name: string } = { name: string }> 
    */
   onUnsavedChange?(unsaved: boolean): void
   /**
-   * Stores a file. Return, or let the promise resolve, once it is stored. Throw, or let it reject,
+   * Stores a file, or several that belong together. Return, or let the promise resolve, once it is stored. Throw, or let it reject,
    * when it is not: the editor then says so with the message of the error and keeps the edits as
    * unsaved. The editor waits for the answer, however long it takes.
    */
-  onSave(file: SavedFile): void | Promise<void>
+  onSave(saved: SavedFile | SavedFiles): void | Promise<void>
 }
 
 export interface EmbeddedEditor {
@@ -153,7 +167,7 @@ export type Connect = {
   personal?: Record<string, PersonalValue>
   recent?: string[]
 }
-export type SaveRequest = { type: 'save'; id: number } & SavedFile
+export type SaveRequest = { type: 'save'; id: number } & (SavedFile | SavedFiles)
 export type KeepRequest = {
   type: 'keep'
   id: number
@@ -281,8 +295,8 @@ export function embedEditor<File extends { name: string }>(
       if (data.type === 'opened') settle.resolve()
       else if (data.type === 'open-failed') fail(data.code, data.message)
       else if (data.type === 'save') {
-        const { id, kind, name, bytes } = data
-        void answerAfter(() => onSave({ kind, name, bytes }), port1, id)
+        const { type: _, id, ...saved } = data
+        void answerAfter(() => onSave(saved), port1, id)
       } else if (data.type === 'keep')
         void answerAfter(() => personal && keep(personal, port1, data), port1, data.id)
       else if (data.type === 'open-recent') recent?.onOpen(recentFiles![data.index]!)

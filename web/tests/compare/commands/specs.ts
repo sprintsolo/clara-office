@@ -169,8 +169,8 @@ export const COMMAND_SPECS: CommandSpec[] = [
     context: 'body-caret',
     nativeFile: 'save-md',
     dialog: 'default',
-    outOfScope: OOS.laterSpec(
-      'pictures beside a Markdown export require the embedding file handoff',
+    outOfScope: OOS.browserCannot(
+      'several downloads in a row are held back, so text and pictures are one zip file',
     ),
   },
   {

@@ -420,7 +420,8 @@ test('the application receives what a person sets up, and gives it back on anoth
   await pretendToBeOn(page, 'Win32')
   await visit(page)
   await keepOnPage(page)
-  const frame = await embed(page, baseURL!, 'word', wordDocument, { measurementUnit: 'cm' })
+  const settings = { measurementUnit: 'cm', autoSave: false } as const
+  const frame = await embed(page, baseURL!, 'word', wordDocument, settings)
   expect(await outcome(page)).toBe('opened')
   await sendMenuCommand(page, 'tools-customize-keyboard')
   await assignKeyToBold(page, frame)

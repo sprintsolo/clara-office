@@ -1,7 +1,9 @@
 import { REFUSALS } from '../../apps/docs-refusals'
 import { USER_IS_TYPING, wouldInterruptTheUser } from '../../apps/docs-refusals-to-agents'
+import { isBlankDocument } from '../../../apps/docs/src/renderer/ai/protocol'
 import { isDocDirty } from '../../../apps/docs/src/renderer/doc-dirty'
 import { t } from '../../../apps/docs/src/renderer/i18n/locale'
+import { isAutoSaveOn } from '../auto-save'
 import { ipcRenderer } from '../electron-renderer'
 import { isEmbedded } from '../embedded'
 import {
@@ -18,10 +20,16 @@ import { awaitSavesWith } from '../saves-in-page'
 export * from '../../../apps/docs/src/renderer/file-actions'
 
 /**
- * The copy would stay on a disk that ends with the tab. For a document that was never saved,
- * GenOffice saves it as a file instead, so the user would get a download nobody asked for.
+ * GenOffice makes no recovery copy of a document that was never saved, and saves it instead. That is what AutoSave
+ * needs for its first file. A copy of any other document would stay on a disk that ends with the tab.
  */
-export const writeRecoveryCopy = async (): Promise<void> => {}
+export const writeRecoveryCopy: typeof original.writeRecoveryCopy = async (ctx) => {
+  const { doc, editor, saveInFlightRef } = ctx
+  if (!isAutoSaveOn() || !doc || doc.filePath || !editor || saveInFlightRef.current) return
+  if (!isDocDirty(ctx) || isBlankDocument(editor) || editor.view.composing) return
+  if (document.activeElement?.closest('td[contenteditable], .doc-textbox')) return
+  await save(ctx, false, true)
+}
 
 let saving: Promise<void> = Promise.resolve()
 awaitSavesWith(async () => {

@@ -342,8 +342,14 @@ test('Word: a tab says so when the one that opened it is gone', async ({ page })
 })
 
 const EXPORTS = {
-  html: { command: 'export-html', done: 'HTML를 내보냈습니다: ', failed: 'HTML 내보내기 실패: ' },
+  html: {
+    arrivesAs: 'html',
+    command: 'export-html',
+    done: 'HTML를 내보냈습니다: ',
+    failed: 'HTML 내보내기 실패: ',
+  },
   md: {
+    arrivesAs: 'zip',
     command: 'export-markdown',
     done: 'Markdown를 내보냈습니다: ',
     failed: 'Markdown 내보내기 실패: ',
@@ -356,18 +362,17 @@ async function openReport(page: Page) {
 }
 const confirmName = (page: Page) => dialog(page).getByRole('button', { name: '저장' }).click()
 
-for (const [extension, { command, done, failed }] of Object.entries(EXPORTS)) {
+for (const [extension, { arrivesAs, command, done, failed }] of Object.entries(EXPORTS)) {
   test(`Word: exporting to .${extension} hands over one file and says so`, async ({ page }) => {
     const problems = await openReport(page)
     const handed = collectDownloads(page)
     await sendMenuCommand(page, command)
     await confirmName(page)
-    await expect(status(page)).toContainText(`${done}report.${extension}`)
-    if (extension === 'md')
-      await expect(status(page)).toContainText(/\(그림 3개는 빼고 내보냈습니다\)/)
+    await expect(status(page)).toContainText(new RegExp(`${done}report\\.${arrivesAs}$`))
     await saveAnEdit(page)
-    expect(handed.map(({ name }) => name)).toEqual([`report.${extension}`, 'report.docx'])
-    const text = String(await handed[0]!.bytes)
+    expect(handed.map(({ name }) => name)).toEqual([`report.${arrivesAs}`, 'report.docx'])
+    const bytes = await handed[0]!.bytes
+    const text = arrivesAs === 'zip' ? strFromU8(unzipSync(bytes)['report.md']!) : String(bytes)
     expect(textOf(text)).toContain(REPORT_WORDS)
     expect(problems).toEqual([])
   })
@@ -379,9 +384,9 @@ for (const [extension, { command, done, failed }] of Object.entries(EXPORTS)) {
     await dialog(page).getByRole('textbox').fill('copy')
     await dialog(page).getByRole('combobox').selectOption(extension)
     await confirmName(page)
-    await expect(status(page)).toContainText(`${done}copy.${extension}`)
+    await expect(status(page)).toContainText(`${done}copy.${arrivesAs}`)
     await saveAnEdit(page)
-    expect(handed.map(({ name }) => name)).toEqual([`copy.${extension}`, 'report.docx'])
+    expect(handed.map(({ name }) => name)).toEqual([`copy.${arrivesAs}`, 'report.docx'])
   })
 
   test(`Word: a failed export to .${extension} is reported as one`, async ({ page }) => {

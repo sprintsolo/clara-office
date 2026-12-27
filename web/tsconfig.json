@@ -15,6 +15,7 @@
     "tests/**/*.ts"
   ],
   "exclude": [
+    "runtime/stub/auto-save.ts",
     "runtime/stub/doc2docx-lazy.ts",
     "runtime/stub/docs-agent-tools.ts",
     "runtime/stub/docs-ai-scope-guard.ts",

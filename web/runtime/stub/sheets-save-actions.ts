@@ -1,7 +1,9 @@
 import * as original from '../../../apps/sheets/src/renderer/save-actions'
 import { IPC_CHANNELS } from '../../../apps/sheets/src/shared/ipc-channels'
 import { markSaveStarted } from '../../apps/sheets-undo-keeps-formulas'
+import { isAutoSaveOn } from '../auto-save'
 import { ipcRenderer } from '../electron-renderer'
+import { isDocumentNew } from '../given-document'
 import { awaitSavesWith } from '../saves-in-page'
 import { t } from '../../../apps/sheets/src/renderer/i18n/locale'
 import { showToast } from '../../../apps/sheets/src/renderer/toast-bus'
@@ -33,6 +35,9 @@ Object.assign(desktopApi, {
   },
 } satisfies Partial<typeof desktopApi>)
 
+/** GenOffice asks for the name of a new workbook when the person saves it first. */
+let needsName = isDocumentNew()
+
 let saving: Promise<unknown> = Promise.resolve()
 async function untilSavedWorkbookIsOpen(): Promise<void> {
   await saving
@@ -56,6 +61,7 @@ async function untilFullyLoaded(
  * again after the last step that succeeded, and counts the edits as saved.
  */
 const save: typeof original.handleSave = async (ctx, mode, quiet, ...rest) => {
+  if (mode === 'recovery' && isAutoSaveOn()) return { ok: false }
   const workbook = ctx.lazyWorkbookRef.current
   if (workbook && mode !== 'recovery') markSaveStarted(workbook.editJournal)
   const refusals: Error[] = []
@@ -100,7 +106,7 @@ const save: typeof original.handleSave = async (ctx, mode, quiet, ...rest) => {
   try {
     outcome = await original.handleSave(
       { ...ctx, openLazyWorkbook, setMessage },
-      mode,
+      needsName && mode === 'save' && !quiet ? 'save-as' : mode,
       quiet,
       ...rest,
     )
@@ -115,6 +121,8 @@ const save: typeof original.handleSave = async (ctx, mode, quiet, ...rest) => {
       outcome = { ok: true }
     }
   }
+  const nameStays = !quiet || refusals.length === 0
+  if (outcome.ok && nameStays && mode !== 'recovery') needsName = false
   if (refusals.length > 0) {
     const { message } = refusals[0]!
     ctx.setMessage(message)

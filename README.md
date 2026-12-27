@@ -58,8 +58,8 @@ embedEditor(document.querySelector('#editor'), {
   from: 'https://office.example.com/',
   document: { name: 'report.docx', bytes },
   settings: { mode: 'editing', author: 'Kim Haneul', language: 'en', theme: 'system' },
-  onSave: async ({ kind, name, bytes }) => {
-    /* Store the file. Throw if that fails. */
+  onSave: async (saved) => {
+    /* Store saved.bytes, or each of saved.files. Throw if that fails. */
   },
 })
 ```
@@ -91,7 +91,6 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 - Setting a password on a workbook that has none, and opening password-protected presentations, `.doc`, `.xls` and OpenDocument files. GenOffice does not do that either.
 - Writing a PDF file directly. The commands for it open the print dialog of the browser, which can save a PDF.
 - Exporting the pages of a Word document as pictures. GenOffice turns the document into a PDF and draws the pages from that. A browser keeps the PDF of its print dialog to itself and gives a page no picture of what it shows.
-- Pictures in a Markdown export. The message after the export says how many were left out.
 - Linking a Word document to another file: a picture, the text of a document, the target of a hyperlink, or a pasted link (`Edit > Links…`). The options for it are hidden or greyed out. The content itself goes in.
 - Moving or renaming the open file on disk (`File > Move`, `File > Rename`), or reopening files from `Open Recent`. A page cannot open a file of your disk again, so that menu is there only when an application that embeds the editor supplies the list.
 - Arranging, merging, minimising or switching desktop editor windows (`Arrange All`, `Merge All Windows`, `Switch Tabs`, `Close`). Opening a new window opens a new browser tab, and browser-owned shortcuts (`Cmd/Ctrl+N`, `W`, `T`) are handled by the browser.
@@ -99,7 +98,7 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 - Zotero. The fields of a document are kept, and its tab is hidden.
 - A picture of the first page in the gallery for a template that you save from the Word editor.
 - Compressing or converting pictures inside a presentation.
-- AutoSave hands you a new download each time it saves. It is off by default.
+- AutoSave in the stand-alone page, where every save is a download. In an embedded editor it saves to the application.
 - Recovery copies are lost when the tab closes, and the Word editor makes none. The page asks before it closes with unsaved changes.
 
 ## Build

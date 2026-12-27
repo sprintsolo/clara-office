@@ -17,6 +17,7 @@ import { connect, connectPort, ipcRenderer, sendFile, untilReady } from './elect
 import { isEmbedded, untilApplicationConnects, type Application } from './embedded'
 import {
   didApplicationTakeFailure,
+  documentIsNew,
   documentWasRead,
   onDocumentFailure,
   wasDocumentRead,
@@ -186,8 +187,8 @@ async function openForApplication(
   main.worker.addEventListener('error', ({ message }) =>
     fail('failed', refusals.title, message || 'worker failed'),
   )
-  if (given !== 'new')
-    onDocumentFailure(({ reason = 'damaged', title, detail }) => fail(reason, title, detail))
+  if (given === 'new') documentIsNew()
+  else onDocumentFailure(({ reason = 'damaged', title, detail }) => fail(reason, title, detail))
   let settings: Partial<EditorSettings>
   try {
     settings = application.settings()

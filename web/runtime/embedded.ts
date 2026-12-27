@@ -7,6 +7,7 @@ import {
   type Greeting,
   type PersonalValue,
   type SavedFile,
+  type SavedFiles,
   type ToApplication,
   type ToEditor,
 } from '../embed/embed'
@@ -80,6 +81,7 @@ const ALLOWED: Record<keyof EditorSettings, (value: unknown) => boolean> = {
   language: (value) => typeof value === 'string' && /^[a-z]{2,3}([-_][a-z0-9]+)*$/i.test(value),
   theme: isOneOf('light', 'dark', 'system'),
   measurementUnit: isOneOf('in', 'cm', 'mm', 'pt', 'pi'),
+  autoSave: isOneOf(true, false),
 }
 function settingsIn(given: unknown): Settings {
   if (typeof given !== 'object' || given === null) throw new Error('settings is not an object')
@@ -154,7 +156,7 @@ export interface Application {
   opened(controls: Controls): void
   unsaved(unsaved: boolean): void
   openFailed(code: EmbedErrorCode, message: string): void
-  store(file: SavedFile): Promise<void>
+  store(saved: SavedFile | SavedFiles): Promise<void>
   keep(name: string, value: string | Uint8Array | null): Promise<void>
   onKeptElsewhere(listener: (name: string, value: PersonalValue | null) => void): void
   openRecent(index: number): void
@@ -226,10 +228,10 @@ export async function untilApplicationConnects(): Promise<Application> {
     },
     unsaved: (unsaved) => post({ type: 'unsaved', unsaved }),
     openFailed: (code, message) => post({ type: 'open-failed', code, message }),
-    async store(file) {
+    async store(saved) {
       filesBeingStored++
       try {
-        await untilStored((id) => ({ type: 'save', id, ...file }))
+        await untilStored((id) => ({ type: 'save', id, ...saved }))
       } finally {
         filesBeingStored--
       }
