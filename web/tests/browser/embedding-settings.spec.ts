@@ -17,7 +17,7 @@ import {
   untilAskedToStoreWithoutAnswering,
   visit,
 } from './application'
-import { changedParts, runAgentCommand, sample } from './editor'
+import { changedParts, runAgentCommand, sample, sendSlidesCommand } from './editor'
 
 const set = (page: Page, settings: Partial<EditorSettings>) =>
   page.evaluate((settings) => window.editor.set(settings), settings)
@@ -499,6 +499,25 @@ test('powerpoint: a slide that was pasted before viewing cannot be taken out aga
     Object.keys(unzipSync(bytes)).filter((part) => /^ppt\/slides\/slide\d+\.xml$/.test(part)).length
   await expect(frame.locator('.thumb').first()).toBeVisible()
   expect(slides((await save(page)).bytes)).toBe(slides(file) + 1)
+})
+
+test('powerpoint: the notes page takes no text while viewing', async ({ page, baseURL }) => {
+  await visit(page)
+  const { name, file } = EDITORS.powerpoint
+  const viewing = { mode: 'viewing' } as const
+  const frame = await embed(page, baseURL!, 'powerpoint', { name, bytes: file }, viewing)
+  expect(await outcome(page)).toBe('opened')
+  await sendSlidesCommand(page, 'view-notes')
+  const notes = frame.locator('.notes-page-text')
+  const write = async (text: string) => {
+    await notes.click()
+    await page.keyboard.type(text)
+    return notes.inputValue()
+  }
+  expect(await write('intruder')).toBe('')
+  expect(await asksBeforeLeaving(page)).toBe(false)
+  await set(page, { mode: 'editing' })
+  expect(await write('allowed')).toBe('allowed')
 })
 
 test('powerpoint: the grid that a reader chose is not written into the presentation', async ({
