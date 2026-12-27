@@ -5,6 +5,8 @@ import {
 } from '../../../packages/font-metrics/src/index'
 import { open } from './editor'
 
+test.describe.configure({ mode: 'serial' })
+
 const FAMILIES = [
   'Apple SD Gothic Neo',
   'AppleMyungjo',
