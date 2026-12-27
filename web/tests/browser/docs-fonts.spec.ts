@@ -128,41 +128,49 @@ async function watchQuestions(page: Page) {
 }
 
 test('Word: opening documents asks for no fonts; the font list does, has its own when refused and the installed ones when allowed', async ({
-  page,
-  context,
+  playwright,
+  channel,
+  baseURL,
 }) => {
   // macOS lists its fonts in 0.2 s for one browser and took 16 s for five at once.
   test.slow()
-  const { seen, answers } = await watchQuestions(page)
-  const problems = await openReport(page)
-  const caret = page.locator('.rb-font-family + .rb-combo-caret')
-  const own = page.locator('.rb-font-family-menu [data-font-key^="b:"]')
-  const installed = page.locator('.rb-font-family-menu [data-font-key^="s:"]')
+  const browser = await playwright.chromium.launch({ channel })
+  try {
+    const context = await browser.newContext({ baseURL })
+    const page = await context.newPage()
+    const { seen, answers } = await watchQuestions(page)
+    const problems = await openReport(page)
+    const caret = page.locator('.rb-font-family + .rb-combo-caret')
+    const own = page.locator('.rb-font-family-menu [data-font-key^="b:"]')
+    const installed = page.locator('.rb-font-family-menu [data-font-key^="s:"]')
 
-  await page.locator('.ProseMirror p').first().click()
-  await page
-    .workers()
-    .find((worker) => worker.url().includes('/docs.worker'))!
-    .evaluate(() => postMessage({ type: 'event', channel: 'menu:command', args: ['new'] }))
-  await expect(page.locator('.ProseMirror.doc-page')).toHaveText('')
-  expect(seen.asked).toBe(0)
+    await page.locator('.ProseMirror p').first().click()
+    await page
+      .workers()
+      .find((worker) => worker.url().includes('/docs.worker'))!
+      .evaluate(() => postMessage({ type: 'event', channel: 'menu:command', args: ['new'] }))
+    await expect(page.locator('.ProseMirror.doc-page')).toHaveText('')
+    expect(seen.asked).toBe(0)
 
-  await caret.click()
-  await answers(1)
-  await expect(own).not.toHaveCount(0)
-  await expect(installed).toHaveCount(0)
-  await caret.click()
+    await caret.click()
+    await answers(1)
+    await expect(own).not.toHaveCount(0)
+    await expect(installed).toHaveCount(0)
+    await caret.click()
 
-  await context.grantPermissions(['local-fonts'])
-  await caret.click()
-  await answers(2)
-  await expect(installed).not.toHaveCount(0)
-  expect(seen.asked).toBe(2)
-  const listed = [...(await own.allInnerTexts()), ...(await installed.allInnerTexts())]
-  const families = await page.evaluate(async () => {
-    const browser = window as unknown as { queryLocalFonts(): Promise<{ family: string }[]> }
-    return (await browser.queryLocalFonts()).map((font) => font.family)
-  })
-  expect(listed).toEqual(expect.arrayContaining(families))
-  expect(problems).toEqual([])
+    await context.grantPermissions(['local-fonts'])
+    await caret.click()
+    await answers(2)
+    await expect(installed).not.toHaveCount(0)
+    expect(seen.asked).toBe(2)
+    const listed = [...(await own.allInnerTexts()), ...(await installed.allInnerTexts())]
+    const families = await page.evaluate(async () => {
+      const browser = window as unknown as { queryLocalFonts(): Promise<{ family: string }[]> }
+      return (await browser.queryLocalFonts()).map((font) => font.family)
+    })
+    expect(listed).toEqual(expect.arrayContaining(families))
+    expect(problems).toEqual([])
+  } finally {
+    await browser.close()
+  }
 })
