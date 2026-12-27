@@ -485,7 +485,7 @@ test('powerpoint: a slide that was pasted before viewing cannot be taken out aga
       [method, options] as const,
     )
   await call('copySlides', { slideIndexes: [0] })
-  expect(await call('pasteSlide', { afterIndex: 0, mode: 'keep' })).not.toBeNull()
+  expect(await call('pasteSlide', { afterIndex: 0, mode: 'theme' })).not.toBeNull()
   await set(page, { mode: 'viewing' })
   await call('repasteSlide', { mode: 'picture' })
   const slides = (bytes: Uint8Array) =>
