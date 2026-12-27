@@ -53,10 +53,10 @@ function changesTheWorkbook(
   return OPERATIONS_THAT_EDIT.includes(id)
 }
 
-let univer: FUniver | undefined
+let finishEditing: () => Promise<unknown> | undefined = async () => {}
 class LockedWhileViewing extends FUniver {
   override _initialize(injector: Injector) {
-    univer = this
+    finishEditing = () => this.getActiveWorkbook()?.endEditingAsync(true)
     const commands = injector.get(ICommandService)
     commands.beforeCommandExecuted((command, options) => {
       if (
@@ -72,7 +72,7 @@ FUniver.extend(LockedWhileViewing)
 
 /** GenOffice carries edits made during a save over into the workbook it opens after it, so the save ends first. */
 export async function finishCell(): Promise<void> {
-  await univer?.getActiveWorkbook()?.endEditingAsync(true)
+  await finishEditing()
   await untilWorkbookIsSaved()
 }
 

@@ -10,11 +10,8 @@ import { COMMANDS_WHILE_VIEWING } from './docs-viewing-commands'
 
 const ENTER = '\0clara-enter'
 const LEAVE = '\0clara-leave'
-const readMode = MENU_COMMAND_HANDLERS['read-mode']
-for (const [id, run] of Object.entries(MENU_COMMAND_HANDLERS) as [
-  ActionCommandId,
-  typeof readMode,
-][])
+type Handler = (typeof MENU_COMMAND_HANDLERS)[ActionCommandId]
+for (const [id, run] of Object.entries(MENU_COMMAND_HANDLERS) as [ActionCommandId, Handler][])
   MENU_COMMAND_HANDLERS[id] = (host, payload) => {
     if (!isViewing() || (COMMANDS_WHILE_VIEWING as string[]).includes(id)) run(host, payload)
   }
