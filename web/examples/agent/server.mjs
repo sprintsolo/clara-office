@@ -32,31 +32,29 @@ if (paths.length === 0 || documents.size < paths.length || documents.has(undefin
 }
 const tools = [...documents.keys()].flatMap((editor) => agentTools[editor])
 
-let pages = []
+let page
 let calls = 0
 const waiting = new Map()
 function connectPage(response) {
-  pages.push(response)
+  if (page) return response.writeHead(409).end()
+  page = response
   response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' })
   response.write(': connected\n\n')
   response.on('close', () => {
-    pages = pages.filter((page) => page !== response)
-    for (const [id, call] of waiting)
-      if (call.page === response) {
-        waiting.delete(id)
-        call.reject(new Error('The page was closed. The change may or may not have been made.'))
-      }
+    page = undefined
+    for (const call of waiting.values())
+      call.reject(new Error('The page was closed. The change may or may not have been made.'))
+    waiting.clear()
   })
 }
 const askPage = (name, input) =>
   new Promise((resolve, reject) => {
-    const page = pages.at(-1)
     if (!page) throw new Error('No page has the documents open. Ask the user to open it.')
     const id = ++calls
     const editor = [...documents.keys()].find((each) =>
       agentTools[each].some((tool) => tool.name === name),
     )
-    waiting.set(id, { page, resolve, reject })
+    waiting.set(id, { resolve, reject })
     page.write(`data: ${JSON.stringify({ id, editor, name, input })}\n\n`)
   })
 function answer({ id, value, error }) {

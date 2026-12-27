@@ -76,6 +76,15 @@ test('an agent outside the browser changes the documents that a page has open', 
       expect(saved.after(changedIn[index]!.at(-1)!)).toContain(BY_AGENT)
     })
 
+    const second = await page.context().newPage()
+    await second.goto(origin)
+    await expect(second.getByText('another tab has the connection')).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(second.getByRole('checkbox')).toBeDisabled()
+    await second.close()
+    expect(await call('read_deck')).not.toMatchObject({ refused: true })
+
     const elsewhere = { method: 'POST', headers: { Origin: 'https://example.com' } }
     expect((await fetch(`${origin}/mcp`, elsewhere)).status).toBe(403)
     const picture = { headers: { 'Sec-Fetch-Site': 'cross-site' } }

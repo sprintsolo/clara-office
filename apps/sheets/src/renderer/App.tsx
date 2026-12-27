@@ -195,7 +195,7 @@ import {
 import { InMemoryWorkbookAdapter } from '@genoffice/xlsx-gateway/domain/in-memory-workbook'
 import { cfRuleUnsaveableReason, iconSetSaveable } from '@genoffice/xlsx-gateway/gateway/xlsx-cf'
 import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
-import { statesOnScreen } from './redact-marks-shift'
+import { statesOnScreen, statesUnderPresentNames } from './redact-marks-shift'
 import { installLazyFindBridge } from './lazy-find'
 import { startFullLoad, startProgressiveFullLoad } from './full-load'
 import {
@@ -2120,13 +2120,14 @@ export function App({
   function rebuildRedactionIndex(): void {
     const journal = lazyWorkbookRef.current?.editJournal
     if (!journal) return
-    // Modified by clara-office: a mark names its sheet as the file does, also after a rename
-    const sheets = [
-      ...getActiveSheetInfo().sheets,
-      ...(lazyWorkbookRef.current?.file.sheets ?? []).map(({ id, name }) => ({ id, name })),
-    ]
+    const sheets = getActiveSheetInfo().sheets
     const idByName = new Map(sheets.map((sheet) => [sheet.name, sheet.id]))
-    const onScreen = statesOnScreen(redactionStatesRef.current, (name) => {
+    // Modified by clara-office: a mark names its sheet as it was called when the mark was made
+    const states = statesUnderPresentNames(redactionStatesRef.current, journal, [
+      ...lazyWorkbookRef.current!.file.sheets,
+      ...sheets,
+    ])
+    const onScreen = statesOnScreen(states, (name) => {
       const id = idByName.get(name)
       return id === undefined ? [] : (journal.structuralOps.get(id) ?? [])
     })

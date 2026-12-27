@@ -63,7 +63,7 @@ export async function asLaterStepOfAgent(
   editor.on('transaction', count)
   try {
     const isWritten = await write()
-    if (editsOfAgentAndUser === 0) refuseWhileNothingMayChange()
+    if (!isWritten || editsOfAgentAndUser === 0) refuseWhileNothingMayChange()
     if (isWritten && editsOfAgentAndUser === 1) remember(editor, before)
     return isWritten
   } finally {

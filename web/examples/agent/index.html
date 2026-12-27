@@ -78,7 +78,13 @@
     show(documents[0].editor)
     allowed.disabled = false
 
-    new EventSource('/calls').onmessage = async ({ data }) => {
+    const calls = new EventSource('/calls')
+    calls.onerror = () => {
+      if (calls.readyState !== EventSource.CLOSED) return
+      allowed.disabled = true
+      allowed.after(' (another tab has the connection)')
+    }
+    calls.onmessage = async ({ data }) => {
       const call = JSON.parse(data)
       const answer = await carryOut(call).then(
         (value) => ({ id: call.id, value }),

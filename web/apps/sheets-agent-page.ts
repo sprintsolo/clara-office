@@ -8,7 +8,7 @@ import type { AnswersToAgent } from '../runtime/protocol'
 import { isViewing } from '../runtime/viewing'
 import {
   boundsOf,
-  followFormulas,
+  findsHiddenBehind,
   whyOpsAreRefused,
   type Op,
   type WorkbookWithHiddenCells,
@@ -23,6 +23,7 @@ const NOTHING_OF_YOURS =
 const USER_EDITED_SINCE =
   'the user has edited since your last change, or while you made it, and undoing would take that back too. ' +
   'Nothing was undone. Read the cells again and correct your change with another one.'
+const NOT_UNDONE = 'the workbook did not take the change back. Nothing was undone.'
 const NO_PICTURES =
   'a picture cannot be put into a workbook by you, because the page loads none from another site and has no files of this computer. ' +
   'Ask the user to insert it.'
@@ -67,12 +68,14 @@ function workbookWithHiddenCells(): WorkbookWithHiddenCells {
   const { workbook, hidden } = openWorkbook()
   const formulas = new Map<string, string[][] | null>()
   const allOf = (sheetId: string) => {
-    const sheet = workbook.getSheetBySheetId(sheetId)!
+    const sheet = workbook.getSheetBySheetId(sheetId)
+    if (!sheet) return null
     const [rows, columns] = [sheet.getLastRow() + 1, sheet.getLastColumn() + 1]
     if (rows * columns > MOST_CELLS_TO_SEARCH) return null
     return rows * columns > 0 ? sheet.getRange(0, 0, rows, columns).getFormulas() : []
   }
-  const hasAllFormulas = context!.lazyWorkbookRef.current?.formulaMode === true
+  const loading = context!.lazyWorkbookRef.current
+  const hasAllFormulas = loading?.formulaMode === true && loading.flags.preloadComplete
   return {
     hidden,
     sheets: workbook.getSheets().map((sheet) => ({
@@ -101,7 +104,7 @@ export function refuseOps(ops: readonly Op[]): void {
 type Cell = { value: unknown; formula?: string }
 export function withoutResultsOfHiddenCells(): <C extends Cell>(cell: C, sheetId: string) => C {
   if (openWorkbook().hidden.isEmpty) return (cell) => cell
-  const showsHidden = followFormulas(workbookWithHiddenCells())
+  const showsHidden = findsHiddenBehind(workbookWithHiddenCells())
   return (cell, sheetId) =>
     cell.formula && showsHidden(cell.formula, sheetId)
       ? { ...cell, value: FROM_HIDDEN_CELLS, display: undefined }
@@ -141,12 +144,14 @@ export function keepSelectionOfUser<T>(change: () => Promise<T>): Promise<T> {
 }
 
 async function undo(): Promise<{ undone: true }> {
-  refuseWhileUserIsAtIt()
+  const refusal = whyNothingCanChange()
+  if (refusal) throw new Error(refusal.reason)
   const steps = undoableSteps()
   const latest = steps.at(-1)
   if (latest?.by !== 'agent')
     throw new Error(steps.some(({ by }) => by) ? USER_EDITED_SINCE : NOTHING_OF_YOURS)
-  await keepSelectionOfUser(() => openWorkbook().univer.univerAPI.undo())
+  const isDone = await keepSelectionOfUser(() => openWorkbook().univer.univerAPI.undo())
+  if (!isDone) throw new Error(NOT_UNDONE)
   delete latest.by
   return { undone: true }
 }
@@ -173,7 +178,7 @@ async function visibleSelection(): Promise<unknown> {
 function refuseOutsideOfTheSheet(input: unknown): void {
   const { range: given, sheet: name } = input as { range: string; sheet?: string }
   const [, named, range] = /^(?:(.*)!)?([^!]*)$/.exec(given)!
-  const wanted = name ?? named?.replace(/^'(.*)'$/, '$1')
+  const wanted = name ?? named?.replace(/^'(.*)'$/, '$1').replaceAll("''", "'")
   const { workbook } = openWorkbook()
   const sheet = wanted
     ? workbook

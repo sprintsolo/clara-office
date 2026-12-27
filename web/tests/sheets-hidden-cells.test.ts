@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'vitest'
 import { buildRedactionIndex } from '../../apps/sheets/src/renderer/ai/redact'
-import { shiftMarksThroughOps } from '../../apps/sheets/src/renderer/redact-marks-shift'
 import {
-  followFormulas,
+  shiftMarksThroughOps,
+  statesUnderPresentNames,
+} from '../../apps/sheets/src/renderer/redact-marks-shift'
+import {
+  findsHiddenBehind,
   mayReadHidden,
   whyOpsAreRefused,
   type Op,
@@ -97,14 +100,14 @@ describe('a formula that reads B5, which is hidden,', () => {
 })
 
 test('a formula shows a hidden cell also by way of others', () => {
-  const showsHidden = followFormulas(workbook)
+  const showsHidden = findsHiddenBehind(workbook)
   const shows = (formula: string) => showsHidden(formula, 's1')
   expect(shows('=F1')).toBe(true)
   expect(shows('=SUM(F1:F9)')).toBe(true)
   expect(shows('=C3')).toBe(false)
   expect(shows('=F2')).toBe(false)
   expect(shows('=F1')).toBe(true)
-  expect(followFormulas({ ...workbook, formulasIn: () => null })('=C3', 's1')).toBe(true)
+  expect(findsHiddenBehind({ ...workbook, formulasIn: () => null })('=C3', 's1')).toBe(true)
 })
 
 test('what is left of a hidden range stays hidden when its first and last rows are deleted', () => {
@@ -114,11 +117,15 @@ test('what is left of a hidden range stays hidden when its first and last rows a
     { ...range, startRow: 4, endRow: 6 },
   ])
   expect(shiftMarksThroughOps([at(4, 1)], [remove(4)])).toEqual([])
+  const insert = { kind: 'insert-rows' as const, index: 6, count: 2 }
+  expect(shiftMarksThroughOps([{ ...at(5, 1), endRow: 6 }], [insert, remove(5)])).toEqual([
+    { ...at(5, 1), endRow: 7 },
+  ])
 })
 
 test('a long chain of formulas is followed once, not for each of its cells', () => {
   let looks = 0
-  const showsHidden = followFormulas({
+  const showsHidden = findsHiddenBehind({
     ...workbook,
     formulasIn(sheetId, { startRow }) {
       looks++
@@ -127,6 +134,21 @@ test('a long chain of formulas is followed once, not for each of its cells', () 
   })
   for (let row = 2_000; row <= 2_100; row++) expect(showsHidden(`=A${row}`, 's2')).toBe(false)
   expect(looks).toBeLessThan(2_300)
+})
+
+test('the marks of a sheet follow its names, and two sheets of one name are both hidden', () => {
+  const file = [{ id: 's1', name: 'Pay' }]
+  const states = [{ sheetName: 'Pay' }, { sheetName: 'Secret' }]
+  const now = (...sheets: { id: string; name: string }[]) =>
+    statesUnderPresentNames(states, file, [...file, ...sheets]).map(({ sheetName }) => sheetName)
+  expect(now({ id: 's1', name: 'Pay' })).toEqual(['Pay'])
+  expect(now({ id: 's1', name: 'Secret' })).toEqual(['Secret', 'Secret'])
+  expect(now({ id: 's1', name: 'Public' })).toEqual(['Public', 'Public'])
+  expect(now({ id: 's1', name: 'Public' }, { id: 's2', name: 'Pay' })).toEqual([
+    'Public',
+    'Pay',
+    'Public',
+  ])
 })
 
 describe('while cells are hidden', () => {
@@ -179,6 +201,11 @@ describe('while cells are hidden', () => {
     const rename = { op: 'rename_sheet', sheetId: 's3', name: 'Pay' }
     const read = { op: 'set_formula', sheetId: 's2', address: 'A1', formula: '=Pay!A1' }
     expect(refused(rename, read)).toContain('a batch of its own')
+  })
+  test('a formula is not written and turned into its value in the same batch', () => {
+    const write = { op: 'set_formula', sheetId: 's1', address: 'D4', formula: '=F1' }
+    const convert = { op: 'convert_to_values', sheetId: 's1', range: 'D4' }
+    expect(refused(write, convert)).toContain('a batch of its own')
   })
   test('a formula is not written and copied in the same batch', () => {
     const write = { op: 'set_cell', sheetId: 's1', address: 'D4', value: '=B4' }

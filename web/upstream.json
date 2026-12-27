@@ -17,8 +17,8 @@
   "patched": {
     "apps/docs/src/renderer/editor/spell-walk.ts": "The walker skips every word with Hangul, because Chromium has no Korean dictionary. This port has one, so a word that begins with Hangul is let through, and the checker leaves the mixed ones alone. After a digit it is the rest of a mixed word and is still skipped. The words of a document reach the checker only through this file, which alone sees what stands in front of a word.",
     "packages/pptx-engine/src/generate.ts": "Words that the user hides from AI lost their mark in the saved file when their run had no properties of its own, so after opening the file again they were shown to AI. The engine writes the properties of such a run here, and now writes the mark with them.",
-    "apps/sheets/src/renderer/App.tsx": "Cells that the user hides from AI could be read again. The list of them is made anew after rows or columns moved, but not after undo and redo, and it found a renamed sheet by its new name only, although the marks have the one in the file. Only this file makes the list.",
-    "apps/sheets/src/renderer/redact-marks-shift.ts": "When the first or the last row or column of a hidden range was deleted, the rest of the range was not hidden any more. Now the rest stays hidden.",
+    "apps/sheets/src/renderer/App.tsx": "Cells that the user hides from AI could be read again. The list of them is made anew after rows or columns moved, but not after undo and redo, and it found a renamed sheet by its present name only, although a mark has the name from when it was made. Only this file makes the list.",
+    "apps/sheets/src/renderer/redact-marks-shift.ts": "When the first or the last row or column of a hidden range was deleted, the rest of the range was not hidden any more. Now the rest stays hidden. It also finds the present name of a sheet for its marks.",
     "apps/sheets/src/renderer/op-executor.ts": "When a sheet cannot be copied, Univer cancels the copy without an error and returns the active sheet. The executor then gave the name of the copy to that sheet and reported success. Now it reports that the sheet cannot be copied."
   }
 }

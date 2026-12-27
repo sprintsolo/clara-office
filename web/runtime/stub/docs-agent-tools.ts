@@ -58,6 +58,7 @@ const isMarked = (block: Block): boolean => redactionCount(block.toJSON()) > 0
 /** GenOffice marks no words in a text box, a field or a formula, also when the user hides all that is around it. */
 const cannotBeMarked = ({ type, attrs }: Block): boolean =>
   type.name === 'docProtected' && Boolean(attrs.previewText || attrs.formulaDisplay)
+const mayHide = (block: Block): boolean => isMarked(block) || cannotBeMarked(block)
 
 const read = new WeakSet<Editor>()
 
@@ -65,10 +66,9 @@ function whyOpsAreRefused(ops: readonly Op[], blocks: readonly Block[]): string 
   if (!blocks.some(isMarked)) return undefined
   const mayReachHiddenText = ({ target }: Op) => {
     const named = target?.blockIndexes
-    const reached = Array.isArray(named)
-      ? blocks.filter((_block, index) => named.includes(index))
-      : blocks
-    return reached.some((block) => isMarked(block) || cannotBeMarked(block))
+    return (
+      Array.isArray(named) ? blocks.filter((_block, index) => named.includes(index)) : blocks
+    ).some(mayHide)
   }
   for (const op of ops) {
     if (OPS_THAT_COULD_SHOW_HIDDEN_TEXT.includes(op.op ?? '')) return HIDDEN_TEXT_WOULD_BE_COPIED
@@ -92,7 +92,7 @@ function whyRefused(editor: Editor, { name, input }: Call): string | undefined {
   if (!read.has(editor)) return NOT_READ_YET
   const { startBlockIndex, endBlockIndex } = input
   const replaced = blocks.slice(Number(startBlockIndex), Number(endBlockIndex) + 1)
-  return name === 'replace_blocks' && replaced.some(isMarked)
+  return name === 'replace_blocks' && blocks.some(isMarked) && replaced.some(mayHide)
     ? HIDDEN_TEXT_WOULD_BE_LOST
     : undefined
 }

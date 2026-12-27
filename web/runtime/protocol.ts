@@ -45,7 +45,6 @@ export interface OpenFailure {
 export type Question =
   'message' | 'open' | 'save' | 'external' | 'video-poster' | 'keep' | 'kept-files' | 'agent'
 
-/** What the worker needs the window for to carry out a command of an agent. */
 export type CommandInPage = 'selection' | 'goTo' | 'undo' | 'openText'
 export type AnswersToAgent = Partial<Record<CommandInPage, (input: unknown) => Promise<unknown>>>
 

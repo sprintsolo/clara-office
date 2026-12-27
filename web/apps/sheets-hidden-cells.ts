@@ -182,8 +182,7 @@ interface Followed {
   readBy?: Followed
 }
 
-/** Says whether what a formula shows may come from a hidden cell, also by way of other formulas. */
-export function followFormulas(
+export function findsHiddenBehind(
   workbook: WorkbookWithHiddenCells,
 ): (formula: string, sheetId: string) => boolean {
   const { sheets, formulasIn: formulasAt } = workbook
@@ -248,8 +247,9 @@ function whyOpIsRefused(op: Op, alone: boolean, workbook: WorkbookWithHiddenCell
     if (moved) return REFUSALS.operation(op.op)
   }
   if (op.op === 'convert_to_values') {
+    if (!alone) return REFUSALS.alone(op.op)
     const written = formulasAt(sheetId, parseRange(String(op.range)))
-    const showsHidden = followFormulas(workbook)
+    const showsHidden = findsHiddenBehind(workbook)
     if (!written || written.some((each) => showsHidden(each, sheetId)))
       return REFUSALS.operation(op.op)
   }

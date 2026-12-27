@@ -50,14 +50,30 @@ function shiftOf({ id, params }: ICommandInfo): (Shift & { sheetId: string }) | 
     by: kind[1] === 'insert' ? count : -count,
   }
 }
-const shifted = (index: number, { at, by }: Shift) =>
+const placeAfter = (index: number, { at, by }: Shift) =>
   index < at ? index : Math.max(at, index + by)
-const shiftRange = <R extends object>(range: R, shift: Shift): R => {
+const isDeleted = (index: number, { at, by }: Shift) => index >= at && index < at - by
+function shiftRange<R extends object>(range: R, shift: Shift): R {
   const moved = { ...range } as Record<string, number>
-  for (const edge of [`start${shift.axis}`, `end${shift.axis}`, `actual${shift.axis}`])
-    if (Number.isFinite(moved[edge])) moved[edge] = shifted(moved[edge]!, shift)
+  const [start, end, actual] = [`start${shift.axis}`, `end${shift.axis}`, `actual${shift.axis}`]
+  if (!Number.isFinite(moved[start]) || !Number.isFinite(moved[end])) return range
+  const endsInDeleted = isDeleted(moved[end]!, shift)
+  moved[start] = placeAfter(moved[start]!, shift)
+  moved[end] = Math.max(
+    moved[start]!,
+    endsInDeleted ? shift.at - 1 : placeAfter(moved[end]!, shift),
+  )
+  if (actual in moved) moved[actual] = placeAfter(moved[actual]!, shift)
   return moved as R
 }
+
+const keepWithin = <R extends object>(range: R, last: Record<Shift['axis'], number>): R =>
+  Object.fromEntries(
+    Object.entries(range).map(([edge, index]) => {
+      const axis = /^(?:start|end|actual)(Row|Column)$/.exec(edge)?.[1] as Shift['axis'] | undefined
+      return [edge, axis && Number.isFinite(index) ? Math.min(index as number, last[axis]) : index]
+    }),
+  ) as R
 
 /** What the user types next goes where the selection is, so a change by an agent must not move it. */
 export async function keepingTheSelection<T>(
@@ -74,10 +90,13 @@ export async function keepingTheSelection<T>(
 
   function bringBack({ where, selections, shifts }: Place): void {
     const workbook = injector.get(IUniverInstanceService).getUnit<Workbook>(where.unitId)
-    if (!workbook?.getSheetBySheetId(where.subUnitId)) return
+    const sheet = workbook?.getSheetBySheetId(where.subUnitId)
+    if (!sheet || sheet.isSheetHidden()) return
+    const last = { Row: sheet.getRowCount() - 1, Column: sheet.getColumnCount() - 1 }
+    const move = <R extends object>(range: R) => keepWithin(shifts.reduce(shiftRange, range), last)
     const moved = selections.map(({ range, primary, style }) => ({
-      range: shifts.reduce(shiftRange, range),
-      primary: primary && shifts.reduce(shiftRange, primary),
+      range: move(range),
+      primary: primary && move(primary),
       style,
     }))
     commands.syncExecuteCommand(SetWorksheetActiveOperation.id, where)

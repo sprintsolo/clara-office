@@ -163,7 +163,7 @@ for (const editor of NAMES) {
   test(`${editor}: an agent hears what the person selected`, async ({ page, baseURL }) => {
     const frame = await open(page, baseURL!, editor)
     if (editor === 'word') {
-      await frame.locator('.doc-page p', { hasText: '새들녘유통' }).click({ clickCount: 3 })
+      await frame.locator('.doc-page p', { hasText: '작성 윤가온' }).click({ clickCount: 3 })
       await expect
         .poll(() => ask(page, select))
         .toMatchObject({ blocks: [1, 1], collapsed: false, text: /^새들녘유통 물류기획팀/ })
@@ -635,7 +635,7 @@ test('word: a person goes on typing while an agent works, and both keep everythi
   baseURL,
 }) => {
   const frame = await open(page, baseURL!, 'word')
-  const paragraph = frame.locator('.doc-page p', { hasText: '새들녘유통' })
+  const paragraph = frame.locator('.doc-page p', { hasText: '작성 윤가온' })
   await paragraph.click()
   await page.keyboard.press('End')
   const sentence = ' the person types this without a pause'
@@ -734,6 +734,12 @@ test('excel: the next number of the person lands where they were, whatever the a
     'cannot be copied',
   )
   expect(await read(page, 'read_sheet')).not.toContain('Copy')
+  await ask(page, 'go_to_range', { range: 'H5:H7', ...at })
+  const deletion = { op: 'delete_rows', ...at, row: 6, count: 3 }
+  await ask(page, 'apply_sheet_ops', { ops: [deletion] })
+  expect(await placeOfUser()).toBe('매출!H5')
+  await ask(page, 'undo_sheet')
+  await ask(page, 'go_to_range', { range: 'H5', ...at })
   await ask(page, 'apply_sheet_ops', { ops: [changesAround[5]![0]] })
   await EDITORS.excel.ready(frame).focus()
   await page.keyboard.type('111')
