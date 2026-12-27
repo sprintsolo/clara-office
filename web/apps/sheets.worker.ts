@@ -13,11 +13,13 @@ import { isEmbedded, moveFileIfThere, serve, WORK } from '../runtime/host'
 import { newWorkbook, newWorkbookWithName } from './new-workbook'
 import { ENGINE_PATH } from '../runtime/node/child_process'
 import { WebContents } from '../runtime/electron-main'
+import { commandsThatRead, runAgentCommand, takeAgentCommands } from './sheets-agent'
 import { showSheetsMenu } from './sheets-menu'
 import { openWorkbooks } from './sheets-open'
 
 await loadEngine(engineUrl)
 configureSheetsRuntime({ preloadPath: '', rendererFile: '', sidecarPath: ENGINE_PATH })
+takeAgentCommands()
 let workbook: string
 serve({
   async open(path) {
@@ -39,4 +41,7 @@ serve({
     sheetsFileRenamed(view, present, path)
     return path
   },
+  runAgentCommand: (id, command, input, path) =>
+    runAgentCommand(id, command, input, path ?? workbook),
+  commandsThatRead,
 })

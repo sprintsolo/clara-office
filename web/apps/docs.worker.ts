@@ -10,7 +10,7 @@ import {
   registerProjectIpc,
 } from '../../apps/docs/src/main/docs-main'
 import { SAVE_AS_EXPORT_FILTERS } from '../../apps/docs/src/shared/save-as-format'
-import { runAgentCommand, takeAgentCommands } from './docs-agent'
+import { commandsThatRead, runAgentCommand, takeAgentCommands } from './docs-agent'
 import { showDocsMenu } from './docs-menu'
 import { openTabsAndHandOverExports } from './docs-new-tabs'
 import { openOtherFiles } from './docs-open'
@@ -94,5 +94,5 @@ serve({
     return path
   },
   runAgentCommand,
-  commandsThatRead: ['read_document', 'read_blocks'],
+  commandsThatRead,
 })

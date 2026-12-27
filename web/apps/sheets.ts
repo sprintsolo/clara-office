@@ -28,6 +28,7 @@ connectSheetsClipboard()
 
 let finishTyping = async () => {}
 let showViewing = (_viewing: boolean) => {}
+let answerAgent: typeof import('./sheets-renderer').answerAgent
 void startPage({
   worker: new Worker(new URL('./sheets.worker.ts', import.meta.url), {
     type: 'module',
@@ -35,7 +36,8 @@ void startPage({
   }),
   preload: () => import('../../apps/sheets/src/preload/index'),
   async renderer() {
-    const { finishCell, holdJournal } = await import('./sheets-renderer')
+    const { answerAgent: answer, finishCell, holdJournal } = await import('./sheets-renderer')
+    answerAgent = answer
     finishTyping = finishCell
     showViewing = holdJournal
   },
@@ -44,5 +46,6 @@ void startPage({
   isEdited: () => false,
   finishTyping: () => finishTyping(),
   showViewing: async (viewing) => showViewing(viewing),
+  answerAgent: (command, input) => answerAgent(command, input),
   showsGivenOrEmptyDocument: () => !isBusy() && document.querySelector(GRID) !== null,
 })

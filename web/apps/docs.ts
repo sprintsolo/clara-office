@@ -35,6 +35,7 @@ let respellChannel: { payload: string; consume(): boolean } | null = null
 let isStreaming: (() => boolean) | null = null
 let isEdited = () => false
 let showViewing: (() => Promise<void>) | undefined
+let answerAgent: typeof import('./docs-renderer').answerAgent
 
 function flushRespell(): void {
   respellFrame = 0
@@ -161,6 +162,7 @@ void startPage({
     isStreaming = renderer.isStreamingContent
     isEdited = renderer.isWordDocumentEdited
     showViewing = renderer.showWordViewing
+    answerAgent = renderer.answerAgent
     if (respellPending && !respellFrame) respellFrame = requestAnimationFrame(flushRespell)
     return renderer
   },
@@ -174,6 +176,7 @@ void startPage({
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
   },
   showViewing: async () => showViewing?.(),
+  answerAgent: (command, input) => answerAgent(command, input),
   editsUnknownToWorker() {
     const state = ipcRenderer.askSync('docs:close-check', 'docs:close-check-result')
     return (state as { dirty: boolean } | undefined)?.dirty ?? false

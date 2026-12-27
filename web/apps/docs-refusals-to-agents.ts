@@ -15,7 +15,18 @@ export const HIDDEN_TEXT_WOULD_BE_COPIED =
 
 export const HIDDEN_TEXT_WOULD_BE_LOST =
   'one of these blocks holds text that the user hides from you, shown as {{...}}, and replacing the block would delete it. ' +
-  'Change the text around it with findReplace, or insert a new block.'
+  'Insert a new block, or ask the user to change this one.'
+
+export const HIDDEN_TEXT_WOULD_BE_SEARCHED =
+  'the user hides some text of this document from you, shown as {{...}}, and it is not searched. ' +
+  'Name the blocks to search in target.blockIndexes, and leave out those with {{...}}.'
+
+export const NOTHING_OF_YOURS =
+  'there is no change of yours to undo: you made none, it was undone already, or the document was opened again'
+
+export const USER_EDITED_SINCE =
+  'the user has edited since your last change, and undoing would take that back too. Nothing was undone. ' +
+  'Read the document again and correct your change with another one.'
 
 export const USER_IS_TYPING =
   'the user is typing in a text box, a header or footer, a new comment or a table inside a table, or is composing a character, ' +

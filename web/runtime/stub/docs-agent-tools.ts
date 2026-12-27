@@ -1,7 +1,9 @@
 import type { Editor } from '@tiptap/react'
+import { asStepOfAgent } from '../../apps/docs-agent-undo'
 import {
   HIDDEN_TEXT_WOULD_BE_COPIED,
   HIDDEN_TEXT_WOULD_BE_LOST,
+  HIDDEN_TEXT_WOULD_BE_SEARCHED,
   NOT_READ_YET,
   USER_IS_TYPING,
   wouldLoseTypedText,
@@ -23,15 +25,34 @@ const OPS_THAT_COULD_SHOW_HIDDEN_TEXT = [
 ]
 const LONGEST_PREVIEW = 60
 
+interface Op {
+  op?: string
+  find?: unknown
+  text?: unknown
+  target?: { blockIndexes?: unknown; containsText?: unknown }
+}
+/** What was found, and how often, would tell a guessed word from a wrong one. */
+const searches = ({ find, text, target }: Op) =>
+  find !== undefined || text !== undefined || target?.containsText !== undefined
+
 const read = new WeakSet<Editor>()
 
 function whyRefused(editor: Editor, { name, input }: Call): string | undefined {
   if (!REWRITES.includes(name)) return undefined
   const blocks = editor.state.doc.children
   const hideText = (some: typeof blocks) => some.some((block) => redactionCount(block.toJSON()) > 0)
-  const ops = Array.isArray(input.ops) ? (input.ops as ({ op?: string } | null)[]) : []
-  if (ops.some((op) => OPS_THAT_COULD_SHOW_HIDDEN_TEXT.includes(op?.op ?? '')) && hideText(blocks))
+  const ops = (Array.isArray(input.ops) ? (input.ops as (Op | null)[]) : []).filter((op) => !!op)
+  const mayReachHiddenText = ({ target }: Op) =>
+    Array.isArray(target?.blockIndexes)
+      ? hideText(
+          blocks.filter((_block, index) => (target.blockIndexes as unknown[]).includes(index)),
+        )
+      : hideText(blocks)
+  if (ops.some((op) => OPS_THAT_COULD_SHOW_HIDDEN_TEXT.includes(op.op ?? '')) && hideText(blocks))
     return HIDDEN_TEXT_WOULD_BE_COPIED
+  if (ops.some((op) => searches(op) && mayReachHiddenText(op))) return HIDDEN_TEXT_WOULD_BE_SEARCHED
+  if (ops.some((op) => op.op === 'deleteBlocks' && mayReachHiddenText(op)))
+    return HIDDEN_TEXT_WOULD_BE_LOST
   if (input.dryRun === true) return undefined
   if (wouldLoseTypedText(editor)) return USER_IS_TYPING
   if (!read.has(editor)) return NOT_READ_YET
@@ -55,7 +76,8 @@ const hideInDeletedBlocks = (list: string, { state }: Editor): string =>
 export const executeTool: typeof original.executeTool = async (editor, call, ...rest) => {
   const reason = whyRefused(editor, call)
   if (reason) return { output: reason, isError: true, mutated: false, summary: '' }
-  const execution = await original.executeTool(editor, call, ...rest)
+  const execute = () => original.executeTool(editor, call, ...rest)
+  const execution = await (READS.includes(call.name) ? execute() : asStepOfAgent(editor, execute))
   if (READS.includes(call.name) && !execution.isError) read.add(editor)
   return call.name === 'get_document_context'
     ? { ...execution, output: hideInDeletedBlocks(execution.output, editor) }

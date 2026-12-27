@@ -13,7 +13,14 @@ import {
   type Filter,
   type MessageOptions,
 } from './dialog'
-import { connect, connectPort, ipcRenderer, sendFile, untilReady } from './electron-renderer'
+import {
+  connect,
+  connectPort,
+  ipcRenderer,
+  runAgentCommand,
+  sendFile,
+  untilReady,
+} from './electron-renderer'
 import { isEmbedded, untilApplicationConnects, type Application } from './embedded'
 import {
   didApplicationTakeFailure,
@@ -65,6 +72,8 @@ export interface EditorPage {
   isEdited(): boolean
   finishTyping?(): Promise<void>
   showViewing?(viewing: boolean): Promise<void>
+  /** What a command of an agent needs from the window. */
+  answerAgent?(command: string, input: unknown): Promise<unknown>
   childWindows?: ChildWindowCallbacks
   openableExtensions: readonly string[]
   refusals: ReturnType<typeof refusalsIn>
@@ -223,6 +232,7 @@ async function openForApplication(
       document.title = given
       return given
     },
+    runAgentCommand,
   })
   reportUnsavedEdits(page, unsaved)
 }
@@ -312,6 +322,14 @@ async function openPage(
         }
       },
       'kept-files': (folder) => readKeptFiles(folder as KeptFolder),
+      async agent(options) {
+        const { command, input } = options as { command: string; input: unknown }
+        try {
+          return { value: await page.answerAgent!(command, input) }
+        } catch (error) {
+          return { error: error instanceof Error ? error.message : String(error) }
+        }
+      },
     },
     {
       name,

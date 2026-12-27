@@ -54,5 +54,6 @@ MENU_COMMAND_HANDLERS['spell-next'] = (host, payload) => {
   })
 }
 
+export { answerAgent } from './docs-agent-page'
 export { isWordDocumentEdited } from './docs-edited'
 export { showWordViewing } from './docs-viewing'
