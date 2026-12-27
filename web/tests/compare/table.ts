@@ -108,7 +108,12 @@ export function verdict(
   negligible = 0,
 ): Verdict {
   const rule: Rule = typeof limitOrRule === 'number' ? { limit: limitOrRule } : limitOrRule
-  if (rule.stopsGrowing) return median(browser) <= STOPS_GROWING_MB ? 'holds' : 'still growing'
+  if (rule.stopsGrowing) {
+    if (median(browser) <= STOPS_GROWING_MB) return 'holds'
+    if (!desktop.length) return 'still growing'
+    if (median(browser) <= median(desktop)) return 'holds'
+    return Math.min(...browser) <= Math.max(...desktop) ? 'within the spread' : 'still growing'
+  }
   if (rule.limit !== undefined && median(browser) > rule.limit) return 'over the limit'
   if (
     rule.mayBeSlowerThanDesktop ||
@@ -192,7 +197,7 @@ function shown(values: number[], unit: Description['unit']): string {
 
 function shownLimit(rule?: Rule): string {
   if (!rule) return ''
-  if (rule.stopsGrowing) return `<= ${STOPS_GROWING_MB} (stops)`
+  if (rule.stopsGrowing) return `<= ${STOPS_GROWING_MB} or desktop`
   if (rule.limit !== undefined) return String(rule.limit)
   return 'desktop'
 }

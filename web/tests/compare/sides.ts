@@ -216,6 +216,7 @@ export const desktop = (checkout: string): Side => ({
     }
     try {
       const page = await app.firstWindow()
+      const cdp = await page.context().newCDPSession(page)
       const mainPid = app.process().pid!
       const openedAt =
         editor === 'sheets' ? await openWorkbookInDesktop(app, page, copy, before) : 0
@@ -265,7 +266,9 @@ export const desktop = (checkout: string): Side => ({
           }
         },
         async collectGarbage() {
-          await page.evaluate(() => globalThis.gc!())
+          await cdp.send('HeapProfiler.collectGarbage')
+          await page.waitForTimeout(200)
+          await cdp.send('HeapProfiler.collectGarbage')
           await app.evaluate(() => void setTimeout(globalThis.gc!))
         },
         bytesReceived: () => 0,
@@ -295,9 +298,10 @@ export const browser = (dist: string): Side => ({
     try {
       const context = await chrome.newContext({ viewport: null, acceptDownloads: true })
       const page = await context.newPage()
+      const cdp = await context.newCDPSession(page)
       const system = await chrome.newBrowserCDPSession()
       const processes = async () => (await system.send('SystemInfo.getProcessInfo')).processInfo
-      await fitWindow(page)
+      await fitWindow(page, cdp)
       await page.addInitScript(() => {
         ;(window as { __genofficeDebugHooks?: boolean }).__genofficeDebugHooks = true
       })
@@ -333,7 +337,9 @@ export const browser = (dist: string): Side => ({
           }
         },
         async collectGarbage() {
-          await page.evaluate(() => globalThis.gc!())
+          await cdp.send('HeapProfiler.collectGarbage')
+          await page.waitForTimeout(200)
+          await cdp.send('HeapProfiler.collectGarbage')
           for (const worker of page.workers()) await worker.evaluate(() => globalThis.gc!())
         },
         bytesReceived: server.bytesSent,
@@ -346,8 +352,10 @@ export const browser = (dist: string): Side => ({
   },
 })
 
-async function fitWindow(page: Page): Promise<void> {
-  const cdp = await page.context().newCDPSession(page)
+async function fitWindow(
+  page: Page,
+  cdp: Awaited<ReturnType<ReturnType<Page['context']>['newCDPSession']>>,
+): Promise<void> {
   const { windowId, bounds } = await cdp.send('Browser.getWindowForTarget')
   const inside = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
   await cdp.send('Browser.setWindowBounds', {
