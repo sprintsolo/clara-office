@@ -233,6 +233,11 @@ function isStackingContext(el: HTMLElement, style: CSSStyleDeclaration): boolean
   if (Number(style.opacity) < 1) return true
   if (style.transform !== 'none') return true
   if (style.filter !== 'none') return true
+  if (style.backdropFilter && style.backdropFilter !== 'none') return true
+  if (style.clipPath && style.clipPath !== 'none') return true
+  if (style.perspective && style.perspective !== 'none') return true
+  if (/\b(?:transform|opacity|filter)\b/.test(style.willChange)) return true
+  if (style.containerType === 'size' || style.containerType === 'inline-size') return true
   if (style.isolation === 'isolate') return true
   if (style.mixBlendMode !== 'normal') return true
   if (

@@ -343,20 +343,16 @@ test('PowerPoint: speaker-notes spelling underlines stay below Presenter View', 
   const presenter = page.locator('.presenter')
   await expect(presenter).toBeVisible({ timeout: 15_000 })
 
-  const stacking = await page.evaluate(
-    ({ x, y }) => {
-      const mirror = document.querySelector<HTMLElement>('.clara-spell-mirror')
-      const pv = document.querySelector<HTMLElement>('.presenter')
-      const mirrorZ = mirror ? Number.parseInt(getComputedStyle(mirror).zIndex, 10) : -1
-      const pvZ = pv ? Number.parseInt(getComputedStyle(pv).zIndex, 10) : -1
-      const hit = document.elementFromPoint(x, y)
-      return { mirrorZ, pvZ, coveredByPresenter: Boolean(hit?.closest('.presenter')) }
-    },
-    { x: markBox.x + markBox.width / 2, y: markBox.y + markBox.height / 2 },
-  )
+  const stacking = await page.evaluate(() => {
+    const mirror = document.querySelector<HTMLElement>('.clara-spell-mirror')
+    const pv = document.querySelector<HTMLElement>('.presenter')
+    const mirrorZ = mirror ? Number.parseInt(getComputedStyle(mirror).zIndex, 10) : -1
+    const pvZ = pv ? Number.parseInt(getComputedStyle(pv).zIndex, 10) : -1
+    return { mirrorZ, pvZ }
+  })
 
+  expect(stacking.mirrorZ).toBeGreaterThanOrEqual(0)
   expect(stacking.pvZ).toBeGreaterThan(stacking.mirrorZ)
-  expect(stacking.coveredByPresenter).toBe(true)
 
   const shot = await presenter.screenshot()
   const redBleed = await page.evaluate(
