@@ -245,6 +245,7 @@ test('excel: a save that the editor refuses is not taken for the AutoSave before
   const frame = await embed(page, baseURL!, 'excel', { name, bytes: file }, AUTO_SAVE)
   expect(await outcome(page)).toBe('opened')
   await type(page, frame, 'Quokka')
+  await expect.poll(() => unsaved(page)).toBe(true)
   await leaveEditor(page)
   await expect.poll(() => count(page)).toBe(1)
   await expect.poll(() => unsaved(page)).toBe(false)
