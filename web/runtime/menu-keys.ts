@@ -16,6 +16,7 @@ const isUndoOfTextField = (event: KeyboardEvent, chord: string) =>
 const KEYS_OF_THE_CLIPBOARD = ['CmdOrCtrl+X', 'CmdOrCtrl+C', 'CmdOrCtrl+V']
 /** In a text the browser does this without asking for its permission to read the clipboard. */
 const PASTES_TEXT_ONLY = onMac ? 'CmdOrCtrl+Alt+Shift+V' : 'CmdOrCtrl+Shift+V'
+const SELECT_ALL = 'CmdOrCtrl+A'
 const SAVES = ['CmdOrCtrl+S', 'Shift+CmdOrCtrl+S', 'CmdOrCtrl+Shift+S']
 
 export const isPasteOfTextOnly = (event: KeyboardEvent): boolean =>
@@ -54,8 +55,9 @@ export function runApplicationMenuFromUnusedKeys(): void {
       const chord = chordsLikeliestFirst(event).find((each) => acceleratorOfChord.has(each))
       if (!chord || isUndoOfTextField(event, chord) || isPasteOfTextOnly(event)) return
       whenNothingUsed(event, () => {
-        event.preventDefault()
         const accelerator = acceleratorOfChord.get(chord)!
+        if (accelerator === SELECT_ALL && isDialogOpen() && isInTextField(event)) return
+        event.preventDefault()
         if (isDialogOpen() || (event.repeat && SAVES.includes(accelerator))) return
         ipcRenderer.send('application-menu:press', accelerator, isInTextField(event))
       })
