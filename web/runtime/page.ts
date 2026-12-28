@@ -2,6 +2,7 @@ import { LARGEST_FILE, REASONS, type refusalsIn } from '../apps/refusals'
 import type { EditorName, EditorSettings, EmbedErrorCode } from '../embed/embed'
 import { endConnection, offerDocument } from './agent-connection'
 import { showAgentDialog } from './agent-dialog'
+import { showSignWhileRibbonButtonIsHidden } from './agent-sign'
 import {
   createChildWindowHost,
   isChildWindow,
@@ -168,6 +169,7 @@ function letPersonConnectAgent({ editor }: EditorPage): void {
   ipcRenderer.on(CONNECT_AGENT, showAgentDialog)
   ipcRenderer.on(DOCUMENT_REPLACED, () => endConnection('document-replaced'))
   window.addEventListener('pagehide', () => endConnection())
+  showSignWhileRibbonButtonIsHidden()
 }
 
 const HELD_BY_WORKER: string[] = [onMac ? KEYBOARDS.mac : KEYBOARDS.other, APP_SETTINGS]
