@@ -1,5 +1,8 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
+import { connectionState, onConnectionChange } from './agent-connection'
+import { showAgentDialog } from './agent-dialog'
+import { agentConnectedLabel } from './agent-sign'
 import { ipcRenderer } from './electron-renderer'
 import { language } from './language'
 import { openApplicationMenuOnF10, toggleApplicationMenu } from './menu'
@@ -12,6 +15,7 @@ export function ApplicationMenuButton() {
     return () => void ipcRenderer.removeListener('app:language-changed', drawAgain)
   }, [])
   const label = language.startsWith('ko') ? '메뉴' : 'Menu'
+  const isAgentConnected = useSyncExternalStore(onConnectionChange, connectionState) === 'on'
   const buttonRef = useRef<HTMLButtonElement>(null)
   const appRef = useRef<HTMLElement | null>(null)
   const [focusMode, setFocusMode] = useState(false)
@@ -62,5 +66,22 @@ export function ApplicationMenuButton() {
       </svg>
     </button>
   )
-  return focusMode && appRef.current ? createPortal(button, appRef.current) : button
+  const agentButton = isAgentConnected && (
+    <span data-agent-connected="">
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={showAgentDialog}
+      >
+        {agentConnectedLabel()}
+      </button>
+    </span>
+  )
+  return (
+    <>
+      {focusMode && appRef.current ? createPortal(button, appRef.current) : button}
+      {agentButton}
+    </>
+  )
 }

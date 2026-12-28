@@ -1,0 +1,41 @@
+[data-agent-connected] {
+  flex: none;
+  margin-inline: 4px;
+}
+[data-agent-connected] > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+[data-agent-connected] > button:hover {
+  background: var(--hover);
+}
+[data-agent-connected] > button::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  content: '';
+}
+
+.co-agent-sign {
+  position: fixed;
+  inset-inline-end: 20px;
+  z-index: 200000;
+}
+@media print {
+  .co-agent-sign {
+    display: none;
+  }
+}

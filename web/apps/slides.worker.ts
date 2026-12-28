@@ -8,7 +8,6 @@ import {
   slidesIsDirty,
 } from '../../apps/slides/src/main/slides-main'
 import { moveFileIfThere, serve, WORK } from '../runtime/host'
-import { askBeforeReplacing } from '../runtime/replace-document'
 import { sessions } from '../../apps/slides/src/main/session-state'
 import { commandsThatRead, runAgentCommand } from './slides-agent'
 import { prepareFonts } from './slides-fonts'
@@ -52,7 +51,6 @@ serve({
     await prepareFonts()
     const { webContents } = createSlidesView(path)
     openDecks(path, mayReplace)
-    askBeforeReplacing('slides:new-from-template', mayReplace, ([, name]) => name !== undefined)
     handOverPicturesTogether()
     showSlidesMenu()
     shareCopiesWithOtherTabs()

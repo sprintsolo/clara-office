@@ -7,6 +7,7 @@ import {
   sheetsFileRenamed,
   sheetsPendingEditCount,
 } from '../../apps/sheets/src/main/sheets-main'
+import { IPC_CHANNELS } from '../../apps/sheets/src/shared/ipc-channels'
 import { loadEngine } from '../runtime/engine'
 import { isEmbedded, moveFileIfThere, serve, WORK } from '../runtime/host'
 import { newWorkbook, newWorkbookWithName } from './new-workbook'
@@ -41,4 +42,5 @@ serve({
   runAgentCommand: (id, command, input, path) =>
     runAgentCommand(id, command, input, path ?? workbook),
   commandsThatRead,
+  saysThatItTakesCommandsOn: IPC_CHANNELS.mcpReady,
 })

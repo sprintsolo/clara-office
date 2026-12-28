@@ -74,6 +74,7 @@ if (!isChildWindow()) {
 }
 
 void startPage({
+  editor: 'powerpoint',
   worker: () =>
     new Worker(new URL('./slides.worker.ts', import.meta.url), {
       type: 'module',

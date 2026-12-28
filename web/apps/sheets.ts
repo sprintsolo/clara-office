@@ -33,6 +33,7 @@ let showViewing = (_viewing: boolean) => {}
 let answersToAgent: AnswersToAgent
 prefetchCarlitoFonts()
 void startPage({
+  editor: 'excel',
   worker: new Worker(new URL('./sheets.worker.ts', import.meta.url), {
     type: 'module',
     name: workerName,

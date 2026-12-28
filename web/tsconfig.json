@@ -9,6 +9,7 @@
   },
   "include": [
     "apps/sheets-undo-keeps-formulas.ts",
+    "cli/ws.d.ts",
     "embed/embed.ts",
     "runtime/**/*.ts",
     "vite.config.ts",
@@ -58,6 +59,7 @@
     "tests/slides-copies.test.ts",
     "tests/slides-hidden-elements.test.ts",
     "tests/slides-hidden-text.test.ts",
+    "tests/slides-open.test.ts",
     "tests/without-ai-text.test.ts"
   ]
 }

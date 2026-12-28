@@ -13,7 +13,7 @@ import { SAVE_AS_EXPORT_FILTERS } from '../../apps/docs/src/shared/save-as-forma
 import { commandsThatRead, runAgentCommand, takeAgentCommands } from './docs-agent'
 import { showDocsMenu } from './docs-menu'
 import { openTabsAndHandOverExports } from './docs-new-tabs'
-import { openOtherFiles } from './docs-open'
+import { followDocumentOfPage, openOtherFiles } from './docs-open'
 import { documentGetsPath, keepPasswordsWithTheirDocument } from './docs-passwords'
 import { app, dialog, post, WebContents, wrapHandler } from '../runtime/electron-main'
 import { moveFileIfThere, serve, WORK } from '../runtime/host'
@@ -45,6 +45,7 @@ configureDocsRuntime({ preloadPath: '', rendererFile: '' })
 registerProjectIpc()
 registerDocsIpc()
 openOtherFiles()
+followDocumentOfPage()
 openTabsAndHandOverExports()
 takeAgentCommands()
 keepPasswordsWithTheirDocument()
@@ -95,4 +96,5 @@ serve({
   },
   runAgentCommand,
   commandsThatRead,
+  saysThatItTakesCommandsOn: 'docs:mcp-ready',
 })

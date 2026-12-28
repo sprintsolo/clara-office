@@ -108,7 +108,39 @@ test('repeated saves and password updates stay serialized and recover after fail
   await expect(save(makeCtx(), false)).resolves.toBe(true)
   await newFile(makeCtx())
   await expect(loadFile(makeCtx(), {} as Parameters<typeof loadFile>[1])).resolves.toBe('ok')
-  expect(order.slice(-2)).toEqual(['newFile', 'loadFile'])
+  expect(order.slice(-6)).toEqual([
+    'ipc:docs:take-turn',
+    'newFile',
+    'ipc:docs:give-turn-back',
+    'ipc:docs:take-turn',
+    'loadFile',
+    'ipc:docs:give-turn-back',
+  ])
+})
+
+const NOTHING = {} as Parameters<typeof loadFile>[1]
+
+test('a file that does not load, and one that throws, give the turn back', async () => {
+  baseInvoke.mockImplementation(async (channel) => void order.push(channel))
+  originalLoadFile.mockResolvedValueOnce('password')
+  await loadFile(makeCtx(), NOTHING)
+  originalLoadFile.mockRejectedValueOnce(new Error('damaged'))
+  await expect(loadFile(makeCtx(), NOTHING)).rejects.toThrow('damaged')
+  const turn = ['docs:take-turn', 'docs:give-turn-back']
+  expect(order).toEqual([...turn, ...turn])
+})
+
+test('a load that overtakes another shares its turn, which ends with the last', async () => {
+  baseInvoke.mockImplementation(async (channel) => void order.push(channel))
+  let endFirst!: (outcome: string) => void
+  const slow = new Promise<string>((resolve) => (endFirst = resolve))
+  originalLoadFile.mockReturnValueOnce(slow).mockResolvedValueOnce('ok')
+  const first = loadFile(makeCtx(), NOTHING)
+  await expect(loadFile(makeCtx(), NOTHING)).resolves.toBe('ok')
+  expect(order).toEqual(['docs:take-turn'])
+  endFirst('superseded')
+  await first
+  expect(order).toEqual(['docs:take-turn', 'docs:give-turn-back'])
 })
 
 test('guarded save context preserves ref identity across settleFontSettings calls', async () => {

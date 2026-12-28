@@ -1,6 +1,6 @@
 import { unzipSync } from 'fflate'
 import { expect, test, vi } from 'vitest'
-import { RENAME, SET, type ToPage, type ToWorker } from '../runtime/protocol'
+import { DOCUMENT_REPLACED, RENAME, SET, type ToPage, type ToWorker } from '../runtime/protocol'
 
 vi.mock('node:fs', () => import('../runtime/node/fs'))
 
@@ -22,14 +22,27 @@ const { app, BrowserWindow, invoke, ipcMain, screen, WebContents } =
 const { makeDirs } = await import('../runtime/fs-tree')
 const { existsSync, placeFile, promises, readFileSync, unlinkSync } =
   await import('../runtime/node/fs')
-const { handOverTogether, serve, WORK } = await import('../runtime/host')
+const { betweenCommandsOfAgents, handOverTogether, replaceDocument, serve, WORK } =
+  await import('../runtime/host')
+
+const ran: string[] = []
+let untilReleased = Promise.resolve()
+function holdCommands(): () => void {
+  let release = () => {}
+  untilReleased = new Promise((resolve) => (release = resolve))
+  return release
+}
 
 const sender = new WebContents()
 serve({
   open: async () => sender,
   drawMenu() {},
   rename: (_id, _from, to) => to(`${WORK}/a.docx`),
-  runAgentCommand: async (_id, command) => command,
+  async runAgentCommand(_id, command, _input, path) {
+    ran.push(`${command} on ${path}`)
+    await untilReleased
+    return command
+  },
   commandsThatRead: ['read_document'],
 })
 
@@ -307,7 +320,33 @@ const command = async (command: string) => {
   return posted.at(-1)!.message
 }
 
+const openAgain = (embedded: boolean) =>
+  send({ type: 'open', name: 'a.docx', bytes: new ArrayBuffer(0), language: 'en', embedded })
+
+test('an agent that the person connected may not use the document that takes the place', async () => {
+  await openAgain(false)
+  expect(await command('read_document')).toMatchObject({
+    error: expect.stringMatching(/has not connected/),
+  })
+  await invoke(sender, SET, [{ agents: true }])
+  expect(await command('read_document')).toMatchObject({ value: 'read_document' })
+  replaceDocument(`${WORK}/b.docx`)
+  expect(posted.at(-1)!.message).toMatchObject({ type: 'event', channel: DOCUMENT_REPLACED })
+  expect(await command('read_document')).toMatchObject({
+    error: expect.stringMatching(/has not connected/),
+  })
+})
+
+test('what the application allows holds for every document in its editor', async () => {
+  await openAgain(true)
+  await invoke(sender, SET, [{ agents: true }])
+  replaceDocument(`${WORK}/b.docx`)
+  expect(await command('read_document')).toMatchObject({ value: 'read_document' })
+  await invoke(sender, SET, [{ agents: false }])
+})
+
 test('an agent does nothing until the application allows agents', async () => {
+  await openAgain(true)
   for (const name of ['read_document', 'apply_ops'])
     expect(await command(name)).toMatchObject({ error: expect.stringMatching(/does not allow/) })
   await invoke(sender, SET, [{ agents: true }])
@@ -315,6 +354,78 @@ test('an agent does nothing until the application allows agents', async () => {
   await invoke(sender, SET, [{ agents: false }])
   expect(await command('read_document')).toMatchObject({ error: expect.any(String) })
 })
+
+const allow = (agents: boolean) => invoke(sender, SET, [{ agents }])
+let lastId = 100
+function ask(command: string) {
+  const id = ++lastId
+  void send({ type: 'agent', id, command })
+  return () => posted.map(({ message }) => message).find((each) => 'id' in each && each.id === id)
+}
+async function holdOneThatRuns() {
+  ran.length = 0
+  const release = holdCommands()
+  const running = ask('running')
+  await vi.waitFor(() => expect(ran).toHaveLength(1))
+  return { running, release }
+}
+const refused = { error: expect.stringMatching(/has not connected|does not allow/) }
+
+for (const [who, isEmbedded] of [
+  ['person', false],
+  ['application', true],
+] as const) {
+  test(`what waited when the ${who} took the permission back does not run with the next one`, async () => {
+    await openAgain(isEmbedded)
+    await allow(true)
+    const { running, release } = await holdOneThatRuns()
+    const waiting = ask('waiting')
+    await allow(false)
+    await allow(true)
+    const later = ask('later')
+    release()
+    await vi.waitFor(() => expect(later()).toMatchObject({ value: 'later' }))
+    expect(running()).toMatchObject({ value: 'running' })
+    expect(waiting()).toMatchObject(refused)
+    expect(ran).toEqual([`running on ${WORK}/a.docx`, `later on ${WORK}/a.docx`])
+    await allow(false)
+  })
+
+  test(`what waits still runs when the ${who} permits what is permitted`, async () => {
+    await openAgain(isEmbedded)
+    await allow(true)
+    const { release } = await holdOneThatRuns()
+    const waiting = ask('waiting')
+    await allow(true)
+    release()
+    await vi.waitFor(() => expect(waiting()).toMatchObject({ value: 'waiting' }))
+    await allow(false)
+  })
+
+  test(`a document takes the place of another between two commands, permitted by the ${who}`, async () => {
+    await openAgain(isEmbedded)
+    await allow(true)
+    const { running, release } = await holdOneThatRuns()
+    const replaced = betweenCommandsOfAgents(async () => {
+      ran.push('replaced')
+      replaceDocument(`${WORK}/b.docx`)
+    })
+    const waiting = ask('waiting')
+    await send({ type: 'send', channel: 'something else', args: [] })
+    expect(ran).toEqual([`running on ${WORK}/a.docx`])
+    release()
+    await replaced
+    await vi.waitFor(() => expect(waiting()).toBeDefined())
+    expect(running()).toMatchObject({ value: 'running' })
+    expect(ran).toEqual([
+      `running on ${WORK}/a.docx`,
+      'replaced',
+      ...(isEmbedded ? [`waiting on ${WORK}/b.docx`] : []),
+    ])
+    expect(waiting()).toMatchObject(isEmbedded ? { value: 'waiting' } : refused)
+    await allow(false)
+  })
+}
 
 test('while viewing, an agent reads and does not write', async () => {
   await invoke(sender, SET, [{ mode: 'viewing', agents: true }])

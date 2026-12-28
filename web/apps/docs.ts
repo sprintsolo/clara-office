@@ -180,6 +180,7 @@ openOnlyWebAndMailLinks()
 ;(OPENABLE_EXTENSIONS as string[]).push('dotx')
 
 void startPage({
+  editor: 'word',
   worker: new Worker(new URL('./docs.worker.ts', import.meta.url), {
     type: 'module',
     name: workerName,

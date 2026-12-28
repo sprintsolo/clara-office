@@ -2,7 +2,12 @@ import { OPENABLE_FAMILIES } from '@genoffice/electron-utils/openable-files'
 import { queueWorkbookForView } from '../../apps/sheets/src/main/sheets-main'
 import { IPC_CHANNELS } from '../../apps/sheets/src/shared/ipc-channels'
 import { dialog, post, wrapHandler, type WebContents } from '../runtime/electron-main'
-import { isEmbedded, untilSavesEnd } from '../runtime/host'
+import {
+  betweenCommandsOfAgents,
+  isEmbedded,
+  replaceDocument,
+  untilSavesEnd,
+} from '../runtime/host'
 import { oneAtATime } from '../runtime/one-at-a-time'
 import {
   askAboutEdits,
@@ -35,34 +40,22 @@ export function openWorkbooks(view: WebContents, initial: string): void {
     dropped = null
     const path = handed ?? (await pick())
     if (!path) return null
-    if (workbooks.acceptOrRefuse(path)) {
-      queue(path)
-      return path
-    }
+    if (workbooks.acceptOrRefuse(path)) return path
     discard(path)
     return null
   }
 
-  wrapHandler(IPC_CHANNELS.selectWorkbook, (open) => async (event, ...args) => {
-    const isFirst = first !== null
-    const path = first ?? (isEmbedded() ? null : await nextWorkbook())
-    first = null
-    if (path === null) return null
+  async function openOrRefuse(path: string, open: () => unknown): Promise<object | null> {
     try {
-      let opened: object | null = null
-      const { answer } = isFirst
-        ? { answer: null }
-        : await askAboutEdits(async () => {
-            opened = (await open(event, ...args)) as object | null
-            return opened !== null
-          })
-      if (isFirst) opened = (await open(event, ...args)) as object | null
+      const opened = (await open()) as object | null
       if (!opened) {
-        if (answer === 'save') workbooks.sayNotSaved(path)
         discard(path)
-      } else {
-        if (answer === 'save') await untilSavesEnd()
-        if (isFirst && !('passwordRequired' in opened)) post({ type: 'given-document-read' })
+        return null
+      }
+      if (path !== initial) await untilSavesEnd()
+      if (!('passwordRequired' in opened)) {
+        if (path === initial) post({ type: 'given-document-read' })
+        else replaceDocument(path)
       }
       return opened
     } catch (error) {
@@ -70,13 +63,40 @@ export function openWorkbooks(view: WebContents, initial: string): void {
       discard(path)
       throw error
     }
+  }
+
+  wrapHandler(IPC_CHANNELS.selectWorkbook, (open) => async (event, ...args) => {
+    const openQueued = () => open(event, ...args)
+    if (first !== null) {
+      first = null
+      return openOrRefuse(initial, openQueued)
+    }
+    const path = isEmbedded() ? null : await nextWorkbook()
+    if (path === null) return null
+    return betweenCommandsOfAgents(async () => {
+      queue(path)
+      let opened: object | null = null
+      const { mayGoOn, answer } = await askAboutEdits(async () => {
+        opened = await openOrRefuse(path, openQueued)
+        return opened !== null
+      })
+      if (!mayGoOn && answer === 'save') workbooks.sayNotSaved(path)
+      return opened
+    })
   })
 
-  wrapHandler(IPC_CHANNELS.openEncryptedWorkbook, (open) => async (...args) => {
-    const opened = await open(...args)
-    if (opened) post({ type: 'given-document-read' })
-    return opened
-  })
+  wrapHandler(
+    IPC_CHANNELS.openEncryptedWorkbook,
+    (open) => (event, input) =>
+      betweenCommandsOfAgents(async () => {
+        const { path } = input as { path: string }
+        const opened = (await open(event, input)) as object | null
+        if (!opened || 'failure' in opened) return opened
+        post({ type: 'given-document-read' })
+        if (path !== initial) replaceDocument(path)
+        return opened
+      }),
+  )
 
   /** The page asks for the workbook when it is told to open one, and does not listen while it still loads another. */
   const openDropped = oneAtATime(async (_event: OpenEvent, path: string) => {

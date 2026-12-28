@@ -54,7 +54,7 @@ async function readDeck(webContentsId: number): Promise<unknown> {
     opened: { ...opened, deck: { ...opened.deck, slides } },
   })
   try {
-    return bridge.readDeck(copyForAgent)
+    return await bridge.readDeck(copyForAgent)
   } finally {
     sessions.delete(copyForAgent)
   }

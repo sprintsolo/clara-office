@@ -7,6 +7,9 @@ export const RENAME = 'embedded:rename'
 export const KEPT_ELSEWHERE = 'kept:elsewhere'
 export const OPEN_RECENT = 'embedded:open-recent'
 export const FORGET = 'application-menu:forget'
+export const CONNECT_AGENT = 'application-menu:connect-agent'
+export const DOCUMENT_NAME = 'agent:document-name'
+export const DOCUMENT_REPLACED = 'agent:document-replaced'
 
 /** Messages between the page (the renderer) and the worker (the main process). */
 export type ToWorker =
@@ -17,6 +20,7 @@ export type ToWorker =
       language: string
       systemLocale?: string
       embedded?: boolean
+      connectsAgents?: boolean
       kept?: Record<string, string | null>
       recentFiles?: string[]
     }
