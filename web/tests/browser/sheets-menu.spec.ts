@@ -48,6 +48,7 @@ for (const platform of ['MacIntel', 'Win32'])
       ),
       '보기 ▸ 전체 화면',
       '도움말 ▸ Clara Office 정보',
+      '도움말 ▸ 에이전트 연결…',
       '도움말 ▸ 내 설정 지우기…',
     ])
     await button(page).click()

@@ -13,3 +13,43 @@
   border: 1px solid var(--border-strong);
   border-radius: 6px;
 }
+
+[data-agent-connected] {
+  flex: none;
+  margin-inline: 4px;
+}
+[data-agent-connected] > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+[data-agent-connected] > button:hover {
+  background: var(--hover);
+}
+[data-agent-connected] > button::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  content: '';
+}
+.app:is(.focus-mode, .read-mode) > [data-agent-connected] {
+  position: fixed;
+  top: 11px;
+  inset-inline-start: 46px;
+  z-index: 60;
+}
+.app.read-mode > [data-agent-connected] {
+  inset-inline-start: 8px;
+}

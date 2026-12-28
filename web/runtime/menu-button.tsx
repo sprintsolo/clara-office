@@ -1,5 +1,14 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
+import {
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
+import { connectionState, onConnectionChange } from './agent-connection'
+import { showAgentDialog } from './agent-dialog'
 import { ipcRenderer } from './electron-renderer'
 import { language } from './language'
 import { openApplicationMenuOnF10, toggleApplicationMenu } from './menu'
@@ -11,10 +20,12 @@ export function ApplicationMenuButton() {
     ipcRenderer.on('app:language-changed', drawAgain)
     return () => void ipcRenderer.removeListener('app:language-changed', drawAgain)
   }, [])
-  const label = language.startsWith('ko') ? '메뉴' : 'Menu'
+  const isKorean = language.startsWith('ko')
+  const label = isKorean ? '메뉴' : 'Menu'
+  const isAgentConnected = useSyncExternalStore(onConnectionChange, connectionState) === 'on'
   const buttonRef = useRef<HTMLButtonElement>(null)
   const appRef = useRef<HTMLElement | null>(null)
-  const [focusMode, setFocusMode] = useState(false)
+  const [bareMode, setBareMode] = useState<'focus' | 'read' | null>(null)
 
   useEffect(() => {
     window.addEventListener('keydown', openApplicationMenuOnF10)
@@ -25,7 +36,16 @@ export function ApplicationMenuButton() {
     const app = buttonRef.current?.closest<HTMLElement>('.app') ?? null
     appRef.current = app
     if (!app) return
-    const sync = () => setFocusMode(app.classList.contains('focus-mode'))
+    const sync = () => {
+      const { classList } = app
+      setBareMode(
+        classList.contains('focus-mode')
+          ? 'focus'
+          : classList.contains('read-mode')
+            ? 'read'
+            : null,
+      )
+    }
     sync()
     const observer = new MutationObserver(sync)
     observer.observe(app, { attributes: true, attributeFilter: ['class'] })
@@ -62,5 +82,24 @@ export function ApplicationMenuButton() {
       </svg>
     </button>
   )
-  return focusMode && appRef.current ? createPortal(button, appRef.current) : button
+  const agentButton = isAgentConnected && (
+    <span data-agent-connected="">
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={showAgentDialog}
+      >
+        {isKorean ? '에이전트 연결됨' : 'Agent connected'}
+      </button>
+    </span>
+  )
+  const outsideRibbon = (node: ReactNode) =>
+    appRef.current ? createPortal(node, appRef.current) : node
+  return (
+    <>
+      {bareMode === 'focus' ? outsideRibbon(button) : button}
+      {bareMode ? outsideRibbon(agentButton) : agentButton}
+    </>
+  )
 }

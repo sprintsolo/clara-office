@@ -1,5 +1,7 @@
 import { LARGEST_FILE, REASONS, type refusalsIn } from '../apps/refusals'
-import type { EditorSettings, EmbedErrorCode } from '../embed/embed'
+import type { EditorName, EditorSettings, EmbedErrorCode } from '../embed/embed'
+import { endConnection, offerDocument } from './agent-connection'
+import { showAgentDialog } from './agent-dialog'
 import {
   createChildWindowHost,
   isChildWindow,
@@ -42,6 +44,9 @@ import { APP_SETTINGS, KEYBOARDS, type KeptFolder } from './kept-names'
 import { changeLanguage, inChosenLanguage, language, onMac } from './language'
 import { takeHandover, type HandedDocument } from './new-tab'
 import {
+  CONNECT_AGENT,
+  DOCUMENT_NAME,
+  DOCUMENT_REPLACED,
   FORGET,
   KEPT_ELSEWHERE,
   OPEN_RECENT,
@@ -72,6 +77,7 @@ const LABELS = {
 }
 
 export interface EditorPage {
+  editor: EditorName
   worker: Worker | (() => Worker)
   preload(): Promise<unknown>
   renderer(): Promise<unknown>
@@ -145,6 +151,23 @@ async function startOf(
     name: handed.kind === 'file' ? handed.name : '',
     bytes: handed.bytes.slice().buffer as ArrayBuffer,
   }
+}
+
+const connectsAgents = !isEmbedded && window.parent === window
+
+function letPersonConnectAgent({ editor }: EditorPage): void {
+  offerDocument({
+    allow: async (agents) => ipcRenderer.invoke(SET, { agents }),
+    run: runAgentCommand,
+    describe: async () => ({
+      editor,
+      name: (await ipcRenderer.invoke(DOCUMENT_NAME)) as string | null,
+      visible: document.visibilityState === 'visible',
+    }),
+  })
+  ipcRenderer.on(CONNECT_AGENT, showAgentDialog)
+  ipcRenderer.on(DOCUMENT_REPLACED, () => endConnection('document-replaced'))
+  window.addEventListener('pagehide', () => endConnection())
 }
 
 const HELD_BY_WORKER: string[] = [onMac ? KEYBOARDS.mac : KEYBOARDS.other, APP_SETTINGS]
@@ -344,6 +367,7 @@ async function openPage(
       language,
       systemLocale: navigator.language,
       embedded: isEmbedded,
+      connectsAgents,
       kept,
       recentFiles,
     },
@@ -358,6 +382,7 @@ async function openPage(
   for (const [name, text] of Object.entries(readTextsOfWorker()))
     if (text !== kept[name]) tellWorker(name, text)
   ipcRenderer.on(FORGET, () => void askToForgetEverything())
+  if (connectsAgents) letPersonConnectAgent(page)
   if (settings)
     await applySettings(settings, async (viewing) => {
       if (viewing) lockDocument()

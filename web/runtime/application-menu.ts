@@ -11,9 +11,9 @@ import {
   MenuItem,
   type Menu,
 } from './electron-menu'
-import { isViewing } from './host'
+import { isViewing, mayConnectAgents } from './host'
 import { inChosenLanguage } from './language'
-import { FORGET, OPEN_RECENT } from './protocol'
+import { CONNECT_AGENT, FORGET, OPEN_RECENT } from './protocol'
 import { placeInRecentFiles } from './recent-files'
 
 type LayoutNode =
@@ -51,14 +51,15 @@ export const hideEntries = (...names: (keyof AppMenuLabels)[]): void =>
   void entriesOfTheShell.push(...names)
 
 const labels = inChosenLanguage({
-  en: { forget: 'Forget My Settings…' },
-  ko: { forget: '내 설정 지우기…' },
+  en: { connectAgent: 'Connect an Agent…', forget: 'Forget My Settings…' },
+  ko: { connectAgent: '에이전트 연결…', forget: '내 설정 지우기…' },
 })
-const forget = (): MenuItem =>
-  new MenuItem({
-    label: labels.forget,
-    click: () => post({ type: 'event', channel: FORGET, args: [] }),
-  })
+const entry = (label: string, channel: string): MenuItem =>
+  new MenuItem({ label, click: () => post({ type: 'event', channel, args: [] }) })
+const ourEntries = (): MenuItem[] => [
+  ...(mayConnectAgents() ? [entry(labels.connectAgent, CONNECT_AGENT)] : []),
+  entry(labels.forget, FORGET),
+]
 
 function openFromTheApplication(recentFiles: Menu): void {
   for (const item of recentFiles.items) {
@@ -78,7 +79,7 @@ function prepare(menu: Menu, hidden: string[], aboutLabel: string): void {
   if (menu.items.some(({ toolTip }) => placeInRecentFiles(toolTip) !== undefined))
     return openFromTheApplication(menu)
   const about = menu.items.findIndex((item) => isAbout(item, aboutLabel))
-  if (about >= 0) menu.items.splice(about + 1, 0, forget())
+  if (about >= 0) menu.items.splice(about + 1, 0, ...ourEntries())
   for (const item of menu.items) {
     if (item.submenu) prepare(item.submenu, hidden, aboutLabel)
     else if (hidden.includes(item.label) || hiddenKeys.includes(item.accelerator ?? ''))
