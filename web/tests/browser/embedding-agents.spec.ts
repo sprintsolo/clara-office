@@ -3,7 +3,19 @@ import { expect, test, type FrameLocator, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import type { AgentTool } from '../../embed/agent-tools'
 import type { EditorName, EditorSettings } from '../../embed/embed'
-import { EDITORS, embed, NAMES, outcome, press, received, SHEET, visit } from './application'
+import {
+  accept,
+  asksBeforeLeaving,
+  EDITORS,
+  embed,
+  NAMES,
+  outcome,
+  press,
+  received,
+  SHEET,
+  untilAskedToStoreWithoutAnswering,
+  visit,
+} from './application'
 import { changedParts, confirmHiding, HIDE_FROM_AI } from './editor'
 
 const AS_ESM = 'data:text/javascript,'
@@ -49,10 +61,10 @@ async function open(
   await expect(ready(frame)).toBeVisible()
   return frame
 }
-async function save(page: Page) {
+async function save(page: Page, count = 1) {
   await page.locator('iframe').focus()
   await press(page, 's')
-  await expect.poll(async () => (await received(page)).length).toBeGreaterThan(0)
+  await expect.poll(async () => (await received(page)).length).toBe(count)
   return (await received(page)).at(-1)!.bytes
 }
 
@@ -902,4 +914,99 @@ test('word: an agent undoes a picture that it put where the person is', async ({
   await expect(pictures).toHaveCount(before + 1)
   await ask(page, 'undo_document')
   await expect(pictures).toHaveCount(before)
+})
+
+const wordsIn = (bytes: Buffer) => strFromU8(unzipSync(bytes)['word/document.xml']!)
+const tracksChanges = (bytes: Buffer) =>
+  strFromU8(unzipSync(bytes)['word/settings.xml']!).includes('<w:trackRevisions')
+const reported = (page: Page) => page.evaluate(() => window.unsaved)
+const trackChanges = async (frame: FrameLocator) => {
+  await frame.getByRole('button', { name: 'Review', exact: true }).click()
+  await frame
+    .locator('button.rb-big', { hasText: /^Track Changes$/ })
+    .first()
+    .click()
+}
+
+test('word: the application hears that an agent saved, and that the person undid it after', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word')
+  await changes.word(page, BY_AGENT)
+  await expect.poll(() => reported(page)).toEqual([true])
+  await ask(page, 'save_document')
+  await expect.poll(() => reported(page)).toEqual([true, false])
+  await expect(frame.locator('.status-msg')).toHaveText(/^\s*—\s*Saved$/)
+  expect(await asksBeforeLeaving(page)).toBe(false)
+
+  await frame.locator('.doc-page p').first().click()
+  await press(page, 'z')
+  await expect.poll(() => reported(page)).toEqual([true, false, true])
+  expect(changedParts(EDITORS.word.file, await save(page, 2)).changed).toEqual([])
+  await expect.poll(() => reported(page)).toEqual([true, false, true, false])
+})
+
+test('word: a setting that an agent saved is saved, and is still in the next file', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word')
+  await trackChanges(frame)
+  await expect.poll(() => reported(page)).toEqual([true])
+  await ask(page, 'save_document')
+  await expect.poll(() => reported(page)).toEqual([true, false])
+
+  await EDITORS.word.type(page, frame, 'typed later ')
+  await expect.poll(() => reported(page)).toEqual([true, false, true])
+  await save(page, 2)
+  await expect.poll(() => reported(page)).toEqual([true, false, true, false])
+  const files = (await received(page)).map(({ bytes }) => bytes)
+  expect(files.map(tracksChanges)).toEqual([true, true])
+  expect(files.map((bytes) => wordsIn(bytes).includes('typed later'))).toEqual([false, true])
+})
+
+for (const [what, edit, isIn] of [
+  [
+    'text that the person types',
+    (page: Page, frame: FrameLocator) => EDITORS.word.type(page, frame, 'typed meanwhile '),
+    (bytes: Buffer) => wordsIn(bytes).includes('typed meanwhile'),
+  ],
+  [
+    'a setting that the person changes',
+    (_page: Page, frame: FrameLocator) => trackChanges(frame),
+    tracksChanges,
+  ],
+] as const)
+  test(`word: ${what} while the application stores the file of an agent stays unsaved`, async ({
+    page,
+    baseURL,
+  }) => {
+    const frame = await open(page, baseURL!, 'word')
+    await changes.word(page, BY_AGENT)
+    const asked = untilAskedToStoreWithoutAnswering(page)
+    const saving = ask(page, 'save_document')
+    await asked
+    await edit(page, frame)
+    await accept(page)
+    await page.evaluate(() => window.finishStoring())
+    await saving
+    await expect(frame.locator('.status-msg')).toHaveText(/^\s*—\s*Saved$/)
+    expect(await asksBeforeLeaving(page)).toBe(true)
+    expect(await reported(page)).toEqual([true])
+
+    await save(page, 2)
+    await expect.poll(() => reported(page)).toEqual([true, false])
+    expect((await received(page)).map(({ bytes }) => isIn(bytes))).toEqual([false, true])
+  })
+
+test('word: with AutoSave on, the save of an agent is shown as on the desktop', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word', { autoSave: true })
+  await changes.word(page, BY_AGENT)
+  await ask(page, 'save_document')
+  await expect(frame.locator('.status-msg')).toHaveText(/AutoSaved \(/)
+  await expect.poll(() => reported(page)).toEqual([true, false])
 })
