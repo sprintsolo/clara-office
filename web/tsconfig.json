@@ -35,6 +35,7 @@
     "runtime/stub/docs-spell-marks.ts",
     "runtime/stub/docs-system-fonts.ts",
     "runtime/stub/docs-template.ts",
+    "runtime/stub/docs-unsaved.ts",
     "runtime/stub/odf2ooxml-lazy.ts",
     "runtime/stub/sheets-cell-fonts.ts",
     "runtime/stub/sheets-edit-journal.ts",

@@ -249,6 +249,29 @@ test('Word: a document that nobody changed is not unsaved after an agent saved i
   await expect(saveButton).toBeEnabled()
 })
 
+test('Word: a changed document is saved after an agent saved it, until the user undoes the change', async ({
+  page,
+}) => {
+  await openReport(page)
+  const saveButton = page.getByRole('button', { name: /^저장 ?\(/ })
+  const asksBeforeLeaving = () =>
+    page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })))
+  await runAgentCommand(page, 'insert_content', { html: ADDED, afterBlockIndex: 0 })
+  await expect(saveButton).toBeEnabled()
+  expect(await asksBeforeLeaving()).toBe(true)
+
+  const { file } = await saveAsAgent(page, REPORT, true)
+  expect(changedParts(sample(REPORT), file).after(DOCUMENT)).toContain('에이전트가 넣은 문단')
+  await expect(page.locator('.status-msg')).toHaveText(/^\s*—\s*저장됨$/)
+  await expect(saveButton).toBeDisabled()
+  expect(await asksBeforeLeaving()).toBe(false)
+
+  await undoEverything(page)
+  await expect(saveButton).toBeEnabled()
+  expect(await asksBeforeLeaving()).toBe(true)
+  expect(changedParts(sample(REPORT), await save(page)).changed).toEqual([])
+})
+
 for (const [name, command, payload] of [
   ['text', 'insert_content', { html: ADDED, afterBlockIndex: 0 }],
   ['a picture', 'insert_picture', { url: PICTURE, afterBlockIndex: 0 }],

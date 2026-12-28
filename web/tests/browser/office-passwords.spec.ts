@@ -301,6 +301,7 @@ test('Word: a password confirmed while a save ends belongs to the saved document
   await page.locator('.protect-dialog').getByRole('button', { name: '확인' }).click()
   await agentSave
   await expect(page.getByText('저장 후 적용됩니다')).toBeVisible()
+  await expect(page.getByRole('button', { name: /^저장 ?\(/ })).toBeEnabled()
   expect(textOf(await unlock(await save(page)))).toContain(PRESENT)
 })
 
