@@ -13,6 +13,10 @@ const A3 = { width: 842, height: 1191 }
 const rounded = (sizes: { width: number; height: number }[]) =>
   sizes.map(({ width, height }) => ({ width: Math.round(width), height: Math.round(height) }))
 const dialog = (page: Page) => page.locator('.print-dialog')
+async function pickDropdown(page: Page, trigger: ReturnType<Page['locator']>, value: string) {
+  await trigger.click()
+  await dialog(page).locator(`[role="option"][data-value="${value}"]`).click()
+}
 
 function changed(
   name: string,
@@ -103,14 +107,22 @@ test('Excel: the dialog prints the chosen pages of every sheet, each on its own 
 }) => {
   await openWorkbook(page, workbookWithPageSetup())
   await openPrintDialog(page)
-  await dialog(page).locator('select:has([value=workbook])').selectOption('workbook')
+  await pickDropdown(
+    page,
+    dialog(page).getByRole('button', { name: '인쇄 대상', exact: true }),
+    'workbook',
+  )
   await expect(dialog(page)).toContainText('/ 5')
   await pressPrint(page)
   expect(rounded((await printedFrame(page)).sizes)).toEqual([...Array(4).fill(A4_ACROSS), A3])
   await expect(dialog(page)).toHaveCount(0)
 
   await openPrintDialog(page)
-  await dialog(page).locator('select:has([value=range])').selectOption('range')
+  await pickDropdown(
+    page,
+    dialog(page).getByRole('button', { name: '페이지', exact: true }),
+    'range',
+  )
   await dialog(page).getByRole('spinbutton').and(page.locator(':visible')).nth(0).fill('2')
   await dialog(page).getByRole('spinbutton').and(page.locator(':visible')).nth(1).fill('3')
   await dialog(page).getByRole('button', { name: /PDF/ }).click()
@@ -139,15 +151,21 @@ test('Excel: fills are printed although the browser leaves backgrounds out', asy
 test('Excel: the keyboard reaches every field of the print dialog', async ({ page }) => {
   await openWorkbook(page)
   await openPrintDialog(page)
-  const range = dialog(page).locator('select:has([value=workbook])')
-  await expect(dialog(page).locator('.print-settings > label:visible').first()).toContainText(
-    '인쇄 대상',
+  const pages = dialog(page).getByRole('button', { name: '페이지', exact: true })
+  await expect(dialog(page).locator('.dlg-panel .dlg-field:visible').first()).toContainText(
+    '페이지',
   )
-  await expect(range).toBeFocused()
+  await expect(
+    dialog(page).locator('.dlg-panel .dlg-field:visible', { hasText: '프린터' }),
+  ).toHaveCount(0)
+  await expect(
+    dialog(page).locator('.dlg-panel .dlg-field:visible', { hasText: '양면 인쇄' }),
+  ).toHaveCount(0)
+  await expect(pages).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await expect(dialog(page).getByRole('button', { name: '인쇄', exact: true })).toBeFocused()
   await page.keyboard.press('Tab')
-  await expect(range).toBeFocused()
+  await expect(pages).toBeFocused()
 })
 
 async function openDeck(page: Page, bytes = sample('plan.pptx')) {
@@ -170,8 +188,9 @@ test('PowerPoint: slides, handouts and notes pages fill one sheet of paper each'
   const problems = await openDeck(page)
   for (const { layout, papers, slides } of LAYOUTS) {
     await openPrintDialog(page)
-    await expect(dialog(page).locator('fieldset:visible').last()).not.toContainText('프린터')
-    await dialog(page).locator(`input[value=${layout}]`).check()
+    await expect(dialog(page).locator('.dlg-group:visible')).toHaveCount(1)
+    await expect(dialog(page).locator('.dlg-group:visible')).not.toContainText('프린터')
+    await pickDropdown(page, dialog(page).locator('.print-layout button.gs-dd-btn'), layout)
     await pressPrint(page)
     const { sizes, pictures, title } = await printedFrame(page)
     expect({ papers: rounded(sizes), slides: pictures }, layout).toEqual({ papers, slides })

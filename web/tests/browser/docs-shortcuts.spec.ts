@@ -84,8 +84,11 @@ test('Word: a dialog that stops every key still leaves the menu its keys', async
   await openReport(page)
   await sendMenuCommand(page, 'autocorrect-options')
   await page.locator('.modal-backdrop input').first().focus()
-  await page.keyboard.press('ControlOrMeta+p')
-  await expect(printDialog(page)).toBeVisible()
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.keyboard.press('ControlOrMeta+s'),
+  ])
+  expect(download.suggestedFilename()).toBe('report.docx')
 })
 
 test('Word: the key of a greyed entry does nothing, in the browser either', async ({ page }) => {
