@@ -3,9 +3,10 @@ import { REFUSALS } from '../../apps/docs-refusals'
 import { USER_IS_TYPING, wouldInterruptTheUser } from '../../apps/docs-refusals-to-agents'
 import { isBlankDocument } from '../../../apps/docs/src/renderer/ai/protocol'
 import {
-  documentIsSavedInPlace,
-  documentIsWritten,
+  fileIsBeingWritten,
+  fileWasWritten,
   settingsDiffer,
+  settingsOf,
 } from '../../apps/docs-saved-state'
 import { isDocDirty } from '../../../apps/docs/src/renderer/doc-dirty'
 import { t } from '../../../apps/docs/src/renderer/i18n/locale'
@@ -64,21 +65,24 @@ let settingsChangedWhileWriting = 0
  * meanwhile. An application can take long to store the file, so every setting counts as the fonts do.
  */
 async function noticingChanges<T>(write: () => Promise<T>): Promise<T> {
-  const before = await latestContext?.()
+  const settings = async () => {
+    const context = await latestContext?.()
+    return context && settingsOf(context)
+  }
+  const before = await settings()
   const result = await write()
-  const after = await latestContext?.()
+  const after = await settings()
   if (before && after && settingsDiffer(before, after)) settingsChangedWhileWriting++
   return result
 }
 
-/** With this answer GenOffice keeps the document and its undo history, and does not read the saved file back. */
-const KEEP_THE_DOCUMENT = { passwordIntentPending: true }
+const KEEP_DOCUMENT_AND_UNDO_HISTORY = { passwordIntentPending: true }
 let passwordChangedWhileAgentSaved = false
 
 async function writeForAgent(args: unknown[]): Promise<McpSaveResult> {
   const result = (await sendInvoke(SAVE_BY_AGENT, ...args)) as McpSaveResult
   passwordChangedWhileAgentSaved = result.passwordIntentPending === true
-  return { ...result, ...KEEP_THE_DOCUMENT }
+  return { ...result, ...KEEP_DOCUMENT_AND_UNDO_HISTORY }
 }
 
 const guardRef = <T>(ref: { current: T }, gen: number): { current: T } => ({
@@ -122,18 +126,23 @@ const makeSaveContextGuard = (gen: number, isByAgent: boolean) => {
   const contentOf = (context: Context) => ({
     context,
     text: context.editor?.state.doc,
-    fontSettings: wrapVersionRef(context.fontSettingsVersionRef).current,
+    settings: settingsOf(context),
+    settingsVersion: wrapVersionRef(context.fontSettingsVersionRef).current,
   })
   let latest: Context
   let written: ReturnType<typeof contentOf> | undefined
+  const noteWhatIsWritten = (context: Context) => {
+    written = contentOf(context)
+    fileIsBeingWritten(context, written.settings)
+  }
   const isStillAsWritten = (): boolean => {
     if (!written || !latest.editor || wouldInterruptTheUser(latest.editor)) return false
     if (pendingPasswords > 0 || passwordChangedWhileAgentSaved) return false
-    const { context, text, fontSettings } = contentOf(latest)
+    const { text, settings, settingsVersion } = contentOf(latest)
     return (
       text === written.text &&
-      fontSettings === written.fontSettings &&
-      !settingsDiffer(written.context, context)
+      settingsVersion === written.settingsVersion &&
+      !settingsDiffer(written.settings, settings)
     )
   }
   const guard = (ctx: Context): Context => {
@@ -144,7 +153,11 @@ const makeSaveContextGuard = (gen: number, isByAgent: boolean) => {
       saveIncompleteRef: wrapRef(ctx.saveIncompleteRef),
       setDoc(next) {
         if (documentGeneration !== gen) return
-        if (isByAgent && isStillAsWritten()) documentIsSavedInPlace(latest)
+        if (written) fileWasWritten(written.context, written.settings)
+        if (isByAgent && isStillAsWritten()) {
+          ctx.dirtyRef.current = false
+          ctx.saveIncompleteRef.current = false
+        }
         ctx.setDoc(next)
       },
       setStatus(status) {
@@ -153,8 +166,7 @@ const makeSaveContextGuard = (gen: number, isByAgent: boolean) => {
         ctx.setStatus(status)
       },
       shownBlocks() {
-        written = contentOf(ctx)
-        documentIsWritten(ctx)
+        noteWhatIsWritten(ctx)
         return ctx.shownBlocks?.() ?? null
       },
       fontSettingsVersionRef: wrapVersionRef(ctx.fontSettingsVersionRef),

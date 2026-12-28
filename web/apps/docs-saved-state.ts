@@ -1,32 +1,42 @@
 import type { FileActionContext } from '../../apps/docs/src/renderer/file-actions'
 import { isDocDirty, type DocDirtyState } from '../../apps/docs/src/renderer/doc-dirty'
+import { documentKeysXml } from '../../apps/docs/src/renderer/key-layer'
 
-const CHANGE_BY_THEMSELVES = ['doc', 'pageCount']
-export const settingsDiffer = <T extends object>(one: T, other: T): boolean =>
-  (Object.keys(one) as (keyof T & string)[]).some(
-    (name) =>
-      !CHANGE_BY_THEMSELVES.includes(name) &&
-      typeof one[name] !== 'function' &&
-      one[name] !== other[name],
-  )
-
+type Settings = ReadonlyMap<string, unknown>
 type DocumentState = DocDirtyState & Partial<Pick<FileActionContext, 'doc'>>
 
-let savedInPlace: DocumentState | null = null
+const CHANGE_BY_THEMSELVES = ['doc', 'pageCount']
+export const settingsOf = (state: DocumentState): Settings =>
+  new Map(
+    Object.entries({ ...state, keyboardShortcuts: documentKeysXml() }).filter(
+      ([name, value]) => !CHANGE_BY_THEMSELVES.includes(name) && typeof value !== 'function',
+    ),
+  )
+export const settingsDiffer = (one: Settings, other: Settings): boolean =>
+  [...one].some(([name, value]) => value !== other.get(name))
 
-/** The settings keep their marks of an edit, because the next save still starts from the file that was opened. */
-export function documentIsSavedInPlace(state: FileActionContext): void {
-  state.dirtyRef.current = false
-  state.saveIncompleteRef.current = false
-  savedInPlace = state
+const settingsAreEdited = (state: DocumentState): boolean =>
+  isDocDirty({ ...state, dirtyRef: { current: false } })
+
+type SettingsInFile = Settings | 'unknown'
+/** The settings keep their marks of an edit while the next save still starts from the file that was opened. */
+const settingsInFile = new WeakMap<object, SettingsInFile>()
+
+export function fileIsBeingWritten({ doc }: FileActionContext, settings: Settings): void {
+  const { parsed } = doc!
+  const inFile = settingsInFile.get(parsed)
+  if (inFile && inFile !== 'unknown' && settingsDiffer(inFile, settings))
+    settingsInFile.set(parsed, 'unknown')
 }
 
-export function documentIsWritten(state: FileActionContext): void {
-  if (savedInPlace && settingsDiffer<DocumentState>(savedInPlace, state)) savedInPlace = null
+export function fileWasWritten(state: FileActionContext, settings: Settings): void {
+  const { parsed } = state.doc!
+  if (settingsAreEdited(state)) settingsInFile.set(parsed, settings)
+  else settingsInFile.delete(parsed)
 }
 
 export function hasUnsavedChanges(state: DocumentState): boolean {
-  if (savedInPlace?.doc?.parsed !== state.doc?.parsed) savedInPlace = null
-  if (!isDocDirty(state)) return false
-  return state.dirtyRef.current || !savedInPlace || settingsDiffer(savedInPlace, state)
+  const inFile = state.doc && settingsInFile.get(state.doc.parsed)
+  if (!inFile) return isDocDirty(state)
+  return state.dirtyRef.current || inFile === 'unknown' || settingsDiffer(inFile, settingsOf(state))
 }
