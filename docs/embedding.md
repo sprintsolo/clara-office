@@ -212,6 +212,8 @@ What an agent can count on, and what the person can:
 - **Pictures.** An agent has to send a picture itself, as a `data:` address, because the page loads nothing from another site. In Excel it cannot insert one.
 - **Saving.** In Word the document still counts as unsaved after `save_document`, so that nothing the person can undo is lost. With a `path` it goes on under that name, as after Save As. `save_sheet` saves only `.xlsx` workbooks, and `save_deck` a presentation that has a name. Leave these tools out of your list if the agent should not save.
 
+An embedded editor has no menu entry `Connect an Agent…`. That is for a person who uses an editor in its own tab, and [web/cli/README.md](../web/cli/README.md#work-on-the-documents-that-are-open-in-the-browser) describes it. In your application, `agents` alone decides.
+
 Whoever can call `runAgentCommand` can read the document and change it. Text in a document can also try to give an agent orders. Give the tools only to an agent that you would let do this, and let the person see when it is at work.
 
 ### Example: an agent outside the browser

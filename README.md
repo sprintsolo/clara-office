@@ -68,9 +68,11 @@ The sites that may do this are listed in a file beside the editors. [docs/embedd
 
 When you allow it, an agent works on the open document too. It reads, changes, takes its own change back, sees what the person has selected and shows them a place. The build has the tool definitions ready for an agent or an MCP server, and [an example](docs/embedding.md#example-an-agent-outside-the-browser) lets Claude Code change three open documents.
 
+An editor in its own tab needs no application for that. Choose `Help > Connect an Agent…` in the ☰ menu and enter a code from Claude Code on the same computer. The connection is off until then, and ends when you switch it off, close the tab or open another document in it. The page talks to one program on your computer. What the agent reads, it may send to the service it uses. [web/cli/README.md](web/cli/README.md#work-on-the-documents-that-are-open-in-the-browser) says how to set it up.
+
 ## Command line
 
-`clara-office` reads, changes and checks `.docx`, `.xlsx` and `.pptx` files without a browser, with the same code as the editors. It needs Node.js 22.12 or later and nothing else, and it makes no network request. It is the command line of GenOffice without the parts that need its desktop application or the web.
+`clara-office` reads, changes and checks `.docx`, `.xlsx` and `.pptx` files without a browser, with the same code as the editors. It needs Node.js 22.12 or later and nothing else. It makes no network request, except that `clara-office connect` talks to the editor in your browser, inside your computer. It is the command line of GenOffice without the parts that need its desktop application or the web.
 
 ```bash
 clara-office docs read report.docx --json
@@ -92,7 +94,7 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 - Setting a password on a workbook that has none, and opening password-protected presentations, `.doc`, `.xls` and OpenDocument files. GenOffice does not do that either.
 - Writing a PDF file directly, or choosing a printer, copy count, collation or duplex mode inside the Excel Print dialog. Both commands open the browser's print dialog, which handles printer options and saving as PDF.
 - Exporting presentation slides as images into a chosen folder on disk (`File > Export > Images`); the browser downloads all slide images together as a ZIP archive instead.
-- Refreshing external web query connections in Excel (`Data > Queries & Connections`). The page makes no outbound network requests.
+- Refreshing external web query connections in Excel (`Data > Queries & Connections`). The page makes no requests to other sites.
 - Capturing desktop OS window thumbnails in Excel and PowerPoint (`Insert > Screenshot`). The browser uses its screen-sharing permission prompt instead of listing OS windows.
 - Exporting the pages of a Word document as pictures. GenOffice turns the document into a PDF and draws the pages from that. A browser keeps the PDF of its print dialog to itself and gives a page no picture of what it shows.
 - Linking a Word document to another file: a picture, the text of a document, the target of a hyperlink, or a pasted link (`Edit > Links…`). The options for it are hidden or greyed out. The content itself goes in.

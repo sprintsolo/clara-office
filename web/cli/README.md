@@ -1,6 +1,6 @@
 # clara-office
 
-Reads, changes and checks Word, Excel and PowerPoint files from the command line. It needs Node.js 22.12 or later and nothing else: no office application, no account, no server. It makes no network request.
+Reads, changes and checks Word, Excel and PowerPoint files from the command line. It needs Node.js 22.12 or later and nothing else: no office application, no account, no server. It makes no network request. Only `clara-office connect` opens a connection, inside your computer, to a document that you connect in the browser.
 
 This is a port of the command line of [GenOffice](https://github.com/genspark-ai/genoffice), the open-source office suite by Genspark (Mainfunc, Inc.). It writes files with the same code as the clara-office editors. It is an independent project and is not affiliated with or endorsed by Genspark.
 
@@ -14,6 +14,14 @@ clara-office slides audit deck.pptx
 ```
 
 `clara-office guide docs`, `guide sheets` and `guide slides` print the operations that `apply` takes.
+
+There are two ways to use it with an agent such as Claude Code:
+
+|                              | `clara-office mcp`      | `clara-office connect`                  |
+| ---------------------------- | ----------------------- | --------------------------------------- |
+| Works on                     | files on the disk       | documents that are open in your browser |
+| You see each change          | when you open the file  | at once, and you can undo it            |
+| "Hide the selection from AI" | gives out what it marks | does not give it out                    |
 
 ## Use it from Claude Code
 
@@ -47,7 +55,37 @@ Then ask for a change: "In report.docx, replace 2025 with 2026." `CLARA_OFFICE_A
 | PowerPoint | `create_pptx`, `slides_read`, `slides_apply`, `slides_audit`, `slides_check`, `slides_replace`, `deck_start`, `deck_page`, `deck_build`, `deck_replace` |
 | All        | `info`, `convert`, `merge`, `guide`, `pdf_read`                                                                                                         |
 
-The tools change files on the disk. They do not reach a document that is open in a clara-office page, and they write a file that a page or another office program has open. They read all of a file, also what "Hide the selection from AI" marks in the editors: the mark is for GenOffice's built-in AI. The server handles one call at a time, so two changes to one file that arrive together are both kept. Two servers, or a server and a command, do not wait for each other.
+The tools change files on the disk. They do not reach a document that is open in a clara-office page (`clara-office connect` does), and they write a file that a page or another office program has open. They read all of a file, also what "Hide the selection from AI" marks in the editors: the mark is for GenOffice's built-in AI. The server handles one call at a time, so two changes to one file that arrive together are both kept. Two servers, or a server and a command, do not wait for each other.
+
+## Work on the documents that are open in the browser
+
+With `clara-office connect` Claude Code reads the document that you are looking at, changes it, takes its own changes back, knows what you have selected, shows you a place, and saves. The editor has to be open in its own tab, not inside another application, and the browser has to run on the same computer.
+
+Set it up once, with the address of the site that shows the editors:
+
+```bash
+claude mcp add open-documents -- clara-office connect https://office.example.com
+```
+
+The dialog of the editor shows this line with the right address. Another MCP client takes the command `clara-office` with the arguments `connect` and the address. The site needs `https`, unless it is on `localhost`.
+
+Then, for each document:
+
+1. Open it in the editor.
+2. Ask Claude Code for a connection code. It looks like `50817-7k3m-…`.
+3. Choose `Help > Connect an Agent…` in the ☰ menu, paste the code and press `Connect`.
+4. Chrome may ask whether the site may access other apps and services on this device. Allow it. If you blocked it before, open the site settings to the left of the address, allow "Apps on device", and connect again.
+5. Ask for a change: "Shorten the second paragraph." `Agent connected` stands beside the ☰ button as long as the connection is on.
+
+A code works once, for one document, for ten minutes. For several documents ask for a code each. Claude Code lists them with their editor and file name, and names the document in every call, so two Word documents are not mixed up. A document that was never saved has no name.
+
+**It ends** when you press `Agent connected` and then `Switch Off`, when you close or reload the tab, when you open another document in it, and when Claude Code ends. To go on, use a new code.
+
+**Saving** goes through your browser, like a save of your own: the file is downloaded. The agent is told to save only when you ask for it.
+
+**What leaves your computer.** The page and the command talk inside your computer only. What the agent reads, the agent may send to the service it uses. For Claude Code that is Anthropic. What you hide with "Hide the selection from AI" does not reach the agent: it sees a placeholder. Text in a document can try to give the agent orders, so look at what it does in documents from others. The record of calls holds the start of `clara-office connect`, not what was done in the documents.
+
+This was tested in Chrome. The browser tests run on macOS and answer Chrome's question by a setting. Firefox and Safari have not been tried.
 
 ## What it does to a file
 
