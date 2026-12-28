@@ -1,0 +1,22 @@
+[
+  {
+    "op": "insert_chart",
+    "kind": "bar",
+    "title": "Sales by quarter, in dollars",
+    "categories": ["First", "Second", "Third", "Fourth"],
+    "series": [
+      { "name": "Bread", "values": [55500, 61500, 61700, 71300] },
+      { "name": "Pastry", "values": [29500, 35500, 36400, 46900] },
+      { "name": "Coffee", "values": [18500, 20200, 22800, 21500] }
+    ],
+    "afterBlockIndex": 8
+  },
+  {
+    "op": "add_comment",
+    "blockIndex": 6,
+    "text": "Coffee",
+    "comment": "Should we show the summer months on their own?",
+    "author": "Mina Park"
+  },
+  { "op": "set_header_footer", "kind": "footer", "text": "Lantern Street Bakery, page {PAGE}" }
+]

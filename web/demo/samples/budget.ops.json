@@ -1,0 +1,79 @@
+[
+  {
+    "op": "format_range",
+    "sheet": "Months",
+    "range": "A1:H1",
+    "format": { "bold": true, "fontColor": "#FFFFFF", "fillColor": "#1F4E43" }
+  },
+  {
+    "op": "format_range",
+    "sheet": "Months",
+    "range": "B1:H1",
+    "format": { "horizontalAlign": "right" }
+  },
+  {
+    "op": "format_range",
+    "sheet": "Months",
+    "range": "B2:G14",
+    "format": { "numberFormat": "$#,##0" }
+  },
+  {
+    "op": "format_range",
+    "sheet": "Months",
+    "range": "H2:H14",
+    "format": { "numberFormat": "0.0%" }
+  },
+  {
+    "op": "format_range",
+    "sheet": "Months",
+    "range": "A14:H14",
+    "format": { "bold": true, "border": { "type": "top", "color": "#1F4E43" } }
+  },
+  { "op": "set_col_width", "sheet": "Months", "column": "A", "count": 8, "widthPx": 92 },
+  {
+    "op": "add_conditional_format",
+    "sheet": "Months",
+    "range": "G2:G13",
+    "rule": { "kind": "dataBar", "color": "#7FB8A4" }
+  },
+  {
+    "op": "add_conditional_format",
+    "sheet": "Months",
+    "range": "H2:H13",
+    "rule": {
+      "kind": "number",
+      "operator": "lessThan",
+      "value": 0.1,
+      "format": { "fontColor": "#A33A2A", "fillColor": "#FBE3DE" }
+    }
+  },
+  {
+    "op": "format_range",
+    "sheet": "Quarters",
+    "range": "A1:D1",
+    "format": { "bold": true, "fontColor": "#FFFFFF", "fillColor": "#1F4E43" }
+  },
+  {
+    "op": "format_range",
+    "sheet": "Quarters",
+    "range": "B2:D5",
+    "format": { "numberFormat": "$#,##0" }
+  },
+  { "op": "set_col_width", "sheet": "Quarters", "column": "A", "count": 4, "widthPx": 92 },
+  {
+    "op": "add_chart",
+    "sheet": "Months",
+    "chartType": "line",
+    "dataRange": "A1:D13",
+    "title": "Sales by month",
+    "anchorCell": "J2"
+  },
+  {
+    "op": "add_chart",
+    "sheet": "Quarters",
+    "chartType": "column",
+    "dataRange": "A1:D5",
+    "title": "The year by quarter",
+    "anchorCell": "F2"
+  }
+]

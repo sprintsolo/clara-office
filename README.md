@@ -6,7 +6,13 @@ clara-office is a web port of [GenOffice](https://github.com/genspark-ai/genoffi
 
 It runs GenOffice's Word, Excel and PowerPoint editors in the browser as static files. There is no server: a document is opened, edited and saved inside the tab, and nothing is sent anywhere.
 
-> **Status: early development.** There is no release yet. The table below lists only what has been verified.
+<p>
+  <img src="web/demo/pictures/word.png" alt="A report in the Word editor" width="32%" />
+  <img src="web/demo/pictures/excel.png" alt="A budget in the Excel editor" width="32%" />
+  <img src="web/demo/pictures/powerpoint.png" alt="Slides in the PowerPoint editor" width="32%" />
+</p>
+
+> **Status: early development.** There is no release yet. The table lists only what has been verified. [Not working yet](#not-working-yet) lists what is missing.
 
 |                         | Word | Excel | PowerPoint |
 | ----------------------- | ---- | ----- | ---------- |
@@ -15,6 +21,225 @@ It runs GenOffice's Word, Excel and PowerPoint editors in the browser as static 
 | Embedding API           | yes  | yes   | yes        |
 | Agents change files     | yes  | yes   | yes        |
 | Agents in an open page  | yes  | yes   | yes        |
+
+## Build and try it
+
+You need Git, Node.js 22.12 or later with npm 10 or later, and [rustup](https://rustup.rs), which installs the right version of Rust by itself. The build needs about 4 GB of free memory and 3 GB of disk. After the downloads it takes about three minutes on a Mac with an M4 processor. It runs on macOS and Linux. Nobody has tried it on Windows.
+
+```bash
+git clone https://github.com/sprintsolo/clara-office.git
+cd clara-office
+ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci
+cd web
+npm ci
+npm run build:engine
+npm run build
+npm run demo
+```
+
+Open `http://localhost:5181`. The demo is a folder of static files, `web/demo/dist`, with three sample documents.
+
+`npm run build` puts the editors into `web/dist` and the command line into `web/cli/dist`. To pack them into one npm package, stop the demo and run:
+
+```bash
+npm run package
+```
+
+`web/release/clara-office-0.0.0.tgz` then holds the three editors, the function that embeds them, and the command line. It is 44 MB, and 131 MB once installed. Beside it are the editors alone and the demo, each as a `.zip` file. Nothing is published.
+
+## Put an editor on your page
+
+A page of your application can hold an editor. Your page hands over a document and receives what the person saves, so your application keeps the files. The steps below make a small application in a folder `my-page` beside `clara-office`. It opens one document and stores it again.
+
+1. Install the package, copy the editors to a place that your server sends to the browser, and make a document to work on:
+
+   ```bash
+   cd ../.. # from clara-office/web
+   mkdir -p my-page/public/files && cd my-page
+   npm init -y
+   npm install ../clara-office/web/release/clara-office-0.0.0.tgz
+   cp -R node_modules/clara-office/editors public/office
+   echo '# My report' > report.md
+   npx clara-office create --type docx --from report.md --out public/files/report.docx
+   ```
+
+2. Write the page:
+
+   ```html
+   <!-- public/index.html -->
+   <!doctype html>
+   <meta charset="utf-8" />
+   <style>
+     html,
+     body,
+     #editor {
+       height: 100%;
+       margin: 0;
+     }
+   </style>
+   <div id="editor"></div>
+   <script type="module">
+     import { embedEditor } from '/office/embed.js'
+
+     const address = '/files/report.docx'
+     const editor = embedEditor(document.querySelector('#editor'), {
+       editor: 'word', // or 'excel', 'powerpoint'
+       from: '/office/',
+       document: { name: 'report.docx', bytes: await (await fetch(address)).arrayBuffer() },
+       async onSave(saved) {
+         if (saved.kind !== 'document')
+           throw new Error('This page stores only the document itself.')
+         const stored = await fetch(address, { method: 'PUT', body: saved.bytes })
+         if (!stored.ok) throw new Error('The server did not take the file.')
+       },
+     })
+     await editor.opened
+   </script>
+   ```
+
+3. Write the server. Any server will do if it sends `.wasm` files as `application/wasm`:
+
+   ```js
+   // server.mjs
+   import { readFile, rename, writeFile } from 'node:fs/promises'
+   import { createServer } from 'node:http'
+   import { extname } from 'node:path'
+
+   const TYPES = {
+     '.html': 'text/html',
+     '.js': 'text/javascript',
+     '.css': 'text/css',
+     '.svg': 'image/svg+xml',
+     '.wasm': 'application/wasm',
+   }
+   createServer(async (request, response) => {
+     const { pathname } = new URL(request.url, 'http://localhost')
+     const file = `public${pathname === '/' ? '/index.html' : pathname}`
+     try {
+       if (request.method === 'PUT' && pathname === '/files/report.docx') {
+         await writeFile(`${file}.new`, request)
+         await rename(`${file}.new`, file)
+         return response.writeHead(204).end()
+       }
+       const bytes = await readFile(file)
+       response.writeHead(200, {
+         'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream',
+       })
+       response.end(bytes)
+     } catch {
+       response.writeHead(404).end()
+     }
+   }).listen(8080, '127.0.0.1')
+   ```
+
+4. Run `node server.mjs` and open `http://localhost:8080`. Type something and press Cmd+S or Ctrl+S. `public/files/report.docx` now has your change.
+
+With a bundler, write `import { embedEditor } from 'clara-office'`. TypeScript types are included.
+
+- **Save.** The editor says that it saved only after `onSave` has ended. When `onSave` throws, the person sees the message, and the edits still count as unsaved.
+- **Another site.** The editors can be on another site than your page. List your page's site in `embed-sites.json` beside the editors, for example `{ "sites": ["https://app.example.com"] }`, and give `from` the whole address.
+- **More.** Your page can hear about unsaved edits, switch between editing and viewing, turn on AutoSave, keep a person's settings, and set the author's name, language, theme and unit. [docs/embedding.md](docs/embedding.md) describes every option, event and error.
+
+## Let an agent work on the open document
+
+An agent of your application can read the open document, change it, take its own change back, see what the person has selected, show the person a place, and save. The person sees each change at once and can undo it. Your page carries the agent's calls to the editor. Add this to the script of the page above:
+
+```js
+import { agentTools } from '/office/agent-tools.js'
+
+await editor.set({ agents: true })
+const tools = agentTools.word // [{ name, description, inputSchema }, ...]
+
+// Your page calls this for every tool call of your agent, and returns the answer to the agent.
+async function carryOut(call) {
+  try {
+    return JSON.stringify(await editor.runAgentCommand(call.name, call.input))
+  } catch (error) {
+    return error.message
+  }
+}
+```
+
+Give `tools` to your agent. The form is the one that MCP servers and the APIs of language models take. Pass on the message of an error too: it tells the agent what to do instead. The tool `save_document` calls your `onSave`. What the person hides with `Hide the selection from AI` does not reach the agent.
+
+When the agent runs outside the browser, your server passes its calls to the page and the answers back. [`web/examples/agent`](web/examples/agent) is a small application that does this with an MCP server. After `npm run build` you can run it with files of your own and let Claude Code change them:
+
+```bash
+cd web
+node examples/agent/server.mjs report.docx budget.xlsx plan.pptx
+```
+
+[docs/embedding.md](docs/embedding.md#agents) lists the tools and what an agent may do.
+
+### Without an application
+
+An editor in its own tab needs no application for that. Choose `Help > Connect an Agent…` in the ☰ menu and enter a code from Claude Code on the same computer. The connection is off until then, shows in every view while it is on, and ends when you switch it off, close the tab or open another document in it. The page talks to one program on your computer. What the agent reads, it may send to the service it uses. [web/cli/README.md](web/cli/README.md#work-on-the-documents-that-are-open-in-the-browser) says how to set it up.
+
+## Command line
+
+`clara-office` reads, changes and checks `.docx`, `.xlsx` and `.pptx` files without a browser, with the same code as the editors. It needs Node.js 22.12 or later and nothing else. It makes no network request, except that `clara-office connect` talks to the editor in your browser, inside your computer. It is the command line of GenOffice without the parts that need its desktop application or the web.
+
+```bash
+clara-office docs read report.docx --json
+clara-office sheet apply budget.xlsx --cells cells.json --out budget-2.xlsx
+clara-office help
+```
+
+It is in the npm package. In `web`, after `npm run package`, `npm install --global ./release/clara-office-0.0.0.tgz` puts the command on your path. [web/cli/README.md](web/cli/README.md) describes it.
+
+An agent can use it too. `clara-office mcp` gives Claude Code, or another MCP client, 23 tools that read and change files on your computer:
+
+```bash
+claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office mcp
+```
+
+It reads saved files whole, also what `Hide the selection from AI` hides from an agent in an open page.
+
+## Supported browsers
+
+Chrome and Edge on a computer. The tests run in Chrome on macOS and in Chromium on Linux. Edge has the same engine but has not been tested by itself.
+
+Firefox and Safari are not supported. In one check on Linux, the Word editor opened, changed and saved a document in Firefox 153 and in WebKit 26.5, the engine of Safari, but a new document did not open in WebKit. Excel and PowerPoint have not been tried there.
+
+## Speed and memory
+
+Each cell has the browser first and GenOffice's desktop application second:
+
+| Document                                 | Opens       | Saves         | Memory         |
+| ---------------------------------------- | ----------- | ------------- | -------------- |
+| Word, 113 pages of text                  | 2.0 / 4.0 s | 0.17 / 0.06 s | 780 / 885 MB   |
+| Excel, 200,000 cells and 10,000 formulas | 0.9 / 0.2 s | 0.66 / 0.69 s | 1,035 / 914 MB |
+| Excel, 10 MB, 1,480,000 cells            | 2.2 / 0.8 s | 3.1 / 2.8 s   | 1,143 / 992 MB |
+| PowerPoint, 100 slides                   | 1.0 / 1.2 s | 0.09 / 0.08 s | 386 / 467 MB   |
+| PowerPoint, 60 photos, 42 MB             | 0.9 / 1.0 s | 0.36 / 0.59 s | 537 / 622 MB   |
+
+These are medians of two or three runs in Chrome 159 on a Mac with an M4 processor and 16 GB of memory, in windows of the same size, with GenOffice v0.15.893. Memory is that of the tab, and of the window and the main process on the desktop. The first visit downloads 4.5 MB for Word, 9.5 MB for Excel and 5.8 MB for PowerPoint. [CONTRIBUTING.md](CONTRIBUTING.md#the-page-beside-the-desktop-application) says how to measure again.
+
+## Not working yet
+
+- Starting the Word page with a file in another format. The address has to end in `.docx`. From inside the editor, Open and dropping a file on the window also take `.doc`, `.dot`, `.dotx`, `.odt` and `.ott`.
+- Setting a password on a workbook that has none, and opening password-protected presentations, `.doc`, `.xls` and OpenDocument files. GenOffice does not do that either.
+- Writing a PDF file directly, or choosing a printer, copy count, collation or duplex mode inside the Excel Print dialog. Both commands open the browser's print dialog, which handles printer options and saving as PDF.
+- Exporting presentation slides as images into a chosen folder on disk (`File > Export > Images`); the browser downloads all slide images together as a ZIP archive instead.
+- Refreshing external web query connections in Excel (`Data > Queries & Connections`). The page makes no requests to other sites.
+- Capturing desktop OS window thumbnails in Excel and PowerPoint (`Insert > Screenshot`). The browser uses its screen-sharing permission prompt instead of listing OS windows.
+- Exporting the pages of a Word document as pictures. GenOffice turns the document into a PDF and draws the pages from that. A browser keeps the PDF of its print dialog to itself and gives a page no picture of what it shows.
+- Linking a Word document to another file: a picture, the text of a document, the target of a hyperlink, or a pasted link (`Edit > Links…`). The options for it are hidden or greyed out. The content itself goes in.
+- Moving or renaming the open file on disk (`File > Move`, `File > Rename`), or reopening files from `Open Recent`. A page cannot open a file of your disk again, so that menu is there only when an application that embeds the editor supplies the list.
+- Arranging, merging, minimising or switching desktop editor windows (`Arrange All`, `Merge All Windows`, `Switch Tabs`, `Minimize`, `Close`), and the desktop `Settings` window. Opening a new window opens a new browser tab, and browser-owned shortcuts (`Cmd/Ctrl+N`, `W`, `T`) are handled by the browser.
+- Showing HTML fragments (`altChunk`) embedded in a Word document. They are not drawn on the page and are kept unchanged when the file is saved.
+- Zotero. The fields of a document are kept, and its tab is hidden.
+- A picture of the first page in the gallery for a template that you save from the Word editor.
+- Compressing or converting pictures inside a presentation when they are in formats other than PNG and JPEG (such as EMF, WMF, or TIFF); PNG and JPEG pictures are compressed in the browser.
+- AutoSave in the stand-alone page, where every save is a download. In an embedded editor it saves to the application.
+- Recovery copies are lost when the tab closes, and the Word editor makes none. The page asks before it closes with unsaved changes.
+
+## Not included
+
+- PDF, Markdown and HTML editing, and Hancom (`.hwp`) documents. GenOffice has these; this port does not cover them.
+- Real-time co-editing.
+- GenOffice's built-in AI (including AI proofreading/grammar, thesaurus/synonyms and translation), account sign-in, usage statistics, updater and font downloads. They cannot work here, because the page and its worker reach no other site.
+- Features that GenOffice itself does not build: inserting OLE objects, online pictures, dictation and Word screenshots.
 
 ## How it works
 
@@ -45,91 +270,6 @@ A browser limits what a page can put on the clipboard and take from it:
 ## What the browser remembers
 
 Your keyboard shortcuts, dictionary, templates, themes, AutoText and options are there the next time you open an editor in the same browser. `Forget My Settings…`, beside `About Clara Office` in the menu, deletes all of it. Saving a template or a theme puts it into the gallery, and `Save as File` in the same dialog downloads it instead. No document is kept. A browser can delete what it keeps, for example when you clear the data of the site, so keep a file of a template that you cannot lose.
-
-## Embedding
-
-A page of another site can hold an editor. It hands over a document, receives what the person saves, and tells the editor when it could not store a file. It also knows whether there are unsaved edits, lets the person edit or only view, can keep what the person sets up, and sets the author's name, the language, the theme and the unit.
-
-```js
-import { embedEditor } from './embed.js'
-
-embedEditor(document.querySelector('#editor'), {
-  editor: 'word',
-  from: 'https://office.example.com/',
-  document: { name: 'report.docx', bytes },
-  settings: { mode: 'editing', author: 'Kim Haneul', language: 'en', theme: 'system' },
-  onSave: async (saved) => {
-    /* Store saved.bytes, or each of saved.files. Throw if that fails. */
-  },
-})
-```
-
-The sites that may do this are listed in a file beside the editors. [docs/embedding.md](docs/embedding.md) describes every option, event and error.
-
-When you allow it, an agent works on the open document too. It reads, changes, takes its own change back, sees what the person has selected and shows them a place. The build has the tool definitions ready for an agent or an MCP server, and [an example](docs/embedding.md#example-an-agent-outside-the-browser) lets Claude Code change three open documents.
-
-An editor in its own tab needs no application for that. Choose `Help > Connect an Agent…` in the ☰ menu and enter a code from Claude Code on the same computer. The connection is off until then, shows in every view while it is on, and ends when you switch it off, close the tab or open another document in it. The page talks to one program on your computer. What the agent reads, it may send to the service it uses. [web/cli/README.md](web/cli/README.md#work-on-the-documents-that-are-open-in-the-browser) says how to set it up.
-
-## Command line
-
-`clara-office` reads, changes and checks `.docx`, `.xlsx` and `.pptx` files without a browser, with the same code as the editors. It needs Node.js 22.12 or later and nothing else. It makes no network request, except that `clara-office connect` talks to the editor in your browser, inside your computer. It is the command line of GenOffice without the parts that need its desktop application or the web.
-
-```bash
-clara-office docs read report.docx --json
-clara-office sheet apply budget.xlsx --cells cells.json --out budget-2.xlsx
-clara-office help
-```
-
-There is no published package yet. `npm run build:cli` makes it in `web/cli/dist`, and `npm install --global ./cli/dist` puts the command on your path. [web/cli/README.md](web/cli/README.md) describes it.
-
-An agent can use it too. `clara-office mcp` gives Claude Code, or another MCP client, 23 tools that read and change files on your computer:
-
-```bash
-claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office mcp
-```
-
-It reads saved files whole, also what `Hide the selection from AI` hides from an agent in an open page.
-
-## Not working yet
-
-- Starting the Word page with a file in another format. The address has to end in `.docx`. From inside the editor, Open and dropping a file on the window also take `.doc`, `.dot`, `.dotx`, `.odt` and `.ott`.
-- Setting a password on a workbook that has none, and opening password-protected presentations, `.doc`, `.xls` and OpenDocument files. GenOffice does not do that either.
-- Writing a PDF file directly, or choosing a printer, copy count, collation or duplex mode inside the Excel Print dialog. Both commands open the browser's print dialog, which handles printer options and saving as PDF.
-- Exporting presentation slides as images into a chosen folder on disk (`File > Export > Images`); the browser downloads all slide images together as a ZIP archive instead.
-- Refreshing external web query connections in Excel (`Data > Queries & Connections`). The page makes no requests to other sites.
-- Capturing desktop OS window thumbnails in Excel and PowerPoint (`Insert > Screenshot`). The browser uses its screen-sharing permission prompt instead of listing OS windows.
-- Exporting the pages of a Word document as pictures. GenOffice turns the document into a PDF and draws the pages from that. A browser keeps the PDF of its print dialog to itself and gives a page no picture of what it shows.
-- Linking a Word document to another file: a picture, the text of a document, the target of a hyperlink, or a pasted link (`Edit > Links…`). The options for it are hidden or greyed out. The content itself goes in.
-- Moving or renaming the open file on disk (`File > Move`, `File > Rename`), or reopening files from `Open Recent`. A page cannot open a file of your disk again, so that menu is there only when an application that embeds the editor supplies the list.
-- Arranging, merging, minimising or switching desktop editor windows (`Arrange All`, `Merge All Windows`, `Switch Tabs`, `Minimize`, `Close`), and the desktop `Settings` window. Opening a new window opens a new browser tab, and browser-owned shortcuts (`Cmd/Ctrl+N`, `W`, `T`) are handled by the browser.
-- Showing HTML fragments (`altChunk`) embedded in a Word document. They are not drawn on the page and are kept unchanged when the file is saved.
-- Zotero. The fields of a document are kept, and its tab is hidden.
-- A picture of the first page in the gallery for a template that you save from the Word editor.
-- Compressing or converting pictures inside a presentation when they are in formats other than PNG and JPEG (such as EMF, WMF, or TIFF); PNG and JPEG pictures are compressed in the browser.
-- AutoSave in the stand-alone page, where every save is a download. In an embedded editor it saves to the application.
-- Recovery copies are lost when the tab closes, and the Word editor makes none. The page asks before it closes with unsaved changes.
-
-## Build
-
-You need Node.js 22.12 or later and [rustup](https://rustup.rs).
-
-```bash
-ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci
-cd web
-npm ci
-npm run build:engine
-npm run build
-npm run preview
-```
-
-`web/dist` then holds the static files, `web/cli/dist` the command line, and the preview serves the pages at `http://localhost:5180/docs.html`, `/sheets.html` and `/slides.html`. `?file=` opens a file from the same site; without it, the page starts a new document.
-
-## Not included
-
-- PDF, Markdown and HTML editing, and Hancom (`.hwp`) documents. GenOffice has these; this port does not cover them.
-- Real-time co-editing.
-- GenOffice's built-in AI (including AI proofreading/grammar, thesaurus/synonyms and translation), account sign-in, usage statistics, updater and font downloads. They cannot work here, because the page and its worker reach no other site.
-- Features that GenOffice itself does not build: inserting OLE objects, online pictures, dictation and Word screenshots.
 
 ## Relationship to GenOffice
 
