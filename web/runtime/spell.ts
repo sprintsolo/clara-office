@@ -40,6 +40,7 @@ const OS_PAGE_BYTES = 16384
 const COPY_SLICE_BYTES = 256 * 1024
 const COPY_SLICE_MS = 4
 const FRAME_FALLBACK_MS = 100
+const LARGE_SNAPSHOT_BYTES = 8 * 1024 * 1024
 
 const normalizeWord = (word: string): string => word.normalize('NFC').replaceAll('’', "'")
 
@@ -96,6 +97,7 @@ const yieldToFrame = (): Promise<void> =>
     : yieldToMain()
 
 async function copyNonZeroPages(target: Uint8Array, source: Uint8Array): Promise<void> {
+  const yieldSlice = source.byteLength > LARGE_SNAPSHOT_BYTES ? yieldToFrame : yieldToMain
   let processed = 0
   let sliceStart = performance.now()
   for (let offset = 0; offset < source.byteLength; offset += OS_PAGE_BYTES) {
@@ -110,7 +112,7 @@ async function copyNonZeroPages(target: Uint8Array, source: Uint8Array): Promise
       performance.now() - sliceStart >= COPY_SLICE_MS
     ) {
       processed = 0
-      await yieldToFrame()
+      await yieldSlice()
       sliceStart = performance.now()
     }
   }
@@ -308,7 +310,6 @@ export async function createSpellCheckerFromImage(image: SpellImage): Promise<Sp
 }
 
 const WORKER_TEARDOWN_DELAY_MS = 80
-const LARGE_SNAPSHOT_BYTES = 8 * 1024 * 1024
 
 function loadSpellCheckers(request: SpellBatchRequest): Map<SpellLanguage, Promise<SpellChecker>> {
   const languages = Object.keys(request.dictionaries) as SpellLanguage[]
