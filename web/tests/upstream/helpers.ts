@@ -1135,6 +1135,29 @@ export async function closeAndSaveVideo({ app }: LaunchedApp): Promise<undefined
   await app.close()
 }
 
+async function waitForDocsSpellReady(page: Page): Promise<void> {
+  await page
+    .waitForFunction(
+      () => {
+        if (document.querySelector('.clara-spell-unavailable')) return true
+        const modal = document.querySelector<HTMLElement>('.modal')
+        if (modal && modal.getBoundingClientRect().height > 0) return true
+        const api = (
+          window as unknown as {
+            desktop?: { spellIsMisspelled?(word: string): boolean }
+          }
+        ).desktop
+        return (
+          api?.spellIsMisspelled?.('mispeled') === true ||
+          api?.spellIsMisspelled?.('손헤배상') === true
+        )
+      },
+      undefined,
+      { timeout: 10_000 },
+    )
+    .catch(() => {})
+}
+
 export async function waitForPageWithUrl(app: ElectronApplication, part: string): Promise<Page> {
   const session = sessions.get(app)
   const editorMatch = /^:\/\/(docs|sheets|slides)\/$/.exec(part)
@@ -1143,6 +1166,7 @@ export async function waitForPageWithUrl(app: ElectronApplication, part: string)
     if (session?.editor === 'docs' && target !== 'docs') absent(`window at ${part}`)
     const page = app.windows()[0]!
     await page.waitForURL(`**/${target}.html?*`)
+    if (target === 'docs') await waitForDocsSpellReady(page)
     return page
   }
   if (part === 'shell/out' && session && session.editor !== 'docs') {
