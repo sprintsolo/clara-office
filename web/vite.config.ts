@@ -252,6 +252,16 @@ const REPLACED_MODULES = [
     importer: 'apps/docs/src/renderer/App.tsx',
     stub: 'stub/docs-ribbon.tsx',
   },
+  ...['App.tsx', 'key-layer.ts'].map((name) => ({
+    id: './modal-open',
+    importer: `apps/docs/src/renderer/${name}`,
+    stub: 'stub/docs-modal-open.ts',
+  })),
+  {
+    id: '../modal-open',
+    importer: 'apps/docs/src/renderer/components/Ribbon.tsx',
+    stub: 'stub/docs-modal-open.ts',
+  },
   {
     id: './components/SpellingDialog',
     importer: 'apps/docs/src/renderer/App.tsx',
@@ -407,11 +417,11 @@ const pageOf = (editor: string) => `${inRepo(`apps/${editor}/src/renderer`)}/`
 const builtInAi = {
   docs: withoutBuiltInAi({
     marks: {
-      classes: ['ai-dock', 'ai-entry', 'qa-name-with-ai', 'spelling-check-grammar'],
-      components: ['AiAskPopover'],
+      classes: ['ai-dock', 'ribbon-ai-card', 'qa-name-with-ai', 'spelling-check-grammar'],
+      components: ['AiAskPopover', 'AiTabRowButton'],
       cmdValues: ['tools-thesaurus', 'view-arrange-all', 'view-merge-windows', 'export-images'],
       buttonIcons: ['ai-feature-icon'],
-      messages: ['ribbonSwitchTabsTip'],
+      messages: ['ribbonSwitchTabsTip', 'ribbonAiCommentsTip'],
       trueOptions: ['ai'],
     },
     buttonWrappers: ['rb-split-wrap', 'ctx-item-wrap'],
@@ -420,15 +430,21 @@ const builtInAi = {
   }),
   sheets: withoutBuiltInAi({
     marks: {
-      classes: ['ai-entry', 'qa-name-with-ai'],
-      components: ['AiChatPanel', 'AiSelectionAsk'],
+      classes: ['ai-entry'],
+      components: ['AiChatPanel', 'AiSelectionAsk', 'RibbonAiButton'],
       messages: ['appTranslateTitle'],
     },
   }),
   slides: withoutBuiltInAi({
     marks: {
-      classes: ['ai-dock', 'ai-entry', 'stage-ai-bar'],
-      components: ['AiAskTrigger', 'AiAskPopover', 'TranslateDialog'],
+      classes: ['ai-dock', 'ai-entry'],
+      components: [
+        'AiAskTrigger',
+        'AiAskPopover',
+        'TranslateDialog',
+        'RibbonAiCard',
+        'RibbonAiButton',
+      ],
       buttonIcons: ['ai-feature-icon'],
       messages: ['aiNameFile', 'appCtxTranslate'],
       calls: ['openAskPopover'],
