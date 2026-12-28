@@ -920,13 +920,13 @@ const wordsIn = (bytes: Buffer) => strFromU8(unzipSync(bytes)['word/document.xml
 const tracksChanges = (bytes: Buffer) =>
   strFromU8(unzipSync(bytes)['word/settings.xml']!).includes('<w:trackRevisions')
 const reported = (page: Page) => page.evaluate(() => window.unsaved)
-const trackChanges = async (frame: FrameLocator) => {
-  await frame.getByRole('button', { name: 'Review', exact: true }).click()
-  await frame
+const openReviewTab = (frame: FrameLocator) =>
+  frame.getByRole('button', { name: 'Review', exact: true }).click()
+const trackChanges = (frame: FrameLocator) =>
+  frame
     .locator('button.rb-big', { hasText: /^Track Changes$/ })
     .first()
     .click()
-}
 
 test('word: the application hears that an agent saved, and that the person undid it after', async ({
   page,
@@ -952,6 +952,7 @@ test('word: a setting that an agent saved is saved, and is still in the next fil
   baseURL,
 }) => {
   const frame = await open(page, baseURL!, 'word')
+  await openReviewTab(frame)
   await trackChanges(frame)
   await expect.poll(() => reported(page)).toEqual([true])
   await ask(page, 'save_document')
@@ -974,7 +975,10 @@ for (const [what, edit, isIn] of [
   ],
   [
     'a setting that the person changes',
-    (_page: Page, frame: FrameLocator) => trackChanges(frame),
+    async (_page: Page, frame: FrameLocator) => {
+      await openReviewTab(frame)
+      await trackChanges(frame)
+    },
     tracksChanges,
   ],
 ] as const)
@@ -999,6 +1003,36 @@ for (const [what, edit, isIn] of [
     await expect.poll(() => reported(page)).toEqual([true, false])
     expect((await received(page)).map(({ bytes }) => isIn(bytes))).toEqual([false, true])
   })
+
+test('word: a setting that is back to what an agent saved, but not in the file since, stays unsaved', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word')
+  await openReviewTab(frame)
+  await trackChanges(frame)
+  await ask(page, 'save_document')
+  await expect.poll(() => reported(page)).toEqual([true, false])
+  await trackChanges(frame)
+  await expect.poll(() => reported(page)).toEqual([true, false, true])
+  const asked = untilAskedToStoreWithoutAnswering(page)
+  await press(page, 's')
+  await asked
+  await trackChanges(frame)
+  expect(await asksBeforeLeaving(page)).toBe(true)
+  await accept(page)
+  await page.evaluate(() => window.finishStoring())
+  await expect.poll(async () => (await received(page)).length).toBe(2)
+  expect(await asksBeforeLeaving(page)).toBe(true)
+
+  await save(page, 3)
+  await expect.poll(() => reported(page)).toEqual([true, false, true, false])
+  expect((await received(page)).map(({ bytes }) => tracksChanges(bytes))).toEqual([
+    true,
+    false,
+    true,
+  ])
+})
 
 test('word: with AutoSave on, the save of an agent is shown as on the desktop', async ({
   page,

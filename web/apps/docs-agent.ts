@@ -97,18 +97,16 @@ export const runAgentCommand = async (
   )
 }
 
-function keepDocumentAndUndoHistoryAfterSave(): void {
-  const leavesTheDocumentAsItIs = { passwordIntentPending: true }
+function keepPicturesAfterSave(): void {
   wrapHandler('docs:save-to', (saveTo) => (event, path, ...rest) => {
     const { sender } = event as { sender: WebContents }
-    return saveWithoutMovingThePictures(path as string, sender.id, async () => ({
-      ...((await saveTo(event, path, ...rest)) as object),
-      ...leavesTheDocumentAsItIs,
-    }))
+    return saveWithoutMovingThePictures(path as string, sender.id, async () =>
+      saveTo(event, path, ...rest),
+    )
   })
 }
 
 export function takeAgentCommands(): void {
   installDocsBridge()
-  keepDocumentAndUndoHistoryAfterSave()
+  keepPicturesAfterSave()
 }

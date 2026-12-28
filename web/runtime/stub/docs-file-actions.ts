@@ -2,6 +2,11 @@ import { GIVE_TURN_BACK, TAKE_TURN } from '../../apps/docs-page-channels'
 import { REFUSALS } from '../../apps/docs-refusals'
 import { USER_IS_TYPING, wouldInterruptTheUser } from '../../apps/docs-refusals-to-agents'
 import { isBlankDocument } from '../../../apps/docs/src/renderer/ai/protocol'
+import {
+  documentIsSavedInPlace,
+  documentIsWritten,
+  settingsDiffer,
+} from '../../apps/docs-saved-state'
 import { isDocDirty } from '../../../apps/docs/src/renderer/doc-dirty'
 import { t } from '../../../apps/docs/src/renderer/i18n/locale'
 import { isAutoSaveOn } from '../auto-save'
@@ -14,6 +19,7 @@ import {
   doesWordShowDocument,
   wasDocumentRead,
 } from '../given-document'
+import type { McpSaveResult } from '../../../apps/docs/src/shared/ipc'
 import * as original from '../../../apps/docs/src/renderer/file-actions'
 import { holdParseWorker } from '../parse-worker-hold'
 import { awaitSavesWith } from '../saves-in-page'
@@ -46,29 +52,12 @@ const pendingWrites: (() => void)[] = []
 const waitAfter = (previous: Promise<unknown>, next: Promise<unknown>): Promise<void> =>
   Promise.allSettled([previous, next]).then(() => undefined)
 
-const SAVE_WRITE_CHANNELS = new Set(['docs:save', 'docs:save-as', 'docs:save-new', 'docs:save-to'])
-
-async function saveUnchangedDocument(args: Parameters<typeof original.save>): Promise<boolean> {
-  const [{ editor, dirtyRef, saveIncompleteRef }] = args
-  const before = editor?.state.doc
-  const saved = await original.save(...args)
-  if (saved && editor?.state.doc === before) {
-    if (pendingPasswords === 0) dirtyRef.current = false
-    saveIncompleteRef.current = false
-  }
-  return saved
-}
+const SAVE_BY_AGENT = 'docs:save-to'
+const SAVE_WRITE_CHANNELS = new Set(['docs:save', 'docs:save-as', 'docs:save-new', SAVE_BY_AGENT])
 
 type Context = Parameters<typeof original.newFile>[0]
 let latestContext: Context['settleFontSettings']
 let settingsChangedWhileWriting = 0
-const settingsDiffer = (one: Context, other: Context): boolean =>
-  (Object.keys(one) as (keyof Context)[]).some(
-    (name) =>
-      !['doc', 'pageCount'].includes(name) &&
-      typeof one[name] !== 'function' &&
-      one[name] !== other[name],
-  )
 
 /**
  * GenOffice puts the settings of the saved file in the place of the present ones unless the text or the fonts changed
@@ -82,6 +71,16 @@ async function noticingChanges<T>(write: () => Promise<T>): Promise<T> {
   return result
 }
 
+/** With this answer GenOffice keeps the document and its undo history, and does not read the saved file back. */
+const KEEP_THE_DOCUMENT = { passwordIntentPending: true }
+let passwordChangedWhileAgentSaved = false
+
+async function writeForAgent(args: unknown[]): Promise<McpSaveResult> {
+  const result = (await sendInvoke(SAVE_BY_AGENT, ...args)) as McpSaveResult
+  passwordChangedWhileAgentSaved = result.passwordIntentPending === true
+  return { ...result, ...KEEP_THE_DOCUMENT }
+}
+
 const guardRef = <T>(ref: { current: T }, gen: number): { current: T } => ({
   get current() {
     return ref.current
@@ -91,7 +90,7 @@ const guardRef = <T>(ref: { current: T }, gen: number): { current: T } => ({
   },
 })
 
-const makeSaveContextGuard = (gen: number) => {
+const makeSaveContextGuard = (gen: number, isByAgent: boolean) => {
   const guardedRefs = new WeakMap<object, { current: unknown }>()
   const wrapRef = <T>(ref: { current: T }): { current: T } => {
     let wrapped = guardedRefs.get(ref)
@@ -120,35 +119,62 @@ const makeSaveContextGuard = (gen: number) => {
     }
     return wrapped
   }
-  const guard = (ctx: Context): Context => ({
-    ...ctx,
-    dirtyRef: wrapRef(ctx.dirtyRef),
-    saveIncompleteRef: wrapRef(ctx.saveIncompleteRef),
-    setDoc(next) {
-      if (documentGeneration === gen) ctx.setDoc(next)
-    },
-    setStatus(status) {
-      if (documentGeneration !== gen) return
-      if (pendingPasswords > 0) ctx.dirtyRef.current = true
-      ctx.setStatus(status)
-    },
-    fontSettingsVersionRef: wrapVersionRef(ctx.fontSettingsVersionRef),
-    settleFontSettings: ctx.settleFontSettings
-      ? async () => guard(await ctx.settleFontSettings!())
-      : undefined,
+  const contentOf = (context: Context) => ({
+    context,
+    text: context.editor?.state.doc,
+    fontSettings: wrapVersionRef(context.fontSettingsVersionRef).current,
   })
+  let latest: Context
+  let written: ReturnType<typeof contentOf> | undefined
+  const isStillAsWritten = (): boolean => {
+    if (!written || !latest.editor || wouldInterruptTheUser(latest.editor)) return false
+    if (pendingPasswords > 0 || passwordChangedWhileAgentSaved) return false
+    const { context, text, fontSettings } = contentOf(latest)
+    return (
+      text === written.text &&
+      fontSettings === written.fontSettings &&
+      !settingsDiffer(written.context, context)
+    )
+  }
+  const guard = (ctx: Context): Context => {
+    latest = ctx
+    return {
+      ...ctx,
+      dirtyRef: wrapRef(ctx.dirtyRef),
+      saveIncompleteRef: wrapRef(ctx.saveIncompleteRef),
+      setDoc(next) {
+        if (documentGeneration !== gen) return
+        if (isByAgent && isStillAsWritten()) documentIsSavedInPlace(latest)
+        ctx.setDoc(next)
+      },
+      setStatus(status) {
+        if (documentGeneration !== gen) return
+        if (pendingPasswords > 0) ctx.dirtyRef.current = true
+        ctx.setStatus(status)
+      },
+      shownBlocks() {
+        written = contentOf(ctx)
+        documentIsWritten(ctx)
+        return ctx.shownBlocks?.() ?? null
+      },
+      fontSettingsVersionRef: wrapVersionRef(ctx.fontSettingsVersionRef),
+      settleFontSettings: ctx.settleFontSettings
+        ? async () => guard(await ctx.settleFontSettings!())
+        : undefined,
+    }
+  }
   return guard
 }
 
 export const save: typeof original.save = (...args) => {
-  const [ctx, , , , agentTarget] = args
+  const [ctx, saveAs, auto, newDocName, agentTarget, transform] = args
   if (agentTarget && ctx.editor && wouldInterruptTheUser(ctx.editor)) {
     agentTarget.onError?.(USER_IS_TYPING)
     return Promise.resolve(false)
   }
   latestContext = ctx.settleFontSettings
   const gen = documentGeneration
-  const guardSaveContext = makeSaveContextGuard(gen)
+  const guardSaveContext = makeSaveContextGuard(gen, agentTarget !== undefined)
   const releaseParseWorker = holdParseWorker()
   const waitPassword = settingPassword
   let resolveWrite!: () => void
@@ -162,12 +188,10 @@ export const save: typeof original.save = (...args) => {
   }
   pendingWrites.push(finishWrite)
   writing = waitAfter(writing, writeFinished)
-  const nextArgs = [guardSaveContext(ctx), ...args.slice(1)] as Parameters<typeof original.save>
+  const isAutoSave = agentTarget ? isAutoSaveOn() : auto
   const saved = waitPassword
     .then(() =>
-      agentTarget && !isDocDirty(ctx)
-        ? saveUnchangedDocument(nextArgs)
-        : original.save(...nextArgs),
+      original.save(guardSaveContext(ctx), saveAs, isAutoSave, newDocName, agentTarget, transform),
     )
     .finally(() => {
       finishWrite()
@@ -180,7 +204,9 @@ export const save: typeof original.save = (...args) => {
 const sendInvoke = ipcRenderer.invoke.bind(ipcRenderer)
 ipcRenderer.invoke = (channel: string, ...args: unknown[]) => {
   if (SAVE_WRITE_CHANNELS.has(channel)) {
-    return noticingChanges(async () => sendInvoke(channel, ...args)).finally(() => {
+    const write = async () =>
+      channel === SAVE_BY_AGENT ? writeForAgent(args) : sendInvoke(channel, ...args)
+    return noticingChanges(write).finally(() => {
       pendingWrites[0]?.()
     })
   }

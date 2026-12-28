@@ -1,4 +1,5 @@
-import { isDocDirty, type DocDirtyState } from '../../apps/docs/src/renderer/doc-dirty'
+import type { DocDirtyState } from '../../apps/docs/src/renderer/doc-dirty'
+import { hasUnsavedChanges } from './docs-saved-state'
 
 let latest: DocDirtyState | null = null
 export const documentStateIs = (state: DocDirtyState): void => void (latest = state)
@@ -20,4 +21,4 @@ window.addEventListener('focusout', ({ relatedTarget }) => {
 window.addEventListener('ai-docs-commit-tables', () => queueMicrotask(() => (typedIn = null)))
 
 export const isWordDocumentEdited = (): boolean =>
-  typedIn !== null || (latest !== null && isDocDirty(latest))
+  typedIn !== null || (latest !== null && hasUnsavedChanges(latest))
