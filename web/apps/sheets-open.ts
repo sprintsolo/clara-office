@@ -2,7 +2,7 @@ import { OPENABLE_FAMILIES } from '@genoffice/electron-utils/openable-files'
 import { queueWorkbookForView } from '../../apps/sheets/src/main/sheets-main'
 import { IPC_CHANNELS } from '../../apps/sheets/src/shared/ipc-channels'
 import { dialog, post, wrapHandler, type WebContents } from '../runtime/electron-main'
-import { isEmbedded, untilSavesEnd } from '../runtime/host'
+import { isEmbedded, replaceDocument, untilSavesEnd } from '../runtime/host'
 import { oneAtATime } from '../runtime/one-at-a-time'
 import {
   askAboutEdits,
@@ -60,7 +60,10 @@ export function openWorkbooks(
     try {
       const opened = (await open(event)) as object | null
       if (!opened) discard(path)
-      else if (isFirst && !('passwordRequired' in opened)) post({ type: 'given-document-read' })
+      else if (!('passwordRequired' in opened)) {
+        if (isFirst) post({ type: 'given-document-read' })
+        else replaceDocument(path)
+      }
       return opened
     } catch (error) {
       workbooks.refuseBecauseOf(path, error)
@@ -69,9 +72,12 @@ export function openWorkbooks(
     }
   })
 
-  wrapHandler(IPC_CHANNELS.openEncryptedWorkbook, (open) => async (...args) => {
-    const opened = await open(...args)
-    if (opened) post({ type: 'given-document-read' })
+  wrapHandler(IPC_CHANNELS.openEncryptedWorkbook, (open) => async (event, input) => {
+    const opened = await open(event, input)
+    if (!opened) return opened
+    post({ type: 'given-document-read' })
+    const { path } = input as { path: string }
+    if (path !== initial) replaceDocument(path)
     return opened
   })
 

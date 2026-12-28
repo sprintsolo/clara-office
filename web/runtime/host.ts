@@ -23,7 +23,15 @@ import { nameOfKeptFile } from './kept-names'
 import { existsSync, onBeforeLanding, placeFile, readFileSync, renameSync, rmSync } from './node/fs'
 import { basename, dirname, extname } from './node/path'
 import { oneAtATime } from './one-at-a-time'
-import { RENAME, SET, type SavedFile, type ToPage, type ToWorker } from './protocol'
+import {
+  DOCUMENT_NAME,
+  DOCUMENT_REPLACED,
+  RENAME,
+  SET,
+  type SavedFile,
+  type ToPage,
+  type ToWorker,
+} from './protocol'
 import { refuseRecentFiles, supplyRecentFiles } from './recent-files'
 import { applySettings, speak } from './settings'
 
@@ -37,6 +45,8 @@ export const WORK = '/work'
 
 let embedded = false
 export const isEmbedded = (): boolean => embedded
+let connectsAgents = false
+export const mayConnectAgents = (): boolean => connectsAgents
 
 export interface Editor {
   /** Shows a document, or a new one, in an editor tab. */
@@ -166,6 +176,16 @@ export const untilSavesEnd = () =>
   untilCallsInProgressEnd((channel) => /:save(-as|-new|-to)?$/.test(channel))
 
 let agentsAllowed = false
+let documentPath: string | null = null
+export const setDocumentPath = (path: string | null): void => void (documentPath = path)
+
+export function replaceDocument(path: string | null): void {
+  documentPath = path
+  if (embedded) return
+  agentsAllowed = false
+  post({ type: 'event', channel: DOCUMENT_REPLACED, args: [] })
+}
+
 let viewing = false
 export const isViewing = (): boolean => viewing
 
@@ -180,7 +200,6 @@ export function serve({
   setViewing,
 }: Editor): void {
   let sender: WebContents | null = null
-  let documentPath: string | null = null
   ipcMain.handle(SET, async (_event, settings) => {
     const { mode, agents, ...rest } = settings as Partial<EditorSettings>
     if (agents !== undefined) agentsAllowed = agents
@@ -199,9 +218,14 @@ export function serve({
     documentPath = rename(sender!.id, documentPath, renamed)
     return basename(documentPath)
   })
+  ipcMain.handle(DOCUMENT_NAME, () => (documentPath === null ? null : basename(documentPath)))
   const runForAgent = oneAtATime(async (command: string, input: unknown): Promise<unknown> => {
     if (!agentsAllowed)
-      throw new Error('the application does not allow agents to use this document')
+      throw new Error(
+        embedded
+          ? 'the application does not allow agents to use this document'
+          : 'the user has not connected an agent to this document',
+      )
     if (!runAgentCommand) throw new Error('this editor takes no commands from agents')
     if (!sender) throw new Error('the document is not open yet')
     if (viewing) {
@@ -269,6 +293,7 @@ export function serve({
         if (path) placeFile(path, message.bytes!)
         documentPath = path
         embedded = message.embedded ?? false
+        connectsAgents = message.connectsAgents ?? false
         takeWhatIsKept(message.kept ?? {})
         supplyRecentFiles(message.recentFiles ?? [])
         sender = await open(path, path ? null : message.bytes)

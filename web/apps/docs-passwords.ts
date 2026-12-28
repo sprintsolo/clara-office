@@ -1,5 +1,6 @@
 import { setDocPassword, snapshotDocPassword } from '../../apps/docs/src/main/docx-encryption'
 import { ipcMain, wrapHandler, type WebContents } from '../runtime/electron-main'
+import { replaceDocument, setDocumentPath } from '../runtime/host'
 
 type Saved = { ok: boolean; path?: string }
 
@@ -20,8 +21,12 @@ export function documentGetsPath(webContentsId: number, path: string): void {
  * until it has read the file again, and for an agent it names none. Either way the file would lose its password.
  */
 export function keepPasswordsWithTheirDocument(): void {
+  let isFirst = true
   ipcMain.handle('docs:document-replaced', (_event: unknown, path: string | null) => {
     documentHasPath(path)
+    if (isFirst) setDocumentPath(path)
+    else replaceDocument(path)
+    isFirst = false
   })
   const follow = async (save: unknown): Promise<Saved> => {
     const saved = (await save) as Saved

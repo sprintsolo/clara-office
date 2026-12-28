@@ -18,7 +18,7 @@ import {
   type Handler,
   type WebContents,
 } from '../runtime/electron-main'
-import { isEmbedded, untilSavesEnd } from '../runtime/host'
+import { isEmbedded, replaceDocument, setDocumentPath, untilSavesEnd } from '../runtime/host'
 import { basename } from '../runtime/node/path'
 import { oneAtATime } from '../runtime/one-at-a-time'
 import {
@@ -120,6 +120,7 @@ export function openDecks(
     sessions.set(event.sender.id, next.session)
     scheduleHistoryNotify(next.session)
     countCopyAsUnsaved(event, path, next.opened)
+    replaceDocument(next.opened.path)
     return next.opened
   }
   const openDeck: OpenPath = oneAtATime(async (event, path, fitWidthPx) => {
@@ -146,6 +147,18 @@ export function openDecks(
       return filePaths[0] ? openDeck(event, filePaths[0], fitWidthPx) : null
     }
     return pickAndOpen as Handler
+  })
+  wrapHandler('slides:new-blank', (make) => async (event, ...args) => {
+    const isFirst = !sessions.has((event as OpenEvent).sender.id)
+    const made = await make(event, ...args)
+    if (isFirst) setDocumentPath(null)
+    else replaceDocument(null)
+    return made
+  })
+  wrapHandler('slides:new-from-template', (make) => async (...args) => {
+    const made = await make(...args)
+    if (made) replaceDocument(null)
+    return made
   })
   if (initial !== null)
     wrapHandler('slides:consume-pending-open', (open) => {

@@ -1,6 +1,6 @@
 import { unzipSync } from 'fflate'
 import { expect, test, vi } from 'vitest'
-import { RENAME, SET, type ToPage, type ToWorker } from '../runtime/protocol'
+import { DOCUMENT_REPLACED, RENAME, SET, type ToPage, type ToWorker } from '../runtime/protocol'
 
 vi.mock('node:fs', () => import('../runtime/node/fs'))
 
@@ -22,7 +22,7 @@ const { app, BrowserWindow, invoke, ipcMain, screen, WebContents } =
 const { makeDirs } = await import('../runtime/fs-tree')
 const { existsSync, placeFile, promises, readFileSync, unlinkSync } =
   await import('../runtime/node/fs')
-const { handOverTogether, serve, WORK } = await import('../runtime/host')
+const { handOverTogether, replaceDocument, serve, WORK } = await import('../runtime/host')
 
 const sender = new WebContents()
 serve({
@@ -307,7 +307,33 @@ const command = async (command: string) => {
   return posted.at(-1)!.message
 }
 
+const openAgain = (embedded: boolean) =>
+  send({ type: 'open', name: 'a.docx', bytes: new ArrayBuffer(0), language: 'en', embedded })
+
+test('an agent that the person connected may not use the document that takes the place', async () => {
+  await openAgain(false)
+  expect(await command('read_document')).toMatchObject({
+    error: expect.stringMatching(/has not connected/),
+  })
+  await invoke(sender, SET, [{ agents: true }])
+  expect(await command('read_document')).toMatchObject({ value: 'read_document' })
+  replaceDocument(`${WORK}/b.docx`)
+  expect(posted.at(-1)!.message).toMatchObject({ type: 'event', channel: DOCUMENT_REPLACED })
+  expect(await command('read_document')).toMatchObject({
+    error: expect.stringMatching(/has not connected/),
+  })
+})
+
+test('what the application allows holds for every document in its editor', async () => {
+  await openAgain(true)
+  await invoke(sender, SET, [{ agents: true }])
+  replaceDocument(`${WORK}/b.docx`)
+  expect(await command('read_document')).toMatchObject({ value: 'read_document' })
+  await invoke(sender, SET, [{ agents: false }])
+})
+
 test('an agent does nothing until the application allows agents', async () => {
+  await openAgain(true)
   for (const name of ['read_document', 'apply_ops'])
     expect(await command(name)).toMatchObject({ error: expect.stringMatching(/does not allow/) })
   await invoke(sender, SET, [{ agents: true }])
