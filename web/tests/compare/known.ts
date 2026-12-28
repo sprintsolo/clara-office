@@ -15,6 +15,16 @@ export const known: KnownDifferences[] = [
     documents: { 'web/tests/samples/reviewed.docx': ['pictures: page 1 0.069%'] },
   },
   {
+    reason:
+      'two paragraphs oscillate between two CJK punctuation shrink states across genoffice:doc-css passes in GenOffice itself (desktop and browser both alternate identically); desktop takes one extra pass after reading local font aliases from disk',
+    documents: {
+      'e2e/assets/cover-photo-with-textboxes.docx': [
+        'line breaks: 5 of 86 lines: page 3: a line ends "…教学辅导的同时，将教学内容制作成课件，期末上交。", here "…教学辅导的同时，将教学内容制作成课件，期末上交。"; page 5: a line ends "…大在高等教育大众化中的定位与思考》、xx副校长、", here "…市电大在高等教育大众化中的定位与思考》、xx副校"; page 5: a line ends "…育》，xx副校长的论文《基层电大联合办学的实践研", here "…教育》，xx副校长的论文《基层电大联合办学的实践"; and 2 more',
+        'pictures: page 3 1.496%, page 5 1.777%',
+      ],
+    },
+  },
+  {
     reason: `${NEWER_CHROMIUM} takes a heavier weight of the installed font for SimHei`,
     documents: { [truth('apple-sd-gothic-factor')]: ['pictures: page 5 0.674%'] },
   },

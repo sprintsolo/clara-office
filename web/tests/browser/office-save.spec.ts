@@ -43,7 +43,16 @@ async function openDeck(page: Page) {
 async function editTitle(page: Page) {
   const slide = page.locator('canvas').last()
   await slide.dblclick({ position: { x: 486, y: 300 } })
-  await expect(page.locator('.slide-text-editor')).toBeVisible()
+  const editor = page.locator('.slide-text-editor')
+  await expect(editor).toBeVisible()
+  await editor.evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    range.collapse(false)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+  })
 }
 async function typeIntoTitle(page: Page, text: string) {
   await editTitle(page)

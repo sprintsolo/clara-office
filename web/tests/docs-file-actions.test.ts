@@ -110,3 +110,70 @@ test('repeated saves and password updates stay serialized and recover after fail
   await expect(loadFile(makeCtx(), {} as Parameters<typeof loadFile>[1])).resolves.toBe('ok')
   expect(order.slice(-2)).toEqual(['newFile', 'loadFile'])
 })
+
+test('guarded save context preserves ref identity across settleFontSettings calls', async () => {
+  const dirtyRef = { current: true }
+  const saveIncompleteRef = { current: false }
+  const fontSettingsVersionRef = { current: 3 }
+  let pageColor: string | null = null
+  const base = (): Ctx =>
+    ({
+      editor: null,
+      dirtyRef,
+      saveIncompleteRef,
+      fontSettingsVersionRef,
+      pageColor,
+      setDoc: vi.fn(),
+      setStatus: vi.fn(),
+      settleFontSettings: async () => base(),
+    }) as unknown as Ctx
+
+  baseInvoke.mockImplementationOnce(async () => {
+    pageColor = '#ff0000'
+    return { ok: true }
+  })
+  originalSave.mockImplementationOnce(async (rawCtx) => {
+    const guarded = rawCtx as Ctx
+    const before = await guarded.settleFontSettings!()
+    const beforeAgain = await guarded.settleFontSettings!()
+    expect(before.dirtyRef).toBe(beforeAgain.dirtyRef)
+    expect(before.saveIncompleteRef).toBe(beforeAgain.saveIncompleteRef)
+    expect(before.fontSettingsVersionRef).toBe(beforeAgain.fontSettingsVersionRef)
+    const startVersion = before.fontSettingsVersionRef?.current
+    expect(startVersion).toBe(3)
+    await ipcRenderer.invoke('docs:save', '/work/a.docx', new ArrayBuffer(0))
+    const after = await guarded.settleFontSettings!()
+    expect(after.fontSettingsVersionRef).toBe(before.fontSettingsVersionRef)
+    expect(after.fontSettingsVersionRef?.current).toBe(4)
+    return true
+  })
+
+  await expect(save(base(), false)).resolves.toBe(true)
+
+  let finishStale!: () => void
+  const staleDirty = { current: true }
+  originalSave.mockImplementationOnce(async (rawCtx) => {
+    const guarded = rawCtx as Ctx
+    await new Promise<void>((resolve) => {
+      finishStale = resolve
+    })
+    guarded.dirtyRef.current = false
+    return true
+  })
+  originalLoadFile.mockResolvedValueOnce('ok')
+  const staleCtx = {
+    editor: null,
+    dirtyRef: staleDirty,
+    saveIncompleteRef: { current: false },
+    setDoc: vi.fn(),
+    setStatus: vi.fn(),
+  } as unknown as Ctx
+  const staleSave = save(staleCtx, false)
+  await vi.waitFor(() => expect(finishStale).toBeDefined())
+  baseInvoke.mockResolvedValueOnce({ ok: true })
+  await ipcRenderer.invoke('docs:save', '/work/a.docx', new ArrayBuffer(0))
+  await expect(loadFile(makeCtx(), {} as Parameters<typeof loadFile>[1])).resolves.toBe('ok')
+  finishStale()
+  await expect(staleSave).resolves.toBe(true)
+  expect(staleDirty.current).toBe(true)
+})
