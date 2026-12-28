@@ -224,6 +224,7 @@ const COMMANDS = [
   'pdf',
   'guide',
   'mcp',
+  'connect',
 ]
 const VERBS: Record<string, string[]> = {
   docs: ['read', 'apply', 'check', 'compare'],

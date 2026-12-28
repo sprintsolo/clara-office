@@ -163,6 +163,42 @@ const mcp: CommandDef = {
   },
 }
 
+function originOf(address: string | undefined): string {
+  const url = address && URL.canParse(address) ? new URL(address) : null
+  if (url && /^https?:$/.test(url.protocol)) return url.origin
+  throw new CliError(
+    EXIT.usage,
+    address
+      ? `not the address of a site: ${address}`
+      : 'connect needs the address of the site that shows the editors',
+    undefined,
+    {
+      reason: address ? 'invalid_argument' : 'missing_argument',
+      suggestion: 'give an address such as https://office.example.com',
+    },
+  )
+}
+
+const connect: CommandDef = {
+  name: 'connect',
+  summary:
+    'Let an agent such as Claude Code work on documents that are open in the browser: serve the Model Context Protocol on standard input and output, for the agent to start.',
+  usage: 'connect <site>',
+  quiet: true,
+  async run(args, ctx) {
+    const [address, ...rest] = args.positionals
+    const site = originOf(address)
+    if (rest.length > 0)
+      throw new CliError(EXIT.usage, 'connect takes one address', undefined, {
+        reason: 'invalid_argument',
+        suggestion: 'start `clara-office connect` once for each site',
+      })
+    const { serve } = await import('./connect')
+    await serve(site, ctx.log)
+    return { summary: 'the client left' }
+  },
+}
+
 export const registry = new CommandRegistry()
   .register(info)
   .register(create)
@@ -174,3 +210,4 @@ export const registry = new CommandRegistry()
   .register(offer(pdfCommand, { summary: 'Read the text of a PDF page by page.' }))
   .register(guide)
   .register(mcp)
+  .register(connect)

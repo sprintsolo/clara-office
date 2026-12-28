@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { isText, ourText } from '../cli/text.mjs'
+import { agentTools } from './agent-tools.mjs'
 import { writeNotices } from './notices.mjs'
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -40,11 +41,15 @@ const REPLACED = [
   ['packages/cli/src/mcp/server.ts', './tools', 'mcp-tools.ts'],
 ]
 
+const CONNECT = './connect.cjs'
+
 const offline = {
   name: 'offline',
   setup({ onResolve, onLoad, resolve: find }) {
     onResolve({ filter: /.*/ }, async ({ path, importer, kind, resolveDir, pluginData }) => {
       if (kind === 'entry-point' || pluginData === 'found') return
+      if (path === './connect' && importer === ours('commands.ts'))
+        return { path: CONNECT, external: true }
       if (NETWORK.test(path)) return { path: ours('no-network.cjs') }
       if (path in PACKAGES) return { path: ours(PACKAGES[path]) }
       const from = inRepo(importer)
@@ -84,16 +89,32 @@ const offline = {
   },
 }
 
+const APPLICATION_RECEIVES =
+  'The application that shows it receives the file, as when the user saves.'
+const BROWSER_DOWNLOADS = "The user's browser downloads the file, as when the user saves."
+
+const toolsOfOpenDocuments = {
+  name: 'tools-of-open-documents',
+  setup({ onResolve, onLoad }) {
+    onResolve({ filter: /^agent-tools$/ }, ({ path }) => ({ path, namespace: 'made-here' }))
+    onLoad({ filter: /.*/, namespace: 'made-here' }, async () => {
+      const tools = await agentTools()
+      for (const [editor, list] of Object.entries(tools)) {
+        const save = list.find(({ name }) => name.startsWith('save_'))
+        if (!save?.description.includes(APPLICATION_RECEIVES))
+          throw new Error(`the save tool of ${editor} says something else about its file now`)
+        save.description = save.description.replace(APPLICATION_RECEIVES, BROWSER_DOWNLOADS)
+      }
+      return { contents: `export const agentTools = ${JSON.stringify(tools)}`, loader: 'js' }
+    })
+  },
+}
+
 export async function bundleCli(out) {
   const { version } = ourPackage()
   rmSync(out, { recursive: true, force: true })
   mkdirSync(out, { recursive: true })
-  const { metafile } = await build({
-    entryPoints: {
-      'clara-office': ours('main.ts'),
-      engine: ours('engine.ts'),
-      jsdom: ours('jsdom.ts'),
-    },
+  const shared = {
     outdir: out,
     absWorkingDir: repo,
     bundle: true,
@@ -104,6 +125,21 @@ export async function bundleCli(out) {
     charset: 'utf8',
     metafile: true,
     logLevel: 'warning',
+  }
+  const withNetwork = await build({
+    ...shared,
+    entryPoints: { connect: ours('connect.ts') },
+    define: { __GENOFFICE_VERSION__: JSON.stringify(version) },
+    alias: { bufferutil: ours('absent.cjs'), 'utf-8-validate': ours('absent.cjs') },
+    plugins: [toolsOfOpenDocuments],
+  })
+  const offlineOnly = await build({
+    ...shared,
+    entryPoints: {
+      'clara-office': ours('main.ts'),
+      engine: ours('engine.ts'),
+      jsdom: ours('jsdom.ts'),
+    },
     logOverride: { 'import-is-undefined': 'error' },
     define: {
       __GENOFFICE_VERSION__: JSON.stringify(version),
@@ -125,11 +161,17 @@ export async function bundleCli(out) {
   copyFileSync(join(web, 'engine/dist/xlsx-engine.wasm'), join(out, 'xlsx-engine.wasm'))
   const pdfium = require.resolve('@embedpdf/pdfium/pdfium.wasm')
   copyFileSync(pdfium, join(out, 'pdfium.wasm'))
-  const outside = Object.values(metafile.outputs).flatMap(({ imports }) => imports)
+  const outputs = [withNetwork, offlineOnly].flatMap(({ metafile }) =>
+    Object.values(metafile.outputs),
+  )
+  const outside = outputs.flatMap(({ imports }) => imports)
   for (const { path } of outside)
-    if (!isBuiltin(path)) throw new Error(`the command needs "${path}" at run time`)
-  const used = Object.values(metafile.outputs).flatMap(({ inputs }) =>
-    Object.keys(inputs).filter((path) => inputs[path].bytesInOutput > 0 && !path.startsWith('<')),
+    if (!isBuiltin(path) && path !== CONNECT)
+      throw new Error(`the command needs "${path}" at run time`)
+  const used = outputs.flatMap(({ inputs }) =>
+    Object.keys(inputs).filter(
+      (path) => inputs[path].bytesInOutput > 0 && !/^(?:<|made-here:)/.test(path),
+    ),
   )
   return [...used.map((path) => join(repo, path.replace(/\?.*$/, ''))), pdfium]
 }
