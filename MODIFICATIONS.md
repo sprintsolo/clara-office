@@ -9,12 +9,39 @@ that section 4(b) of the license asks for.
   without any commit of ours.
 - **Added.** Everything under `web/`: the browser runtime, the page and worker entries, the
   WebAssembly wrapper around the workbook engine, the command line, and their tests. The build of the
-  command line changes GenOffice's texts, in memory, as `web/cli/text.mjs` lists. The build of the
-  pages leaves out the parts of GenOffice's built-in AI that `web/vite.config.ts` lists, and
-  `web/apps/*-without-ai.ts` takes it out of commands and messages when a page starts. The build of
-  the Word page also changes four things in memory so that it downloads less: where the interface text of each language is
-  (`web/split-interface-text.ts`), the declarations of the Chinese fonts and the two functions that
-  look for them (`web/chinese-fonts-on-demand.ts`).
+  command line changes GenOffice's texts, in memory, as `web/cli/text.mjs` lists. At build time,
+  `web/vite.config.ts` resolves Electron, Node.js, and selected GenOffice modules to browser
+  implementations under `web/runtime/`, and applies in-memory source transforms (with
+  `web/apps/*-without-ai.ts` removing remaining built-in AI commands and messages at startup):
+  - `web/without-built-in-ai.ts` (Word, Excel, PowerPoint): strips GenOffice's built-in AI
+    components, menu entries, commands, and triggers (and, in Word, a few desktop-only commands and
+    tips listed in `web/vite.config.ts`, such as arranging windows and exporting page images)—along
+    with wrappers, separators, or labels left empty—because the browser port omits the server-backed
+    assistant and multi-window desktop actions.
+  - `web/menu-button.ts` (Word, Excel, PowerPoint): inserts the application menu button before the
+    first quick action in each editor's ribbon tab row, because browser pages have no native desktop
+    menu bar.
+  - `web/own-name.ts` (Word, Excel, PowerPoint, pages and workers): replaces GenOffice's application
+    name with `Clara Office` in user-visible string literals (window titles, dialogs, menus,
+    document metadata, and split interface texts) so the port uses its own name.
+  - `web/single-carlito-fonts.ts` (Excel, PowerPoint): extracts the Carlito `@font-face` rules from
+    the stylesheets and exposes those rules and the four font files as a virtual module so
+    `web/runtime/carlito-fonts.ts` installs them from `blob:` URLs, downloading each font file once
+    instead of repeatedly across families and PowerPoint's worker.
+  - `web/split-interface-text.ts` (Word, page and worker): splits the 23-language interface text
+    tables into lazy per-language modules so the initial download includes only English, Chinese
+    (keys), and the chosen language.
+  - `web/chinese-fonts-on-demand.ts` (Word): inlines `fonts.generated.css` into `fonts.css` and
+    splits the `@font-face` declarations of the two Chinese fonts so Han characters are fetched only
+    when a document contains them (serving a smaller subset without Han for punctuation and
+    symbols), and rewrites the two font-availability checks so opening a document does not trigger
+    downloading those fonts just to probe them.
+  - `web/skip-prosemirror-selection.ts` (Word): skips `.ProseMirror` roots in `react-dom-client`'s
+    `contentEditable` selection snapshotting before commits, avoiding full-document DOM walks on
+    every React render where ProseMirror owns its own selection.
+  - `web/jszip-message-channel.ts` (Word): skips the `window.postMessage` branch in JSZip's bundled
+    `setimmediate` polyfill so it falls through to `MessageChannel`, avoiding global `window`
+    message broadcasts during long sessions.
 - **Replaced.** The project documents and the GitHub configuration (`replaced` in
   `web/upstream.json`), because they describe this project.
 - **Removed.** GenOffice's translated READMEs and README artwork, and the `ee/` directory, which carries a different license (`removed` in `web/upstream.json`).
