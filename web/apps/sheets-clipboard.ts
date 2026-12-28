@@ -3,6 +3,7 @@ import { pickTransferImage } from '../../apps/sheets/src/renderer/picture-paste'
 import {
   answerEditorsThatRead,
   contentsOfEvent,
+  isDialogOpen,
   isTextTarget,
   pasteEvent,
   readClipboard,
@@ -75,6 +76,7 @@ export function connectSheetsClipboard(): void {
   window.addEventListener(
     'paste',
     (event) => {
+      if (isDialogOpen()) return event.stopImmediatePropagation()
       if (!isGridKeyTarget(event.target as Element)) return
       const contents = contentsOfEvent(event)
       const isForField = !isTextTarget(event.target) && field?.isConnected

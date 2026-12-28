@@ -124,3 +124,30 @@ test('the dialog is named after its heading, and reads code and command from lef
   await page.getByRole('button', { name: 'Agent connected' }).click()
   await expect(page.getByRole('dialog', { name: 'An agent is connected' })).toBeVisible()
 })
+
+test('excel: a picture pasted while a button of the dialog has the keyboard does not land in the sheet', async ({
+  page,
+  context,
+  agent,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await openIn(page, EDITORS.excel)
+  const document = await connect(page, agent)
+  await page.evaluate(async () => {
+    const canvas = Object.assign(window.document.createElement('canvas'), { width: 20, height: 20 })
+    canvas.getContext('2d')!.fillRect(0, 0, 20, 20)
+    const picture = new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!)))
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': picture })])
+  })
+  await connectedButton(page).click()
+  await expect(agentDialog(page).getByRole('button', { name: '닫기' })).toBeFocused()
+  await page.keyboard.press('ControlOrMeta+v')
+  await page.keyboard.press('Escape')
+  await expect(agentDialog(page)).toHaveCount(0)
+  await expect(page.locator('#__editor___INTERNAL_EDITOR__DOCS_NORMAL')).toBeFocused()
+  await page.keyboard.press('ControlOrMeta+v')
+  const pictures = page.locator('.shape-editable')
+  await expect(pictures).toHaveCount(1)
+  await read(agent, document, EDITORS.excel)
+  await expect(pictures).toHaveCount(1)
+})
