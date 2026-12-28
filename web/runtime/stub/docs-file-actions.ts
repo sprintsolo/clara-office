@@ -2,12 +2,7 @@ import { GIVE_TURN_BACK, TAKE_TURN } from '../../apps/docs-page-channels'
 import { REFUSALS } from '../../apps/docs-refusals'
 import { USER_IS_TYPING, wouldInterruptTheUser } from '../../apps/docs-refusals-to-agents'
 import { isBlankDocument } from '../../../apps/docs/src/renderer/ai/protocol'
-import {
-  fileIsBeingWritten,
-  fileWasWritten,
-  settingsDiffer,
-  settingsOf,
-} from '../../apps/docs-saved-state'
+import { fileIsBeingWritten, settingsDiffer, settingsOf } from '../../apps/docs-saved-state'
 import { isDocDirty } from '../../../apps/docs/src/renderer/doc-dirty'
 import { t } from '../../../apps/docs/src/renderer/i18n/locale'
 import { isAutoSaveOn } from '../auto-save'
@@ -85,21 +80,25 @@ async function writeForAgent(args: unknown[]): Promise<McpSaveResult> {
   return { ...result, ...KEEP_DOCUMENT_AND_UNDO_HISTORY }
 }
 
-const guardRef = <T>(ref: { current: T }, gen: number): { current: T } => ({
+const guardRef = <T>(
+  ref: { current: T },
+  gen: number,
+  isMeant: (value: T) => boolean = () => true,
+): { current: T } => ({
   get current() {
     return ref.current
   },
   set current(value: T) {
-    if (documentGeneration === gen) ref.current = value
+    if (documentGeneration === gen && isMeant(value)) ref.current = value
   },
 })
 
 const makeSaveContextGuard = (gen: number, isByAgent: boolean) => {
   const guardedRefs = new WeakMap<object, { current: unknown }>()
-  const wrapRef = <T>(ref: { current: T }): { current: T } => {
+  const wrapRef = <T>(ref: { current: T }, isMeant?: (value: T) => boolean): { current: T } => {
     let wrapped = guardedRefs.get(ref)
     if (!wrapped) {
-      wrapped = guardRef(ref, gen)
+      wrapped = guardRef(ref, gen, isMeant)
       guardedRefs.set(ref, wrapped)
     }
     return wrapped as { current: T }
@@ -124,20 +123,27 @@ const makeSaveContextGuard = (gen: number, isByAgent: boolean) => {
     return wrapped
   }
   const contentOf = (context: Context) => ({
-    context,
     text: context.editor?.state.doc,
     settings: settingsOf(context),
     settingsVersion: wrapVersionRef(context.fontSettingsVersionRef).current,
   })
   let latest: Context
+  const hasEditsThatNoSettingShows = () => passwordChangedWhileAgentSaved || latest.docKeysDirty
+  const isNotFromKeepingTheDocument = (edited: boolean) =>
+    !(isByAgent && edited) || hasEditsThatNoSettingShows()
   let written: ReturnType<typeof contentOf> | undefined
+  let write: ReturnType<typeof fileIsBeingWritten> | undefined
   const noteWhatIsWritten = (context: Context) => {
     written = contentOf(context)
-    fileIsBeingWritten(context, written.settings)
+    write = fileIsBeingWritten(context)
+  }
+  const endWrite = (outcome: 'succeeded' | 'failed') => {
+    write?.[outcome]()
+    write = undefined
   }
   const isStillAsWritten = (): boolean => {
     if (!written || !latest.editor || wouldInterruptTheUser(latest.editor)) return false
-    if (pendingPasswords > 0 || passwordChangedWhileAgentSaved) return false
+    if (pendingPasswords > 0 || hasEditsThatNoSettingShows()) return false
     const { text, settings, settingsVersion } = contentOf(latest)
     return (
       text === written.text &&
@@ -149,11 +155,11 @@ const makeSaveContextGuard = (gen: number, isByAgent: boolean) => {
     latest = ctx
     return {
       ...ctx,
-      dirtyRef: wrapRef(ctx.dirtyRef),
+      dirtyRef: wrapRef(ctx.dirtyRef, isNotFromKeepingTheDocument),
       saveIncompleteRef: wrapRef(ctx.saveIncompleteRef),
       setDoc(next) {
         if (documentGeneration !== gen) return
-        if (written) fileWasWritten(written.context, written.settings)
+        endWrite('succeeded')
         if (isByAgent && isStillAsWritten()) {
           ctx.dirtyRef.current = false
           ctx.saveIncompleteRef.current = false
@@ -175,7 +181,7 @@ const makeSaveContextGuard = (gen: number, isByAgent: boolean) => {
         : undefined,
     }
   }
-  return guard
+  return { guard, saveEnded: () => endWrite('failed') }
 }
 
 export const save: typeof original.save = (...args) => {
@@ -186,7 +192,7 @@ export const save: typeof original.save = (...args) => {
   }
   latestContext = ctx.settleFontSettings
   const gen = documentGeneration
-  const guardSaveContext = makeSaveContextGuard(gen, agentTarget !== undefined)
+  const { guard, saveEnded } = makeSaveContextGuard(gen, agentTarget !== undefined)
   const releaseParseWorker = holdParseWorker()
   const waitPassword = settingPassword
   let resolveWrite!: () => void
@@ -202,10 +208,9 @@ export const save: typeof original.save = (...args) => {
   writing = waitAfter(writing, writeFinished)
   const isAutoSave = agentTarget ? isAutoSaveOn() : auto
   const saved = waitPassword
-    .then(() =>
-      original.save(guardSaveContext(ctx), saveAs, isAutoSave, newDocName, agentTarget, transform),
-    )
+    .then(() => original.save(guard(ctx), saveAs, isAutoSave, newDocName, agentTarget, transform))
     .finally(() => {
+      saveEnded()
       finishWrite()
       releaseParseWorker()
     })

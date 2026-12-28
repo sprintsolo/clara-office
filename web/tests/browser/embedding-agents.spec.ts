@@ -1061,6 +1061,71 @@ test('word: a watermark that an agent saved and the person undid is unsaved, als
   expect(changedParts(EDITORS.word.file, withoutWatermark).changed).toEqual([])
 })
 
+test('word: a setting that the person takes back while an agent saves it stays unsaved', async ({
+  page,
+  baseURL,
+}) => {
+  await open(page, baseURL!, 'word')
+  const hidesGrammar = (bytes: Buffer) =>
+    strFromU8(unzipSync(bytes)['word/settings.xml']!).includes('<w:hideGrammaticalErrors')
+  await sendMenuCommand(page, 'tools-hide-grammar')
+  await expect.poll(() => reported(page)).toEqual([true])
+  const asked = untilAskedToStoreWithoutAnswering(page)
+  const saving = ask(page, 'save_document')
+  await asked
+  await sendMenuCommand(page, 'tools-hide-grammar')
+  expect(await asksBeforeLeaving(page)).toBe(true)
+  await accept(page)
+  await page.evaluate(() => window.finishStoring())
+  await saving
+  expect(await asksBeforeLeaving(page)).toBe(true)
+
+  await save(page, 2)
+  await expect.poll(() => reported(page)).toEqual([true, false])
+  expect((await received(page)).map(({ bytes }) => hidesGrammar(bytes))).toEqual([true, false])
+})
+
+test('word: a setting that is back to what an agent saved is saved after a refused save', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word')
+  await openReviewTab(frame)
+  await trackChanges(frame)
+  await ask(page, 'save_document')
+  await expect.poll(() => reported(page)).toEqual([true, false])
+  await trackChanges(frame)
+  await expect.poll(() => reported(page)).toEqual([true, false, true])
+  await refuseWith(page, 'The shelf is full')
+  await press(page, 's')
+  await expect(frame.getByText(/The shelf is full/).first()).toBeVisible()
+  expect(await asksBeforeLeaving(page)).toBe(true)
+  await trackChanges(frame)
+  await expect.poll(() => reported(page)).toEqual([true, false, true, false])
+})
+
+test('word: a save that the person asks for while an agent saves the same writes no second file and keeps the history', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word')
+  await openReviewTab(frame)
+  await trackChanges(frame)
+  await changes.word(page, BY_AGENT)
+  await expect.poll(() => reported(page)).toEqual([true])
+  const asked = untilAskedToStoreWithoutAnswering(page)
+  const saving = ask(page, 'save_document')
+  await asked
+  await page.locator('iframe').focus()
+  await press(page, 's')
+  await accept(page)
+  await page.evaluate(() => window.finishStoring())
+  await saving
+  await expect.poll(() => reported(page)).toEqual([true, false])
+  await ask(page, 'undo_document')
+  await save(page, 2)
+})
+
 test('word: a second shortcut that the person adds to the document while an agent saves the first stays unsaved', async ({
   page,
   baseURL,
