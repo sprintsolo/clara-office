@@ -481,6 +481,23 @@ describe('the command', () => {
     expect(await attempt(await getCode(), { origin: `${SITE}:8443` })).toBeNull()
   })
 
+  test('outlives callers from elsewhere that break off, and the code still works', async () => {
+    const code = await getCode()
+    for (let caller = 0; caller < 300; caller++) {
+      const socket = connectSocket({ port: code.port, host: '127.0.0.1' }).on('error', () => {})
+      const request = [
+        'GET / HTTP/1.1',
+        `Host: 127.0.0.1:${code.port}`,
+        'Origin: https://example.com',
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+      ]
+      socket.write(`${request.join('\r\n')}\r\n\r\n`, () => socket.resetAndDestroy())
+      await once(socket, 'close')
+    }
+    expect(await attempt(code)).not.toBeNull()
+  })
+
   test('offers the commands of the editors, each for a document that is named', async () => {
     const { tools } = await client.listTools()
     const forDocuments = tools.filter(({ name }) => !/^(get_connection_code|list_open_)/.test(name))

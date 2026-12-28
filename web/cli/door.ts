@@ -15,8 +15,8 @@ import {
 
 const LOOPBACK = '127.0.0.1'
 const LARGEST_HANDSHAKE = 4096
-const TEN_MINUTES = 600_000
-const TEN_SECONDS = 10_000
+const CODE_LASTS_MS = 600_000
+const LONGEST_HANDSHAKE_MS = 10_000
 
 export interface DoorOptions {
   site: string
@@ -32,8 +32,8 @@ export interface Door {
 export async function openDoor({
   site,
   onDocument,
-  opensForMs = TEN_MINUTES,
-  handshakeMs = TEN_SECONDS,
+  opensForMs = CODE_LASTS_MS,
+  handshakeMs = LONGEST_HANDSHAKE_MS,
 }: DoorOptions): Promise<Door> {
   const secret = newSecret()
   const server = createServer((_request, response) => void response.writeHead(403).end())
@@ -95,10 +95,11 @@ export async function openDoor({
     headers.origin === site &&
     socket.remoteAddress === LOOPBACK
   server.on('upgrade', (request, socket, head) => {
-    if (!isOpen || !isFromTheSite(request))
-      return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n', () =>
-        socket.destroy(),
-      )
+    if (!isOpen || !isFromTheSite(request)) {
+      const drop = () => void socket.destroy()
+      socket.on('error', drop)
+      return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n', drop)
+    }
     sockets.handleUpgrade(request, socket, head, (peer) => greet(peer, request.socket, head.length))
   })
   const expiry = setTimeout(() => close(), opensForMs)
