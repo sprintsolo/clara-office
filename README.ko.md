@@ -68,7 +68,7 @@ embedEditor(document.querySelector('#editor'), {
 
 허용하면 에이전트가 열린 문서에서도 일합니다. 읽고, 고치고, 자기가 고친 것을 되돌리고, 사용자가 무엇을 선택했는지 알고, 위치를 보여 줍니다. 에이전트나 MCP 서버에 넣을 도구 정의가 빌드에 들어 있고, Claude Code 가 열린 문서 세 개를 고치는 [예제](docs/embedding.md#example-an-agent-outside-the-browser)도 있습니다.
 
-편집기를 탭에서 바로 쓸 때는 애플리케이션 없이도 됩니다. ☰ 메뉴에서 `도움말 > 에이전트 연결…` 을 고르고, 같은 컴퓨터의 Claude Code 가 준 코드를 넣으세요. 그 전에는 연결이 꺼져 있고, 직접 끄거나, 탭을 닫거나, 그 탭에서 다른 문서를 열면 끝납니다. 페이지는 이 컴퓨터의 프로그램 하나와만 통신합니다. 에이전트가 읽은 내용은 에이전트가 쓰는 서비스로 보내질 수 있습니다. 준비하는 방법은 [web/cli/README.md](web/cli/README.md#work-on-the-documents-that-are-open-in-the-browser)(영어)에 있습니다.
+편집기를 탭에서 바로 쓸 때는 애플리케이션 없이도 됩니다. ☰ 메뉴에서 `도움말 > 에이전트 연결…` 을 고르고, 같은 컴퓨터의 Claude Code 가 준 코드를 넣으세요. 그 전에는 연결이 꺼져 있습니다. 켜져 있는 동안에는 어느 보기에서나 표시가 보이고, 직접 끄거나, 탭을 닫거나, 그 탭에서 다른 문서를 열면 끝납니다. 페이지는 이 컴퓨터의 프로그램 하나와만 통신합니다. 에이전트가 읽은 내용은 에이전트가 쓰는 서비스로 보내질 수 있습니다. 준비하는 방법은 [web/cli/README.md](web/cli/README.md#work-on-the-documents-that-are-open-in-the-browser)(영어)에 있습니다.
 
 ## 명령줄
 
@@ -87,6 +87,8 @@ clara-office help
 ```bash
 claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office mcp
 ```
+
+저장된 파일을 통째로 읽으므로, 열린 페이지의 에이전트에게는 `선택한 부분을 AI에서 숨기기` 로 가려지는 내용도 읽습니다.
 
 ## 아직 안 되는 것
 

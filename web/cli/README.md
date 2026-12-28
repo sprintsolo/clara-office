@@ -75,15 +75,15 @@ Then, for each document:
 2. Ask Claude Code for a connection code. It looks like `50817-7k3m-…`.
 3. Choose `Help > Connect an Agent…` in the ☰ menu, paste the code and press `Connect`.
 4. Chrome may ask whether the site may access other apps and services on this device. Allow it. If you blocked it before, open the site settings to the left of the address, allow "Apps on device", and connect again.
-5. Ask for a change: "Shorten the second paragraph." `Agent connected` stands beside the ☰ button as long as the connection is on.
+5. Ask for a change: "Shorten the second paragraph." `Agent connected` stands beside the ☰ button as long as the connection is on. In a view that covers this button, such as a slide show or Word's Read Mode, it stands near the upper corner on the other side. The audience of a slide show sees it too. Switch the connection off before the show if they should not.
 
 A code works once, for one document, for ten minutes. For several documents ask for a code each. Claude Code lists them with their editor and file name, and names the document in every call, so two Word documents are not mixed up. A document that was never saved has no name.
 
-**It ends** when you press `Agent connected` and then `Switch Off`, when you close or reload the tab, when you open another document in it, and when Claude Code ends. To go on, use a new code.
+**It ends** when you press `Agent connected` and then `Switch Off`, when you close or reload the tab, when you open another document in it, and when Claude Code ends. A command that already runs when you switch off can still finish. The commands that wait behind it do not run. To go on, use a new code.
 
 **Saving** goes through your browser, like a save of your own: the file is downloaded. The agent is told to save only when you ask for it.
 
-**What leaves your computer.** The page and the command talk inside your computer only. What the agent reads, the agent may send to the service it uses. For Claude Code that is Anthropic. What you hide with "Hide the selection from AI" does not reach the agent: it sees a placeholder. Text in a document can try to give the agent orders, so look at what it does in documents from others. The record of calls holds the start of `clara-office connect`, not what was done in the documents.
+**What leaves your computer.** The page and the command talk inside your computer only. What the agent reads, the agent may send to the service it uses. For Claude Code that is Anthropic. What you hide with "Hide the selection from AI" does not reach the agent: it sees a placeholder. [Two things in Excel are exceptions](https://github.com/sprintsolo/clara-office/blob/main/docs/embedding.md#agents): a result that you move, sort or paste elsewhere as a value, and the results of a What-If data table. Text in a document can try to give the agent orders, so look at what it does in documents from others. The record of calls gets one line for `clara-office connect`, when the command ends. It does not hold what was done in the documents.
 
 This was tested in Chrome. The browser tests run on macOS and answer Chrome's question by a setting. Firefox and Safari have not been tried.
 

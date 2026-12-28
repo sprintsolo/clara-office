@@ -68,7 +68,7 @@ The sites that may do this are listed in a file beside the editors. [docs/embedd
 
 When you allow it, an agent works on the open document too. It reads, changes, takes its own change back, sees what the person has selected and shows them a place. The build has the tool definitions ready for an agent or an MCP server, and [an example](docs/embedding.md#example-an-agent-outside-the-browser) lets Claude Code change three open documents.
 
-An editor in its own tab needs no application for that. Choose `Help > Connect an Agent…` in the ☰ menu and enter a code from Claude Code on the same computer. The connection is off until then, and ends when you switch it off, close the tab or open another document in it. The page talks to one program on your computer. What the agent reads, it may send to the service it uses. [web/cli/README.md](web/cli/README.md#work-on-the-documents-that-are-open-in-the-browser) says how to set it up.
+An editor in its own tab needs no application for that. Choose `Help > Connect an Agent…` in the ☰ menu and enter a code from Claude Code on the same computer. The connection is off until then, shows in every view while it is on, and ends when you switch it off, close the tab or open another document in it. The page talks to one program on your computer. What the agent reads, it may send to the service it uses. [web/cli/README.md](web/cli/README.md#work-on-the-documents-that-are-open-in-the-browser) says how to set it up.
 
 ## Command line
 
@@ -87,6 +87,8 @@ An agent can use it too. `clara-office mcp` gives Claude Code, or another MCP cl
 ```bash
 claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office mcp
 ```
+
+It reads saved files whole, also what `Hide the selection from AI` hides from an agent in an open page.
 
 ## Not working yet
 
