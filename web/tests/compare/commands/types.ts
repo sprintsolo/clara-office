@@ -7,7 +7,13 @@ export type Verdict = 'same' | 'different' | 'absent'
  * Exact categories from issue #6 ("Out of scope") and "Not included" (built-in AI).
  */
 export type OutOfScopeBucket =
-  'built-in-ai' | 'later-spec' | 'browser-cannot' | 'not-planned' | 'branding'
+  | 'built-in-ai'
+  | 'later-spec'
+  | 'browser-cannot'
+  | 'not-planned'
+  | 'branding'
+  | 'browser-spelling'
+  | 'upstream-desktop-bug'
 
 export interface OutOfScopeReason {
   bucket: OutOfScopeBucket
@@ -148,6 +154,7 @@ export interface EditorStateSnapshot {
   footerText?: string
   fieldCodeCount?: number
   modeLabel?: string
+  spellMarkCount?: number
 }
 
 export interface DialogObservation {

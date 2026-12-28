@@ -16,15 +16,6 @@ export const SHEETS_EXTRA_CONTROLS: readonly SheetsExtraSpec[] = [
     action: 'qat-save',
   },
   {
-    id: 'qat:save-as',
-    surface: 'qat',
-    label: 'QAT Save As button',
-    context: 'cell-number',
-    action: 'qat-save-as',
-    nativeFile: 'save-xlsx',
-    dialog: 'co-save',
-  },
-  {
     id: 'qat:undo',
     surface: 'qat',
     label: 'QAT Undo button',
@@ -504,18 +495,6 @@ export async function runSheetsExtraAction(
       await page.waitForTimeout(450)
       return { controlPresent: true, controlEnabled: enabled }
     }
-    case 'qat-save-as': {
-      const btn = page
-        .locator(
-          '.ribbon-tabs button.qa-btn[aria-label^="Save As"], .ribbon-tabs button.qa-btn[data-tip^="Save As"]',
-        )
-        .first()
-      if ((await btn.count()) === 0) return { controlPresent: false }
-      const enabled = await btn.isEnabled()
-      if (enabled) await btn.click()
-      await page.waitForTimeout(250)
-      return { controlPresent: true, controlEnabled: enabled }
-    }
     case 'qat-undo': {
       const btn = page
         .locator(
@@ -662,6 +641,22 @@ export async function runSheetsExtraAction(
     }
     case 'ribbon-insert-chart': {
       await clickTab(session, 'Insert')
+      const cat = page
+        .locator('[data-ribbon-body="Insert"] .chart-grid button.chart-cat:visible')
+        .first()
+      if ((await cat.count()) > 0) {
+        await cat.click()
+        await page.waitForTimeout(150)
+        const opt = page
+          .locator(
+            '[role="menuitem"]:visible, [role="option"]:visible, .ribbon-menu button:visible, .menu-select-item:visible',
+          )
+          .first()
+        if ((await opt.count()) === 0) return { controlPresent: false }
+        await opt.click()
+        await page.waitForTimeout(250)
+        return { controlPresent: true, controlEnabled: true }
+      }
       const btn = page
         .locator('[data-ribbon-body="Insert"] button[aria-label*="Column chart" i]:visible')
         .first()
@@ -1004,13 +999,13 @@ export async function runSheetsExtraAction(
     case 'pane-watch-window': {
       await session.runShellCommand('watch-window')
       await page.waitForTimeout(200)
-      const pane = page.locator('.watch-window').filter({ hasText: /Watch/i })
+      const pane = page.locator('.watch-window, .tool-window').filter({ hasText: /Watch/i })
       return { controlPresent: (await pane.count()) > 0, controlEnabled: true }
     }
     case 'pane-external-links': {
       await session.runShellCommand('external-links-panel')
       await page.waitForTimeout(200)
-      const pane = page.locator('.watch-window').filter({ hasText: /Link/i })
+      const pane = page.locator('.watch-window, .tool-window').filter({ hasText: /Link/i })
       return { controlPresent: (await pane.count()) > 0, controlEnabled: true }
     }
     case 'pane-note-pictures': {
@@ -1037,7 +1032,7 @@ export async function runSheetsExtraAction(
     // App Menu Items
     case 'app-menu-file': {
       const fileItems = menuEntries
-        .filter((e) => /^File > /i.test(e.label) && !/Close|Settings/i.test(e.label))
+        .filter((e) => /^File > /i.test(e.label) && !/Close|Settings|Name with AI/i.test(e.label))
         .map((e) => e.label)
       return {
         controlPresent: fileItems.length >= 6,

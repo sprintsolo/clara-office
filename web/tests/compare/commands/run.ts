@@ -129,14 +129,28 @@ async function runCommandOnSide(
         .catch(() => {})
       await session.page.waitForTimeout(150)
     }
-    if (spec.id === 'hf-link-previous') {
-      await session.page
-        .locator('.ProseMirror p', { hasText: 'Second section' })
-        .click()
-        .catch(() => {})
-      await session.page.waitForTimeout(100)
-      await session.sendMenuCommand('edit-header-footer', 'header')
+    if (spec.id === 'citation-style') {
+      await session.sendMenuCommand('insert-citation', 'DoeJane2026')
       await session.page.waitForTimeout(200)
+    }
+    if (spec.id === 'list-style-modify' || spec.id === 'list-style-delete') {
+      await session.sendMenuCommand('list-style', 'ParityListStyle')
+      await session.page.waitForTimeout(200)
+    }
+    if (spec.id === 'hf-link-previous') {
+      const gapHeader = session.page
+        .locator('.page-gap-hf.page-hf-header[data-hf-section="1"]')
+        .first()
+      if ((await gapHeader.count()) > 0) {
+        await gapHeader.scrollIntoViewIfNeeded().catch(() => {})
+        await gapHeader.dblclick().catch(() => {})
+        await session.page
+          .locator('.page-hf-editor')
+          .first()
+          .waitFor({ state: 'visible', timeout: 3000 })
+          .catch(() => {})
+        await session.page.waitForTimeout(200)
+      }
     }
     if (spec.id === 'table-border-painter' || spec.id === 'table-pen') {
       await session.page
@@ -203,50 +217,6 @@ async function runCommandOnSide(
       })
       payload = cid
     }
-    if (spec.id === 'list-style-modify') {
-      const styleId = await session.page.evaluate(() => {
-        const ed = (
-          window as {
-            __aidocs?: {
-              editor?: {
-                storage?: {
-                  listNumbering?: {
-                    styles?:
-                      | Map<string, { styleId: string; custom?: boolean }>
-                      | Array<{ styleId: string; custom?: boolean }>
-                    defs?: Map<string, { listStyleId?: string }>
-                  }
-                }
-              }
-            }
-          }
-        ).__aidocs?.editor
-        const raw = ed?.storage?.listNumbering?.styles
-        const list = Array.isArray(raw)
-          ? raw
-          : raw &&
-              typeof (raw as Map<string, { styleId: string; custom?: boolean }>).values ===
-                'function'
-            ? [...(raw as Map<string, { styleId: string; custom?: boolean }>).values()]
-            : []
-        const fromStyles = list.find((s) => s.custom)?.styleId ?? list.at(-1)?.styleId
-        if (fromStyles) return fromStyles
-        const defs = ed?.storage?.listNumbering?.defs
-        if (defs && typeof defs.values === 'function') {
-          for (const def of defs.values()) {
-            if (def.listStyleId) return def.listStyleId
-          }
-        }
-        return ''
-      })
-      if (styleId) {
-        payload = JSON.stringify({
-          styleId,
-          name: 'ParityListStyleModified',
-          levels: [{ numFmt: 'upperRoman', lvlText: '%1)', start: 1 }],
-        })
-      }
-    }
     if (spec.id === 'design-style-set-delete') {
       const savedId = await session.page.evaluate(() => {
         for (const k of Object.keys(localStorage)) {
@@ -265,7 +235,9 @@ async function runCommandOnSide(
       if (savedId) payload = savedId
     }
 
-    if (spec.trigger === 'role' && spec.shortcut) {
+    if (spec.id === 'paste-match-style') {
+      await session.clickMenuItem('Edit > Paste and Match Formatting')
+    } else if (spec.trigger === 'role' && spec.shortcut) {
       await session.page.keyboard.press(spec.shortcut)
     } else if (spec.trigger !== 'planned') {
       await session.sendMenuCommand(spec.id, payload)

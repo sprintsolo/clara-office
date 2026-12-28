@@ -247,18 +247,28 @@ async function cleanupSlidesUiBeforeReset(page: Page): Promise<void> {
       }
       const autoSaveOn = document.querySelector<HTMLElement>('label.autosave-toggle.on')
       autoSaveOn?.click()
-      const homeTab = document.querySelector<HTMLButtonElement>(
-        '.ribbon-tab:not(.ribbon-tab-file):not(.ribbon-tab-context)',
-      )
-      if (homeTab) {
-        const ribbon = document.querySelector<HTMLElement>('.ribbon')
-        if (ribbon?.classList.contains('ribbon-collapsed')) {
-          homeTab.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-        }
-        if (!homeTab.classList.contains('active')) homeTab.click()
-      }
     })
     .catch(() => {})
+  const needsExpandOrHome = await page
+    .evaluate(() => {
+      const collapsed = Boolean(document.querySelector('.ribbon.ribbon-collapsed'))
+      const homeTab = [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '.ribbon-tab:not(.ribbon-tab-file):not(.ribbon-tab-context)',
+        ),
+      ].find((el) => /^Home$/i.test(el.textContent?.trim() ?? ''))
+      return collapsed || Boolean(homeTab && !homeTab.classList.contains('active'))
+    })
+    .catch(() => false)
+  if (needsExpandOrHome) {
+    const homeTab = page
+      .locator('.ribbon-tab:not(.ribbon-tab-file):not(.ribbon-tab-context)')
+      .filter({ hasText: /^Home$/i })
+      .first()
+    if ((await homeTab.count()) > 0) {
+      await homeTab.click().catch(() => {})
+    }
+  }
   await page.waitForTimeout(120)
 }
 

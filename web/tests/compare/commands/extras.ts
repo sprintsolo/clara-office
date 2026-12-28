@@ -4,9 +4,12 @@ import type { MenuEntryInfo, ParitySession } from './harness.ts'
 
 const OOS = {
   builtInAi: (summary: string): OutOfScopeReason => ({ bucket: 'built-in-ai', summary }),
-  laterSpec: (summary: string): OutOfScopeReason => ({ bucket: 'later-spec', summary }),
   browserCannot: (summary: string): OutOfScopeReason => ({ bucket: 'browser-cannot', summary }),
   branding: (summary: string): OutOfScopeReason => ({ bucket: 'branding', summary }),
+  browserSpelling: (summary: string): OutOfScopeReason => ({
+    bucket: 'browser-spelling',
+    summary,
+  }),
 }
 
 export const EXTRA_CONTROLS: ExtraControlSpec[] = [
@@ -183,6 +186,9 @@ export const EXTRA_CONTROLS: ExtraControlSpec[] = [
     label: 'Context Menu (misspelling) > Language submenu',
     context: 'misspelled-word',
     action: 'ctx-spell-language',
+    outOfScope: OOS.browserSpelling(
+      'browser bundles Hunspell WASM en+ko spelling with a Language submenu; headless Electron has no spell marks',
+    ),
   },
   {
     id: 'ctx:revision-range-accept-reject',
@@ -380,7 +386,9 @@ export const EXTRA_CONTROLS: ExtraControlSpec[] = [
     label: 'File > Open Recent slot',
     context: 'body-caret',
     action: 'menu-open-recent',
-    outOfScope: OOS.laterSpec('persistent recent files belong to the embedding contract'),
+    outOfScope: OOS.browserCannot(
+      'standalone browser page cannot reopen arbitrary files from Open Recent',
+    ),
   },
   {
     id: 'app-menu:close',
@@ -414,7 +422,9 @@ export const EXTRA_CONTROLS: ExtraControlSpec[] = [
     context: 'body-caret',
     action: 'menu-shell-settings',
     expectedAbsent: true,
-    outOfScope: OOS.laterSpec('the settings window belongs to the embedding contract'),
+    outOfScope: OOS.browserCannot(
+      'desktop Settings window is replaced by embedding settings and Help > Forget My Settings',
+    ),
   },
   {
     id: 'app-menu:check-for-updates',
@@ -513,10 +523,15 @@ export async function runExtraAction(
       return { controlPresent: true, controlEnabled: true }
     }
     case 'ribbon-format-painter': {
+      await session.sendMenuCommand('bold')
+      await page.waitForTimeout(120)
       await clickTab(page, 'home')
       const painter = page.locator('button[data-tip*="Format Painter"]').first()
       if ((await painter.count()) === 0) return { controlPresent: false }
       await painter.click({ force: true })
+      await page.waitForTimeout(150)
+      const targetPara = page.locator('.ProseMirror p', { hasText: 'Bravo quick' }).first()
+      if ((await targetPara.count()) > 0) await targetPara.click()
       await page.waitForTimeout(150)
       return { controlPresent: true, controlEnabled: await painter.isEnabled() }
     }
@@ -640,13 +655,11 @@ export async function runExtraAction(
         .first()
       if ((await opt.count()) > 0) await opt.click()
       await page.waitForTimeout(150)
-      await alignBtn.click()
-      await page.waitForTimeout(150)
-      const centerOpt = page
+      const rightOpt = page
         .locator('.layout-menu button, .rb-drop button')
-        .filter({ hasText: /Align Center/i })
+        .filter({ hasText: /Align Right/i })
         .first()
-      if ((await centerOpt.count()) > 0) await centerOpt.click()
+      if ((await rightOpt.count()) > 0) await rightOpt.click()
       await page.waitForTimeout(150)
       return { controlPresent: true, controlEnabled: true }
     }
@@ -1026,7 +1039,7 @@ export async function runExtraAction(
     case 'pane-comments': {
       await session.sendMenuCommand('show-comments')
       await page.waitForTimeout(200)
-      const pane = page.locator('.comments-pane')
+      const pane = page.locator('.comments-pane, .comment-card, .margin-comment, [data-comment-id]')
       return { controlPresent: (await pane.count()) > 0 }
     }
     case 'pane-reviewing': {

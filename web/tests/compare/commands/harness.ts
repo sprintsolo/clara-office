@@ -26,6 +26,7 @@ import { unzipSync } from 'fflate'
 import { repository } from '../sides.ts'
 import { useOpenDialog } from './dialogs.ts'
 import type { ParityFixtures } from './fixtures.ts'
+import { sanitizePublicText } from './judge.ts'
 import type {
   ContextId,
   EditorStateSnapshot,
@@ -34,7 +35,7 @@ import type {
 } from './types.ts'
 
 const START_SCRIPT = join(import.meta.dirname, 'desktop-command-start.cjs')
-const WINDOW = { width: 1280, height: 720 }
+const WINDOW = { width: 1560, height: 800 }
 
 export interface MenuEntryInfo {
   id: string
@@ -59,6 +60,7 @@ export interface ParitySession {
   page: Page
   resetTo(fixtureKey: 'main' | 'reviewed'): Promise<void>
   sendMenuCommand(id: string, payload?: string): Promise<void>
+  clickMenuItem(labelPath: string): Promise<boolean>
   readMenuEntries(): Promise<MenuEntryInfo[]>
   queueNativeFile(kind: NativeFileKind): Promise<string>
   drainSideEffects(): Promise<{
@@ -149,7 +151,7 @@ function summarizeOutputFile(filePath: string): OutputFileObservation | undefine
         .sort()
     } catch {}
   } else if (ext === '.html' || ext === '.md' || ext === '.txt') {
-    obs.textHead = bytes.toString('utf8').slice(0, 200)
+    obs.textHead = sanitizePublicText(bytes.toString('utf8')).slice(0, 400)
   }
   return obs
 }
@@ -333,6 +335,27 @@ export async function launchDesktopSession(
         },
         [id, payload] as const,
       )
+    },
+    async clickMenuItem(labelPath) {
+      return app.evaluate(({ BrowserWindow, Menu }, target) => {
+        const win = BrowserWindow.getAllWindows()[0]
+        const walk = (items: Electron.MenuItem[], prefix = ''): Electron.MenuItem | null => {
+          for (const item of items) {
+            if (!item.visible || item.type === 'separator') continue
+            const pathLabel = prefix ? `${prefix} > ${item.label}` : item.label
+            if (pathLabel === target) return item
+            if (item.submenu) {
+              const found = walk(item.submenu.items, pathLabel)
+              if (found) return found
+            }
+          }
+          return null
+        }
+        const hit = walk(Menu.getApplicationMenu()?.items ?? [])
+        if (!hit || !hit.enabled) return false
+        hit.click(undefined, win, win?.webContents)
+        return true
+      }, labelPath)
     },
     async readMenuEntries() {
       return app.evaluate(({ Menu }) => {
@@ -533,6 +556,27 @@ export async function launchBrowserSession(
         args,
       )
     },
+    async clickMenuItem(labelPath) {
+      const parts = labelPath.split(' > ').map((s) => s.trim())
+      const btn = page.locator('[data-application-menu]')
+      if ((await btn.count()) === 0) return false
+      await btn.click()
+      await page.waitForTimeout(80)
+      for (let i = 0; i < parts.length; i++) {
+        const menu = page.locator('.co-menu').nth(i)
+        const item = menu
+          .locator('button')
+          .filter({ hasText: new RegExp(`^${parts[i]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) })
+          .first()
+        if ((await item.count()) === 0) {
+          await page.keyboard.press('Escape')
+          return false
+        }
+        await item.click()
+        await page.waitForTimeout(80)
+      }
+      return true
+    },
     async readMenuEntries() {
       const worker = page.workers().find((w) => w.url().includes('/docs.worker'))
       if (!worker) return []
@@ -675,6 +719,7 @@ export async function captureSnapshot(page: Page): Promise<EditorStateSnapshot> 
       '.selection-pane',
       '.citations-pane',
       '.zotero-library-pane',
+      '.picture-pane-slot',
       '.pagination-preview',
     ].filter((sel) => {
       const el = document.querySelector(sel)
@@ -774,6 +819,10 @@ export async function captureSnapshot(page: Page): Promise<EditorStateSnapshot> 
       footerText: document.querySelector('.page-hf-footer')?.textContent?.trim() || '',
       fieldCodeCount: document.querySelectorAll('.doc-field-code').length,
       modeLabel: document.querySelector('.ribbon-mode-btn')?.textContent?.trim() || '',
+      spellMarkCount:
+        (
+          globalThis as { CSS?: { highlights?: Map<string, { size: number }> } }
+        ).CSS?.highlights?.get('docs-spelling')?.size ?? 0,
     }
   })
 }
@@ -925,18 +974,20 @@ export async function prepareContext(
       break
     }
     case 'two-shapes-selected': {
-      const boxes = page.locator('.doc-textbox')
+      const boxes = page.locator('.doc-page .doc-textbox')
       if ((await boxes.count()) >= 2) {
         await boxes.nth(0).click()
+        await page.waitForTimeout(100)
         await boxes.nth(1).click({ modifiers: ['Shift'] })
       }
       await page.waitForTimeout(150)
       break
     }
     case 'grouped-shape': {
-      const boxes = page.locator('.doc-textbox')
+      const boxes = page.locator('.doc-page .doc-textbox')
       if ((await boxes.count()) >= 2) {
         await boxes.nth(0).click()
+        await page.waitForTimeout(100)
         await boxes.nth(1).click({ modifiers: ['Shift'] })
         await session.sendMenuCommand('arrange-group', 'group')
         await page.waitForTimeout(200)
@@ -958,7 +1009,7 @@ export async function prepareContext(
       await page.waitForTimeout(250)
       const btn = page
         .locator('.modal:visible')
-        .getByRole('button', { name: /^(Insert|OK)$/i })
+        .getByRole('button', { name: /^(Close|Insert|OK)$/i })
         .first()
       if ((await btn.count()) > 0) await btn.click()
       await page.waitForTimeout(250)
@@ -984,6 +1035,19 @@ export async function prepareContext(
       await page.waitForTimeout(200)
       break
     case 'revision-doc':
+      await page.evaluate(() => {
+        const ed = (
+          window as {
+            __aidocs?: {
+              editor?: {
+                state: { doc: { content: { size: number } } }
+                chain(): { focus(): { setTextSelection(pos: number): { run(): boolean } } }
+              }
+            }
+          }
+        ).__aidocs?.editor
+        if (ed) ed.chain().focus().setTextSelection(1).run()
+      })
       await page.waitForTimeout(200)
       break
     case 'misspelled-word':
@@ -1121,6 +1185,7 @@ export async function prepareContext(
       await page.waitForTimeout(200)
       await session.sendMenuCommand('design-style-set-save', 'ParityTempSet')
       await page.waitForTimeout(250)
+      await selectTextInEditor('Hello world', false)
       break
     case 'custom-theme': {
       await session.queueNativeFile('save-thmx')
@@ -1145,7 +1210,11 @@ export async function prepareContext(
           levels: [{ numFmt: 'decimal', lvlText: '%1.', start: 1 }],
         }),
       )
-      await page.waitForTimeout(200)
+      await page.waitForTimeout(250)
+      if ((await page.locator('.modal:visible').count()) > 0) {
+        await page.keyboard.press('Escape')
+        await page.waitForTimeout(150)
+      }
       await selectTextInEditor('Hello world', false)
       break
     case 'find-open':
