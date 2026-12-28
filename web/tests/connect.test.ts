@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { WebSocket, WebSocketServer } from 'ws'
 import { openDoor, type Door } from '../cli/door'
 import {
@@ -221,11 +221,20 @@ describe('a door', () => {
   })
 
   test('is gone when its time is over, with the page that was about to come in', async () => {
-    const { documents, code } = await open({ opensForMs: 200 })
+    const shorterThanAHandshakeMs = 5_000
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { documents, code } = await open({ opensForMs: shorterThanAHandshakeMs })
     const peer = dial(code.port)
-    expect(await nextMessage(peer)).toContain('challenge')
+    try {
+      expect(await nextMessage(peer)).toContain('challenge')
+      vi.advanceTimersByTime(shorterThanAHandshakeMs - 1)
+      expect(await isListening(code.port)).toBe(true)
+      vi.advanceTimersByTime(1)
+    } finally {
+      vi.useRealTimers()
+    }
     await untilClosed(peer)
-    await vi.waitFor(async () => expect(await isListening(code.port)).toBe(false))
+    expect(await isListening(code.port)).toBe(false)
     expect(await attempt(code)).toBeNull()
     expect(documents).toEqual([])
   })
@@ -280,7 +289,7 @@ test('a code is read as people paste it, and nothing else is a code', () => {
 describe('the page', () => {
   const asked: string[] = []
   const allowed: boolean[] = []
-  beforeAll(() =>
+  beforeEach(() =>
     offerDocument({
       allow: async (isAllowed) => void allowed.push(isAllowed),
       async run(name) {
@@ -301,20 +310,23 @@ describe('the page', () => {
 
   async function impostor(answer: (heard: string, doorNonce: string) => Promise<object> | object) {
     const heard: string[] = []
+    let read = 0
     const server = new WebSocketServer({ port: 0, host: '127.0.0.1' })
     await once(server, 'listening')
     server.on('connection', (peer: WebSocket) => {
       const nonce = newNonce()
+      peer.on('pong', () => read++)
       peer.send(JSON.stringify({ type: 'challenge', version: PROTOCOL_VERSION, nonce }))
-      peer.on('message', async (data: Buffer) => {
-        heard.push(data.toString())
+      peer.on('message', (data: Buffer) => heard.push(data.toString()))
+      peer.once('message', async (data: Buffer) => {
         peer.send(JSON.stringify(await answer(data.toString(), nonce)))
         peer.send(JSON.stringify({ type: 'describe', id: 1 }))
         peer.send(JSON.stringify({ type: 'command', id: 2, name: 'read_document', input: {} }))
+        peer.ping()
       })
     })
     const { port } = server.address() as AddressInfo
-    return { port, heard, close: () => server.close() }
+    return { port, heard, readByPages: () => read, close: () => server.close() }
   }
 
   test.each<[string, (heard: string, doorNonce: string) => Promise<object> | object]>([
@@ -357,12 +369,16 @@ describe('the page', () => {
     const server = new WebSocketServer({ port: 0, host: '127.0.0.1' })
     await once(server, 'listening')
     const heard: string[] = []
-    server.on('connection', (peer: WebSocket) => {
-      peer.on('message', (data: Buffer) => heard.push(data.toString()))
-      peer.send(JSON.stringify({ type: 'challenge', version: 2, nonce: newNonce() }))
-    })
+    const pageLeft = new Promise<void>((resolve) =>
+      server.on('connection', (peer: WebSocket) => {
+        peer.on('message', (data: Buffer) => heard.push(data.toString()))
+        peer.on('close', () => resolve())
+        peer.send(JSON.stringify({ type: 'challenge', version: 2, nonce: newNonce() }))
+      }),
+    )
     const { port } = server.address() as AddressInfo
     expect(await connectAgent({ port, secret: newSecret() })).toBe('other-version')
+    await pageLeft
     expect(heard).toEqual([])
     server.close()
   })

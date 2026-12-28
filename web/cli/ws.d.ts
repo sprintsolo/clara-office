@@ -10,10 +10,11 @@ declare module 'ws' {
     readonly OPEN: number
     readonly CLOSED: number
     send(text: string): void
+    ping(): void
     close(code?: number): void
     terminate(): void
     on(event: 'message', listener: (data: Buffer, isBinary: boolean) => void): this
-    on(event: 'open' | 'close', listener: () => void): this
+    on(event: 'open' | 'close' | 'pong', listener: () => void): this
     on(event: 'error', listener: (error: Error) => void): this
     on(
       event: 'unexpected-response',
