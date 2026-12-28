@@ -16,7 +16,7 @@ Change a GenOffice source file only when `web/` cannot solve the problem. If you
 
 ## Set up
 
-You need Git, Node.js 22.12 or later, npm 10 or later, and Rust, installed with [rustup](https://rustup.rs). The engine build installs its pinned Rust toolchain through rustup. The README says how much memory and disk the build needs.
+You need Git, Node.js 22.12 or later, npm 10 or later, and Rust, installed with [rustup](https://rustup.rs). On Linux, Rust also needs a C compiler. The engine build installs its pinned Rust toolchain through rustup. The README says how much memory and disk the build needs.
 
 Fork the repository on GitHub and clone your fork whole, without `--depth`, because a check compares your files with a GenOffice commit in the history.
 

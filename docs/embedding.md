@@ -296,6 +296,8 @@ Renaming is not an edit, and nothing is saved. While your application stores a f
 | `version-not-supported` | `embed.js` and the editor speak different versions of the contract, or a `connect` message is not as described below                     |
 | `no-editor`             | Nothing answered ten seconds after the page at `from` had loaded. The address is wrong, or your content security policy blocks the frame |
 
+When Word opens a document, the console of the browser shows the warning `original archive write failed`. It is expected. On the desktop GenOffice keeps a copy of every file that it opens, and the page keeps none.
+
 After an error the editor shows the reason and nothing else. An empty document in the place of a damaged one could otherwise be saved over it.
 
 ## What is different in an embedded editor

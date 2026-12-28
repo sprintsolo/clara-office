@@ -13,7 +13,11 @@ import { makeDemo } from './demo.mjs'
 import { makePackage } from './package.mjs'
 
 const repo = resolve(fileURLToPath(import.meta.url), '../../..')
-const REQUIRED = ['LICENSE', 'NOTICE', 'MODIFICATIONS.md', 'THIRD-PARTY-NOTICES.txt', RUST_LIBRARY]
+const NOTICES = ['LICENSE', 'NOTICE', 'MODIFICATIONS.md', 'THIRD-PARTY-NOTICES.txt', RUST_LIBRARY]
+const REQUIRED = {
+  'web/dist': [...NOTICES, 'docs.html', 'sheets.html', 'slides.html', 'embed.js', 'agent-tools.js'],
+  'web/cli/dist': [...NOTICES, 'clara-office.cjs'],
+}
 
 /** The text under one `## [name]` heading of a changelog. */
 export function changelogSection(changelog, name) {
@@ -68,8 +72,10 @@ function main(tag) {
   const { base, release } = JSON.parse(read('web/upstream.json'))
 
   const dist = join(repo, 'web/dist')
-  for (const name of REQUIRED)
-    if (!existsSync(join(dist, name))) throw new Error(`web/dist has no ${name}; run npm run build`)
+  for (const [folder, names] of Object.entries(REQUIRED))
+    for (const name of names)
+      if (!existsSync(join(repo, folder, name)))
+        throw new Error(`${folder} has no ${name}; run npm run build`)
 
   const out = join(repo, 'web/release')
   rmSync(out, { recursive: true, force: true })

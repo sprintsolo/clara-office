@@ -24,9 +24,9 @@ It runs GenOffice's Word, Excel and PowerPoint editors in the browser as static 
 
 ## Build and try it
 
-You need Git, Node.js 22.12 or later with npm 10 or later, and Rust. Install Rust with the command on [rustup.rs](https://rustup.rs), and open a new terminal afterwards so that it finds `cargo`. The build then fetches the version of Rust that it needs by itself.
+You need Git, Node.js 22.12 or later with npm 10 or later, and Rust. Install Rust with the command on [rustup.rs](https://rustup.rs), and open a new terminal afterwards so that it finds `cargo`. The build then fetches the version of Rust that it needs by itself. On Linux, Rust also needs a C compiler, which the package `build-essential` brings on Debian and Ubuntu.
 
-The build needs about 4 GB of free memory, and 6 GB of disk with Rust and all downloads. It takes about five minutes on a Mac with an M4 processor. It runs on macOS and Linux. Nobody has tried it on Windows.
+The build needs about 4 GB of free memory, and 7 GB of disk for Rust, all downloads and the application below. It takes about five minutes on a Mac with an M4 processor. It runs on macOS and Linux. Nobody has tried it on Windows.
 
 ```bash
 git clone https://github.com/sprintsolo/clara-office.git
@@ -39,7 +39,7 @@ npm run build
 npm run demo
 ```
 
-`npm ci` prints warnings about old packages. They come from GenOffice's own list of packages and do not stop the build, so leave them as they are.
+`npm ci` prints warnings about old packages and vulnerabilities. They come from GenOffice's own list of packages and do not stop the build, so leave them as they are.
 
 Open `http://localhost:5181` in Chrome. The demo is a folder of static files, `web/demo/dist`, with three sample documents.
 
@@ -117,9 +117,9 @@ A page of your application can hold an editor. Your page hands over a document a
      '.wasm': 'application/wasm',
    }
    createServer(async (request, response) => {
-     const { pathname } = new URL(request.url, 'http://localhost')
-     const file = `public${pathname === '/' ? '/index.html' : pathname}`
      try {
+       const { pathname } = new URL(request.url, 'http://localhost')
+       const file = `public${pathname === '/' ? '/index.html' : pathname}`
        if (request.method === 'PUT' && pathname === '/files/report.docx') {
          await writeFile(`${file}.new`, request)
          await rename(`${file}.new`, file)
@@ -131,12 +131,15 @@ A page of your application can hold an editor. Your page hands over a document a
        })
        response.end(bytes)
      } catch {
-       response.writeHead(404).end()
+       if (!response.headersSent) response.writeHead(404)
+       response.end()
      }
    }).listen(8080, '127.0.0.1')
    ```
 
 4. Run `node server.mjs` and open `http://localhost:8080`. Click in the text, type something and press Cmd+S or Ctrl+S. `public/files/report.docx` now has your change. The menus are in the language of your browser, unless you give `settings: { language: 'en' }`.
+
+For a new version of the package, delete `public/office` before you copy the editors again.
 
 With a bundler, write `import { embedEditor } from 'clara-office'`. TypeScript types are included.
 
@@ -146,7 +149,7 @@ With a bundler, write `import { embedEditor } from 'clara-office'`. TypeScript t
 
 ## Let an agent work on the open document
 
-An agent of your application can read the open document, change it, take its own change back, see what the person has selected, show the person a place, and save. The person sees each change at once and can undo it. What the person hides with `Hide the selection from AI` does not reach the agent.
+An agent of your application can read the open document, change it, take its own change back, see what the person has selected, show the person a place, and save. The person sees each change at once and can undo it. What the person hides with `Hide the selection from AI` does not reach the agent, with two exceptions in Excel that [docs/embedding.md](docs/embedding.md#agents) names.
 
 Two parts of the package do this. `agentTools` from `clara-office/agent-tools` describes the tools, in the form that MCP servers and the APIs of language models take. `editor.runAgentCommand(name, input)` carries out one call in the page. If your agent runs in the page, these two are all it needs.
 
@@ -188,11 +191,10 @@ An agent outside the browser, such as Claude Code, needs a way to the page. Thes
    let page
 
    function connectPage(response) {
-     page?.end()
+     if (page) return response.writeHead(409).end()
      page = response
      response.writeHead(200, { 'Content-Type': 'text/event-stream' }).write(': connected\n\n')
      response.on('close', () => {
-       if (page !== response) return
        page = undefined
        for (const answer of waiting.values()) answer(CLOSED)
        waiting.clear()
@@ -216,14 +218,16 @@ An agent outside the browser, such as Claude Code, needs a way to the page. Thes
        const { text, isError } = await askPage(params.name, params.arguments)
        return { content: [{ type: 'text', text }], isError }
      })
+     response.on('close', () => server.close())
      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
      await server.connect(transport)
      await transport.handleRequest(request, response)
    }
 
    export async function serveAgent(request, response) {
-     const { host, origin = `http://${HOST}` } = request.headers
-     if (host !== HOST || origin !== `http://${HOST}`) response.writeHead(403).end()
+     const { host, origin = `http://${HOST}`, 'sec-fetch-site': from = 'none' } = request.headers
+     const isOwn = host === HOST && origin === `http://${HOST}` && /^(same-origin|none)$/.test(from)
+     if (!isOwn) response.writeHead(403).end()
      else if (request.url === '/calls') connectPage(response)
      else if (request.url === '/answers') {
        const { id, ...answer } = await json(request)
@@ -243,16 +247,16 @@ An agent outside the browser, such as Claude Code, needs a way to the page. Thes
    if (await serveAgent(request, response)) return // the first line inside "try"
    ```
 
-5. Start `node server.mjs` again, open `http://localhost:8080` in Chrome and leave it open. In another terminal, give the server to Claude Code and ask for a change:
+5. Start `node server.mjs` again, open `http://localhost:8080` in Chrome and leave it open. In another terminal, also in `my-page`, give the server to Claude Code and ask for a change:
 
    ```bash
    claude mcp add --transport http my-page http://localhost:8080/mcp
    claude "Add a short summary to the open document and save it."
    ```
 
-   Claude Code asks before it uses a tool. The change appears on the page, and saving calls your `onSave`.
+   Claude Code asks before it uses a tool. With `claude -p`, which cannot ask, add `--allowedTools mcp__my-page`. The change appears on the page, and saving calls your `onSave`.
 
-`HOST` keeps other sites and other computers out. This server asks nobody who they are. An application on a network has to check both the person and the agent.
+The first tab that opens the page has the connection until it is closed. The check in `serveAgent` keeps other sites out, and `127.0.0.1` in `server.mjs` keeps other computers out. Nothing here asks who a person or an agent is. An application on a network has to check both.
 
 [`web/examples/agent`](web/examples/agent) does the same for a Word, an Excel and a PowerPoint document on one page. After `npm run build` you can run it with files of your own:
 

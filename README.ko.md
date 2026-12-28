@@ -24,9 +24,9 @@ GenOffice의 워드 · 엑셀 · 파워포인트 편집기를 정적 파일만�
 
 ## 빌드하고 써 보기
 
-Git, Node.js 22.12 이상과 npm 10 이상, Rust가 필요합니다. Rust는 [rustup.rs](https://rustup.rs)에 있는 명령으로 설치하고, `cargo` 를 찾을 수 있게 터미널을 새로 여세요. 빌드에 맞는 Rust 버전은 그다음에 알아서 내려받습니다.
+Git, Node.js 22.12 이상과 npm 10 이상, Rust가 필요합니다. Rust는 [rustup.rs](https://rustup.rs)에 있는 명령으로 설치하고, `cargo` 를 찾을 수 있게 터미널을 새로 여세요. 빌드에 맞는 Rust 버전은 그다음에 알아서 내려받습니다. Linux에서는 C 컴파일러도 있어야 합니다. Debian과 Ubuntu에서는 `build-essential` 패키지입니다.
 
-빌드에는 빈 메모리 약 4GB가 필요하고, 디스크는 Rust와 내려받는 것을 모두 합쳐 6GB가 필요합니다. M4 맥에서 약 5분 걸립니다. macOS와 Linux에서 됩니다. Windows에서는 아직 아무도 해 보지 않았습니다.
+빌드에는 빈 메모리 약 4GB가 필요하고, 디스크는 Rust와 내려받는 것, 아래의 애플리케이션을 모두 합쳐 7GB가 필요합니다. M4 맥에서 약 5분 걸립니다. macOS와 Linux에서 됩니다. Windows에서는 아직 아무도 해 보지 않았습니다.
 
 ```bash
 git clone https://github.com/sprintsolo/clara-office.git
@@ -39,7 +39,7 @@ npm run build
 npm run demo
 ```
 
-`npm ci` 가 오래된 패키지에 대한 경고를 냅니다. GenOffice의 패키지 목록에서 온 것이고 빌드를 막지 않으니 그대로 두세요.
+`npm ci` 가 오래된 패키지와 취약점에 대한 경고를 냅니다. GenOffice의 패키지 목록에서 온 것이고 빌드를 막지 않으니 그대로 두세요.
 
 Chrome에서 `http://localhost:5181` 을 여세요. 데모는 견본 문서 세 개가 든 정적 파일 폴더 `web/demo/dist` 입니다.
 
@@ -116,9 +116,9 @@ npm run package
      '.wasm': 'application/wasm',
    }
    createServer(async (request, response) => {
-     const { pathname } = new URL(request.url, 'http://localhost')
-     const file = `public${pathname === '/' ? '/index.html' : pathname}`
      try {
+       const { pathname } = new URL(request.url, 'http://localhost')
+       const file = `public${pathname === '/' ? '/index.html' : pathname}`
        if (request.method === 'PUT' && pathname === '/files/report.docx') {
          await writeFile(`${file}.new`, request)
          await rename(`${file}.new`, file)
@@ -130,12 +130,15 @@ npm run package
        })
        response.end(bytes)
      } catch {
-       response.writeHead(404).end()
+       if (!response.headersSent) response.writeHead(404)
+       response.end()
      }
    }).listen(8080, '127.0.0.1')
    ```
 
 4. `node server.mjs` 를 실행하고 `http://localhost:8080` 을 엽니다. 글을 누르고 무엇이든 친 다음 Cmd+S 나 Ctrl+S 를 누르면 `public/files/report.docx` 에 고친 내용이 들어갑니다. 메뉴는 브라우저의 언어로 나옵니다. `settings: { language: 'ko' }` 로 정할 수도 있습니다.
+
+패키지의 새 버전을 받으면 `public/office` 를 지우고 편집기를 다시 복사하세요.
 
 번들러를 쓰면 `import { embedEditor } from 'clara-office'` 로 가져옵니다. TypeScript 타입이 들어 있습니다.
 
@@ -145,7 +148,7 @@ npm run package
 
 ## 열린 문서를 에이전트에게 맡기기
 
-애플리케이션의 에이전트가 열린 문서를 읽고, 고치고, 자기가 고친 것을 되돌리고, 사용자가 선택한 것을 알고, 위치를 보여 주고, 저장할 수 있습니다. 사용자는 고친 것을 바로 보고 실행 취소할 수 있습니다. 사용자가 `선택한 부분을 AI에서 숨기기` 로 가린 것은 에이전트에게 가지 않습니다.
+애플리케이션의 에이전트가 열린 문서를 읽고, 고치고, 자기가 고친 것을 되돌리고, 사용자가 선택한 것을 알고, 위치를 보여 주고, 저장할 수 있습니다. 사용자는 고친 것을 바로 보고 실행 취소할 수 있습니다. 사용자가 `선택한 부분을 AI에서 숨기기` 로 가린 것은 에이전트에게 가지 않습니다. 엑셀의 예외 두 가지는 [docs/embedding.md](docs/embedding.md#agents)(영어)에 있습니다.
 
 패키지의 두 부분이 이 일을 합니다. `clara-office/agent-tools` 의 `agentTools` 는 도구를 설명합니다. MCP 서버와 언어 모델 API가 받는 꼴입니다. `editor.runAgentCommand(name, input)` 은 호출 하나를 페이지에서 실행합니다. 에이전트가 페이지 안에서 돌면 이 둘이면 됩니다.
 
@@ -187,11 +190,10 @@ Claude Code처럼 브라우저 밖에 있는 에이전트는 페이지에 닿을
    let page
 
    function connectPage(response) {
-     page?.end()
+     if (page) return response.writeHead(409).end()
      page = response
      response.writeHead(200, { 'Content-Type': 'text/event-stream' }).write(': connected\n\n')
      response.on('close', () => {
-       if (page !== response) return
        page = undefined
        for (const answer of waiting.values()) answer(CLOSED)
        waiting.clear()
@@ -215,14 +217,16 @@ Claude Code처럼 브라우저 밖에 있는 에이전트는 페이지에 닿을
        const { text, isError } = await askPage(params.name, params.arguments)
        return { content: [{ type: 'text', text }], isError }
      })
+     response.on('close', () => server.close())
      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
      await server.connect(transport)
      await transport.handleRequest(request, response)
    }
 
    export async function serveAgent(request, response) {
-     const { host, origin = `http://${HOST}` } = request.headers
-     if (host !== HOST || origin !== `http://${HOST}`) response.writeHead(403).end()
+     const { host, origin = `http://${HOST}`, 'sec-fetch-site': from = 'none' } = request.headers
+     const isOwn = host === HOST && origin === `http://${HOST}` && /^(same-origin|none)$/.test(from)
+     if (!isOwn) response.writeHead(403).end()
      else if (request.url === '/calls') connectPage(response)
      else if (request.url === '/answers') {
        const { id, ...answer } = await json(request)
@@ -242,16 +246,16 @@ Claude Code처럼 브라우저 밖에 있는 에이전트는 페이지에 닿을
    if (await serveAgent(request, response)) return // "try" 안의 첫 줄
    ```
 
-5. `node server.mjs` 를 다시 실행하고, Chrome에서 `http://localhost:8080` 을 열어 둡니다. 다른 터미널에서 Claude Code에 서버를 알려 주고 고쳐 달라고 합니다.
+5. `node server.mjs` 를 다시 실행하고, Chrome에서 `http://localhost:8080` 을 열어 둡니다. 다른 터미널의 같은 `my-page` 폴더에서 Claude Code에 서버를 알려 주고 고쳐 달라고 합니다.
 
    ```bash
    claude mcp add --transport http my-page http://localhost:8080/mcp
    claude "열린 문서에 짧은 요약을 더하고 저장해 줘."
    ```
 
-   Claude Code는 도구를 쓰기 전에 묻습니다. 고친 것이 페이지에 나타나고, 저장하면 `onSave` 가 불립니다.
+   Claude Code는 도구를 쓰기 전에 묻습니다. 물을 수 없는 `claude -p` 에는 `--allowedTools mcp__my-page` 를 더하세요. 고친 것이 페이지에 나타나고, 저장하면 `onSave` 가 불립니다.
 
-`HOST` 는 다른 사이트와 다른 컴퓨터를 막습니다. 이 서버는 누구인지 묻지 않습니다. 네트워크에 두는 애플리케이션은 사용자와 에이전트를 모두 확인해야 합니다.
+페이지를 먼저 연 탭이 닫힐 때까지 연결을 가집니다. `serveAgent` 의 검사가 다른 사이트를 막고, `server.mjs` 의 `127.0.0.1` 이 다른 컴퓨터를 막습니다. 사용자나 에이전트가 누구인지는 묻지 않습니다. 네트워크에 두는 애플리케이션은 둘 다 확인해야 합니다.
 
 [`web/examples/agent`](web/examples/agent) 는 한 페이지의 워드, 엑셀, 파워포인트 문서에서 같은 일을 합니다. `npm run build` 뒤에 내 파일로 실행할 수 있습니다.
 

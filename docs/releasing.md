@@ -29,6 +29,6 @@ The first release also changes the READMEs: their status, and the commands that 
 | `clara-office-editors-<version>.zip` | `web/dist`                                                                        |
 | `clara-office-demo-<version>.zip`    | `web/demo/dist`: a first page, the editors, and the samples                       |
 
-Each of them carries `LICENSE`, `NOTICE`, `MODIFICATIONS.md`, `THIRD-PARTY-NOTICES.txt`, `RUST-STANDARD-LIBRARY.html` and the license files that `NOTICE` names. They lie next to the pages, so a server that serves `sheets.html` also serves `THIRD-PARTY-NOTICES.txt`. The notes name the GenOffice version it is based on, from `web/upstream.json`.
+The editors in each of them, and the command line in the package, carry `LICENSE`, `NOTICE`, `MODIFICATIONS.md`, `THIRD-PARTY-NOTICES.txt`, `RUST-STANDARD-LIBRARY.html` and the license files that `NOTICE` names. They lie next to the pages, so a server that serves `sheets.html` also serves `THIRD-PARTY-NOTICES.txt`. The notes name the GenOffice version it is based on, from `web/upstream.json`.
 
 To see the files without a release, run the workflow by hand, or run `npm run package` in `web` after a build and look in `web/release`.

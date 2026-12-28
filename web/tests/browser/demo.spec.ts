@@ -2,9 +2,11 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { strFromU8, unzipSync } from 'fflate'
 import { preview, type PreviewServer } from 'vite'
 import { makeDemo } from '../../scripts/demo.mjs'
 import { press } from './application'
+import { contents } from './editor'
 
 let folder: string
 let server: PreviewServer
@@ -52,5 +54,7 @@ test('the demo names GenOffice, opens its samples, saves a change and asks no ot
   await page.keyboard.type('changed ')
   const [download] = await Promise.all([page.waitForEvent('download'), press(page, 's')])
   expect(download.suggestedFilename()).toBe('report.docx')
+  const parts = unzipSync(await contents(download))
+  expect(strFromU8(parts['word/document.xml']!)).toContain('changed ')
   expect(problems).toEqual([])
 })
