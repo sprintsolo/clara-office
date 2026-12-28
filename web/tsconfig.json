@@ -59,6 +59,7 @@
     "tests/slides-copies.test.ts",
     "tests/slides-hidden-elements.test.ts",
     "tests/slides-hidden-text.test.ts",
+    "tests/slides-open.test.ts",
     "tests/without-ai-text.test.ts"
   ]
 }

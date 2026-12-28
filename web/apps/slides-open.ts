@@ -46,6 +46,7 @@ type OpenDeck = (event: OpenEvent, fitWidthPx: number) => Opened
 
 const decks = filesOf('PowerPoint', OPENABLE_DECK_EXTENSIONS)
 
+const FAR_FROM_IDS_OF_VIEWS = -1_000_000
 let opening: string | null = null
 const { showMessageBox } = dialog
 /** GenOffice tells the user why it refuses a deck, and then answers the page as if the user had cancelled. */
@@ -106,8 +107,9 @@ export function openDecks(
   mayReplace: (view: WebContents) => Promise<boolean>,
 ): void {
   let openPath: OpenPath
+  let lastBeside = FAR_FROM_IDS_OF_VIEWS
   async function readBesideThePresentDeck(event: OpenEvent, path: string, fitWidthPx: number) {
-    const id = -1
+    const id = --lastBeside
     const sender = Object.create(event.sender, { id: { value: id } }) as WebContents
     sharedPathGrants().grant(id, [path])
     const opened = await readOrSayWhyNot(path, () => openPath({ sender }, path, fitWidthPx))
@@ -175,18 +177,24 @@ export function openDecks(
   })
   wrapHandler('slides:new-from-template', (open) => {
     const make = open as (event: OpenEvent, fitWidthPx: number, fromGallery?: string) => Opened
-    const pickAndMake: typeof make = async (event, fitWidthPx, fromGallery) => {
-      const picked = fromGallery ?? (await pickTemplate())
-      if (picked === undefined) return null
-      const makeFromPicked = () =>
-        fromGallery === undefined
-          ? withFilePicked(picked, () => make(event, fitWidthPx))
-          : make(event, fitWidthPx, fromGallery)
-      return maybeReplaceWith(picked, event, async () => {
-        const made = await makeFromPicked()
+    const maybeReplaceWithNew = (template: string, event: OpenEvent, makeNew: () => Opened) =>
+      maybeReplaceWith(template, event, async () => {
+        const made = await makeNew()
         if (made) replaceDocument(null)
         return made
       })
+    const pickAndMake: typeof make = async (event, fitWidthPx, fromGallery) => {
+      if (fromGallery !== undefined)
+        return maybeReplaceWithNew(fromGallery, event, () => make(event, fitWidthPx, fromGallery))
+      const picked = await pickTemplate()
+      if (picked === undefined) return null
+      try {
+        return await maybeReplaceWithNew(picked, event, () =>
+          withFilePicked(picked, () => make(event, fitWidthPx)),
+        )
+      } finally {
+        discard(picked)
+      }
     }
     return pickAndMake as Handler
   })
