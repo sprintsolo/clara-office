@@ -87,32 +87,51 @@ async function doesBrowserBlock(): Promise<boolean> {
 const whyNot = async (outcome: Exclude<Outcome, 'connected' | 'canceled'>): Promise<string> =>
   labels[outcome === 'no-agent' && (await doesBrowserBlock()) ? 'blocked' : outcome]
 
+const HEADING = 'co-agent-heading'
+const heading = (textContent: string) => element('h2', { id: HEADING, textContent })
+
 let shown: HTMLDialogElement | null = null
+
+export function keepKeysOfDialogFromEditorLoadedLater(): void {
+  for (const type of ['keydown', 'keypress', 'keyup'] as const)
+    window.addEventListener(
+      type,
+      (event) => {
+        if (shown) event.stopImmediatePropagation()
+      },
+      { capture: true },
+    )
+}
 
 export function showAgentDialog(): void {
   if (shown) return
   const form = element('form', { method: 'dialog' })
   const dialog = element('dialog', { className: 'co-dialog co-agent' }, form)
+  dialog.setAttribute('aria-labelledby', HEADING)
   const close = () => dialog.close()
 
   function askForCode(code = '', problem = ''): void {
     const input = element('input', {
       type: 'text',
+      dir: 'ltr',
       value: code,
       autocomplete: 'off',
       spellcheck: false,
       ariaLabel: labels.code,
     })
     const alert = element('p', { className: 'co-agent-problem', role: 'alert' })
-    const command = `claude mcp add open-documents -- clara-office connect ${location.origin}`
+    const command = element('code', {
+      dir: 'ltr',
+      textContent: `claude mcp add open-documents -- clara-office connect ${location.origin}`,
+    })
     form.replaceChildren(
-      element('h2', { textContent: labels.title }),
+      heading(labels.title),
       paragraph(labels.about),
       paragraph(labels.honest),
       element(
         'ol',
         {},
-        element('li', { textContent: labels.setUp }, element('code', { textContent: command })),
+        element('li', { textContent: labels.setUp }, command),
         element('li', { textContent: labels.ask }),
         element('li', { textContent: labels.paste }, input),
       ),
@@ -138,24 +157,29 @@ export function showAgentDialog(): void {
     form.onsubmit = (event) => event.preventDefault()
     const cancel = button(labels.cancel, close)
     form.replaceChildren(
-      element('h2', { textContent: labels.connecting }),
+      heading(labels.connecting),
       paragraph(labels.question),
       element('footer', {}, cancel),
     )
     cancel.focus()
     const outcome = await connectAgent(code)
-    if (outcome === 'connected') close()
-    else if (outcome !== 'canceled') askForCode(typed, await whyNot(outcome))
+    if (outcome === 'connected' || outcome === 'canceled') close()
+    else askForCode(typed, await whyNot(outcome))
   }
 
   function showConnected(): void {
     const closing = button(labels.close, close, 'primary')
     form.replaceChildren(
-      element('h2', { textContent: labels.connected }),
+      heading(labels.connected),
       paragraph(labels.can),
       paragraph(labels.honest),
       paragraph(labels.ends),
-      element('footer', {}, button(labels.switchOff, endConnection), closing),
+      element(
+        'footer',
+        {},
+        button(labels.switchOff, () => endConnection()),
+        closing,
+      ),
     )
     closing.focus()
   }
