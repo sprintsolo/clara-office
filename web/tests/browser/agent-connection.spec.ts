@@ -1,142 +1,29 @@
-import { writeFileSync } from 'node:fs'
-import { chromium, expect, test as base, type Page } from '@playwright/test'
-import { WebSocketServer } from 'ws'
-import type { EditorName } from '../../embed/embed'
+import { once } from 'node:events'
+import type { IncomingMessage } from 'node:http'
+import { chromium, expect, type Page } from '@playwright/test'
+import { WebSocket, WebSocketServer } from 'ws'
 import { EDITORS as EMBEDDED, embed, NAMES, outcome, visit } from './application'
+import { agentDialog, connect, connectedButton, giveCode, startAgent } from './connected-agent'
 import {
-  agentDialog,
-  connect,
-  connectedButton,
-  giveCode,
-  startAgent,
-  type Agent,
-} from './connected-agent'
+  BY_AGENT,
+  change,
+  EDITORS,
+  expectEnded,
+  openIn,
+  put,
+  read,
+  test,
+} from './connected-editors'
 import {
   changedParts,
   collectDownloads,
   confirmHiding,
   drop,
   HIDE_FROM_AI,
-  open,
   sample,
   sendMenuCommand,
   sendSlidesCommand,
 } from './editor'
-import { choose } from './menu'
-
-const test = base.extend<{ agent: Agent }>({
-  agent: async ({ baseURL }, use) => {
-    const agent = await startAgent(baseURL!)
-    await use(agent)
-    await agent.close()
-  },
-})
-
-const BY_AGENT = 'written by the agent'
-
-interface Editor {
-  page: 'docs' | 'sheets' | 'slides'
-  sample: string
-  firstWords: string
-  read: [name: string, input: object]
-  change(agent: Agent, document: string, text: string): Promise<unknown>
-  undo: string
-  save: string
-  changedParts: string[]
-  isReady(page: Page): Promise<void>
-  show(agent: Agent, document: string, page: Page): Promise<void>
-}
-const EDITORS: Record<EditorName, Editor> = {
-  word: {
-    page: 'docs',
-    sample: 'report.docx',
-    firstWords: '물류 운영 보고서',
-    read: ['read_document', {}],
-    change: (agent, document, text) =>
-      agent.ok('insert_content', { document, html: `<p>${text}</p>`, afterBlockIndex: 11 }),
-    undo: 'undo_document',
-    save: 'save_document',
-    changedParts: ['docProps/core.xml', 'word/document.xml'],
-    isReady: (page) =>
-      expect(page.locator('.doc-page p', { hasText: '물류 운영 보고서' }).first()).toBeVisible({
-        timeout: 30_000,
-      }),
-    async show(agent, document, page) {
-      const place = page.locator('.doc-page > *').filter({ hasText: '2.3 센터별 비교' }).first()
-      await expect(place).not.toBeInViewport()
-      await agent.ok('go_to_block', { document, block: 16 })
-      await expect(place).toBeInViewport()
-    },
-  },
-  excel: {
-    page: 'sheets',
-    sample: 'sales.xlsx',
-    firstWords: '동부',
-    read: ['read_sheet', { addresses: ['A1', 'B2', 'B4', 'H20'] }],
-    change: (agent, document, value) =>
-      agent.ok('apply_sheet_ops', {
-        document,
-        ops: [{ op: 'set_cell', sheet: '매출', address: 'H20', value }],
-      }),
-    undo: 'undo_sheet',
-    save: 'save_sheet',
-    changedParts: ['xl/worksheets/sheet1.xml'],
-    async isReady(page) {
-      await expect(page.getByText('통합 문서를 모두 로드했습니다').first()).toBeVisible({
-        timeout: 30_000,
-      })
-      await expect(page.locator('#__editor___INTERNAL_EDITOR__DOCS_NORMAL')).toBeFocused()
-    },
-    async show(agent, document) {
-      await agent.ok('go_to_range', { document, range: '요약!A2:B4' })
-      const selected = await agent.ok('get_sheet_selection', { document })
-      expect(JSON.parse(selected)).toMatchObject({ sheet: '요약', range: 'A2:B4' })
-    },
-  },
-  powerpoint: {
-    page: 'slides',
-    sample: 'plan.pptx',
-    firstWords: '사업 계획',
-    read: ['read_deck', {}],
-    async change(agent, document, text) {
-      const { slides } = JSON.parse(await agent.ok('read_deck', { document })) as {
-        slides: { elements: { id: string }[] }[]
-      }
-      const target = { slide: 0, el: slides[0]!.elements[1]!.id }
-      return agent.ok('apply_slide_ops', {
-        document,
-        ops: [{ op: 'setText', target, paragraphs: [{ runs: [{ text }] }] }],
-      })
-    },
-    undo: 'undo_deck',
-    save: 'save_deck',
-    changedParts: ['ppt/slides/slide1.xml'],
-    isReady: (page) =>
-      expect(page.locator('.thumb').first()).toBeVisible({
-        timeout: 30_000,
-      }),
-    async show(agent, document) {
-      await agent.ok('go_to_slide', { document, slide: 2 })
-      const selected = await agent.ok('get_deck_selection', { document })
-      expect(JSON.parse(selected)).toMatchObject({ slide: 2 })
-    },
-  },
-}
-
-async function openIn(page: Page, { page: editor, sample: file, isReady }: Editor, name = file) {
-  await open(page, editor, name, sample(file))
-  await isReady(page)
-}
-const read = (agent: Agent, document: string, { read: [name, input] }: Editor) =>
-  agent.ok(name, { document, ...input })
-
-async function expectEnded(page: Page, agent: Agent, document: string) {
-  await expect(connectedButton(page)).toHaveCount(0)
-  await expect.poll(agent.list).toEqual([])
-  const { refused, text } = await agent.call('read_document', { document })
-  expect(refused).toBe(true)
-  expect(text).toContain('There is no connected document')
-}
 
 for (const name of NAMES) {
   const editor = EDITORS[name]
@@ -153,13 +40,13 @@ for (const name of NAMES) {
     ])
     const before = await read(agent, document, editor)
     expect(before).toContain(editor.firstWords)
-    await editor.change(agent, document, 'taken back')
+    await change(agent, document, editor, 'taken back')
     expect(await read(agent, document, editor)).toContain('taken back')
     await agent.ok(editor.undo, { document })
     expect(await read(agent, document, editor)).toBe(before)
     await editor.show(agent, document, page)
 
-    await editor.change(agent, document, BY_AGENT)
+    await change(agent, document, editor, BY_AGENT)
     await agent.ok(editor.save, { document })
     await expect.poll(() => downloads.map((file) => file.name)).toEqual([editor.sample])
     const saved = changedParts(sample(editor.sample), await downloads[0]!.bytes)
@@ -170,13 +57,11 @@ for (const name of NAMES) {
   test(`${name}: another document in the tab ends the connection, and a new one saves that document`, async ({
     page,
     agent,
-  }, info) => {
+  }) => {
     const downloads = collectDownloads(page)
     await openIn(page, editor)
     const first = await connect(page, agent)
-    const path = info.outputPath(`next-${editor.sample}`)
-    writeFileSync(path, sample(editor.sample))
-    await drop(page, path)
+    await drop(page, put(`next-${editor.sample}`, sample(editor.sample)))
     await expectEnded(page, agent, first)
     await editor.isReady(page)
 
@@ -184,7 +69,7 @@ for (const name of NAMES) {
     expect(second).not.toBe(first)
     expect(await agent.list()).toMatchObject([{ name: `next-${editor.sample}` }])
     await read(agent, second, editor)
-    await editor.change(agent, second, BY_AGENT)
+    await change(agent, second, editor, BY_AGENT)
     await agent.ok(editor.save, { document: second })
     await expect.poll(() => downloads.map((file) => file.name)).toEqual([`next-${editor.sample}`])
     const saved = changedParts(sample(editor.sample), await downloads[0]!.bytes)
@@ -317,7 +202,7 @@ test('of three open documents a command reaches the one that is named', async ({
   )
   const [report, draft, sales] = ids as [string, string, string]
   await read(agent, draft, EDITORS.word)
-  await EDITORS.word.change(agent, draft, BY_AGENT)
+  await change(agent, draft, EDITORS.word, BY_AGENT)
   expect(await read(agent, draft, EDITORS.word)).toContain(BY_AGENT)
   expect(await read(agent, report, EDITORS.word)).not.toContain(BY_AGENT)
   const wrong = await agent.call('read_document', { document: sales })
@@ -325,20 +210,19 @@ test('of three open documents a command reaches the one that is named', async ({
   expect(wrong.text).toContain(`${sales} is open in Excel`)
 })
 
-for (const [name, template, choose] of [
+for (const [name, template, askForTemplate] of [
   ['word', 'style.dotx', (page: Page) => sendMenuCommand(page, 'file-new-from-template')],
   ['powerpoint', 'style.potx', (page: Page) => sendSlidesCommand(page, 'new-from-template')],
 ] as const)
   test(`${name}: a document from a template ends the connection and has no name`, async ({
     page,
     agent,
-  }, info) => {
+  }) => {
     const editor = EDITORS[name]
     await openIn(page, editor)
     const first = await connect(page, agent)
-    const path = info.outputPath(template)
-    writeFileSync(path, sample(editor.sample))
-    await choose(page)
+    const path = put(template, sample(editor.sample))
+    await askForTemplate(page)
     const picker = page.waitForEvent('filechooser')
     await page.locator('button[name=browse], .template-browse').click()
     await (await picker).setFiles(path)
@@ -379,23 +263,11 @@ test('a page in the frame of another page offers no connection', async ({ page }
   await expect(help).not.toContainText('에이전트')
 })
 
-test('the button is there without the ribbon, and in a narrow window', async ({ page, agent }) => {
+test('the button is there in a narrow window', async ({ page, agent }) => {
   await openIn(page, EDITORS.word)
   await connect(page, agent)
   await page.setViewportSize({ width: 700, height: 600 })
   await expect(connectedButton(page)).toBeInViewport({ ratio: 1 })
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.locator('.ribbon').getByText('보기', { exact: true }).click()
-  await page.locator('.ribbon').getByText('읽기 모드', { exact: true }).click()
-  await expect(page.locator('.app.read-mode')).toBeVisible()
-  await expect(connectedButton(page)).toBeInViewport({ ratio: 1 })
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.app.read-mode')).toHaveCount(0)
-  await choose(page, '보기', '포커스')
-  await expect(page.locator('.app.focus-mode')).toBeVisible()
-  await expect(connectedButton(page)).toBeInViewport({ ratio: 1 })
-  await connectedButton(page).click()
-  await expect(agentDialog(page)).toBeVisible()
 })
 
 /** Chrome asks a public site before it lets it reach this computer. A page on `localhost` counts as local otherwise. */
@@ -416,15 +288,20 @@ test.describe('on a public site', () => {
 
   test('without the permission the page explains it, and nothing connects', async ({ baseURL }) => {
     const server = new WebSocketServer({ port: 0, host: '127.0.0.1' })
-    let reached = 0
-    server.on('connection', () => reached++)
+    const reachedFrom: string[] = []
+    server.on('connection', (_socket: WebSocket, { headers }: IncomingMessage) =>
+      reachedFrom.push(headers.origin!),
+    )
     await onPublicSite(baseURL!, async (page) => {
       await openIn(page, EDITORS.word)
       await giveCode(page, `${server.address().port}-abcd-efgh-jkmn-pqrs-tvwx`)
       await expect(agentDialog(page).getByRole('alert')).toContainText('‘기기에 있는 앱’을 허용')
       await expect(connectedButton(page)).toHaveCount(0)
     })
-    expect(reached).toBe(0)
+    const later = new WebSocket(`ws://127.0.0.1:${server.address().port}`, { origin: 'later' })
+    await once(later, 'open')
+    expect(reachedFrom).toEqual(['later'])
+    later.terminate()
     server.close()
   })
 

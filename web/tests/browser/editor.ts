@@ -120,7 +120,7 @@ export function changedParts(before: Buffer, after: Buffer) {
   }
 }
 
-const workerOf = (page: Page, editor: string) =>
+export const workerOf = (page: Page, editor: string) =>
   page.workers().find((worker) => worker.url().includes(`/${editor}.worker`))!
 export async function mainProcessBackingStorage(page: Page, editor: string): Promise<number> {
   const cdp = await page.context().newCDPSession(page)

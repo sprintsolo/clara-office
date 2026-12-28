@@ -4,6 +4,8 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { expect, type Page } from '@playwright/test'
 import type { Description } from '../../runtime/agent-protocol'
+import { CONNECT_AGENT } from '../../runtime/protocol'
+import { workerOf } from './editor'
 import { choose } from './menu'
 
 const COMMAND = fileURLToPath(new URL('../../cli/dist/clara-office.cjs', import.meta.url))
@@ -40,7 +42,13 @@ export async function startAgent(site: string) {
 
 export const agentDialog = (page: Page) => page.locator('dialog.co-agent')
 export const connectedButton = (page: Page) =>
-  page.getByRole('button', { name: '에이전트 연결됨', exact: true })
+  page.getByRole('button', { name: '에이전트 연결됨', exact: true }).last()
+
+export const askToConnectInAnyLanguage = (page: Page, editor: string) =>
+  workerOf(page, editor).evaluate(
+    (channel) => postMessage({ type: 'event', channel, args: [] }),
+    CONNECT_AGENT,
+  )
 
 export async function giveCode(page: Page, code: string): Promise<void> {
   await choose(page, '도움말', '에이전트 연결…')
