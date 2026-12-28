@@ -161,6 +161,7 @@ export function rememberRecordsBeforeEdits(
     if (!state) return
     if (state.formulaMode) return putFormulasInGrid(mutation)
     const journal = state.editJournal
+    if (savesStarted.has(journal)) putFormulasInGrid(mutation)
     const shifts = shiftsIn(journal)
     for (const { sheetId, cells } of changes) {
       const formulaAt = formulaTextInFile(state, sheetId)

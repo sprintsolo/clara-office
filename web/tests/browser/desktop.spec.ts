@@ -99,7 +99,7 @@ test('a new workbook is saved under the name the user gives', async ({ page }) =
   const problems = await openNew(page, 'sheets')
   const canvas = page.locator('canvas[id^=univer-sheet-main-canvas]')
   await expect(canvas).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByRole('button', { name: /^다른 이름으로 저장/ })).toBeEnabled()
+  await expect(page.getByRole('button', { name: /^저장 ?\(/ })).toBeEnabled()
   await canvas.click({ position: { x: 110, y: 97 } })
   await page.keyboard.type('123')
   await page.keyboard.press('Enter')

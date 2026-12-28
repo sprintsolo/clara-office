@@ -4,6 +4,8 @@ import { LEFT_OUT, REFUSED, anotherApplication, dismiss, message, permit, press 
 import { open, save, sendSlidesCommand } from './editor'
 import { choose, lookWhenStill } from './menu'
 
+test.describe.configure({ mode: 'default' })
+
 const TITLE = { x: 486, y: 300 }
 const PICTURE = { x: 642, y: 475 }
 const stage = (page: Page) => page.locator('canvas').last()
