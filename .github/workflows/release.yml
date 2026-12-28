@@ -47,7 +47,7 @@ jobs:
       - run: >-
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag
           --title "clara-office ${GITHUB_REF_NAME#v}" --notes-file notes.md
-          clara-office-*.zip SHA256SUMS.txt
+          clara-office-*.zip clara-office-*.tgz SHA256SUMS.txt
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

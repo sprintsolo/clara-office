@@ -24,8 +24,13 @@ const { agentTools } = await import(new URL('../../dist/agent-tools.js', import.
 
 const documents = new Map()
 const paths = process.argv.slice(2)
-for (const path of paths.filter(existsSync))
+for (const path of paths) {
+  if (!existsSync(path)) {
+    console.error(`There is no file ${path}.`)
+    process.exit(1)
+  }
   documents.set(EDITORS[extname(path)], { name: basename(path), path: resolve(path) })
+}
 if (paths.length === 0 || documents.size < paths.length || documents.has(undefined)) {
   console.error('Usage: node server.mjs [report.docx] [budget.xlsx] [plan.pptx]')
   process.exit(1)

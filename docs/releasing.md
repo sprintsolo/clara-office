@@ -11,9 +11,24 @@ Maintainers make a release from `main`. Every commit there has passed CI.
    git push origin v<version>
    ```
 
-3. The Release workflow builds and tests that commit, packages `web/dist`, and makes a draft release with the archive, `SHA256SUMS.txt` and the notes. It stops if the tag, `web/package.json` and `CHANGELOG.md` do not name the same version.
-4. Read the draft, try the archive, and publish it.
+3. The Release workflow builds and tests that commit, packages it, and makes a draft release with the archives, `SHA256SUMS.txt` and the notes. It does not publish to npm and does not put the demo anywhere. It stops if the tag, `web/package.json` and `CHANGELOG.md` do not name the same version.
+4. Read the draft, try the archives, and publish it.
+5. Publish the package from the draft, so that npm and the release hold the same file:
 
-The archive carries `LICENSE`, `NOTICE`, `MODIFICATIONS.md`, `THIRD-PARTY-NOTICES.txt`, `RUST-STANDARD-LIBRARY.html` and the license files that `NOTICE` names. They lie next to the pages, so a server that serves `sheets.html` also serves `THIRD-PARTY-NOTICES.txt`. The notes name the GenOffice version it is based on, from `web/upstream.json`.
+   ```bash
+   npm publish clara-office-<version>.tgz
+   ```
 
-To see the files without a release, run the workflow by hand, or run `node web/scripts/release.mjs` after a build and look in `web/release`.
+6. Put the content of the demo archive on the site of the demo.
+
+The first release also changes the READMEs: their status, and the commands that install the package from a local file.
+
+| File                                 | Content                                                                           |
+| ------------------------------------ | --------------------------------------------------------------------------------- |
+| `clara-office-<version>.tgz`         | The npm package: the editors, the function that embeds them, and the command line |
+| `clara-office-editors-<version>.zip` | `web/dist`                                                                        |
+| `clara-office-demo-<version>.zip`    | `web/demo/dist`: a first page, the editors, and the samples                       |
+
+Each of them carries `LICENSE`, `NOTICE`, `MODIFICATIONS.md`, `THIRD-PARTY-NOTICES.txt`, `RUST-STANDARD-LIBRARY.html` and the license files that `NOTICE` names. They lie next to the pages, so a server that serves `sheets.html` also serves `THIRD-PARTY-NOTICES.txt`. The notes name the GenOffice version it is based on, from `web/upstream.json`.
+
+To see the files without a release, run the workflow by hand, or run `npm run package` in `web` after a build and look in `web/release`.

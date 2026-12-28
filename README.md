@@ -24,7 +24,9 @@ It runs GenOffice's Word, Excel and PowerPoint editors in the browser as static 
 
 ## Build and try it
 
-You need Git, Node.js 22.12 or later with npm 10 or later, and [rustup](https://rustup.rs), which installs the right version of Rust by itself. The build needs about 4 GB of free memory and 3 GB of disk. After the downloads it takes about three minutes on a Mac with an M4 processor. It runs on macOS and Linux. Nobody has tried it on Windows.
+You need Git, Node.js 22.12 or later with npm 10 or later, and Rust. Install Rust with the command on [rustup.rs](https://rustup.rs), and open a new terminal afterwards so that it finds `cargo`. The build then fetches the version of Rust that it needs by itself.
+
+The build needs about 4 GB of free memory, and 6 GB of disk with Rust and all downloads. It takes about five minutes on a Mac with an M4 processor. It runs on macOS and Linux. Nobody has tried it on Windows.
 
 ```bash
 git clone https://github.com/sprintsolo/clara-office.git
@@ -37,7 +39,9 @@ npm run build
 npm run demo
 ```
 
-Open `http://localhost:5181`. The demo is a folder of static files, `web/demo/dist`, with three sample documents.
+`npm ci` prints warnings about old packages. They come from GenOffice's own list of packages and do not stop the build, so leave them as they are.
+
+Open `http://localhost:5181` in Chrome. The demo is a folder of static files, `web/demo/dist`, with three sample documents.
 
 `npm run build` puts the editors into `web/dist` and the command line into `web/cli/dist`. To pack them into one npm package, stop the demo and run:
 
@@ -132,7 +136,7 @@ A page of your application can hold an editor. Your page hands over a document a
    }).listen(8080, '127.0.0.1')
    ```
 
-4. Run `node server.mjs` and open `http://localhost:8080`. Type something and press Cmd+S or Ctrl+S. `public/files/report.docx` now has your change.
+4. Run `node server.mjs` and open `http://localhost:8080`. Click in the text, type something and press Cmd+S or Ctrl+S. `public/files/report.docx` now has your change. The menus are in the language of your browser, unless you give `settings: { language: 'en' }`.
 
 With a bundler, write `import { embedEditor } from 'clara-office'`. TypeScript types are included.
 
@@ -142,38 +146,126 @@ With a bundler, write `import { embedEditor } from 'clara-office'`. TypeScript t
 
 ## Let an agent work on the open document
 
-An agent of your application can read the open document, change it, take its own change back, see what the person has selected, show the person a place, and save. The person sees each change at once and can undo it. Your page carries the agent's calls to the editor. Add this to the script of the page above:
+An agent of your application can read the open document, change it, take its own change back, see what the person has selected, show the person a place, and save. The person sees each change at once and can undo it. What the person hides with `Hide the selection from AI` does not reach the agent.
 
-```js
-import { agentTools } from '/office/agent-tools.js'
+Two parts of the package do this. `agentTools` from `clara-office/agent-tools` describes the tools, in the form that MCP servers and the APIs of language models take. `editor.runAgentCommand(name, input)` carries out one call in the page. If your agent runs in the page, these two are all it needs.
 
-await editor.set({ agents: true })
-const tools = agentTools.word // [{ name, description, inputSchema }, ...]
+An agent outside the browser, such as Claude Code, needs a way to the page. These steps give the application above an MCP server that passes each call to the page and brings the answer back:
 
-// Your page calls this for every tool call of your agent, and returns the answer to the agent.
-async function carryOut(call) {
-  try {
-    return JSON.stringify(await editor.runAgentCommand(call.name, call.input))
-  } catch (error) {
-    return error.message
-  }
-}
-```
+1. In `my-page`, run `npm install @modelcontextprotocol/sdk@1`.
 
-Give `tools` to your agent. The form is the one that MCP servers and the APIs of language models take. Pass on the message of an error too: it tells the agent what to do instead. The tool `save_document` calls your `onSave`. What the person hides with `Hide the selection from AI` does not reach the agent.
+2. Add this to the end of the script of the page:
 
-When the agent runs outside the browser, your server passes its calls to the page and the answers back. [`web/examples/agent`](web/examples/agent) is a small application that does this with an MCP server. After `npm run build` you can run it with files of your own and let Claude Code change them:
+   ```js
+   new EventSource('/calls').onmessage = async ({ data }) => {
+     const { id, name, input } = JSON.parse(data)
+     const answer = await editor.runAgentCommand(name, input).then(
+       (value) => ({ id, text: JSON.stringify(value) ?? 'done' }),
+       (error) => ({ id, text: error.message, isError: true }),
+     )
+     await fetch('/answers', { method: 'POST', body: JSON.stringify(answer) })
+   }
+   await editor.set({ agents: true })
+   ```
+
+3. Write the MCP server:
+
+   ```js
+   // agent.mjs
+   import { randomUUID } from 'node:crypto'
+   import { json } from 'node:stream/consumers'
+   import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+   import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+   import {
+     CallToolRequestSchema,
+     ListToolsRequestSchema,
+   } from '@modelcontextprotocol/sdk/types.js'
+   import { agentTools } from 'clara-office/agent-tools'
+
+   const HOST = 'localhost:8080'
+   const CLOSED = { text: 'The document is not open in the browser.', isError: true }
+   const waiting = new Map()
+   let page
+
+   function connectPage(response) {
+     page?.end()
+     page = response
+     response.writeHead(200, { 'Content-Type': 'text/event-stream' }).write(': connected\n\n')
+     response.on('close', () => {
+       if (page !== response) return
+       page = undefined
+       for (const answer of waiting.values()) answer(CLOSED)
+       waiting.clear()
+     })
+   }
+
+   function askPage(name, input) {
+     if (!page) return CLOSED
+     const id = randomUUID()
+     page.write(`data: ${JSON.stringify({ id, name, input })}\n\n`)
+     return new Promise((answer) => waiting.set(id, answer))
+   }
+
+   async function serveTools(request, response) {
+     const server = new Server(
+       { name: 'my-page', version: '1.0.0' },
+       { capabilities: { tools: {} } },
+     )
+     server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: agentTools.word }))
+     server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+       const { text, isError } = await askPage(params.name, params.arguments)
+       return { content: [{ type: 'text', text }], isError }
+     })
+     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
+     await server.connect(transport)
+     await transport.handleRequest(request, response)
+   }
+
+   export async function serveAgent(request, response) {
+     const { host, origin = `http://${HOST}` } = request.headers
+     if (host !== HOST || origin !== `http://${HOST}`) response.writeHead(403).end()
+     else if (request.url === '/calls') connectPage(response)
+     else if (request.url === '/answers') {
+       const { id, ...answer } = await json(request)
+       waiting.get(id)?.(answer)
+       waiting.delete(id)
+       response.writeHead(204).end()
+     } else if (request.url === '/mcp') await serveTools(request, response)
+     else return false
+     return true
+   }
+   ```
+
+4. Add two lines to `server.mjs`:
+
+   ```js
+   import { serveAgent } from './agent.mjs' // at the top of the file
+   if (await serveAgent(request, response)) return // the first line inside "try"
+   ```
+
+5. Start `node server.mjs` again, open `http://localhost:8080` in Chrome and leave it open. In another terminal, give the server to Claude Code and ask for a change:
+
+   ```bash
+   claude mcp add --transport http my-page http://localhost:8080/mcp
+   claude "Add a short summary to the open document and save it."
+   ```
+
+   Claude Code asks before it uses a tool. The change appears on the page, and saving calls your `onSave`.
+
+`HOST` keeps other sites and other computers out. This server asks nobody who they are. An application on a network has to check both the person and the agent.
+
+[`web/examples/agent`](web/examples/agent) does the same for a Word, an Excel and a PowerPoint document on one page. After `npm run build` you can run it with files of your own:
 
 ```bash
 cd web
-node examples/agent/server.mjs report.docx budget.xlsx plan.pptx
+node examples/agent/server.mjs ~/report.docx ~/budget.xlsx ~/plan.pptx
 ```
 
-[docs/embedding.md](docs/embedding.md#agents) lists the tools and what an agent may do.
+Open the address that it prints, tick the box on the page that allows agents, and run the `claude mcp add` command that it prints. [docs/embedding.md](docs/embedding.md#agents) lists the tools and what an agent may do.
 
 ### Without an application
 
-An editor in its own tab needs no application for that. Choose `Help > Connect an Agent…` in the ☰ menu and enter a code from Claude Code on the same computer. The connection is off until then, shows in every view while it is on, and ends when you switch it off, close the tab or open another document in it. The page talks to one program on your computer. What the agent reads, it may send to the service it uses. [web/cli/README.md](web/cli/README.md#work-on-the-documents-that-are-open-in-the-browser) says how to set it up.
+An editor in its own tab, such as the demo, needs no application for this. Choose `Help > Connect an Agent…` in the ☰ menu and enter a code from Claude Code on the same computer. The connection is off until then, shows in every view while it is on, and ends when you switch it off, close the tab or open another document in it. The page talks to one program on your computer. What the agent reads, it may send to the service it uses. [web/cli/README.md](web/cli/README.md#work-on-the-documents-that-are-open-in-the-browser) says how to set it up.
 
 ## Command line
 
