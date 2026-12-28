@@ -9,7 +9,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import { agentTools } from 'agent-tools'
 import type { EditorName } from '../embed/embed'
-import { openDoor } from './door'
+import { openDoor, type Door } from './door'
 import { documentBehind, type OpenDocument } from './open-document'
 
 declare const __GENOFFICE_VERSION__: string
@@ -71,19 +71,22 @@ const editorOf = (tool: string) =>
 
 function connections(site: string) {
   const documents = new Map<string, OpenDocument>()
+  const doors = new Set<Door>()
   let lastDocument = 0
 
   async function getCode(): Promise<string> {
-    const { code } = await openDoor({
+    const door = await openDoor({
       site,
       onDocument(socket) {
+        doors.delete(door)
         const id = `document-${++lastDocument}`
         documents.set(id, documentBehind(socket))
         socket.on('close', () => documents.delete(id))
       },
     })
+    doors.add(door)
     return [
-      `Connection code: ${code}`,
+      `Connection code: ${door.code}`,
       `Ask the user to open the document at ${site}, to choose Help > "Connect an Agent…" in the ☰ menu of the editor, and to paste this code there. The code works once, for one document, for ten minutes.`,
       `When the user says that it is connected, call ${LIST}.`,
     ].join('\n')
@@ -112,9 +115,15 @@ function connections(site: string) {
       )
     return document.run(tool, input)
   }
-  return async (tool: string, input: Record<string, unknown>): Promise<string> => {
-    if (tool === GET_CODE) return getCode()
-    return JSON.stringify(await (tool === LIST ? list() : run(tool, input))) ?? 'done'
+  return {
+    async call(tool: string, input: Record<string, unknown>): Promise<string> {
+      if (tool === GET_CODE) return getCode()
+      return JSON.stringify(await (tool === LIST ? list() : run(tool, input))) ?? 'done'
+    },
+    end() {
+      for (const door of doors) door.close()
+      for (const document of documents.values()) document.hangUp()
+    },
   }
 }
 
@@ -125,7 +134,7 @@ export async function serve(site: string, log: (message: string) => void): Promi
     { name: 'open-documents', version: __GENOFFICE_VERSION__ },
     { capabilities: { tools: {} }, instructions: instructionsFor(site) },
   )
-  const call = connections(site)
+  const { call, end } = connections(site)
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }))
   server.setRequestHandler(CallToolRequestSchema, async ({ params }): Promise<CallToolResult> => {
     const answer = (text: string, isError: boolean): CallToolResult => ({
@@ -143,6 +152,11 @@ export async function serve(site: string, log: (message: string) => void): Promi
     process.stdin.once('end', resolve).once('error', resolve)
     PROTOCOL_MESSAGES.on('error', resolve)
   })
-  await server.connect(new StdioServerTransport(process.stdin, PROTOCOL_MESSAGES))
-  await clientLeft
+  try {
+    await server.connect(new StdioServerTransport(process.stdin, PROTOCOL_MESSAGES))
+    await clientLeft
+  } finally {
+    end()
+    await server.close()
+  }
 }

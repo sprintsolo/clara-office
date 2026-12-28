@@ -1,15 +1,15 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { once } from 'node:events'
-import { connect as connectSocket, createServer, type AddressInfo } from 'node:net'
+import { connect as connectSocket, createServer, Server, type AddressInfo } from 'node:net'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { WebSocket, WebSocketServer } from 'ws'
-import { openDoor, type Door } from '../cli/door'
+import { MOST_CONNECTIONS, MOST_HANDSHAKES, openDoor, type Door } from '../cli/door'
 import {
   connectAgent,
   connectionState,
@@ -218,6 +218,51 @@ describe('a door', () => {
     await untilClosed(peer)
     expect(documents).toEqual([])
     expect(await isListening(code.port)).toBe(true)
+  })
+
+  test('turns away a page while too many others prove nothing, and takes it afterwards', async () => {
+    const { documents, code } = await open()
+    const silent = Array.from({ length: MOST_HANDSHAKES }, () => dial(code.port))
+    for (const challenge of await Promise.all(silent.map(nextMessage)))
+      expect(challenge).toContain('challenge')
+    const [, response] = (await once(dial(code.port), 'unexpected-response')) as [
+      unknown,
+      { statusCode: number },
+    ]
+    expect(response.statusCode).toBe(503)
+    expect(documents).toEqual([])
+    silent[0]!.terminate()
+    await vi.waitFor(async () => expect(await attempt(code)).not.toBeNull())
+    expect(documents).toHaveLength(1)
+  })
+
+  test('holds no more connections than its limit', async () => {
+    const { code } = await open()
+    const connectTo = async () => {
+      const socket = connectSocket({ port: code.port, host: '127.0.0.1' }).on('error', () => {})
+      await once(socket, 'connect')
+      return socket
+    }
+    const held = await Promise.all(Array.from({ length: MOST_CONNECTIONS }, connectTo))
+    const oneMore = await connectTo()
+    await once(oneMore, 'close')
+    expect(held.filter((socket) => socket.destroyed)).toEqual([])
+    for (const socket of held) socket.destroy()
+    await vi.waitFor(async () => expect(await attempt(code)).not.toBeNull())
+  })
+
+  test('closes when its server fails, and leaves the documents that came in through others', async () => {
+    const listen = vi.spyOn(Server.prototype, 'listen')
+    const { code: used, documents } = await open()
+    const page = (await attempt(used))!
+    const { code } = await open()
+    const server = listen.mock.contexts.at(-1) as Server
+    listen.mockRestore()
+    server.emit('error', new Error('too many open files'))
+    await vi.waitFor(async () => expect(await isListening(code.port)).toBe(false))
+    const heard = nextMessage(page)
+    documents[0]!.send('still here')
+    expect(await heard).toBe('still here')
   })
 
   test('is gone when its time is over, with the page that was about to come in', async () => {
@@ -508,6 +553,32 @@ describe('the command', () => {
     const page = await attempt(await getCode())
     expect(page).not.toBeNull()
     expect(await attempt(await getCode(), { origin: `${SITE}:8443` })).toBeNull()
+  })
+
+  test.each([
+    'http://office.example.com',
+    'http://192.168.0.7:8080',
+    'http://localhost.example.com',
+  ])('refuses %s, which a browser does not trust', (address) => {
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [join(bundle, 'clara-office.cjs'), 'connect', address],
+      { cwd: root, env: placesOf(home, temporary), encoding: 'utf8', input: '' },
+    )
+    expect(status).toBe(1)
+    expect(stdout + stderr).toContain('needs https')
+  })
+
+  test.each([
+    'http://localhost:5259',
+    'http://office.localhost',
+    'http://127.0.0.1:80',
+    'http://[::1]:8080',
+  ])('takes %s, which is on this computer', async (address) => {
+    const local = await start(address)
+    const { origin } = new URL(address)
+    expect(await attempt(await getCode(local), { origin })).not.toBeNull()
+    await local.close()
   })
 
   test('outlives callers from elsewhere that break off, and the code still works', async () => {

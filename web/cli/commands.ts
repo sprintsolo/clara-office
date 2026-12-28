@@ -163,14 +163,19 @@ const mcp: CommandDef = {
   },
 }
 
+const ON_THIS_COMPUTER = /^(?:(?:.+\.)?localhost|127\.0\.0\.1|\[::1\])$/
 function originOf(address: string | undefined): string {
   const url = address && URL.canParse(address) ? new URL(address) : null
-  if (url && /^https?:$/.test(url.protocol)) return url.origin
+  const isHttp = url?.protocol === 'http:'
+  if (url?.protocol === 'https:' || (isHttp && ON_THIS_COMPUTER.test(url.hostname)))
+    return url.origin
   throw new CliError(
     EXIT.usage,
-    address
-      ? `not the address of a site: ${address}`
-      : 'connect needs the address of the site that shows the editors',
+    isHttp
+      ? `the site needs https, unless it is on localhost: ${address}`
+      : address
+        ? `not the address of a site: ${address}`
+        : 'connect needs the address of the site that shows the editors',
     undefined,
     {
       reason: address ? 'invalid_argument' : 'missing_argument',

@@ -17,6 +17,7 @@ export interface OpenDocument {
   run(name: string, input: unknown): Promise<unknown>
   describe(): Promise<Description>
   editor(): Promise<EditorName>
+  hangUp(): void
 }
 
 export function documentBehind(socket: WebSocket): OpenDocument {
@@ -47,14 +48,17 @@ export function documentBehind(socket: WebSocket): OpenDocument {
     return answer.value
   }
   async function describe(): Promise<Description> {
-    const isLate = new Promise<never>((_resolve, reject) =>
-      setTimeout(
+    let tooLate: NodeJS.Timeout | undefined
+    const isLate = new Promise<never>((_resolve, reject) => {
+      tooLate = setTimeout(
         () => reject(new Error('The page does not answer now. It may show a print dialog.')),
         TIME_TO_DESCRIBE,
-      ).unref(),
-    )
+      )
+    })
     const description = parseDescription(
-      await Promise.race([ask((id) => ({ type: 'describe', id })), isLate]),
+      await Promise.race([ask((id) => ({ type: 'describe', id })), isLate]).finally(() =>
+        clearTimeout(tooLate),
+      ),
     )
     if (!description) throw new Error('The page did not say what it shows.')
     known = description.editor
@@ -64,5 +68,6 @@ export function documentBehind(socket: WebSocket): OpenDocument {
     run: (name, input) => ask((id) => ({ type: 'command', id, name, input })),
     describe,
     editor: async () => known ?? (await describe()).editor,
+    hangUp: () => socket.terminate(),
   }
 }
