@@ -131,7 +131,7 @@ export function followDocumentOfPage(): void {
     isFirst = false
     if (!isTheGivenOne) replaceDocument(path)
   })
-  let endTurn: () => void
+  let endTurn: (() => void) | undefined
   const untilPageGivesItBack = (granted: () => void) =>
     new Promise<void>((end) => {
       endTurn = end
@@ -144,7 +144,11 @@ export function followDocumentOfPage(): void {
         void betweenCommandsOfAgents(() => untilPageGivesItBack(granted))
       }),
   )
-  ipcMain.handle(GIVE_TURN_BACK, () => endTurn())
+  ipcMain.handle(GIVE_TURN_BACK, () => {
+    const end = endTurn
+    endTurn = undefined
+    end?.()
+  })
 }
 
 export function openOtherFiles(): void {

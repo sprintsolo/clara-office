@@ -99,9 +99,13 @@ export function connectAgent({ port, secret }: ConnectionCode): Promise<Outcome>
           : document!.run(request.name, request.input)
       ).then(
         (value) => ({ type: 'answer', id, value }),
-        (error: Error) => ({ type: 'answer', id, error: error.message }),
+        (error: unknown) => ({
+          type: 'answer',
+          id,
+          error: error instanceof Error ? error.message : String(error),
+        }),
       )
-      if (isCurrent()) socket.send(JSON.stringify(answered))
+      if (isCurrent() && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(answered))
     }
 
     let earlier: Promise<void> = Promise.resolve()

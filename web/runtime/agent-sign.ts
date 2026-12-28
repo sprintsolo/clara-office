@@ -33,6 +33,7 @@ function isOnControl(sign: HTMLElement): boolean {
   return false
 }
 function moveOffControls(sign: HTMLElement): void {
+  sign.style.top = `${HIGHEST_PX}px`
   while (isOnControl(sign) && sign.offsetTop < innerHeight / 2)
     sign.style.top = `${sign.offsetTop + STEP_PX}px`
 }
@@ -48,19 +49,18 @@ export function showSignWhileRibbonButtonIsHidden(): void {
   sign.dataset.agentConnected = ''
 
   function check(): void {
+    if (connectionState() !== 'on') return
     if (document.querySelector('dialog:modal')) return
     if (isRibbonButtonSeen()) return sign.remove()
     button.textContent = agentConnectedLabel()
-    if (!sign.isConnected) {
-      sign.style.top = `${HIGHEST_PX}px`
-      document.body.append(sign)
-    }
+    if (!sign.isConnected) document.body.append(sign)
     moveOffControls(sign)
   }
   let checks: ReturnType<typeof setInterval> | undefined
   onConnectionChange(() => {
     clearInterval(checks)
-    if (connectionState() === 'on') checks = setInterval(check, CHECK_MS)
-    else sign.remove()
+    if (connectionState() !== 'on') return sign.remove()
+    checks = setInterval(check, CHECK_MS)
+    requestAnimationFrame(check)
   })
 }

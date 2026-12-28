@@ -40,7 +40,7 @@ const keyOf = (secret: string) =>
     'verify',
   ])
 const statementOf = (prover: Prover, { doorNonce, pageNonce }: Handshake) =>
-  bytesOf([prover, doorNonce, pageNonce].join('|'))
+  bytesOf([PROTOCOL_VERSION, prover, doorNonce, pageNonce].join('|'))
 
 export async function prove(prover: Prover, handshake: Handshake): Promise<string> {
   const key = await keyOf(handshake.secret)
