@@ -3,8 +3,21 @@ import { expect, test, type FrameLocator, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import type { AgentTool } from '../../embed/agent-tools'
 import type { EditorName, EditorSettings } from '../../embed/embed'
-import { EDITORS, embed, NAMES, outcome, press, received, SHEET, visit } from './application'
-import { changedParts, confirmHiding, HIDE_FROM_AI } from './editor'
+import {
+  accept,
+  asksBeforeLeaving,
+  EDITORS,
+  embed,
+  NAMES,
+  outcome,
+  press,
+  received,
+  refuseWith,
+  SHEET,
+  untilAskedToStoreWithoutAnswering,
+  visit,
+} from './application'
+import { changedParts, confirmHiding, HIDE_FROM_AI, sendMenuCommand } from './editor'
 
 const AS_ESM = 'data:text/javascript,'
 const toolsFile = readFileSync(new URL('../../dist/agent-tools.js', import.meta.url), 'utf8')
@@ -49,10 +62,10 @@ async function open(
   await expect(ready(frame)).toBeVisible()
   return frame
 }
-async function save(page: Page) {
+async function save(page: Page, count = 1) {
   await page.locator('iframe').focus()
   await press(page, 's')
-  await expect.poll(async () => (await received(page)).length).toBeGreaterThan(0)
+  await expect.poll(async () => (await received(page)).length).toBe(count)
   return (await received(page)).at(-1)!.bytes
 }
 
@@ -902,4 +915,259 @@ test('word: an agent undoes a picture that it put where the person is', async ({
   await expect(pictures).toHaveCount(before + 1)
   await ask(page, 'undo_document')
   await expect(pictures).toHaveCount(before)
+})
+
+const wordsIn = (bytes: Buffer) => strFromU8(unzipSync(bytes)['word/document.xml']!)
+const tracksChanges = (bytes: Buffer) =>
+  strFromU8(unzipSync(bytes)['word/settings.xml']!).includes('<w:trackRevisions')
+const reported = (page: Page) => page.evaluate(() => window.unsaved)
+const openReviewTab = (frame: FrameLocator) =>
+  frame.getByRole('button', { name: 'Review', exact: true }).click()
+const trackChanges = (frame: FrameLocator) =>
+  frame
+    .locator('button.rb-big', { hasText: /^Track Changes$/ })
+    .first()
+    .click()
+
+test('word: the application hears that an agent saved, and that the person undid it after', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word')
+  await changes.word(page, BY_AGENT)
+  await expect.poll(() => reported(page)).toEqual([true])
+  await ask(page, 'save_document')
+  await expect.poll(() => reported(page)).toEqual([true, false])
+  await expect(frame.locator('.status-msg')).toHaveText(/^\s*—\s*Saved$/)
+  expect(await asksBeforeLeaving(page)).toBe(false)
+
+  await frame.locator('.doc-page p').first().click()
+  await press(page, 'z')
+  await expect.poll(() => reported(page)).toEqual([true, false, true])
+  expect(changedParts(EDITORS.word.file, await save(page, 2)).changed).toEqual([])
+  await expect.poll(() => reported(page)).toEqual([true, false, true, false])
+})
+
+test('word: a setting that an agent saved is saved, and is still in the next file', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word')
+  await openReviewTab(frame)
+  await trackChanges(frame)
+  await expect.poll(() => reported(page)).toEqual([true])
+  await ask(page, 'save_document')
+  await expect.poll(() => reported(page)).toEqual([true, false])
+
+  await EDITORS.word.type(page, frame, 'typed later ')
+  await expect.poll(() => reported(page)).toEqual([true, false, true])
+  await save(page, 2)
+  await expect.poll(() => reported(page)).toEqual([true, false, true, false])
+  const files = (await received(page)).map(({ bytes }) => bytes)
+  expect(files.map(tracksChanges)).toEqual([true, true])
+  expect(files.map((bytes) => wordsIn(bytes).includes('typed later'))).toEqual([false, true])
+})
+
+for (const [what, edit, isIn] of [
+  [
+    'text that the person types',
+    (page: Page, frame: FrameLocator) => EDITORS.word.type(page, frame, 'typed meanwhile '),
+    (bytes: Buffer) => wordsIn(bytes).includes('typed meanwhile'),
+  ],
+  [
+    'a setting that the person changes',
+    async (_page: Page, frame: FrameLocator) => {
+      await openReviewTab(frame)
+      await trackChanges(frame)
+    },
+    tracksChanges,
+  ],
+] as const)
+  test(`word: ${what} while the application stores the file of an agent stays unsaved`, async ({
+    page,
+    baseURL,
+  }) => {
+    const frame = await open(page, baseURL!, 'word')
+    await changes.word(page, BY_AGENT)
+    const asked = untilAskedToStoreWithoutAnswering(page)
+    const saving = ask(page, 'save_document')
+    await asked
+    await edit(page, frame)
+    await accept(page)
+    await page.evaluate(() => window.finishStoring())
+    await saving
+    await expect(frame.locator('.status-msg')).toHaveText(/^\s*—\s*Saved$/)
+    expect(await asksBeforeLeaving(page)).toBe(true)
+    await expect(frame.getByRole('button', { name: /^Save ?\(/ })).toBeEnabled()
+
+    await save(page, 2)
+    await expect.poll(() => reported(page)).toEqual([true, false])
+    expect((await received(page)).map(({ bytes }) => isIn(bytes))).toEqual([false, true])
+  })
+
+test('word: a setting that is back to what an agent saved, but not in the file since, stays unsaved', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word')
+  await openReviewTab(frame)
+  await trackChanges(frame)
+  await ask(page, 'save_document')
+  await expect.poll(() => reported(page)).toEqual([true, false])
+  await trackChanges(frame)
+  await expect.poll(() => reported(page)).toEqual([true, false, true])
+  const asked = untilAskedToStoreWithoutAnswering(page)
+  await press(page, 's')
+  await asked
+  await trackChanges(frame)
+  expect(await asksBeforeLeaving(page)).toBe(true)
+  await accept(page)
+  await page.evaluate(() => window.finishStoring())
+  await expect.poll(async () => (await received(page)).length).toBe(2)
+  expect(await asksBeforeLeaving(page)).toBe(true)
+
+  await save(page, 3)
+  await expect.poll(() => reported(page)).toEqual([true, false, true, false])
+  expect((await received(page)).map(({ bytes }) => tracksChanges(bytes))).toEqual([
+    true,
+    false,
+    true,
+  ])
+})
+
+test('word: a watermark that an agent saved and the person undid is unsaved, also after a refused save', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word')
+  await frame.locator('.doc-page p').first().click()
+  await sendMenuCommand(page, 'watermark', 'CONFIDENTIAL')
+  await expect.poll(() => reported(page)).toEqual([true])
+  await ask(page, 'save_document')
+  await expect.poll(() => reported(page)).toEqual([true, false])
+
+  await press(page, 'z')
+  await expect.poll(() => reported(page)).toEqual([true, false, true])
+  await refuseWith(page, 'The shelf is full')
+  await press(page, 's')
+  await expect(frame.getByText(/The shelf is full/).first()).toBeVisible()
+  expect(await asksBeforeLeaving(page)).toBe(true)
+
+  await accept(page)
+  const withoutWatermark = await save(page, 2)
+  await expect.poll(() => reported(page)).toEqual([true, false, true, false])
+  const [withWatermark] = await received(page)
+  expect(changedParts(EDITORS.word.file, withWatermark!.bytes).changed).not.toEqual([])
+  expect(changedParts(EDITORS.word.file, withoutWatermark).changed).toEqual([])
+})
+
+test('word: a setting that the person takes back while an agent saves it stays unsaved', async ({
+  page,
+  baseURL,
+}) => {
+  await open(page, baseURL!, 'word')
+  const hidesGrammar = (bytes: Buffer) =>
+    strFromU8(unzipSync(bytes)['word/settings.xml']!).includes('<w:hideGrammaticalErrors')
+  await sendMenuCommand(page, 'tools-hide-grammar')
+  await expect.poll(() => reported(page)).toEqual([true])
+  const asked = untilAskedToStoreWithoutAnswering(page)
+  const saving = ask(page, 'save_document')
+  await asked
+  await sendMenuCommand(page, 'tools-hide-grammar')
+  expect(await asksBeforeLeaving(page)).toBe(true)
+  await accept(page)
+  await page.evaluate(() => window.finishStoring())
+  await saving
+  expect(await asksBeforeLeaving(page)).toBe(true)
+
+  await save(page, 2)
+  await expect.poll(() => reported(page)).toEqual([true, false])
+  expect((await received(page)).map(({ bytes }) => hidesGrammar(bytes))).toEqual([true, false])
+})
+
+test('word: a setting that is back to what an agent saved is saved after a refused save', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word')
+  await openReviewTab(frame)
+  await trackChanges(frame)
+  await ask(page, 'save_document')
+  await expect.poll(() => reported(page)).toEqual([true, false])
+  await trackChanges(frame)
+  await expect.poll(() => reported(page)).toEqual([true, false, true])
+  await refuseWith(page, 'The shelf is full')
+  await press(page, 's')
+  await expect(frame.getByText(/The shelf is full/).first()).toBeVisible()
+  expect(await asksBeforeLeaving(page)).toBe(true)
+  await trackChanges(frame)
+  await expect.poll(() => reported(page)).toEqual([true, false, true, false])
+})
+
+test('word: a save that the person asks for while an agent saves the same writes no second file and keeps the history', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word')
+  await openReviewTab(frame)
+  await trackChanges(frame)
+  await changes.word(page, BY_AGENT)
+  await expect.poll(() => reported(page)).toEqual([true])
+  const asked = untilAskedToStoreWithoutAnswering(page)
+  const saving = ask(page, 'save_document')
+  await asked
+  await page.locator('iframe').focus()
+  await press(page, 's')
+  await accept(page)
+  await page.evaluate(() => window.finishStoring())
+  await saving
+  await expect.poll(() => reported(page)).toEqual([true, false])
+  await ask(page, 'undo_document')
+  await save(page, 2)
+})
+
+test('word: a second shortcut that the person adds to the document while an agent saves the first stays unsaved', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word')
+  const assignInDocument = async (command: string, key: string) => {
+    await sendMenuCommand(page, 'tools-customize-keyboard')
+    const dialog = frame.locator('.modal-customize-keyboard')
+    await dialog.locator('.ck-save-in select').selectOption('document')
+    await dialog.locator('.ck-search').fill(command)
+    await dialog.locator(`[data-command=${command}]`).click()
+    await dialog.locator('.ck-press').press(key)
+    await dialog.getByRole('button', { name: 'Assign' }).click()
+    await dialog.getByRole('button', { name: 'OK' }).click()
+  }
+  await assignInDocument('bold', 'Control+Alt+j')
+  const asked = untilAskedToStoreWithoutAnswering(page)
+  const saving = ask(page, 'save_document')
+  await asked
+  await assignInDocument('italic', 'Control+Alt+k')
+  await accept(page)
+  await page.evaluate(() => window.finishStoring())
+  await saving
+  expect(await asksBeforeLeaving(page)).toBe(true)
+
+  await save(page, 2)
+  await expect.poll(() => reported(page)).toEqual([true, false])
+  const keys = (await received(page)).map(
+    ({ bytes }) =>
+      strFromU8(unzipSync(bytes)['word/customizations.xml']!).split('<wne:keymap ').length - 1,
+  )
+  expect(keys).toEqual([1, 2])
+})
+
+test('word: with AutoSave on, the save of an agent is shown as on the desktop', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await open(page, baseURL!, 'word', { autoSave: true })
+  await changes.word(page, BY_AGENT)
+  await expect.poll(() => reported(page)).toEqual([true])
+  await ask(page, 'save_document')
+  await expect(frame.locator('.status-msg')).toHaveText(/AutoSaved \(/)
+  await expect.poll(() => reported(page)).toEqual([true, false])
 })
