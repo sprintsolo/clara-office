@@ -81,10 +81,12 @@ const EDITORS: Record<EditorName, Editor> = {
     undo: 'undo_sheet',
     save: 'save_sheet',
     changedParts: ['xl/worksheets/sheet1.xml'],
-    isReady: (page) =>
-      expect(page.getByText('통합 문서를 모두 로드했습니다').first()).toBeVisible({
+    async isReady(page) {
+      await expect(page.getByText('통합 문서를 모두 로드했습니다').first()).toBeVisible({
         timeout: 30_000,
-      }),
+      })
+      await expect(page.locator('#__editor___INTERNAL_EDITOR__DOCS_NORMAL')).toBeFocused()
+    },
     async show(agent, document) {
       await agent.ok('go_to_range', { document, range: '요약!A2:B4' })
       const selected = await agent.ok('get_sheet_selection', { document })
