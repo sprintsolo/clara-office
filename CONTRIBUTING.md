@@ -16,14 +16,14 @@ Change a GenOffice source file only when `web/` cannot solve the problem. If you
 
 ## Set up
 
-You need Git, Node.js 22.12 or later, npm 10 or later, and Rust, installed with [rustup](https://rustup.rs). On Linux, Rust also needs a C compiler. The engine build installs its pinned Rust toolchain through rustup. The README says how much memory and disk the build needs.
+You need Git, Node.js 22.12 or later, npm 10 or later, and Rust, installed with [rustup](https://rustup.rs). Open a new terminal after that, so that the build finds `cargo`. On Linux, Rust also needs a C compiler. The engine build installs its pinned Rust toolchain through rustup. The README says how much memory and disk the build needs.
 
 Fork the repository on GitHub and clone your fork whole, without `--depth`, because a check compares your files with a GenOffice commit in the history.
 
 ```bash
 git clone https://github.com/<you>/clara-office.git
 cd clara-office
-git switch -c <your-branch>
+git switch -c <your-branch> origin/main
 ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci   # GenOffice's packages; the desktop shell is not needed
 cd web
 npm ci
@@ -47,7 +47,7 @@ npm run build
 npm run test:browser   # opens, edits and saves real files in Chromium
 ```
 
-Before the first browser test run `npx playwright install chromium`, or set `BROWSER_CHANNEL=chrome` to use the Chrome you have. All of them take long. While you work, run the file that covers your change:
+Before the first browser test run `npx playwright install chromium`, or set `BROWSER_CHANNEL=chrome` to use the Chrome you have. All of them take long. While you work, run only the files that cover your change. They are in `web/tests` and `web/tests/browser` and have the name of what they test, for example `docs-print.spec.ts` for printing from Word and `demo.spec.ts` for the demo:
 
 ```bash
 npx vitest run tests/fs.test.ts
@@ -134,9 +134,10 @@ Chromium draws a few letters a quarter of a pixel further on in some runs, also 
 
 ## Pull requests
 
-- Push your branch to your fork and open the pull request against `main` of `sprintsolo/clara-office`. Its form asks what you ran. Keep the change small, and explain why it is needed.
+- Push your branch to your fork and open the pull request against `main` of `sprintsolo/clara-office`. [Its form](.github/pull_request_template.md) asks what you ran, and for a visible change a picture from before and after. If you could not run the whole browser suite, say which files you ran. Keep the change small, and explain why it is needed.
 - `main` only takes pull requests with green checks, merged with a merge commit. A maintainer starts the checks for a first pull request.
-- Commit subjects follow `<type>(<scope>): <summary>`, for example `fix(sheets): keep the frozen pane after saving`.
+- Commit subjects follow `<type>(<scope>): <summary>`, for example `fix(sheets): keep the frozen pane after saving`. The type is `feat`, `fix`, `perf`, `refactor`, `test`, `docs` or `chore`, and the scope is the editor or folder, such as `docs`, `sheets`, `slides`, `web` or `cli`.
+- Add a line under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) when a person who uses the editors, the package or the command line notices the change.
 - Write code, comments, commits, issues and documents in English. `README.ko.md` is the Korean edition of the README; update both when a feature changes.
 - Do not put customer data, credentials or private paths in the repository. Make a new sample file instead of attaching a real document.
 
