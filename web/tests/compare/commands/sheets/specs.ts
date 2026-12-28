@@ -97,6 +97,10 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
   cmd('cut', 'Clipboard & History', 'cell-number'),
   cmd('copy', 'Clipboard & History', 'cell-number'),
   cmd('paste', 'Clipboard & History', 'clipboard-cell', {
+    outOfScope: oos(
+      'upstream-desktop-bug',
+      'GenOffice desktop Paste button throws on missing parameter (#40); browser fixes it',
+    ),
     note: 'Desktop GenOffice Paste button has upstream bug (#40); browser fixes it',
   }),
   cmd('paste-special-open', 'Clipboard & History', 'clipboard-cell', { dialog: 'paste-special' }),
@@ -339,7 +343,7 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
   cmd('calculate-sheet', 'Formulas', 'cell-formula'),
 
   // Data
-  cmd('sort', 'Data', 'cell-range', { wireCommand: 'sort:asc' }),
+  cmd('sort', 'Data', 'cell-range', { wireCommand: 'sort:asc', dialog: 'sort-warning' }),
   cmd('sort-custom-open', 'Data', 'cell-range', { dialog: 'sort-custom' }),
   cmd('sort-custom', 'Data', 'cell-range', { wireCommand: 'sort-custom:1:1d' }),
   cmd('filter-toggle', 'Data', 'cell-range'),
@@ -384,6 +388,10 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
   // Review & Comments
   cmd('spell-check', 'Review & Comments', 'cell-misspelled', {
     dialog: 'spelling',
+    outOfScope: oos(
+      'browser-spelling',
+      'browser bundles Hunspell WASM en+ko spelling; headless Electron has no OS dictionary findings',
+    ),
   }),
   cmd('spellcheck-toggle', 'Review & Comments', 'cell-number'),
   cmd('workbook-statistics', 'Review & Comments', 'cell-number'),
@@ -416,7 +424,12 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
 
   // View & Navigation
   cmd('view-normal', 'View & Navigation', 'cell-number'),
-  cmd('view-page-layout', 'View & Navigation', 'cell-number'),
+  cmd('view-page-layout', 'View & Navigation', 'cell-number', {
+    outOfScope: oos(
+      'upstream-desktop-bug',
+      'GenOffice desktop index.html CSP omits font-src data: for Page Layout iframe fonts; browser enters Page Layout identically without CSP error',
+    ),
+  }),
   cmd('view-page-break-preview', 'View & Navigation', 'cell-number'),
   cmd('toggle-page-break-preview', 'View & Navigation', 'cell-number'),
   cmd('toggle-gridlines', 'View & Navigation', 'cell-number'),
@@ -426,7 +439,12 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
   cmd('toggle-ruler', 'View & Navigation', 'cell-number'),
   cmd('toggle-split', 'View & Navigation', 'cell-formula'),
   cmd('toggle-cross-highlight', 'View & Navigation', 'cell-number'),
-  cmd('toggle-right-to-left', 'View & Navigation', 'cell-number'),
+  cmd('toggle-right-to-left', 'View & Navigation', 'cell-number', {
+    outOfScope: oos(
+      'upstream-desktop-bug',
+      'both desktop and browser throw the same upstream Univer CommandService promise error after toggling RTL identically',
+    ),
+  }),
   cmd('freeze-here', 'View & Navigation', 'cell-formula'),
   cmd('freeze-top-row', 'View & Navigation', 'cell-number'),
   cmd('freeze-first-col', 'View & Navigation', 'cell-number'),

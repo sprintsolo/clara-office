@@ -554,9 +554,21 @@ export async function useOpenDialog(ctx: DialogUseContext): Promise<DialogObserv
       }
       break
     }
+    case 'chart-data': {
+      allowDismiss = true
+      usedAction = 'closed Chart data'
+      clickedButton = await clickPrimaryButton(page, /^Close$/i, true)
+      break
+    }
+    case 'track-changes-options': {
+      const chk = modalLoc.locator('input[type="checkbox"]:not([disabled])').last()
+      if ((await chk.count()) > 0) await chk.click({ timeout: 2500 }).catch(() => {})
+      usedAction = 'toggled option and clicked OK'
+      clickedButton = await clickPrimaryButton(page, /^OK$/i)
+      break
+    }
     case 'tools-hyphenation':
     case 'tools-highlight-changes':
-    case 'track-changes-options':
     case 'format-equation-options':
     case 'layout-line-numbering-options': {
       const chk = modalLoc.locator('input[type="checkbox"]:not([disabled])').first()
@@ -587,8 +599,13 @@ export async function useOpenDialog(ctx: DialogUseContext): Promise<DialogObserv
       break
     }
     case 'file-reduce-size': {
+      allowDismiss = true
       usedAction = 'clicked Reduce and Save'
       clickedButton = await clickPrimaryButton(page, /^Reduce/i)
+      await page.waitForTimeout(400)
+      if ((await modalLoc.count()) > 0) {
+        await clickPrimaryButton(page, /^Close$/i, true)
+      }
       break
     }
     case 'file-rename': {
@@ -606,8 +623,13 @@ export async function useOpenDialog(ctx: DialogUseContext): Promise<DialogObserv
       break
     }
     case 'table-properties': {
-      const num = modalLoc.locator('input[type="number"], input[type="text"]').first()
-      if ((await num.count()) > 0 && (await num.isEnabled())) await num.fill('5')
+      const centerRadio = modalLoc.getByRole('radio', { name: /Center/i }).first()
+      if ((await centerRadio.count()) > 0) {
+        await centerRadio.click().catch(() => {})
+      } else {
+        const num = modalLoc.locator('input[type="number"], input[type="text"]').first()
+        if ((await num.count()) > 0 && (await num.isEnabled())) await num.fill('5')
+      }
       usedAction = 'adjusted table property and clicked OK'
       clickedButton = await clickPrimaryButton(page, /^OK$/i)
       break
