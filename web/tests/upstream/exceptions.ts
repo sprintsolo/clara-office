@@ -48,6 +48,16 @@ export const exceptions: ExceptionGroup[] = [
   },
   {
     reason: 'a browser cannot do it',
+    because:
+      'GenOffice converts HTML or MHTML stored under a .doc name in a hidden inert Electron window, and this test opens files by disk path through the desktop shell',
+    fails: ['window.aiOffice.openPath is not a function'],
+    tests: [
+      'docs-doc-html-content.spec.ts › a .doc that holds an HTML page, a web archive or RTF opens as that content, and Word 2003 XML is named',
+      'docs-doc-html-content.spec.ts › a page under a .doc name is laid out, not run: no script, no frame, no file of the reader, no refresh',
+    ],
+  },
+  {
+    reason: 'a browser cannot do it',
     because: 'GenOffice shows an embedded HTML fragment as a picture of the screen',
     fails: ['await expect(first).toBeVisible({ timeout: 60_000 })'],
     tests: [
@@ -98,7 +108,7 @@ export const exceptions: ExceptionGroup[] = [
   {
     reason: 'a browser cannot do it',
     because: 'a page cannot rename or move a file on the disk',
-    fails: ['docs-menu-command-state.spec.ts:1433'],
+    fails: ['docs-menu-command-state.spec.ts:1460'],
     tests: [
       'docs-menu-command-state.spec.ts › Focus, Number, Text Direction, Sort, Rename and Move run from the places Word has them in',
     ],
@@ -107,7 +117,7 @@ export const exceptions: ExceptionGroup[] = [
     reason: 'a browser cannot do it',
     because:
       'View > Merge All Windows is left out because a page does not arrange or merge windows',
-    fails: ['Error: View > Merge All Windows \n\nexpect(locator).toBeVisible() failed'],
+    fails: ['helpers.ts:319'],
     tests: [
       'docs-ribbon-states-like-word.spec.ts › a blank document greys and enables the ribbon as Word does, and the Review buttons say there is nothing tracked',
     ],
@@ -116,7 +126,7 @@ export const exceptions: ExceptionGroup[] = [
     reason: 'a browser cannot do it',
     because:
       'only the built-in AI, the Zotero tab (reached over TCP to a local program), and View’s window controls (Arrange All, Merge All Windows, Switch Tabs) are missing',
-    fails: ['- Expected  - 105\n+ Received  +   0'],
+    fails: ['- Expected  - 80\n+ Received  +  0'],
     tests: [
       'docs-ribbon-structure.spec.ts › docs ribbon structure › every ribbon tab matches its baseline',
     ],
@@ -133,7 +143,7 @@ export const exceptions: ExceptionGroup[] = [
   {
     reason: 'a browser cannot do it',
     because: 'it opens another file by its path on the disk',
-    fails: ['docs-page-setup-undo.spec.ts:314'],
+    fails: ['docs-page-setup-undo.spec.ts:316'],
     tests: ['docs-page-setup-undo.spec.ts › one OK in the Document dialog is one undo step'],
   },
   {
@@ -347,7 +357,7 @@ export const exceptions: ExceptionGroup[] = [
     reason: 'a browser cannot do it',
     because:
       'a page keeps saved themes in browser storage rather than the desktop settings folder on disk',
-    fails: ['docs-design-theme-files.spec.ts:206'],
+    fails: ['docs-design-theme-files.spec.ts:210'],
     tests: [
       'docs-design-theme-files.spec.ts › Design > Themes > Save Current Theme writes a theme file, lists it under Custom, and it applies to another document',
     ],
@@ -440,14 +450,6 @@ export const exceptions: ExceptionGroup[] = [
     skips: 'fixme',
     tests: [
       'docs-pagination-invariants.spec.ts › pagination invariants (rendered) › geo-table-pct-nonuniform (known: row-split decision differs between first pass and split-state re-measure)',
-    ],
-  },
-  {
-    reason: 'it does not pass in the desktop application either',
-    because: 'both lay the page out once more than the test allows',
-    fails: ['follow-up chain obstacles > width > obstacles'],
-    tests: [
-      "docs-truths.spec.ts › executable Word truths (rendered) › render-hf-anchor-band: Header wrapTopAndBottom band pushes the strip's own line under compatibilityMode 15; side-wrapped header drawings are body obstacles",
     ],
   },
   {

@@ -76,6 +76,10 @@ const NO_ANSWER: Record<string, string[]> = {
   'a page cannot wait for the worker, and the editor does not use the answer': [
     'docs:context-menu-claim',
   ],
+  'Windows only; a page cannot wait for the worker, and the browser checks spelling directly': [
+    'docs:spell-system-suggestions',
+    'docs:spell-system-verdicts',
+  ],
 }
 
 test('Word: every question of the editor has an answer, or a reason why not', () => {
@@ -97,6 +101,7 @@ test('Word: the questions are asked in no other file', () => {
     '../shared/commands',
     '../shared/ipc',
     '../shared/ipc',
+    '../shared/spell-verdict',
     '@genoffice/electron-utils/drop-open',
     '@genoffice/ui/measurement',
     'electron',

@@ -614,6 +614,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
     context: 'body-selection',
     dialog: 'format-text-effects',
   },
+  { id: 'text-effects-pane', category: 'Character Format', context: 'body-selection' },
   {
     id: 'text-effects-preset',
     category: 'Character Format',
@@ -783,6 +784,13 @@ export const COMMAND_SPECS: CommandSpec[] = [
   { id: 'apply-style', category: 'Paragraph & Styles', context: 'body-caret', payload: 'Heading2' },
   { id: 'style-normal', category: 'Paragraph & Styles', context: 'heading-caret' },
   { id: 'styles-pane', category: 'Paragraph & Styles', context: 'body-caret' },
+  {
+    id: 'tools-style-organizer',
+    category: 'Paragraph & Styles',
+    context: 'body-caret',
+    dialog: 'inspect-and-close',
+    dialogReadOnly: true,
+  },
 
   { id: 'document-theme', category: 'Design & Layout', context: 'body-caret', payload: 'facet' },
   { id: 'theme-fonts', category: 'Design & Layout', context: 'body-caret', payload: 'office' },
@@ -962,6 +970,25 @@ export const COMMAND_SPECS: CommandSpec[] = [
     category: 'Objects & Arrange',
     context: 'picture-inline',
     dialog: 'picture-size-position',
+  },
+  {
+    id: 'picture-format-pane',
+    category: 'Objects & Arrange',
+    context: 'picture-inline',
+    payload: 'open',
+  },
+  {
+    id: 'picture-geometry',
+    category: 'Objects & Arrange',
+    context: 'picture-inline',
+    payload: '{"widthPx":160}',
+  },
+  { id: 'picture-reset-size', category: 'Objects & Arrange', context: 'picture-inline' },
+  {
+    id: 'picture-set-alt',
+    category: 'Objects & Arrange',
+    context: 'picture-inline',
+    payload: 'Parity alt text',
   },
   {
     id: 'arrange-order',

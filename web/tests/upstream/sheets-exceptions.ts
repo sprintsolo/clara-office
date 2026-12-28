@@ -19,6 +19,45 @@ export const sheetsExceptions: ExceptionGroup[] = [
     ],
   },
   {
+    reason: 'a browser cannot do it',
+    because:
+      'a standalone page cannot overwrite a file on disk, so AutoSave is off and hidden outside an embedding application',
+    fails: ['sheets-autosave-keeps-grid.spec.ts:50'],
+    tests: [
+      'sheets-autosave-keeps-grid.spec.ts › sheets: AutoSave writes the file without rebuilding the grid or closing the cell editor',
+      'sheets-autosave-keeps-grid.spec.ts › sheets: AutoSave leaves the grid and the cell editor of a new workbook alone, too',
+    ],
+  },
+  {
+    reason: 'a browser cannot do it',
+    because:
+      'a browser tab keeps no crash-recovery copy on disk and cannot overwrite files without an embedding application',
+    fails: ['sheets-recover-new-workbook.spec.ts:53', 'Test timeout of 120000ms exceeded.'],
+    tests: [
+      'sheets-recover-new-workbook.spec.ts › sheets: a new workbook that was never saved comes back after a crash',
+      'sheets-recover-new-workbook.spec.ts › sheets: a new workbook that was never saved comes back after quitting',
+      'sheets-recover-new-workbook.spec.ts › sheets: Save on closing a new workbook after an AutoSave gives it a file',
+      "sheets-recover-new-workbook.spec.ts › sheets: Don't Save on closing a new workbook also drops its recovery copy",
+    ],
+  },
+  {
+    reason: 'a browser cannot do it',
+    because: 'a browser page cannot launch an external application to open an embedded object',
+    fails: ['the page gives a test no electron.shell'],
+    tests: [
+      'sheets-open-embedded-object.spec.ts › sheets: embedded objects › double-click opens the embedded file, and says so when it cannot',
+    ],
+  },
+  {
+    reason: 'a browser cannot do it',
+    because:
+      "inspects GenOffice's Electron shell tab bar and Electron main-process dialog state via evaluateHandle",
+    fails: ['the page gives a test no app.evaluateHandle'],
+    tests: [
+      'sheets-open-asks-first.spec.ts › sheets: File > Open asks about unsaved edits before it replaces the workbook',
+    ],
+  },
+  {
     reason: 'it tests the built-in AI',
     because:
       'expects a 4x-zoomed 128px icon to reach the right edge of a 1000px window, which only happens when the built-in AI sidebar occupies the left side of the window',
@@ -33,7 +72,7 @@ export const sheetsExceptions: ExceptionGroup[] = [
           reason: 'a browser cannot do it',
           because:
             'on macOS the spec reads the host pasteboard via pbpaste, which a headless browser does not write to (it also fails in the desktop application on macOS at 0.75x zoom)',
-          fails: ['sheets-edit-save.spec.ts:71'],
+          fails: ['sheets-edit-save.spec.ts:61'],
           tests: [
             'sheets-edit-save.spec.ts › sheets: edit and save an external workbook › cell edit round-trips through save and reopen',
           ],
@@ -42,43 +81,9 @@ export const sheetsExceptions: ExceptionGroup[] = [
           reason: 'a browser cannot do it',
           because:
             'on macOS the spec reads the host pasteboard via pbpaste, which a headless browser does not write to (it also fails in the desktop application on macOS at 0.75x zoom)',
-          fails: ['sheets-xlsm.spec.ts:108'],
+          fails: ['sheets-xlsm.spec.ts:97'],
           tests: [
             'sheets-xlsm.spec.ts › sheets: macro-enabled workbook (.xlsm) › opens, edits, and saves with the VBA project preserved verbatim',
-          ],
-        },
-        {
-          reason: 'it does not pass in the desktop application either',
-          because:
-            'sends Control+ArrowRight on macOS, where Univer binds jump-arrow shortcuts to Meta',
-          fails: ['sheets-arrow-collapse.spec.ts:148'],
-          tests: [
-            'sheets-arrow-collapse.spec.ts › sheets: arrow collapses a multi-cell selection to the active cell › after selecting two cells and cutting, ArrowRight lands next to the active cell',
-          ],
-        },
-        {
-          reason: 'it does not pass in the desktop application either',
-          because:
-            'sends Control+Shift+ArrowDown on macOS, where Univer binds jump-arrow shortcuts to Meta',
-          fails: ['sheets-jump-scroll.spec.ts:102'],
-          tests: [
-            'sheets-jump-scroll.spec.ts › sheets: ctrl+shift+arrow scroll follow › extending the selection to the sheet edge scrolls the moving edge into view',
-          ],
-        },
-        {
-          reason: 'it does not pass in the desktop application either',
-          because: 'sends Control+c and Control+v on macOS, where copy and paste use Meta',
-          fails: ['sheets-paste-anchor-tile.spec.ts:107'],
-          tests: [
-            'sheets-paste-anchor-tile.spec.ts › sheets: paste repeats into an anchor-shaped target › a copied 1×3 row tiles down a 4×1 selection',
-          ],
-        },
-        {
-          reason: 'it does not pass in the desktop application either',
-          because: 'sends Control+c and Control+v on macOS, where copy and paste use Meta',
-          fails: ['sheets-paste-shared-formula-save.spec.ts:122'],
-          tests: [
-            'sheets-paste-shared-formula-save.spec.ts › sheets: tiled paste of formulas survives save › followers keep their (shifted) formula in the saved xlsx',
           ],
         },
       ] satisfies ExceptionGroup[])

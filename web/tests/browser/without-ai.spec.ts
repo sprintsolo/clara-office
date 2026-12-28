@@ -155,7 +155,7 @@ test('PowerPoint: no ribbon tab, right-click menu or bar offers a built-in AI', 
 
   const insert = async (name: string | RegExp) => {
     await show('삽입')
-    await page.locator('button.rb-big', { hasText: name }).click()
+    await page.locator('button.rb-big:not(.rb-group-fold)', { hasText: name }).click()
   }
   await slides.show(1)
   await insert(/^표$/)
@@ -180,6 +180,9 @@ test('PowerPoint: no ribbon tab, right-click menu or bar offers a built-in AI', 
     '홈 · 삽입 · 그리기 · 디자인 · 전환 · 애니메이션 · 슬라이드 쇼 · 녹화 · 검토 · 보기 · ' +
       '도형 서식 · 그림 서식 · 차트 디자인 · 테이블 디자인 · 테이블 레이아웃 · SmartArt 디자인 · 3D 모델',
   )
+  await page.locator('.ribbon-tab.active').click()
+  await expect(page.locator('.ribbon.ribbon-collapsed')).toBeVisible()
+  await expectNoBuiltInAi('a collapsed ribbon')
   expect(slides.problems).toEqual([])
 })
 
@@ -309,7 +312,7 @@ test('Excel: no ribbon tab, right-click menu or button beside a selection offers
   await readMenu('a picture', '복사', () => inserted.click({ button: 'right' }))
 
   await show('삽입')
-  await page.getByRole('button', { name: 'Shapes' }).click()
+  await page.getByRole('button', { name: '도형' }).click()
   await page.locator('.rb-shape-cell').first().click()
   await workbook.drag([400, 300], [500, 380])
   const shape = page.locator('.xlsx-shape-drawn')
@@ -328,6 +331,9 @@ test('Excel: no ribbon tab, right-click menu or button beside a selection offers
     '홈 · 삽입 · 페이지 레이아웃 · 수식 · 데이터 · 검토 · 보기 · ' +
       '테이블 디자인 · 그림 서식 · 도형 서식 · 차트 디자인',
   )
+  await page.locator('.ribbon-tabs > button.active').click()
+  await expect(page.locator('.excel-header.ribbon-collapsed')).toBeVisible()
+  await expectNoBuiltInAi('a collapsed ribbon')
   expect(workbook.problems).toEqual([])
 })
 

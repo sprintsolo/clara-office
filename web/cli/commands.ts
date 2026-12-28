@@ -82,7 +82,7 @@ function offer(def: CommandDef, change: Offer): CommandDef {
 const info = offer(infoCommand, {
   check(args) {
     const type = extension(args.positionals[0] ?? '')
-    if (type === 'whiteboard')
+    if (type === 'whiteboard' || type === 'board')
       throw new CliError(EXIT.usage, `unsupported file type: .${type}`, undefined, {
         reason: 'unsupported',
       })

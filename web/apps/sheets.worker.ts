@@ -4,7 +4,6 @@ import {
   configureSheetsRuntime,
   createSheetsView,
   installSheetsMenu,
-  requestSheetsClose,
   sheetsFileRenamed,
   sheetsPendingEditCount,
 } from '../../apps/sheets/src/main/sheets-main'
@@ -25,9 +24,7 @@ serve({
   async open(path) {
     workbook = path ?? (await (isEmbedded() ? newWorkbookWithName : newWorkbook)(WORK))
     const { webContents } = createSheetsView({ includeAiHandlers: false, openingWorkbook: true })
-    openWorkbooks(webContents as unknown as WebContents, workbook, () =>
-      requestSheetsClose(webContents),
-    )
+    openWorkbooks(webContents as unknown as WebContents, workbook)
     showSheetsMenu()
     return webContents as unknown as WebContents
   },

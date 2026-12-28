@@ -90,27 +90,54 @@ const guardRef = <T>(ref: { current: T }, gen: number): { current: T } => ({
   },
 })
 
-const guardSaveContext = (ctx: Context, gen: number): Context => ({
-  ...ctx,
-  dirtyRef: guardRef(ctx.dirtyRef, gen),
-  saveIncompleteRef: guardRef(ctx.saveIncompleteRef, gen),
-  setDoc(next) {
-    if (documentGeneration === gen) ctx.setDoc(next)
-  },
-  setStatus(status) {
-    if (documentGeneration !== gen) return
-    if (pendingPasswords > 0) ctx.dirtyRef.current = true
-    ctx.setStatus(status)
-  },
-  fontSettingsVersionRef: {
+const makeSaveContextGuard = (gen: number) => {
+  const guardedRefs = new WeakMap<object, { current: unknown }>()
+  const wrapRef = <T>(ref: { current: T }): { current: T } => {
+    let wrapped = guardedRefs.get(ref)
+    if (!wrapped) {
+      wrapped = guardRef(ref, gen)
+      guardedRefs.set(ref, wrapped)
+    }
+    return wrapped as { current: T }
+  }
+  const versionRefs = new WeakMap<object, { readonly current: number }>()
+  const fallbackVersionRef = {
     get current() {
-      return (ctx.fontSettingsVersionRef?.current ?? 0) + settingsChangedWhileWriting
+      return settingsChangedWhileWriting
     },
-  },
-  settleFontSettings: ctx.settleFontSettings
-    ? async () => guardSaveContext(await ctx.settleFontSettings!(), gen)
-    : undefined,
-})
+  }
+  const wrapVersionRef = (ref: { current: number } | undefined) => {
+    if (!ref) return fallbackVersionRef
+    let wrapped = versionRefs.get(ref)
+    if (!wrapped) {
+      wrapped = {
+        get current() {
+          return ref.current + settingsChangedWhileWriting
+        },
+      }
+      versionRefs.set(ref, wrapped)
+    }
+    return wrapped
+  }
+  const guard = (ctx: Context): Context => ({
+    ...ctx,
+    dirtyRef: wrapRef(ctx.dirtyRef),
+    saveIncompleteRef: wrapRef(ctx.saveIncompleteRef),
+    setDoc(next) {
+      if (documentGeneration === gen) ctx.setDoc(next)
+    },
+    setStatus(status) {
+      if (documentGeneration !== gen) return
+      if (pendingPasswords > 0) ctx.dirtyRef.current = true
+      ctx.setStatus(status)
+    },
+    fontSettingsVersionRef: wrapVersionRef(ctx.fontSettingsVersionRef),
+    settleFontSettings: ctx.settleFontSettings
+      ? async () => guard(await ctx.settleFontSettings!())
+      : undefined,
+  })
+  return guard
+}
 
 export const save: typeof original.save = (...args) => {
   const [ctx, , , , agentTarget] = args
@@ -120,6 +147,7 @@ export const save: typeof original.save = (...args) => {
   }
   latestContext = ctx.settleFontSettings
   const gen = documentGeneration
+  const guardSaveContext = makeSaveContextGuard(gen)
   const releaseParseWorker = holdParseWorker()
   const waitPassword = settingPassword
   let resolveWrite!: () => void
@@ -133,9 +161,7 @@ export const save: typeof original.save = (...args) => {
   }
   pendingWrites.push(finishWrite)
   writing = waitAfter(writing, writeFinished)
-  const nextArgs = [guardSaveContext(ctx, gen), ...args.slice(1)] as Parameters<
-    typeof original.save
-  >
+  const nextArgs = [guardSaveContext(ctx), ...args.slice(1)] as Parameters<typeof original.save>
   const saved = waitPassword
     .then(() =>
       agentTarget && !isDocDirty(ctx)

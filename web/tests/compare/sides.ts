@@ -20,6 +20,7 @@ export function editorFor(file: string): Editor {
 }
 
 export const WINDOW = { width: 1280, height: 720 }
+const WINDOW_POSITION = { left: 0, top: 40 }
 const OFFLINE = ['--proxy-server=127.0.0.1:9']
 const COLORS_OF_PLAYWRIGHT = ['--force-color-profile=srgb']
 const COLLECT_ON_REQUEST = '--js-flags=--expose-gc'
@@ -202,7 +203,7 @@ export const desktop = (checkout: string): Side => ({
         GENOFFICE_USER_DATA: folder,
         GENOFFICE_LANG: LANGUAGE,
         GENOFFICE_DEBUG_HOOKS: '1',
-        COMPARE_START: JSON.stringify({ ...WINDOW, preload }),
+        COMPARE_START: JSON.stringify({ ...WINDOW, ...WINDOW_POSITION, preload }),
       },
     })
     const close = async () => {
@@ -289,7 +290,11 @@ export const browser = (dist: string): Side => ({
     const chrome = await chromium.launch({
       channel: process.env.BROWSER_CHANNEL,
       headless: false,
-      args: [`--window-size=${WINDOW.width},${WINDOW.height + 100}`, COLLECT_ON_REQUEST],
+      args: [
+        `--window-position=${WINDOW_POSITION.left},${WINDOW_POSITION.top}`,
+        `--window-size=${WINDOW.width},${WINDOW.height + 100}`,
+        COLLECT_ON_REQUEST,
+      ],
     })
     const close = async () => {
       await chrome.close()
@@ -361,6 +366,7 @@ async function fitWindow(
   await cdp.send('Browser.setWindowBounds', {
     windowId,
     bounds: {
+      ...WINDOW_POSITION,
       width: bounds.width! + WINDOW.width - inside.width,
       height: bounds.height! + WINDOW.height - inside.height,
     },

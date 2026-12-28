@@ -101,6 +101,11 @@ test('a mark that is found nowhere is reported', () => {
   ])
 })
 
+test('an emptied component return becomes null, including marks inside nested maps', () => {
+  const card = `function Card() { return <div className="card"><div className="split"><button className="ai" />{items.map((x) => <button key={x}><i className="ai-icon" /></button>)}</div></div> }`
+  expect(compileScript(card)).toBe(`function Card() {return null;}`)
+})
+
 test('a mark that nothing can be left out for stops the build', () => {
   expect(() => compile(`{open ? <AiPanel /> : null}`)).toThrow('cannot be taken out')
 })
