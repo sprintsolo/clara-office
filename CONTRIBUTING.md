@@ -16,9 +16,14 @@ Change a GenOffice source file only when `web/` cannot solve the problem. If you
 
 ## Set up
 
-You need Node.js 22.12 or later, npm 10 or later, and [rustup](https://rustup.rs). The engine build installs its pinned Rust toolchain through rustup.
+You need Git, Node.js 22.12 or later, npm 10 or later, and Rust, installed with [rustup](https://rustup.rs). Open a new terminal after that, so that the build finds `cargo`. On Linux, Rust also needs a C compiler. The engine build installs its pinned Rust toolchain through rustup. The README says how much memory and disk the build needs.
+
+Fork the repository on GitHub and clone your fork whole, without `--depth`, because a check compares your files with a GenOffice commit in the history.
 
 ```bash
+git clone https://github.com/<you>/clara-office.git
+cd clara-office
+git switch -c <your-branch> origin/main
 ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci   # GenOffice's packages; the desktop shell is not needed
 cd web
 npm ci
@@ -27,7 +32,7 @@ npm run build
 npm run preview                          # http://localhost:5180/sheets.html
 ```
 
-`WEB_APPS=sheets npm run build` builds one editor, and `npm run build:cli` only the command line. The build collects the licenses of everything it bundles. It stops at an npm package or a Rust crate whose license is not permissive, except the Korean dictionary, which ships as files of its own under the GPL-3.0, and at a file that looks like other people's work and has no entry in `web/scripts/copied.mjs`. Add the license and the source there, or say why the file is not copied. There is no hot-reloading server: the page and the worker need different replacements for the same modules, and Vite can only do that in a build.
+`WEB_APPS=sheets npm run build` builds one editor, and `npm run build:cli` only the command line. The build collects the licenses of everything it bundles. It stops at an npm package or a Rust crate whose license is not permissive, except the Korean dictionary, which ships as files of its own under the GPL-3.0, and at a file that looks like other people's work and has no entry in `web/scripts/copied.mjs`. Add the license and the source there, or say why the file is not copied. `npm run demo` serves the first page and the samples of the demo, whose sources are in `web/demo`, and `npm run package` makes the files of a release without publishing them. There is no hot-reloading server: the page and the worker need different replacements for the same modules, and Vite can only do that in a build.
 
 ## Checks
 
@@ -42,7 +47,14 @@ npm run build
 npm run test:browser   # opens, edits and saves real files in Chromium
 ```
 
-Before the first browser test run `npx playwright install chromium`, or set `BROWSER_CHANNEL=chrome` to use the Chrome you have.
+Before the first browser test run `npx playwright install chromium`, or set `BROWSER_CHANNEL=chrome` to use the Chrome you have. All of them take long. While you work, run only the files that cover your change. They are in `web/tests` and `web/tests/browser` and have the name of what they test, for example `docs-print.spec.ts` for printing from Word and `demo.spec.ts` for the demo:
+
+```bash
+npx vitest run tests/fs.test.ts
+BROWSER_CHANNEL=chrome npx playwright test -c tests/browser edit-save.spec.ts
+```
+
+`readme.spec.ts` runs the code of both READMEs as it is printed there, so change the test only when the steps change.
 
 A change that touches opening or saving needs a test that edits one place and shows that the rest of the file is unchanged.
 
@@ -50,15 +62,15 @@ If you patch a GenOffice source file, also run that package's own tests, for exa
 
 ### GenOffice's screen tests
 
-GenOffice's screen tests for Word (604), Excel (70) and PowerPoint (261) run against the built page with their files unchanged. Only the helper that starts the desktop application is replaced, by `web/tests/upstream/helpers.ts`. Use a Mac for the Word suite: 47 of its tests compare with values that Word gave there.
+GenOffice's screen tests for Word (644), Excel (109) and PowerPoint (275) run against the built page with their files unchanged. Only the helper that starts the desktop application is replaced, by `web/tests/upstream/helpers.ts`. Use a Mac for the Word suite: some of its tests compare with values that Word gave there.
 
 ```bash
 cd web
 npm run build
 npm run test:upstream                       # all of them
-npm run test:upstream -- --project=docs     # Word's 604 tests
-npm run test:upstream -- --project=sheets   # Excel's 70 tests
-npm run test:upstream -- --project=slides   # PowerPoint's 261 tests
+npm run test:upstream -- --project=docs     # Word's 644 tests
+npm run test:upstream -- --project=sheets   # Excel's 109 tests
+npm run test:upstream -- --project=slides   # PowerPoint's 275 tests
 npm run test:upstream -- docs-truths        # one file
 ```
 
@@ -122,9 +134,10 @@ Chromium draws a few letters a quarter of a pixel further on in some runs, also 
 
 ## Pull requests
 
-- Branch from `main`, keep the change small, and explain why it is needed.
-- `main` only takes pull requests with green checks, merged with a merge commit.
-- Commit subjects follow `<type>(<scope>): <summary>`, for example `fix(sheets): keep the frozen pane after saving`.
+- Push your branch to your fork and open the pull request against `main` of `sprintsolo/clara-office`. [Its form](.github/pull_request_template.md) asks what you ran, and for a visible change a picture from before and after. If you could not run the whole browser suite, say which files you ran. Keep the change small, and explain why it is needed.
+- `main` only takes pull requests with green checks, merged with a merge commit. A maintainer starts the checks for a first pull request.
+- Commit subjects follow `<type>(<scope>): <summary>`, for example `fix(sheets): keep the frozen pane after saving`. The type is `feat`, `fix`, `perf`, `refactor`, `test`, `docs` or `chore`, and the scope is the editor or folder, such as `docs`, `sheets`, `slides`, `web` or `cli`.
+- Add a line under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) when a person who uses the editors, the package or the command line notices the change.
 - Write code, comments, commits, issues and documents in English. `README.ko.md` is the Korean edition of the README; update both when a feature changes.
 - Do not put customer data, credentials or private paths in the repository. Make a new sample file instead of attaching a real document.
 

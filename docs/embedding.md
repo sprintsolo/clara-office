@@ -6,7 +6,7 @@ This describes version 1 of the contract. The editors are GenOffice's, ported to
 
 ## Set up
 
-1. **Put a build on a site.** `web/dist` is a folder of static files. It can be on your application's site or on another one. The server has to send `.wasm` files as `application/wasm`.
+1. **Put the editors on a site.** They are a folder of static files: `editors` in the npm package, and `web/dist` in a build. The folder can be on your application's site or on another one. The server has to send `.wasm` files as `application/wasm`.
 2. **Tell the editors who may embed them.** Beside the pages is `embed-sites.json`. List the origin of every site that embeds an editor, with its scheme and without a path:
 
    ```json
@@ -15,7 +15,7 @@ This describes version 1 of the contract. The editors are GenOffice's, ported to
 
    Pages of the editors' own site may always embed them. There are no wildcards, and a default port such as `:443` is left out. A list with a mistake in it allows no other site, and the console of the browser says what is wrong. A new build brings an empty list, so keep yours.
 
-3. **Copy `embed.js`, and `embed.d.ts` for TypeScript, from the build into your application.** They have no dependencies. Take them again when you take a new build.
+3. **Import `embedEditor`.** With the npm package and a bundler, import it from `clara-office`, and the tools for agents from `clara-office/agent-tools`. Without a bundler, import `embed.js` and `agent-tools.js` from the folder of the editors, or copy them into your application. They have no dependencies. The editors and these files have to come from the same version.
 
 ## Example
 
@@ -175,7 +175,7 @@ This decides what the person can do in the editor. It is not a protection of the
 An agent can work on the open document while the person looks on: read it, change it, take its own change back, hear what the person has selected, show the person a place, and save. Your application passes the agent's calls to the editor, wherever the agent runs.
 
 ```js
-import { agentTools } from './agent-tools.js'
+import { agentTools } from 'clara-office/agent-tools'
 
 const editor = embedEditor(container, {
   editor: 'word',
@@ -223,7 +223,7 @@ Whoever can call `runAgentCommand` can read the document and change it. Text in 
 ```bash
 cd web
 npm run build
-node examples/agent/server.mjs report.docx budget.xlsx plan.pptx
+node examples/agent/server.mjs ~/report.docx ~/budget.xlsx ~/plan.pptx
 ```
 
 It prints an address to open in the browser, and the command that adds the server to Claude Code. Tick the box on the page to allow agents. The server hands the page each call through an event stream, the page passes it to `runAgentCommand`, and the answer goes back the same way. Saving writes over the files that you named. The server accepts connections from your own computer only and asks nobody who they are. An application on a network has to check both the person and the agent.
@@ -295,6 +295,8 @@ Renaming is not an edit, and nothing is saved. While your application stores a f
 | `site-not-allowed`      | The site of your page is not in `embed-sites.json`                                                                                       |
 | `version-not-supported` | `embed.js` and the editor speak different versions of the contract, or a `connect` message is not as described below                     |
 | `no-editor`             | Nothing answered ten seconds after the page at `from` had loaded. The address is wrong, or your content security policy blocks the frame |
+
+When Word opens a document, the console of the browser shows the warning `original archive write failed`. It is expected. On the desktop GenOffice keeps a copy of every file that it opens, and the page keeps none.
 
 After an error the editor shows the reason and nothing else. An empty document in the place of a damaged one could otherwise be saved over it.
 

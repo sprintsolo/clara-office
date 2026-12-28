@@ -1,0 +1,293 @@
+{
+  "pages": [
+    {
+      "background": "#1F4E43",
+      "notes": "Welcome everyone. The bakery and all numbers are invented.",
+      "elements": [
+        {
+          "type": "shape",
+          "shape": "ellipse",
+          "x": 840,
+          "y": 180,
+          "w": 360,
+          "h": 360,
+          "fill": "#F2C14E"
+        },
+        {
+          "type": "shape",
+          "shape": "ellipse",
+          "x": 900,
+          "y": 240,
+          "w": 240,
+          "h": 240,
+          "fill": "#1F4E43"
+        },
+        {
+          "type": "text",
+          "x": 80,
+          "y": 220,
+          "w": 720,
+          "h": 180,
+          "paragraphs": [
+            {
+              "lineSpacingPct": 100,
+              "runs": [
+                {
+                  "text": "Lantern Street Bakery: the plan for next year",
+                  "sizePt": 44,
+                  "bold": true,
+                  "color": "#FFFFFF"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "x": 80,
+          "y": 430,
+          "w": 720,
+          "h": 50,
+          "paragraphs": [
+            {
+              "runs": [
+                { "text": "Sundays, boxes and two new bakers", "sizePt": 20, "color": "#D6E6E0" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "background": "#FFFFFF",
+      "notes": "Pastry is the line that grew. Point at the middle row.",
+      "elements": [
+        {
+          "type": "text",
+          "x": 80,
+          "y": 56,
+          "w": 1120,
+          "h": 70,
+          "paragraphs": [
+            {
+              "runs": [
+                { "text": "Pastry grew the most", "sizePt": 32, "bold": true, "color": "#1F4E43" }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "shape",
+          "shape": "rect",
+          "x": 280,
+          "y": 190,
+          "w": 713,
+          "h": 90,
+          "fill": "#1F4E43"
+        },
+        {
+          "type": "shape",
+          "shape": "rect",
+          "x": 280,
+          "y": 330,
+          "w": 469,
+          "h": 90,
+          "fill": "#F2C14E"
+        },
+        {
+          "type": "shape",
+          "shape": "rect",
+          "x": 280,
+          "y": 470,
+          "w": 215,
+          "h": 90,
+          "fill": "#7FB8A4"
+        },
+        {
+          "type": "text",
+          "x": 80,
+          "y": 210,
+          "w": 190,
+          "h": 50,
+          "paragraphs": [
+            { "runs": [{ "text": "Bread", "sizePt": 20, "bold": true, "color": "#26332F" }] }
+          ]
+        },
+        {
+          "type": "text",
+          "x": 80,
+          "y": 350,
+          "w": 190,
+          "h": 50,
+          "paragraphs": [
+            { "runs": [{ "text": "Pastry", "sizePt": 20, "bold": true, "color": "#26332F" }] }
+          ]
+        },
+        {
+          "type": "text",
+          "x": 80,
+          "y": 490,
+          "w": 190,
+          "h": 50,
+          "paragraphs": [
+            { "runs": [{ "text": "Coffee", "sizePt": 20, "bold": true, "color": "#26332F" }] }
+          ]
+        },
+        {
+          "type": "text",
+          "x": 1010,
+          "y": 210,
+          "w": 210,
+          "h": 50,
+          "paragraphs": [
+            { "runs": [{ "text": "$71,300, +28%", "sizePt": 18, "color": "#26332F" }] }
+          ]
+        },
+        {
+          "type": "text",
+          "x": 766,
+          "y": 350,
+          "w": 230,
+          "h": 50,
+          "paragraphs": [
+            { "runs": [{ "text": "$46,900, +59%", "sizePt": 18, "color": "#26332F" }] }
+          ]
+        },
+        {
+          "type": "text",
+          "x": 512,
+          "y": 490,
+          "w": 230,
+          "h": 50,
+          "paragraphs": [
+            { "runs": [{ "text": "$21,500, +16%", "sizePt": 18, "color": "#26332F" }] }
+          ]
+        },
+        {
+          "type": "text",
+          "x": 80,
+          "y": 620,
+          "w": 1120,
+          "h": 40,
+          "paragraphs": [
+            {
+              "runs": [
+                {
+                  "text": "Sales in the fourth quarter, and the change since the first",
+                  "sizePt": 14,
+                  "color": "#5B6B66"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "background": "#F6F3EA",
+      "notes": "Ask for a decision on the flour contract before the meeting ends.",
+      "elements": [
+        {
+          "type": "text",
+          "x": 80,
+          "y": 56,
+          "w": 1120,
+          "h": 70,
+          "paragraphs": [
+            {
+              "runs": [
+                { "text": "Three things to do", "sizePt": 32, "bold": true, "color": "#1F4E43" }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "shape",
+          "shape": "roundRect",
+          "radius": 16,
+          "x": 80,
+          "y": 190,
+          "w": 350,
+          "h": 330,
+          "fill": "#FFFFFF",
+          "stroke": { "color": "#D9D2BF", "widthPt": 1 },
+          "paragraphs": [
+            {
+              "align": "center",
+              "spaceAfterPt": 10,
+              "runs": [{ "text": "Sundays", "sizePt": 24, "bold": true, "color": "#1F4E43" }]
+            },
+            {
+              "align": "center",
+              "runs": [{ "text": "Open the counter from March", "sizePt": 18, "color": "#26332F" }]
+            }
+          ]
+        },
+        {
+          "type": "shape",
+          "shape": "roundRect",
+          "radius": 16,
+          "x": 465,
+          "y": 190,
+          "w": 350,
+          "h": 330,
+          "fill": "#FFFFFF",
+          "stroke": { "color": "#D9D2BF", "widthPt": 1 },
+          "paragraphs": [
+            {
+              "align": "center",
+              "spaceAfterPt": 10,
+              "runs": [{ "text": "Boxes", "sizePt": 24, "bold": true, "color": "#1F4E43" }]
+            },
+            {
+              "align": "center",
+              "runs": [{ "text": "Take orders all year", "sizePt": 18, "color": "#26332F" }]
+            }
+          ]
+        },
+        {
+          "type": "shape",
+          "shape": "roundRect",
+          "radius": 16,
+          "x": 850,
+          "y": 190,
+          "w": 350,
+          "h": 330,
+          "fill": "#FFFFFF",
+          "stroke": { "color": "#D9D2BF", "widthPt": 1 },
+          "paragraphs": [
+            {
+              "align": "center",
+              "spaceAfterPt": 10,
+              "runs": [{ "text": "People", "sizePt": 24, "bold": true, "color": "#1F4E43" }]
+            },
+            {
+              "align": "center",
+              "runs": [
+                { "text": "Train two for the morning shift", "sizePt": 18, "color": "#26332F" }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "x": 80,
+          "y": 580,
+          "w": 1120,
+          "h": 50,
+          "paragraphs": [
+            {
+              "runs": [
+                {
+                  "text": "To decide by the end of January: a flour contract for the whole year",
+                  "sizePt": 18,
+                  "color": "#5B6B66"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

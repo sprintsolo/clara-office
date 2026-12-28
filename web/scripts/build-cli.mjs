@@ -1,5 +1,4 @@
-import { execSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire, isBuiltin } from 'node:module'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -180,25 +179,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const out = ours('dist')
   const { packages, engine, copied } = writeNotices(await bundleCli(out), out)
   copyFileSync(ours('README.md'), join(out, 'README.md'))
-  const { version, license } = ourPackage()
-  const manifest = {
-    name: 'clara-office',
-    version,
-    private: true,
-    description:
-      'Reads, changes and checks Word, Excel and PowerPoint files from the command line. A port of GenOffice (https://github.com/genspark-ai/genoffice).',
-    license,
-    repository: 'github:sprintsolo/clara-office',
-    bin: { 'clara-office': 'clara-office.cjs' },
-    engines: { node: '>=22.12.0' },
-  }
-  writeFileSync(join(out, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
-  const [{ size, unpackedSize, files }] = JSON.parse(
-    execSync('npm pack --dry-run --json --ignore-scripts', { cwd: out, encoding: 'utf8' }),
-  )
-  const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`
   console.log(
-    `command line: ${files.length} files, ${megabytes(size)} packed, ${megabytes(unpackedSize)} installed; ` +
-      `notices: ${packages.length} npm packages, ${engine.length} Rust crates, ${copied.length} copied parts`,
+    `command line: notices: ${packages.length} npm packages, ${engine.length} Rust crates, ${copied.length} copied parts`,
   )
 }
