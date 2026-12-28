@@ -1,3 +1,4 @@
+import { GIVE_TURN_BACK, TAKE_TURN } from '../../apps/docs-page-channels'
 import { REFUSALS } from '../../apps/docs-refusals'
 import { USER_IS_TYPING, wouldInterruptTheUser } from '../../apps/docs-refusals-to-agents'
 import { isBlankDocument } from '../../../apps/docs/src/renderer/ai/protocol'
@@ -192,48 +193,64 @@ function reportFailure(file: string, status: string): void {
 
 let hasAskedForPassword = false
 
-/** GenOffice ends a save by giving the open document the name of the saved file. */
-export const loadFile: typeof original.loadFile = async (ctx, result) => {
-  const releaseParseWorker = holdParseWorker()
+let loadsInTurn = 0
+let turn: Promise<unknown> | undefined
+/** GenOffice lets a later load overtake the one before, so both share the turn. */
+async function betweenCommandsOfAgents<T>(load: () => Promise<T>): Promise<T> {
+  if (loadsInTurn++ === 0) turn = ipcRenderer.invoke(TAKE_TURN)
   try {
-    await Promise.allSettled([writing, settingPassword])
-    documentGeneration++
-    let status = ''
-    const outcome = await original.loadFile(
-      {
-        ...tellingOfReplacement(ctx),
-        setStatus(next) {
-          status = next
-          ctx.setStatus(next)
-        },
-      },
-      result,
-    )
-    if (outcome === 'ok') {
-      documentWasRead()
-      wordShowsDocument()
-    } else if (outcome === 'failed') reportFailure(result!.name, status)
-    else if (outcome === 'password') hasAskedForPassword = true
-    return outcome
+    await turn
+    return await load()
   } finally {
-    releaseParseWorker()
+    if (--loadsInTurn === 0) void ipcRenderer.invoke(GIVE_TURN_BACK)
   }
 }
+
+/** GenOffice ends a save by giving the open document the name of the saved file. */
+export const loadFile: typeof original.loadFile = (ctx, result) =>
+  betweenCommandsOfAgents(async () => {
+    const releaseParseWorker = holdParseWorker()
+    try {
+      await Promise.allSettled([writing, settingPassword])
+      documentGeneration++
+      let status = ''
+      const outcome = await original.loadFile(
+        {
+          ...tellingOfReplacement(ctx),
+          setStatus(next) {
+            status = next
+            ctx.setStatus(next)
+          },
+        },
+        result,
+      )
+      if (outcome === 'ok') {
+        documentWasRead()
+        wordShowsDocument()
+      } else if (outcome === 'failed') reportFailure(result!.name, status)
+      else if (outcome === 'password') hasAskedForPassword = true
+      return outcome
+    } finally {
+      releaseParseWorker()
+    }
+  })
 export const newFile: typeof original.newFile = async (ctx) => {
   if (isEmbedded && doesWordShowDocument()) return
-  await Promise.allSettled([saving, settingPassword])
-  documentGeneration++
-  const replacesUnreadFile = !wasDocumentRead() && !hasAskedForPassword
-  if (replacesUnreadFile)
-    didApplicationTakeFailure({
-      reason: 'damaged',
-      file: '',
-      title: REFUSALS.title,
-      detail: REFUSALS.unreadable,
-    })
-  const made = await original.newFile(tellingOfReplacement(ctx))
-  wordShowsDocument()
-  return made
+  return betweenCommandsOfAgents(async () => {
+    await Promise.allSettled([saving, settingPassword])
+    documentGeneration++
+    const replacesUnreadFile = !wasDocumentRead() && !hasAskedForPassword
+    if (replacesUnreadFile)
+      didApplicationTakeFailure({
+        reason: 'damaged',
+        file: '',
+        title: REFUSALS.title,
+        detail: REFUSALS.unreadable,
+      })
+    const made = await original.newFile(tellingOfReplacement(ctx))
+    wordShowsDocument()
+    return made
+  })
 }
 
 /** A page cannot write a PDF file, but the browser's print dialog can. */

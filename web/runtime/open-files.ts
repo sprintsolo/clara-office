@@ -65,6 +65,20 @@ export async function askAboutEdits(
   }
 }
 
+export async function withFilePicked<T>(path: string, open: () => Promise<T>): Promise<T> {
+  const { showOpenDialog } = dialog
+  const showAgain = () => void (dialog.showOpenDialog = showOpenDialog)
+  dialog.showOpenDialog = async () => {
+    showAgain()
+    return { canceled: false, filePaths: [path] }
+  }
+  try {
+    return await open()
+  } finally {
+    showAgain()
+  }
+}
+
 const convertedCopies = new Set<string>()
 dialog.showSaveDialog = async (...args) => {
   const { defaultPath = '' } = args.at(-1) as { defaultPath?: string }

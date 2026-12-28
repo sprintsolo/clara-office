@@ -57,6 +57,7 @@ export interface Editor {
   rename(webContentsId: number, path: string | null, to: (path: string) => string): string
   setViewing?(webContentsId: number, viewing: boolean): Promise<void>
   commandsThatRead?: readonly string[] | (() => Promise<readonly string[]>)
+  saysThatItTakesCommandsOn?: string
   runAgentCommand?(
     webContentsId: number,
     command: string,
@@ -175,15 +176,40 @@ export function moveFileIfThere(from: string, to: string): void {
 export const untilSavesEnd = () =>
   untilCallsInProgressEnd((channel) => /:save(-as|-new|-to)?$/.test(channel))
 
-let agentsAllowed = false
+type Permission = symbol
+let permission: Permission | null = null
 let documentPath: string | null = null
-export const setDocumentPath = (path: string | null): void => void (documentPath = path)
+export const isDocumentAt = (path: string | null): boolean => documentPath === path
 
 export function replaceDocument(path: string | null): void {
   documentPath = path
   if (embedded) return
-  agentsAllowed = false
+  permission = null
   post({ type: 'event', channel: DOCUMENT_REPLACED, args: [] })
+}
+
+const inTurn = oneAtATime((run: () => Promise<unknown>) => run())
+export const betweenCommandsOfAgents = <T>(replace: () => Promise<T>): Promise<T> =>
+  inTurn(async () => {
+    await untilSavesEnd()
+    return replace()
+  }) as Promise<T>
+
+const LONGEST_READING_MS = 24_000
+function untilEditorTakesCommands(channel: string | undefined): () => Promise<void> {
+  if (channel === undefined) return async () => {}
+  const isReady = new Promise<void>((resolve) => ipcMain.once(channel, () => resolve()))
+  return () =>
+    new Promise((resolve, reject) => {
+      const tooLate = setTimeout(
+        () => reject(new Error('the document is still being read: retry in a moment')),
+        LONGEST_READING_MS,
+      )
+      void isReady.then(() => {
+        clearTimeout(tooLate)
+        resolve()
+      })
+    })
 }
 
 let viewing = false
@@ -195,14 +221,16 @@ export function serve({
   hasUnsavedEdits,
   runAgentCommand,
   commandsThatRead,
+  saysThatItTakesCommandsOn,
   drawMenu,
   rename,
   setViewing,
 }: Editor): void {
   let sender: WebContents | null = null
+  const untilReady = untilEditorTakesCommands(saysThatItTakesCommandsOn)
   ipcMain.handle(SET, async (_event, settings) => {
     const { mode, agents, ...rest } = settings as Partial<EditorSettings>
-    if (agents !== undefined) agentsAllowed = agents
+    if (agents !== undefined) permission = agents ? (permission ?? Symbol()) : null
     const { id } = sender!
     await applySettings(rest, () => drawMenu(id))
     if (mode === undefined || (mode === 'viewing') === viewing) return
@@ -219,13 +247,24 @@ export function serve({
     return basename(documentPath)
   })
   ipcMain.handle(DOCUMENT_NAME, () => (documentPath === null ? null : basename(documentPath)))
-  const runForAgent = oneAtATime(async (command: string, input: unknown): Promise<unknown> => {
-    if (!agentsAllowed)
+  function expectInForce(given: Permission | null): void {
+    if (given === null || given !== permission)
       throw new Error(
         embedded
           ? 'the application does not allow agents to use this document'
           : 'the user has not connected an agent to this document',
       )
+  }
+  async function runForAgent(command: string, input: unknown): Promise<unknown> {
+    const given = permission
+    expectInForce(given)
+    await untilReady()
+    return inTurn(() => {
+      expectInForce(given)
+      return runOnDocument(command, input)
+    })
+  }
+  async function runOnDocument(command: string, input: unknown): Promise<unknown> {
     if (!runAgentCommand) throw new Error('this editor takes no commands from agents')
     if (!sender) throw new Error('the document is not open yet')
     if (viewing) {
@@ -235,7 +274,7 @@ export function serve({
         throw new Error('the document is open for viewing only, so it cannot be changed or saved')
     }
     return runAgentCommand(sender.id, command, input, documentPath)
-  })
+  }
   let unsaved = false
   const reportUnsaved = (): void => {
     if (!sender || !hasUnsavedEdits || hasUnsavedEdits(sender.id) === unsaved) return

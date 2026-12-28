@@ -383,6 +383,35 @@ describe('the page', () => {
     server.close()
   })
 
+  test('asks for a permission only when the one before was taken back', async () => {
+    const secret = newSecret()
+    const order: string[] = []
+    let answerWithdrawal: (() => void) | undefined
+    offerDocument({
+      async allow(isAllowed) {
+        order.push(isAllowed ? 'allow' : 'take back')
+        if (isAllowed || answerWithdrawal) return
+        await new Promise<void>((resolve) => (answerWithdrawal = resolve))
+        order.push('taken back')
+      },
+      run: async () => null,
+      describe: async () => ({ editor: 'word', name: null, visible: true }),
+    })
+    const other = await impostor(async (heard, doorNonce) => {
+      const { nonce: pageNonce } = JSON.parse(heard) as { nonce: string }
+      return { type: 'welcome', proof: await prove('agent', { secret, doorNonce, pageNonce }) }
+    })
+    const code = { port: other.port, secret }
+    expect(await connectAgent(code)).toBe('connected')
+    endConnection()
+    const again = connectAgent(code)
+    await vi.waitFor(() => expect(other.readByPages()).toBe(2))
+    answerWithdrawal!()
+    expect(await again).toBe('connected')
+    expect(order).toEqual(['allow', 'take back', 'taken back', 'allow'])
+    other.close()
+  })
+
   test('lets the person take back an attempt that nothing answers', async () => {
     const silent = createServer(() => {}).listen(0, '127.0.0.1')
     await once(silent, 'listening')

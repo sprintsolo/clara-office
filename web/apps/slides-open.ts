@@ -18,7 +18,13 @@ import {
   type Handler,
   type WebContents,
 } from '../runtime/electron-main'
-import { isEmbedded, replaceDocument, setDocumentPath, untilSavesEnd } from '../runtime/host'
+import {
+  betweenCommandsOfAgents,
+  isDocumentAt,
+  isEmbedded,
+  replaceDocument,
+  untilSavesEnd,
+} from '../runtime/host'
 import { basename } from '../runtime/node/path'
 import { oneAtATime } from '../runtime/one-at-a-time'
 import {
@@ -28,6 +34,7 @@ import {
   openDroppedFiles,
   reportOpenFailure,
   sleep,
+  withFilePicked,
   type OpenEvent,
 } from '../runtime/open-files'
 import { filesOf } from './office-open'
@@ -87,6 +94,13 @@ function finishTyping({ sender }: OpenEvent): Promise<unknown> {
   return finished
 }
 
+async function pickTemplate(): Promise<string | undefined> {
+  const { filePaths } = await dialog.showOpenDialog({
+    filters: [{ name: 'PowerPoint', extensions: ['potx'] }],
+  })
+  return filePaths[0]
+}
+
 export function openDecks(
   initial: string | null,
   mayReplace: (view: WebContents) => Promise<boolean>,
@@ -101,27 +115,32 @@ export function openDecks(
     sessions.delete(id)
     return opened && session ? { opened, session } : null
   }
-  async function maybeReplaceWith(path: string, event: OpenEvent): Promise<boolean> {
+  async function maybeReplaceWith(path: string, event: OpenEvent, replace: () => Opened): Opened {
     for (;;) {
       await untilSavesEnd()
       await finishTyping(event)
       const { mayGoOn, answer } = await askAboutEdits(() => mayReplace(event.sender))
       if (!mayGoOn) {
         if (answer === 'save') decks.sayNotSaved(path)
-        return false
+        return null
       }
-      if (answer === 'discard') await untilSavesEnd()
-      if (answer === 'discard' || !slidesIsDirty(event.sender.id)) return true
+      const replaced = await betweenCommandsOfAgents(async () => {
+        if (answer !== 'discard' && slidesIsDirty(event.sender.id)) return 'edited since'
+        return replace()
+      })
+      if (replaced !== 'edited since') return replaced
     }
   }
   async function openAnotherDeck(event: OpenEvent, path: string, fitWidthPx: number): Opened {
     const next = await readBesideThePresentDeck(event, path, fitWidthPx)
-    if (!next || !(await maybeReplaceWith(path, event))) return null
-    sessions.set(event.sender.id, next.session)
-    scheduleHistoryNotify(next.session)
-    countCopyAsUnsaved(event, path, next.opened)
-    replaceDocument(next.opened.path)
-    return next.opened
+    if (!next) return null
+    return maybeReplaceWith(path, event, async () => {
+      sessions.set(event.sender.id, next.session)
+      scheduleHistoryNotify(next.session)
+      countCopyAsUnsaved(event, path, next.opened)
+      replaceDocument(next.opened.path)
+      return next.opened
+    })
   }
   const openDeck: OpenPath = oneAtATime(async (event, path, fitWidthPx) => {
     if (!decks.acceptOrRefuse(path)) {
@@ -149,16 +168,27 @@ export function openDecks(
     return pickAndOpen as Handler
   })
   wrapHandler('slides:new-blank', (make) => async (event, ...args) => {
-    const isFirst = !sessions.has((event as OpenEvent).sender.id)
+    const isTheGivenOne = isDocumentAt(null) && !sessions.has((event as OpenEvent).sender.id)
     const made = await make(event, ...args)
-    if (isFirst) setDocumentPath(null)
-    else replaceDocument(null)
+    if (!isTheGivenOne) replaceDocument(null)
     return made
   })
-  wrapHandler('slides:new-from-template', (make) => async (...args) => {
-    const made = await make(...args)
-    if (made) replaceDocument(null)
-    return made
+  wrapHandler('slides:new-from-template', (open) => {
+    const make = open as (event: OpenEvent, fitWidthPx: number, fromGallery?: string) => Opened
+    const pickAndMake: typeof make = async (event, fitWidthPx, fromGallery) => {
+      const picked = fromGallery ?? (await pickTemplate())
+      if (picked === undefined) return null
+      const makeFromPicked = () =>
+        fromGallery === undefined
+          ? withFilePicked(picked, () => make(event, fitWidthPx))
+          : make(event, fitWidthPx, fromGallery)
+      return maybeReplaceWith(picked, event, async () => {
+        const made = await makeFromPicked()
+        if (made) replaceDocument(null)
+        return made
+      })
+    }
+    return pickAndMake as Handler
   })
   if (initial !== null)
     wrapHandler('slides:consume-pending-open', (open) => {

@@ -29,6 +29,7 @@ type Connection =
 
 let connection: Connection = { is: 'off' }
 let openDocument: DocumentForAgent | null = null
+let withdrawn: Promise<unknown> = Promise.resolve()
 const listeners = new Set<() => void>()
 
 function change(to: Connection): void {
@@ -47,7 +48,7 @@ export function endConnection(why: Failure = 'canceled'): void {
   const ended = connection
   change({ is: 'off' })
   ended.socket.close()
-  void openDocument?.allow(false)
+  withdrawn = openDocument!.allow(false)
   if (ended.is === 'connecting') ended.settle(why)
 }
 
@@ -82,6 +83,8 @@ export function connectAgent({ port, secret }: ConnectionCode): Promise<Outcome>
       if (!welcome || !(await isProof(welcome.proof, 'agent', handshake))) return fail('no-agent')
       if (!isCurrent()) return
       take = async (request) => void answer(parseRequest(request))
+      await withdrawn
+      if (!isCurrent()) return
       await document!.allow(true)
       if (!isCurrent()) return
       change({ is: 'on', socket })
