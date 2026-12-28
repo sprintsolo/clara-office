@@ -133,13 +133,14 @@ GenOffice reads the addresses of its fonts out of a style sheet, to put the font
 
 GenOffice writes the pictures of slides to a folder, one file for each. Chrome lets a page start one download and holds the others back until the user agrees, so `web/apps/slides-export.ts` puts several pictures into one zip file.
 
-## What the Word page downloads
+## What the pages download
 
-On the desktop every part of the editor is a file on the disk. Here it is a download, so the build of the Word editor changes three things.
+On the desktop every part of the editor is a file on the disk. Here it is a download, so the build changes four things.
 
 - **One interface language.** GenOffice's tables hold the text of 23 languages, 3.4 MB in the page alone. `web/split-interface-text.ts` moves each language to a file of its own. The page and its worker load the chosen one, next to English, which is shown where a translation is missing, and Chinese, which defines the keys. The tables are listed in `web/vite.config.ts`. The language comes from the page's address, and an application around the editor can change it later, which loads one more file. When its file does not arrive, the interface is in English.
 - **Chinese characters only for text that has them.** GenOffice falls back to two Chinese fonts of 2.1 and 2.8 MB for much more than Chinese: for signs such as ※ and 「」, for wide quotation marks, and, because their declarations claim every character, for Hangul that they do not contain. `web/chinese-fonts-on-demand.ts` splits each declaration in two. GenOffice's file is asked for Chinese characters only, and a copy without them, 130 or 180 KB, for the rest. The copy is made from the same font, so both draw what the whole font would. GenOffice also measures these fonts each time it opens a document, to see whether they are installed. The build puts the answer in the place of the measurement.
 - **No converters, unused PDF helpers, or agent schemas in the initial download.** The Hancom converter (12 MB), the hidden-window HTML altChunk converter (`html2docx`), and the desktop PDF link helper (`./pdf-links`, which otherwise pulls `pdf-lib` into the Word worker's initial bundle) are replaced by stubs in `web/vite.config.ts`. The legacy `.doc` (`doc2docx`) and OpenDocument (`odf2ooxml`) converters are loaded on demand when a user opens one of those formats, and `web/apps/docs-agent.ts` loads the Word agent tool schemas on the first agent command.
+- **One download of the bundled Carlito fonts.** Excel and PowerPoint declare several `@font-face` families (`Aptos`, `Calibri`, `Carlito`, `Carlito GO`) over the same four `Carlito-*.ttf` files, and PowerPoint's worker loads those files again for font metrics. `web/single-carlito-fonts.ts` strips the duplicate CSS declarations at build time, and `web/runtime/carlito-fonts.ts` installs the same `@font-face` rules from in-memory `blob:` URLs after fetching each file once (or reading the bytes PowerPoint's worker already fetched).
 
 The build stops when GenOffice no longer has what these steps change.
 

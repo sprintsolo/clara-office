@@ -8,6 +8,7 @@ import { chineseFontsOnDemand } from './chinese-fonts-on-demand'
 import { insertMenuButton } from './menu-button'
 import { jszipMessageChannel } from './jszip-message-channel'
 import { ownName } from './own-name'
+import { singleCarlitoFonts } from './single-carlito-fonts'
 import { skipProseMirrorSelection } from './skip-prosemirror-selection'
 import { splitInterfaceText } from './split-interface-text'
 import { withoutBuiltInAi } from './without-built-in-ai'
@@ -570,6 +571,7 @@ export default defineConfig({
   publicDir: false,
   plugins: [
     desktop('renderer'),
+    singleCarlitoFonts(repo, app),
     spellingAssets(),
     brandName.page(),
     react({
