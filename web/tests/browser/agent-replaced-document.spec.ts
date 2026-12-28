@@ -188,13 +188,15 @@ test('word: a save asked for while the next file is read gives that file neither
   const document = await connect(page, agent)
   await read(agent, document, EDITORS.word)
   const reading = await holdNext(page, A_FILE_TO_PARSE)
-  await drop(page, put('next.docx', sample(OTHER_DOCUMENT)))
+  await drop(page, put('next.docx', sample('long.docx')))
   await reading.untilHeld()
   const storing = await holdNext(page, AN_ANSWER)
   const saving = agent.call('save_document', { document })
   await agent.list()
   await reading.letGo()
-  await expect(showsOtherDocument(page)).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.doc-page p', { hasText: '물류센터 업무 편람' }).first()).toBeVisible({
+    timeout: 30_000,
+  })
   await storing.letGo()
   await saving
   await expectEnded(page, agent, document)
