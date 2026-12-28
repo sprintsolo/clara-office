@@ -1,5 +1,6 @@
 import { OPENABLE_FAMILIES } from '@genoffice/electron-utils/openable-files'
 import { spellcheckEnabled } from '../../apps/sheets/src/renderer/spellcheck-pref'
+import { installCarlitoFonts, prefetchCarlitoFonts } from '../runtime/carlito-fonts'
 import { installDomSpelling } from '../runtime/dom-spell'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
 import { workerName } from '../runtime/language'
@@ -30,6 +31,7 @@ connectSheetsClipboard()
 let finishTyping = async () => {}
 let showViewing = (_viewing: boolean) => {}
 let answersToAgent: AnswersToAgent
+prefetchCarlitoFonts()
 void startPage({
   editor: 'excel',
   worker: new Worker(new URL('./sheets.worker.ts', import.meta.url), {
@@ -38,6 +40,7 @@ void startPage({
   }),
   preload: () => import('../../apps/sheets/src/preload/index'),
   async renderer() {
+    await installCarlitoFonts()
     const { answersToAgent: answers, finishCell, holdJournal } = await import('./sheets-renderer')
     answersToAgent = answers
     finishTyping = finishCell

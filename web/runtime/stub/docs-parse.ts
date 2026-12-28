@@ -1,10 +1,13 @@
+import { parseDocx } from '@genoffice/docx-engine'
 import { inPlainWords } from '../../apps/docs-refusals'
 import * as original from '../../../apps/docs/src/renderer/parse-off-thread'
 import { isParseWorkerHeld, registerParseWorkerIdle } from '../parse-worker-hold'
+import { zipUncompressedBytes } from '../zip-size'
 
 export * from '../../../apps/docs/src/renderer/parse-off-thread'
 
 const IDLE_TERMINATE_MS = 300
+const INLINE_PARSE_MAX_BYTES = 64 * 1024
 
 function createIdleWorkerProxy(
   OrigWorker: typeof Worker,
@@ -116,6 +119,17 @@ function createIdleWorkerProxy(
 
 export const parseDocxOffThread: typeof original.parseDocxOffThread = async (bytes, options) => {
   const isOpeningFile = options?.owned === true
+  const uncompressed = zipUncompressedBytes(bytes, INLINE_PARSE_MAX_BYTES)
+  if (uncompressed !== null && uncompressed <= INLINE_PARSE_MAX_BYTES) {
+    try {
+      original.parseStats.inline++
+      const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+      const input = options?.owned && whole ? bytes : bytes.slice()
+      return await parseDocx(input)
+    } catch (error) {
+      throw isOpeningFile ? inPlainWords(error) : error
+    }
+  }
   const OrigWorker = globalThis.Worker
   let parsePromise: ReturnType<typeof original.parseDocxOffThread>
   if (typeof OrigWorker === 'function') {

@@ -80,6 +80,11 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
   }),
   menuCmd('menu:undo', 'undo', 'undo-ready'),
   menuCmd('menu:redo', 'redo', 'redo-ready'),
+  menuCmd('menu:select-all', 'select-all', 'cell-number'),
+  menuCmd('menu:name-with-ai', 'name-with-ai', 'cell-number', {
+    expectedAbsent: true,
+    outOfScope: oos('built-in-ai', 'built-in AI file naming is removed in browser'),
+  }),
   cmd('export-pdf', 'File & App Menu', 'cell-number', {
     nativeFile: 'save-pdf',
     outOfScope: oos('browser-cannot', 'writing a PDF without the browser print dialog'),
@@ -265,6 +270,13 @@ export const SHEETS_COMMAND_SPECS: readonly SheetsCommandSpec[] = [
   cmd('visual:rotate', 'Shape & Picture Format', 'cell-shape', { wireCommand: 'visual:rotate:90' }),
   cmd('visual:flip', 'Shape & Picture Format', 'cell-shape', {
     wireCommand: 'visual:flip:horizontal',
+  }),
+  cmd('visual:open-object', 'Shape & Picture Format', 'cell-picture', {
+    expectedAbsent: true,
+    outOfScope: oos(
+      'browser-cannot',
+      'opening an embedded object in another application is not available in the browser',
+    ),
   }),
 
   // Page Layout

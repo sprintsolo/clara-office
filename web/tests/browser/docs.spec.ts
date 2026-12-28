@@ -440,6 +440,11 @@ test('Word: no ribbon tab, right-click menu or message offers a built-in AI', as
   await sendMenuCommand(page, 'new')
   await expect(page.locator('.status-msg')).toHaveText('— 빈 문서를 만들었습니다.')
   await expectNoBuiltInAi(page, 'a new document')
+
+  const activeTab = page.locator('.ribbon-tab[data-tab].active')
+  await activeTab.click()
+  await expect(page.locator('.ribbon.ribbon-collapsed')).toBeVisible()
+  await expectNoBuiltInAi(page, 'a collapsed ribbon')
   expect(problems()).toEqual([])
 })
 

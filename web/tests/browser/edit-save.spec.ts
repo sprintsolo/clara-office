@@ -31,6 +31,14 @@ test('PowerPoint: a title edit changes that slide only', async ({ page }) => {
   await expect(page.getByText('plan.pptx').first()).toBeVisible({ timeout: 30_000 })
   const stage = page.locator('canvas').last()
   await stage.dblclick({ position: { x: 486, y: 300 } })
+  await page.locator('.slide-text-editor').evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    range.collapse(false)
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+  })
   await compose(page, [[['ㅅ', '새'], '새']])
   await page.keyboard.press('Escape')
 

@@ -5,6 +5,8 @@ import { open, save } from './editor'
 import { cell, letTestsReadCells, range } from './grid'
 import { choose, lookWhenStill } from './menu'
 
+test.describe.configure({ mode: 'default' })
+
 async function openSales(page: Page) {
   await letTestsReadCells(page)
   const problems = await open(page, 'sheets', 'sales.xlsx')
@@ -92,7 +94,7 @@ for (const [place, paste] of PASTES) {
 }
 
 async function openPasteSpecial(page: Page) {
-  await page.locator('.ribbon .split-large-caret button').first().click()
+  await page.locator('.ribbon button.split-large-caret').first().click()
   await page.getByText('선택하여 붙여넣기…', { exact: true }).click()
   return page
     .getByRole('dialog', { name: '선택하여 붙여넣기' })
@@ -109,7 +111,7 @@ test('Excel: Paste Special offers nothing older than the clipboard', async ({ pa
   await other.copyPicture()
   await select(page, 'H2')
   const paste = await openPasteSpecial(page)
-  await expect(page.locator('.dialog-note')).toBeVisible()
+  await expect(page.locator('.dlg-note')).toBeVisible()
   await expect(paste).toBeDisabled()
   expect(problems).toEqual([])
 })

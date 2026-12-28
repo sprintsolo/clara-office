@@ -267,6 +267,7 @@ test.each([
   ['convert', 'a.hwp', '--to', 'docx'],
   ['convert', 'without-extension', '--to', 'docx'],
   ['info', 'a.whiteboard'],
+  ['info', 'a.board'],
   ['create', '--type', 'pptx', '--spec', 'p.json', '--out', 'x.pptx', '--render'],
 ])('refuses what needs the desktop application or the web: %s %s %s', async (...args) => {
   const { code, answer } = await run([...args.filter(Boolean), '--json'])

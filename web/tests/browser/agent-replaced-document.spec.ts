@@ -23,8 +23,8 @@ const PASSWORD = 'a password'
 const locked = (name: string) => Buffer.from(encryptOoxml(sample(name), PASSWORD))
 const passwordPrompt = (page: Page) =>
   page.locator('.pwd-dialog, [role=dialog]').filter({ has: page.locator('input[type=password]') })
-async function unlock(page: Page) {
-  await passwordPrompt(page).locator('input').fill(PASSWORD, { timeout: 30_000 })
+async function unlock(page: Page, password = PASSWORD) {
+  await passwordPrompt(page).locator('input').fill(password, { timeout: 30_000 })
   await page.keyboard.press('Enter')
 }
 
@@ -278,6 +278,32 @@ for (const what of ['change', 'save'] as const)
     expect(await read(agent, again, powerpoint)).not.toContain(BY_AGENT)
   })
 
+for (const [reply, isReplaced] of [
+  ['취소', false],
+  ['저장 안 함', true],
+] as const)
+  test(`excel: a change that arrives while the person is asked about unsaved edits waits for the answer: ${reply}`, async ({
+    page,
+    agent,
+  }) => {
+    const { excel } = EDITORS
+    await openIn(page, excel)
+    const document = await connect(page, agent)
+    await agent.ok(...(await excel.change(agent, document, 'BEFORE THE QUESTION')))
+    await drop(page, put('next.xlsx', sample(excel.sample)))
+    await expect(question(page)).toBeVisible({ timeout: 30_000 })
+    const change = agent.call(...(await excel.change(agent, document, BY_AGENT)))
+    await agent.list()
+
+    await answer(page, reply)
+    expect((await change).refused).toBe(isReplaced)
+    if (isReplaced) await expectEnded(page, agent, document)
+    const present = isReplaced ? await connect(page, agent) : document
+    const text = await read(agent, present, excel)
+    expect(text.includes(BY_AGENT)).toBe(!isReplaced)
+    expect(text).not.toContain('BEFORE THE QUESTION')
+  })
+
 test('excel: a protected workbook ends the connection when the person unlocks it', async ({
   page,
   agent,
@@ -287,6 +313,10 @@ test('excel: a protected workbook ends the connection when the person unlocks it
   await drop(page, put('protected.xlsx', locked('sales.xlsx')))
   await expect(passwordPrompt(page)).toBeVisible({ timeout: 30_000 })
   expect(await read(agent, document, EDITORS.excel)).toContain(EDITORS.excel.firstWords)
+  await unlock(page, 'another password')
+  await expect(passwordPrompt(page).getByRole('alert')).toBeVisible({ timeout: 30_000 })
+  expect(await read(agent, document, EDITORS.excel)).toContain(EDITORS.excel.firstWords)
+  await expect(connectedButton(page)).toBeVisible()
   await unlock(page)
   await expectEnded(page, agent, document)
   await connect(page, agent)

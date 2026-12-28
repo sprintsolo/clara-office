@@ -4,13 +4,12 @@ import { MENU_COMMAND_HANDLERS } from '../../apps/docs/src/renderer/commands/men
 import { ANCHOR_REBASE_META } from '../../apps/docs/src/renderer/editor/anchor-rebase'
 import type { ActionCommandId } from '../../apps/docs/src/shared/commands'
 import { ipcRenderer } from '../runtime/electron-renderer'
+import { ENTER_VIEWING as ENTER, LEAVE_VIEWING as LEAVE } from '../runtime/stub/docs-modal-open'
 import { isOneOfKeys, isViewing } from '../runtime/viewing'
 import { noticeTyping } from './docs-edited'
 import './docs-viewing.css'
 import { COMMANDS_WHILE_VIEWING } from './docs-viewing-commands'
 
-const ENTER = '\0clara-enter'
-const LEAVE = '\0clara-leave'
 type Handler = (typeof MENU_COMMAND_HANDLERS)[ActionCommandId]
 for (const [id, run] of Object.entries(MENU_COMMAND_HANDLERS) as [ActionCommandId, Handler][])
   MENU_COMMAND_HANDLERS[id] = (host, payload) => {

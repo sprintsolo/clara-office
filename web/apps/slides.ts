@@ -1,4 +1,5 @@
 import { OPENABLE_DECK_EXTENSIONS } from '../../apps/slides/src/shared/deck-open-formats'
+import { installCarlitoFonts } from '../runtime/carlito-fonts'
 import { isChildWindow } from '../runtime/child-windows'
 import { installDomSpelling } from '../runtime/dom-spell'
 import { ipcRenderer, setSpellBackend } from '../runtime/electron-renderer'
@@ -80,7 +81,16 @@ void startPage({
       name: workerName,
     }),
   preload: () => import('../../apps/slides/src/preload/index'),
-  renderer: () => import('./slides-renderer'),
+  renderer: async () => {
+    await installCarlitoFonts(
+      (names) =>
+        ipcRenderer.invoke('clara:carlito-fonts', names) as Promise<Record<
+          string,
+          Uint8Array
+        > | null>,
+    )
+    return import('./slides-renderer')
+  },
   mediaScheme: 'genoffice-slide-media:',
   isEdited: isTextUnfinished,
   finishTyping,

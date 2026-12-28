@@ -94,10 +94,16 @@ export async function drop(page: Page, ...files: string[]) {
 export const contents = async (download: Download) => buffer(await download.createReadStream())
 
 export function collectDownloads(page: Page) {
-  const files: { name: string; bytes: Promise<Buffer> }[] = []
-  page.on('download', (download) =>
-    files.push({ name: download.suggestedFilename(), bytes: contents(download) }),
-  )
+  const files: { name: string; readonly bytes: Promise<Buffer> }[] = []
+  page.on('download', (download) => {
+    let reading: Promise<Buffer> | undefined
+    files.push({
+      name: download.suggestedFilename(),
+      get bytes() {
+        return (reading ??= contents(download))
+      },
+    })
+  })
   return files
 }
 

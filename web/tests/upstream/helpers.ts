@@ -33,7 +33,14 @@ import {
 } from '../../runtime/protocol'
 import type { LaunchedApp, launchShell as launchDesktop } from '../../../e2e/helpers'
 
-export { ARTIFACTS_DIR, SHELL_DIR, freeMcpPort, screenshotPath } from '../../../e2e/helpers'
+export {
+  ARTIFACTS_DIR,
+  SHELL_DIR,
+  freeMcpPort,
+  reveal,
+  revealInGroup,
+  screenshotPath,
+} from '../../../e2e/helpers'
 export type { LaunchedApp }
 
 type Editor = 'docs' | 'sheets' | 'slides'
@@ -224,6 +231,7 @@ interface LaunchEditorOptions {
   settings?: Record<string, unknown>
   openFile?: string
   env?: Record<string, string>
+  switches?: string[]
 }
 
 async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> {
@@ -231,6 +239,10 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
   const userDataDir = options.userDataDir ?? mkdtempSync(join(tmpdir(), 'clara-office-e2e-'))
   mkdirSync(userDataDir, { recursive: true })
   const locale = options.env?.GENOFFICE_NUMBER_LOCALE
+  const scaleSwitch = options.switches?.find((s) => s.startsWith('--force-device-scale-factor='))
+  const parsedScale = scaleSwitch ? Number(scaleSwitch.split('=')[1]) : Number.NaN
+  const deviceScaleFactor =
+    Number.isFinite(parsedScale) && parsedScale > 0 ? parsedScale : undefined
   const windowSize = standalone
     ? SLIDES_STANDALONE_WINDOW
     : editor === 'sheets'
@@ -241,6 +253,7 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
     await connected()
   ).newContext({
     viewport: { width: windowSize.width, height: windowSize.height - tabBar },
+    ...(deviceScaleFactor ? { deviceScaleFactor } : {}),
     ...(locale ? { locale } : {}),
     permissions: ['clipboard-read', 'clipboard-write'],
     storageState: seedKeptStorageState(
@@ -280,11 +293,12 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
 
   let activePage!: Page
   const syntheticPages = new WeakSet<Page>()
+  const isChildPage = (targetPage: Page) => /[?&]window=/.test(targetPage.mainFrame().url())
+  const isEditorPage = (targetPage: Page) =>
+    !targetPage.isClosed() && !syntheticPages.has(targetPage) && !isChildPage(targetPage)
   const pickActivePage = () => {
-    if (!activePage.isClosed() && !syntheticPages.has(activePage)) return activePage
-    const open = context
-      .pages()
-      .filter((candidate) => !candidate.isClosed() && !syntheticPages.has(candidate))
+    if (isEditorPage(activePage)) return activePage
+    const open = context.pages().filter(isEditorPage)
     return (activePage = open.at(-1) ?? activePage)
   }
   const attachPage = (targetPage: Page) => {
@@ -298,7 +312,7 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
     }) as typeof targetPage.evaluate
     const bringToFrontOrig = targetPage.bringToFront.bind(targetPage)
     targetPage.bringToFront = async () => {
-      if (!syntheticPages.has(targetPage)) activePage = targetPage
+      if (isEditorPage(targetPage)) activePage = targetPage
       return bringToFrontOrig()
     }
     targetPage.on('download', (download) => {
@@ -309,7 +323,7 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
   activePage = page
   attachPage(page)
   context.on('page', (newPage) => {
-    if (!syntheticPages.has(newPage)) activePage = newPage
+    if (isEditorPage(newPage)) activePage = newPage
     attachPage(newPage)
   })
 
@@ -1099,6 +1113,29 @@ function application({
         channel: 'application-menu:choose',
         args: [id],
       })
+    if (chosen.length)
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            const upstream = (window as unknown as { __upstreamWorker?: globalThis.Worker })
+              .__upstreamWorker
+            if (!upstream) return resolve()
+            const id = -2
+            const onMessage = (event: MessageEvent<ToPage>) => {
+              if (event.data.type === 'result' && event.data.id === id) {
+                upstream.removeEventListener('message', onMessage)
+                resolve()
+              }
+            }
+            upstream.addEventListener('message', onMessage)
+            upstream.postMessage({
+              type: 'invoke',
+              id,
+              channel: 'application-menu',
+              args: [],
+            } satisfies ToWorker)
+          }),
+      )
     for (const [channel, args] of sent)
       await page.evaluate(
         ([eventChannel, eventArgs]) => {
@@ -1135,6 +1172,29 @@ export async function closeAndSaveVideo({ app }: LaunchedApp): Promise<undefined
   await app.close()
 }
 
+async function waitForDocsSpellReady(page: Page): Promise<void> {
+  await page
+    .waitForFunction(
+      () => {
+        if (document.querySelector('.clara-spell-unavailable')) return true
+        const modal = document.querySelector<HTMLElement>('.modal')
+        if (modal && modal.getBoundingClientRect().height > 0) return true
+        const api = (
+          window as unknown as {
+            desktop?: { spellIsMisspelled?(word: string): boolean }
+          }
+        ).desktop
+        return (
+          api?.spellIsMisspelled?.('mispeled') === true ||
+          api?.spellIsMisspelled?.('손헤배상') === true
+        )
+      },
+      undefined,
+      { timeout: 10_000 },
+    )
+    .catch(() => {})
+}
+
 export async function waitForPageWithUrl(app: ElectronApplication, part: string): Promise<Page> {
   const session = sessions.get(app)
   const editorMatch = /^:\/\/(docs|sheets|slides)\/$/.exec(part)
@@ -1143,6 +1203,7 @@ export async function waitForPageWithUrl(app: ElectronApplication, part: string)
     if (session?.editor === 'docs' && target !== 'docs') absent(`window at ${part}`)
     const page = app.windows()[0]!
     await page.waitForURL(`**/${target}.html?*`)
+    if (target === 'docs') await waitForDocsSpellReady(page)
     return page
   }
   if (part === 'shell/out' && session && session.editor !== 'docs') {

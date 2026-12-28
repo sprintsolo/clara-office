@@ -26,6 +26,7 @@
     "runtime/stub/docs-keybindings.ts",
     "runtime/stub/docs-lazy-media.ts",
     "runtime/stub/docs-mcp-bridge.ts",
+    "runtime/stub/docs-modal-open.ts",
     "runtime/stub/docs-parse.ts",
     "runtime/stub/docs-paste-actions.ts",
     "runtime/stub/docs-reduce-pictures.ts",

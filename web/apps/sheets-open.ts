@@ -2,7 +2,12 @@ import { OPENABLE_FAMILIES } from '@genoffice/electron-utils/openable-files'
 import { queueWorkbookForView } from '../../apps/sheets/src/main/sheets-main'
 import { IPC_CHANNELS } from '../../apps/sheets/src/shared/ipc-channels'
 import { dialog, post, wrapHandler, type WebContents } from '../runtime/electron-main'
-import { betweenCommandsOfAgents, isEmbedded, replaceDocument } from '../runtime/host'
+import {
+  betweenCommandsOfAgents,
+  isEmbedded,
+  replaceDocument,
+  untilSavesEnd,
+} from '../runtime/host'
 import { oneAtATime } from '../runtime/one-at-a-time'
 import {
   askAboutEdits,
@@ -17,11 +22,7 @@ const EXTENSIONS = OPENABLE_FAMILIES.xlsx
 const workbooks = filesOf('Excel', EXTENSIONS)
 const RETRY_MS = 200
 
-export function openWorkbooks(
-  view: WebContents,
-  initial: string,
-  mayReplace: () => Promise<boolean>,
-): void {
+export function openWorkbooks(view: WebContents, initial: string): void {
   const queue = (path: string) =>
     queueWorkbookForView(view as unknown as Parameters<typeof queueWorkbookForView>[0], path)
   let first: string | null = initial
@@ -39,11 +40,7 @@ export function openWorkbooks(
     dropped = null
     const path = handed ?? (await pick())
     if (!path) return null
-    if (workbooks.acceptOrRefuse(path)) {
-      const { mayGoOn, answer } = await askAboutEdits(mayReplace)
-      if (mayGoOn) return path
-      if (answer === 'save') workbooks.sayNotSaved(path)
-    }
+    if (workbooks.acceptOrRefuse(path)) return path
     discard(path)
     return null
   }
@@ -51,8 +48,12 @@ export function openWorkbooks(
   async function openOrRefuse(path: string, open: () => unknown): Promise<object | null> {
     try {
       const opened = (await open()) as object | null
-      if (!opened) discard(path)
-      else if (!('passwordRequired' in opened)) {
+      if (!opened) {
+        discard(path)
+        return null
+      }
+      if (path !== initial) await untilSavesEnd()
+      if (!('passwordRequired' in opened)) {
         if (path === initial) post({ type: 'given-document-read' })
         else replaceDocument(path)
       }
@@ -64,16 +65,23 @@ export function openWorkbooks(
     }
   }
 
-  wrapHandler(IPC_CHANNELS.selectWorkbook, (open) => async (event) => {
+  wrapHandler(IPC_CHANNELS.selectWorkbook, (open) => async (event, ...args) => {
+    const openQueued = () => open(event, ...args)
     if (first !== null) {
       first = null
-      return openOrRefuse(initial, () => open(event))
+      return openOrRefuse(initial, openQueued)
     }
     const path = isEmbedded() ? null : await nextWorkbook()
     if (path === null) return null
-    return betweenCommandsOfAgents(() => {
+    return betweenCommandsOfAgents(async () => {
       queue(path)
-      return openOrRefuse(path, () => open(event))
+      let opened: object | null = null
+      const { mayGoOn, answer } = await askAboutEdits(async () => {
+        opened = await openOrRefuse(path, openQueued)
+        return opened !== null
+      })
+      if (!mayGoOn && answer === 'save') workbooks.sayNotSaved(path)
+      return opened
     })
   })
 
@@ -82,8 +90,8 @@ export function openWorkbooks(
     (open) => (event, input) =>
       betweenCommandsOfAgents(async () => {
         const { path } = input as { path: string }
-        const opened = await open(event, input)
-        if (!opened) return opened
+        const opened = (await open(event, input)) as object | null
+        if (!opened || 'failure' in opened) return opened
         post({ type: 'given-document-read' })
         if (path !== initial) replaceDocument(path)
         return opened

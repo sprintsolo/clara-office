@@ -112,6 +112,37 @@ describe('English spell checker image', () => {
     expect(memory.byteLength).toBe(0)
   })
 
+  test('small snapshots restore without waiting for animation frames while large snapshots yield per frame', async () => {
+    let rafCalls = 0
+    const prevRaf = globalThis.requestAnimationFrame
+    const prevCancel = globalThis.cancelAnimationFrame
+    const prevNow = performance.now.bind(performance)
+    let fakeNow = 0
+    performance.now = () => {
+      fakeNow += 5
+      return fakeNow
+    }
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      rafCalls++
+      queueMicrotask(() => cb(fakeNow))
+      return rafCalls
+    }) as typeof requestAnimationFrame
+    globalThis.cancelAnimationFrame = (() => {}) as typeof cancelAnimationFrame
+    try {
+      const small = await buildImage('en-US')
+      await createSpellCheckerFromImage(small)
+      expect(rafCalls).toBe(0)
+
+      const large = await buildImage('ko')
+      await createSpellCheckerFromImage(large)
+      expect(rafCalls).toBeGreaterThan(0)
+    } finally {
+      performance.now = prevNow
+      globalThis.requestAnimationFrame = prevRaf
+      globalThis.cancelAnimationFrame = prevCancel
+    }
+  })
+
   test('updateSpellWord distinguishes permanent additions from session ignores', () => {
     const store = new Map<string, string>()
     const prevStorage = globalThis.localStorage

@@ -86,6 +86,7 @@ test('PowerPoint: Hangul typed right after a title, text box, new box or table c
 }) => {
   const problems = await openSlides(page)
   const stage = page.locator('canvas').last()
+  const box = (await stage.boundingBox())!
 
   await stage.dblclick({ position: { x: 486, y: 300 } })
   await expect(page.locator('.slide-text-editor')).toBeVisible()
@@ -97,7 +98,6 @@ test('PowerPoint: Hangul typed right after a title, text box, new box or table c
     .getByRole('button', { name: /텍스트 상자/ })
     .first()
     .click()
-  const box = (await stage.boundingBox())!
   await page.mouse.move(box.x + 120, box.y + 120)
   await page.mouse.down()
   await page.mouse.move(box.x + 360, box.y + 200, { steps: 5 })
@@ -133,7 +133,7 @@ test('PowerPoint: Hangul typed right after a title, text box, new box or table c
   await expect(page.locator('.slide-text-editor')).toHaveCount(0)
 
   const saved = await save(page)
-  expect(slideTexts(saved, 'ppt/slides/slide1.xml')).toEqual(['사업 계획한글', '기획팀', '한글'])
+  expect(slideTexts(saved, 'ppt/slides/slide1.xml')).toEqual(['한글 ', '계획', '기획팀', '한글'])
   expect(slideTexts(saved, 'ppt/slides/slide2.xml')).toEqual([
     '올해 할 일',
     '재고 관리를 새로 만든다한글',

@@ -453,32 +453,42 @@ async function measureWorkbook(side: Side, file: string, longUse: boolean): Prom
     }, openedAt)
 
     const grown = longUse
-      ? await runLongUse(opened, async (turn, chunk) => {
-          await page
-            .locator('canvas[id^=univer-sheet-main-canvas]')
-            .click({ position: { x: 260, y: 160 } })
-          await page.evaluate(
-            (row) => {
-              const sheet = (window as unknown as SheetsWindow)
-                .__genofficeDebug!.univerAPI!.getActiveWorkbook()!
-                .getSheets()[0]!
-              sheet.scrollToCell?.(0, 0)
-              sheet.getRange(`G${row}`).activate()
-            },
-            (turn % 20) + 1,
-          )
-          await page.keyboard.type(`${turn}:${chunk.slice(0, 40)}`)
-          await page.keyboard.press('Enter')
-          await page.waitForFunction(() => {
-            const buttons = [...document.querySelectorAll<HTMLButtonElement>('button')]
-            const save = buttons.find((b) =>
-              /^저장 ?\(/.test(
-                b.getAttribute('aria-label') || b.getAttribute('title') || b.innerText || '',
-              ),
-            )
-            return Boolean(save && !save.disabled)
+      ? await (async () => {
+          await page.evaluate(() => {
+            const sheet = (window as unknown as SheetsWindow)
+              .__genofficeDebug!.univerAPI!.getActiveWorkbook()!
+              .getSheets()[0]!
+            sheet.scrollToCell?.(0, 0)
           })
-        })
+          const scrolledAt = await page.evaluate(() => performance.now())
+          await settleWorkbook(page, scrolledAt, 30_000)
+          return runLongUse(opened, async (turn, chunk) => {
+            await page
+              .locator('canvas[id^=univer-sheet-main-canvas]')
+              .click({ position: { x: 260, y: 160 } })
+            await page.evaluate(
+              (row) => {
+                const sheet = (window as unknown as SheetsWindow)
+                  .__genofficeDebug!.univerAPI!.getActiveWorkbook()!
+                  .getSheets()[0]!
+                sheet.scrollToCell?.(0, 0)
+                sheet.getRange(`G${row}`).activate()
+              },
+              (turn % 20) + 1,
+            )
+            await page.keyboard.type(`${turn}:${chunk.slice(0, 40)}`)
+            await page.keyboard.press('Enter')
+            await page.waitForFunction(() => {
+              const buttons = [...document.querySelectorAll<HTMLButtonElement>('button')]
+              const save = buttons.find((b) =>
+                /^저장 ?\(/.test(
+                  b.getAttribute('aria-label') || b.getAttribute('title') || b.innerText || '',
+                ),
+              )
+              return Boolean(save && !save.disabled)
+            })
+          })
+        })()
       : {}
 
     await checkWindow(page)

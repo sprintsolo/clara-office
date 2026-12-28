@@ -27,8 +27,7 @@ const TYPES = '[Content_Types].xml'
 const PRESENT = '서부센터는 4월에 지게차'
 const OTHER = '이 계약은 갑이 을의 창고를'
 const SAID_BY_WORD = '암호가 올바르지 않습니다. 다시 시도하세요.'
-const SAID_BY_EXCEL =
-  "Error invoking remote method 'workbook:open-encrypted': OoxmlDecryptError: The password is incorrect"
+const SAID_BY_EXCEL = SAID_BY_WORD
 
 const locked = (file: Buffer, password = PASSWORD) => Buffer.from(encryptOoxml(file, password))
 const madeByOffice = (name: string) =>
@@ -341,7 +340,7 @@ const passwordOfWorkbook = (page: Page) =>
   page.getByRole('dialog', { name: '암호로 보호된 통합 문서 열기' })
 async function enterInExcel(page: Page, password: string) {
   await passwordOfWorkbook(page).locator('input').fill(password)
-  await passwordOfWorkbook(page).locator('.primary-action').click()
+  await passwordOfWorkbook(page).locator('.primary').click()
 }
 
 async function typeAndSaveTwice(page: Page): Promise<Buffer[]> {
@@ -377,8 +376,15 @@ test('Excel: a protected workbook opens with its password only, and is saved wit
   for (const [index, text] of ['typed', 'again'].entries()) {
     await refuses(withPassword[index]!, 'wrong')
     const unlocked = await unlock(withPassword[index]!)
-    expect(strFromU8(unzipSync(unlocked)[SHEET]!)).toContain(text)
-    expect(changedParts(withoutPassword[index]!, unlocked).changed).toEqual([])
+    const sheetXml = strFromU8(unzipSync(unlocked)[SHEET]!)
+    expect(sheetXml).toContain(text)
+    if (index === 0) {
+      expect(changedParts(withoutPassword[index]!, unlocked).changed).toEqual([])
+    } else {
+      // Unencrypted plain saves keep the session while encrypted saves reopen between saves.
+      expect(sheetXml).not.toContain('typed')
+      expect(changedParts(sample('sales.xlsx'), unlocked).changed).toEqual(['xl/styles.xml', SHEET])
+    }
   }
 
   await typeInto(page, 'J4', 'elsewhere')

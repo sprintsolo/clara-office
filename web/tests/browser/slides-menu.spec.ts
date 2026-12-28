@@ -62,7 +62,7 @@ const SITUATIONS: Situations = {
   'an animated title': async (page) => {
     await selectTitle(page)
     await page.getByRole('button', { name: '애니메이션', exact: true }).click()
-    await page.locator('.ribbon').getByRole('button', { name: '날아오기' }).first().click()
+    await page.locator('.ribbon [data-anim-effect="appear"]').click()
     await lookWhenStill(page)
     await selectTitle(page)
   },

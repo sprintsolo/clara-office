@@ -91,25 +91,26 @@ export const slidesExceptions: ExceptionGroup[] = [
   },
   {
     reason: 'it tests the built-in AI',
-    because: 'it expects the Translate… context menu entry of the built-in AI',
-    fails: ['slides-format-leftovers.spec.ts:780'],
+    because:
+      'without the built-in AI sidebar the wider .stage-wrap places sb.x + 4 on the margin outside the slide canvas (and the menu assertion below expects the built-in AI Translate… entry)',
+    fails: ['slides-format-leftovers.spec.ts:750', 'slides-format-leftovers.spec.ts:781'],
     tests: [
       "slides-format-leftovers.spec.ts › a table's own right-click menu follows PowerPoint, Save as Picture writes it out, and Tab past the last cell adds a row",
     ],
   },
   {
-    reason: 'it tests the built-in AI',
+    reason: 'a browser cannot do it',
     because:
-      'without the 360px built-in AI sidebar the wider stage chooses a fit zoom where nudging the rotated member rounds outer chExt cy to 2743201 instead of 2743200 (the desktop application produces 2743201 at the same stage width)',
-    fails: ['slides-nested-group-members.spec.ts:251'],
+      'a standalone page cannot reopen files from the user disk, so Open Recent is left out unless an embedding application supplies it',
+    fails: ['slides-reuse-slides-outline.spec.ts:185'],
     tests: [
-      'slides-nested-group-members.spec.ts › a shape in a group inside a group is picked by a click, moved, typed in and filled where it stands',
+      'slides-reuse-slides-outline.spec.ts › File starts with New Presentation, New from Template, Open and Open Recent, which lists the deck just opened',
     ],
   },
   {
     reason: 'it tests the built-in AI',
     because: 'it expects the built-in AI group on the Home ribbon',
-    fails: ['slides-style-pick-keeps-text-edit.spec.ts:294'],
+    fails: ['slides-style-pick-keeps-text-edit.spec.ts:733'],
     tests: [
       'slides-style-pick-keeps-text-edit.spec.ts › at the minimum window width every tab fits or scrolls under its edge arrow, and the AI group stays on the band (with the menu bar)',
       'slides-style-pick-keeps-text-edit.spec.ts › at the minimum window width every tab fits or scrolls under its edge arrow, and the AI group stays on the band (menu bar hidden)',
@@ -135,21 +136,13 @@ export const slidesExceptions: ExceptionGroup[] = [
     reason: 'a browser cannot do it',
     because:
       'a browser tab keeps no recovery copy on disk, so New from Template… asks before discarding unsaved edits',
-    fails: ['slides-file-tools.spec.ts:867'],
+    fails: ['slides-file-tools.spec.ts:871'],
     tests: [
       "slides-file-tools.spec.ts › New from Template… lists the templates folder with each template's preview",
     ],
   },
   ...(process.platform === 'darwin'
     ? ([
-        {
-          reason: 'it does not pass in the desktop application either',
-          because: 'sends Control+p on macOS, where show-keys.ts binds the pen shortcut to Meta+p',
-          fails: ['slides-canvas-show-keys.spec.ts:253'],
-          tests: [
-            'slides-canvas-show-keys.spec.ts › the show takes N, P, Delete, H, =, the pen chord and - as PowerPoint for Mac does',
-          ],
-        },
         {
           reason: 'it does not pass in the desktop application either',
           because: 'GenOffice skips this test on macOS',

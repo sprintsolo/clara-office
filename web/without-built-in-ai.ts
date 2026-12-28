@@ -1,5 +1,5 @@
 import type { NodePath, PluginObj } from '@babel/core'
-import type { ArrayExpression, JSXElement, JSXFragment } from '@babel/types'
+import { nullLiteral, type ArrayExpression, type JSXElement, type JSXFragment } from '@babel/types'
 
 type Mark =
   'classes' | 'components' | 'cmdValues' | 'buttonIcons' | 'trueOptions' | 'messages' | 'calls'
@@ -20,7 +20,7 @@ const isContent = (path: NodePath) =>
 
 function enclosingChild(path: NodePath): NodePath {
   const parent = path.parentPath!
-  if (parent.isJSXElement() || parent.isJSXFragment()) return path
+  if (parent.isJSXElement() || parent.isJSXFragment() || parent.isReturnStatement()) return path
   if (
     parent.isJSXExpressionContainer() ||
     (parent.isLogicalExpression({ operator: '&&' }) && path.key === 'right')
@@ -62,10 +62,16 @@ export function withoutBuiltInAi({
           path.isJSXElement() && words(path, 'className').some((word) => classes.includes(word))
 
         const idle = [...separators, ...labels]
+        const emptied = new WeakSet<NodePath>()
         const take = (path: NodePath): void => {
           if (path.isExpressionStatement()) return void path.remove()
           if (isInList(path)) return takeFromList(path)
           const child = enclosingChild(path)
+          if (child.parentPath!.isReturnStatement()) {
+            emptied.add(child)
+            child.replaceWith(nullLiteral())
+            return
+          }
           const parent = child.parentPath as NodePath<JSXElement | JSXFragment>
           const siblings = parent.get('children').filter(isContent)
           const at = siblings.findIndex(({ node }) => node === child.node)
@@ -126,7 +132,7 @@ export function withoutBuiltInAi({
           },
         })
         for (const { mark, path } of found) {
-          if (path.find((p) => p.removed)) continue
+          if (path.find((p) => p.removed || emptied.has(p))) continue
           take(path)
           unused.delete(mark)
         }

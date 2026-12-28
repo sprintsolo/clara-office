@@ -7,7 +7,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const MARK = 'Modified by clara-office'
@@ -79,7 +79,7 @@ function merge() {
   } catch {
     // conflicts: the ones in files we own are settled below
   }
-  if (!existsSync(join(repo, git('rev-parse', '--git-path', 'MERGE_HEAD').trim()))) {
+  if (!existsSync(resolve(repo, git('rev-parse', '--git-path', 'MERGE_HEAD').trim()))) {
     return console.log('upstream: already up to date')
   }
   const ours = new Set(paths('ls-tree', '-r', '--name-only', 'HEAD'))

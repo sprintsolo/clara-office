@@ -1,4 +1,5 @@
 import '../runtime/globals'
+import { readFileSync } from 'node:fs'
 import {
   createSlidesView,
   installSlidesMenu,
@@ -10,7 +11,7 @@ import { moveFileIfThere, serve, WORK } from '../runtime/host'
 import { sessions } from '../../apps/slides/src/main/session-state'
 import { commandsThatRead, runAgentCommand } from './slides-agent'
 import { prepareFonts } from './slides-fonts'
-import { WebContents } from '../runtime/electron-main'
+import { ipcMain, WebContents } from '../runtime/electron-main'
 import { nameOfKeptFile } from '../runtime/kept-names'
 import { leaveOutWrites } from '../runtime/left-out-writes'
 import { handOverPicturesTogether } from './slides-export'
@@ -28,6 +29,18 @@ const isOpenDocument = (path: string) => [...sessions.values()].some((each) => e
  */
 leaveOutWrites(
   (path) => !path.startsWith(`${WORK}/`) && !isOpenDocument(path) && !nameOfKeptFile(path),
+)
+
+const CARLITO_FILE = /^Carlito-(?:Regular|Bold|Italic|BoldItalic)\.ttf$/
+ipcMain.handle('clara:carlito-fonts', (_event, names: string[]) =>
+  Object.fromEntries(
+    names
+      .filter((name) => CARLITO_FILE.test(name))
+      .map((name) => {
+        const bytes = readFileSync(`/app/assets/${name}`)
+        return [name, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength).slice()]
+      }),
+  ),
 )
 
 const mayReplace = (view: WebContents) =>

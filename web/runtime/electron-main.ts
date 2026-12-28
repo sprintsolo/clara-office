@@ -423,7 +423,7 @@ export async function readScheme(url: string): Promise<{ body: Uint8Array; mime:
   }
 }
 export const session = {
-  defaultSession: {
+  defaultSession: Object.assign(new EventEmitter(), {
     protocol,
     setDisplayMediaRequestHandler() {},
     setPermissionRequestHandler() {},
@@ -433,6 +433,7 @@ export const session = {
     availableSpellCheckerLanguages: [] as string[],
     getSpellCheckerLanguages: (): string[] => ['en-US'],
     setSpellCheckerLanguages(_languages: string[]): void {},
+    listWordsInSpellCheckerDictionary: async (): Promise<string[]> => [],
     addWordToSpellCheckerDictionary(word: string): boolean {
       post({ type: 'spell-word', word, known: true })
       return true
@@ -441,7 +442,7 @@ export const session = {
       post({ type: 'spell-word', word, known: false })
       return true
     },
-  },
+  }),
 }
 export const net = {
   fetch: async (url: string): Promise<Response> => {

@@ -109,6 +109,9 @@ export const COPIED = [
     url: 'https://github.com/microsoft/fluentui-system-icons',
     files: [
       'apps/docs/src/renderer/icon-library/icons.json',
+      'apps/docs/src/renderer/components/fluent-ribbon-icons.ts',
+      'apps/sheets/src/renderer/fluent-ribbon-icons.ts',
+      'apps/slides/src/renderer/components/fluent-ribbon-icons.ts',
       'node_modules/@fluentui/react-icons/**',
     ],
     text: 'web/licenses/fluentui-system-icons.txt',
@@ -377,6 +380,20 @@ const NOT_COPIED = [
     file: 'web/embed/embed.ts',
     why: 'states Clara Office attribution and license in its own header comment',
     onlyLinesWith: 'Clara Office is a browser port of GenOffice',
+  },
+  {
+    file: 'packages/ui/src/fluent-icon.tsx',
+    why: 'renders the Fluent UI ribbon glyph tables listed under COPIED',
+  },
+  {
+    file: 'apps/sheets/src/renderer/number-literals.ts',
+    why: 'links to a Univer pull request',
+    onlyLinesWith: 'dream-num/univer/pull/7794',
+  },
+  {
+    file: 'packages/ai-provider/src/providers.ts',
+    why: 'notes the license of a model offered by a provider',
+    onlyLinesWith: 'Ling-3.3-flash (2026-12-25, MIT)',
   },
 ]
 
