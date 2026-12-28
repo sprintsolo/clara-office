@@ -4,6 +4,8 @@ import { LEFT_OUT, REFUSED, anotherApplication, dismiss, message, permit, press 
 import { open, sample, save } from './editor'
 import { choose, lookWhenStill } from './menu'
 
+test.describe.configure({ mode: 'default' })
+
 const pictures = (page: Page) => page.locator('.ProseMirror img:not(.ProseMirror-separator)')
 const drawn = (page: Page) =>
   pictures(page).evaluateAll(

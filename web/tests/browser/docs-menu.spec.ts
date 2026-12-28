@@ -58,9 +58,10 @@ const SITUATIONS: Situations = {
   },
   'a chart': async (page) => {
     await sendMenuCommand(page, 'insert-chart', 'bar')
-    const dialog = page.locator('.modal', { hasText: '차트 삽입' })
-    await dialog.getByRole('button', { name: '삽입', exact: true }).click()
-    await expect(dialog).toHaveCount(0)
+    const popover = page.locator('.chart-data-pop')
+    await expect(popover).toBeVisible()
+    await popover.locator('.chart-data-head button').click()
+    await expect(popover).toHaveCount(0)
   },
 }
 

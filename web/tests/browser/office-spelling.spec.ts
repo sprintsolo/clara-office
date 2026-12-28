@@ -125,16 +125,20 @@ test('Excel: F7 checks English and Korean by Word rules, loads dictionaries afte
   ])
 
   await rows.filter({ hasText: 'recieve' }).click()
-  await dialog.locator('.spell-suggestion', { hasText: /^receive$/ }).click()
+  await dialog.getByRole('option', { name: 'receive', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Change', exact: true }).click()
 
   await rows.filter({ hasText: '손헤배상' }).click()
-  await dialog.locator('.spell-suggestion', { hasText: /^손해배상$/ }).click()
+  await dialog.getByRole('option', { name: '손해배상', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Change', exact: true }).click()
 
   await rows.filter({ hasText: '계약를' }).click()
-  await dialog.locator('.spell-suggestion', { hasText: /^계약을$/ }).click()
+  await dialog.getByRole('option', { name: '계약을', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Change', exact: true }).click()
 
   await rows.filter({ hasText: 'wrnog' }).first().click()
-  await dialog.getByRole('button', { name: /Replace All with "wrong"/ }).click()
+  await dialog.getByRole('option', { name: 'wrong', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Change All', exact: true }).click()
 
   await rows.filter({ hasText: 'qzxvw' }).click()
   await dialog.getByRole('button', { name: 'Ignore All', exact: true }).click()

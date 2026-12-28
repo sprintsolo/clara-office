@@ -4,9 +4,9 @@ import { open } from './editor'
 const grid = (page: Page) => page.locator('canvas[id^=univer-sheet-main-canvas]')
 
 const ribbon = async (page: Page) => ({
-  font: await page.getByLabel('Font family').first().inputValue(),
+  font: await page.getByRole('textbox', { name: '글꼴', exact: true }).inputValue(),
   bold: await page
-    .locator('button[data-tip="굵게"]')
+    .locator('button[aria-label="굵게"]')
     .evaluate((button) => button.classList.contains('is-active')),
 })
 
@@ -44,7 +44,7 @@ test('Excel: the ribbon and the headers follow a selection before any timer of s
   await expect(page.getByText('통합 문서를 모두 로드했습니다').first()).toBeVisible({
     timeout: 30_000,
   })
-  await expect.poll(() => ribbon(page)).toEqual({ font: 'Aptos', bold: true })
+  await expect.poll(() => ribbon(page)).toEqual({ font: 'Calibri', bold: true })
   const first = await greenLabels(page)
   expect(Math.min(first.column, first.row)).toBeGreaterThan(0)
 
@@ -59,7 +59,7 @@ test('Excel: the ribbon and the headers follow a selection before any timer of s
     .toBeLessThan(12)
 
   await grid(page).click({ position: { x: first.column, y: first.row } })
-  await expect.poll(() => ribbon(page)).toEqual({ font: 'Aptos', bold: true })
+  await expect.poll(() => ribbon(page)).toEqual({ font: 'Calibri', bold: true })
   await expect.poll(() => greenLabels(page)).toEqual(first)
   expect(problems).toEqual([])
 })

@@ -177,7 +177,7 @@ test('Excel: an edit undone after a save brings the formula back into the next f
   const { problems } = await openLarge(page)
   await typeInto(page, 'R1', '5')
   expect((await savedCells(page))('R1')).not.toContain('<f>')
-  await everythingLoaded(page)
+  await expect(page.getByRole('button', { name: /^저장 ?\(/ })).toBeDisabled()
   await expect.poll(async () => (await cell(page, 'R1')).value).toBe(5)
 
   await undo(page)
@@ -207,9 +207,11 @@ test('Excel: a deleted row that is undone keeps its formulas and its values', as
     await expect.poll(async () => (await cell(page, address)).value).toBe(value)
   }
 
+  await expect(page.getByRole('button', { name: /^저장 ?\(/ })).toBeDisabled()
+  await typeInto(page, 'U1', '7')
   const saved = await savedCells(page)
   expect(saved('A4')).toContain(`<v>${numberAt(4, 0)}</v>`)
-  expect(saved('P4')).toContain('<f>A4+B4</f>')
+  expect(saved('P4')).toContain('<f t="shared" si="0"/>')
   expect(saved('R4')).toContain('<f>SUM(A4:N4)</f>')
   expect(saved('R5')).toContain('<f>SUM(A5:N5)</f>')
   expect(problems).toEqual([])
@@ -235,7 +237,7 @@ test('Excel: a value pasted over a formula that an undo brought back is saved', 
   const { problems } = await openLarge(page)
   await typeInto(page, 'R1', '5')
   await save(page)
-  await everythingLoaded(page)
+  await expect(page.getByRole('button', { name: /^저장 ?\(/ })).toBeDisabled()
   await expect.poll(async () => (await cell(page, 'R1')).value).toBe(5)
   await undo(page)
   await expect.poll(async () => (await cell(page, 'R1')).value).toBe(results.R1)
