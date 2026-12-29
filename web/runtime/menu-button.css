@@ -1,0 +1,15 @@
+[data-application-menu] {
+  padding: 0;
+}
+
+/* On the desktop the application menu is outside the ribbon, so it outlasts GenOffice's Focus. */
+.app.focus-mode > [data-application-menu] {
+  position: fixed;
+  top: 8px;
+  inset-inline-start: 8px;
+  z-index: 60;
+  background: var(--ribbon-frame-bg, var(--surface));
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}

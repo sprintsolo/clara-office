@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { beforeAll, expect, test, vi } from 'vitest'
 import { loadEngine } from '../runtime/engine'
-import { makeDirs } from '../runtime/fs-tree'
+import { type File, lookup, makeDirs } from '../runtime/fs-tree'
 import { ENGINE_PATH, spawn } from '../runtime/node/child_process'
 import { existsSync, placeFile, readdirSync, readFileSync as readWeb } from '../runtime/node/fs'
 
@@ -66,6 +66,34 @@ test('opens a workbook, reads cells, and leaves nothing behind when it closes', 
   expect(readdirSync('/tmp')).toHaveLength(1)
   expect((await request('close', { sessionId: result.sessionId })).ok).toBe(true)
   expect(readdirSync('/tmp')).toEqual([])
+})
+
+test('closing a sheet of many rows removes all of its temporary files and frees them', async () => {
+  const parts = unzipSync(sales)
+  const rows = Array.from(
+    { length: 5000 },
+    (_, row) => `<row r="${row + 1}"><c r="A${row + 1}"><v>${row}</v></c></row>`,
+  )
+  parts['xl/worksheets/sheet1.xml'] = strToU8(
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      `<sheetData>${rows.join('')}</sheetData></worksheet>`,
+  )
+  placeFile('/work/many.xlsx', zipSync(parts))
+  const request = client()
+  const { result } = await request('open', { path: '/work/many.xlsx', locale: 'ko' })
+  const { sessionId, sheets } = result
+  const range = { startRow: 4999, endRow: 4999, startColumn: 0, endColumn: 0 }
+  const read = await request('read_range', { sessionId, sheetId: sheets[0]!.id, range })
+  expect(read.result.cells.map((c) => c.value)).toEqual([4999])
+  const folder = `/tmp/${readdirSync('/tmp')[0]}`
+  const buffers = readdirSync(folder).map((name) => {
+    const { data } = lookup(`${folder}/${name}`) as File
+    return data.buffer
+  })
+  expect(buffers.length).toBeGreaterThan(10)
+  expect(await request('close', { sessionId })).toMatchObject({ ok: true })
+  expect(readdirSync('/tmp')).toEqual([])
+  for (const buffer of buffers) expect(buffer).toMatchObject({ detached: true })
 })
 
 test('writes an archive in which only the replaced part differs', async () => {

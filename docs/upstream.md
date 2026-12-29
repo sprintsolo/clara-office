@@ -10,11 +10,85 @@ git fetch upstream main
 git push origin upstream/main:upstream                                 # fast-forward only
 git switch -c sync/<date> origin/main
 node web/scripts/upstream.mjs merge                                    # merge, resolving what we own
-node web/scripts/upstream.mjs check
 ```
 
-`merge` merges `origin/upstream`. It keeps our version of the files listed under `replaced` in `web/upstream.json`, keeps the files under `removed` deleted, and records the new base commit. It leaves every other conflict to you. Such a conflict can only be in a file listed under `patched`, so read the reason there first: the patch may no longer be needed.
+`merge` merges `origin/upstream` without committing. It keeps our version of the files listed under `replaced` in `web/upstream.json`, keeps the files under `removed` deleted, and records the new `base` commit. It leaves every other conflict to you. Such a conflict can only be in a file listed under `patched`, so read the reason there first: the patch may no longer be needed.
 
-Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md). If the build reports that a module under `web/runtime` lacks an export, GenOffice started using another Electron or Node.js API; add it there. The pull request also runs GenOffice's own unit tests.
+Before committing the merge:
+
+1. Set `"release"` in `web/upstream.json` to the latest GenOffice `v*` tag at or before `origin/upstream`.
+2. Check upstream changes to `replaced` files — especially `git diff <old-base>..origin/upstream -- NOTICE` — and copy any new GenOffice third-party attributions into the GenOffice section of our `NOTICE`.
+3. Commit the merge, then run `node web/scripts/upstream.mjs check` (it requires `base` to be in the history of `HEAD`).
+
+## Updating dependencies and building
+
+If `package-lock.json` or any workspace `package.json` changed, reinstall root packages before building:
+
+```bash
+ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci
+```
+
+If `apps/sheets/native/xlsx-engine/` changed, refresh `web/engine/Cargo.lock` when `Cargo.toml` changed and rebuild the WebAssembly engine before building `web`:
+
+```bash
+cargo +1.90.0 metadata --format-version 1 --manifest-path web/engine/Cargo.toml >/dev/null
+cd web && npm run build:engine
+```
+
+Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
+
+- **Missing runtime APIs or stub exports.** If the build reports a missing export on a module under `web/runtime` or `web/runtime/stub/`, or a test reports a missing Electron/Node property (such as a `session.defaultSession` event method or `process.platform` in a preload), add it in `web/runtime/`. When GenOffice adds identity checks across wrapped contexts (such as `editedBetween` in `apps/docs/src/renderer/file-actions.ts`), make sure wrappers under `web/runtime/stub/` preserve object identity for unchanged refs across `settleFontSettings()` calls.
+- **Built-in AI.** If the build says that nothing in an editor carries a mark of the built-in AI, or fails to strip a refactored AI component, inspect how GenOffice renders that control now and update `web/vite.config.ts` (and `web/without-built-in-ai.ts` if a new JSX shape appears). Also check `web/apps/{docs,sheets,slides}-menu.ts` when GenOffice moves an AI entry into an application menu, and run `web/tests/browser/without-ai.spec.ts` and `web/tests/browser/docs.spec.ts` (including collapsed ribbons) to catch any AI control that dropped its class mark.
+- **Interface text, fonts, and build guards.** If the build names a table of interface text, update `splitInterfaceText` in `web/vite.config.ts`. If it names a font declaration, compare `web/chinese-fonts-on-demand.ts` with GenOffice's file; when the Chinese fonts themselves changed, run `uv run web/scripts/chinese-font-parts.py`. If `skip-prosemirror-selection.ts` or `jszip-message-channel.ts` stops finding its pattern, inspect the updated dependency.
+- **Command line.** If `npm run build:cli` says that a GenOffice file "no longer says" something, read the new text and update `web/cli/text.mjs`; also check for new commands and conversions in `web/cli/commands.ts`.
+- **Third-party notices.** If a build stops at other people's work without an entry, inspect the file: add genuinely third-party code or generated assets to `COPIED` in `web/scripts/copied.mjs` (with license and source), or add a targeted exemption to `NOT_COPIED` if it is only a comment or URL.
+- **Unit guards and command inventories.** Run `cd web && npm test && npm run test:cli`. Update `web/tests/docs-questions.test.ts` for newly added preload IPC channels or imports, `web/tests/kept-names.test.ts` (`web/runtime/kept-names.ts`) for new `localStorage` keys, `web/apps/docs-viewing-commands.ts` / `web/apps/sheets-viewing.ts` if viewing mode needs new read-only commands, and `web/tests/compare/commands/{,sheets/,slides/}specs.ts` when GenOffice adds or removes editor commands.
+
+## GenOffice's own tests and desktop comparison
+
+Before merging the sync pull request, run GenOffice's own unit tests against the merged tree (limit workers with `VITEST_MAX_WORKERS=2` and shard `@genoffice/docs` on 16 GB machines):
+
+```bash
+npm test -w @genoffice/docs            # Word editor unit tests (shard or raise memory if needed)
+RUSTUP_TOOLCHAIN=1.90.0 npm test -w @genoffice/sheets   # Rust engine tests, sidecar build, and Excel unit tests
+npm test -w @genoffice/slides          # PowerPoint editor unit tests
+npm test -w @genoffice/docx-engine
+npm test -w @genoffice/doc2docx
+npm test -w @genoffice/compound-file
+npm test -w @genoffice/odf2ooxml       # not included in the root npm test script
+npm test -w @genoffice/zip-gate
+npm test -w @genoffice/file-parse
+npm test -w @genoffice/font-metrics
+npm test -w @genoffice/html2docx
+npm test -w @genoffice/electron-utils
+npm test -w @genoffice/pptx-engine
+npm test -w @genoffice/pptx-ops
+npm test -w @genoffice/pptx-render
+npm test -w @genoffice/ppt2pptx
+npm test -w @genoffice/xlsx-gateway
+npm test -w @genoffice/ui
+npm test -w @genoffice/i18n
+npm test -w @genoffice/pdf2docx
+npm test -w @genoffice/pipelines
+```
+
+Next, check `git diff <old-base>..origin/upstream -- e2e/helpers.ts` and re-export or mirror any new helpers or launch options in `web/tests/upstream/helpers.ts`, then run GenOffice's screen tests across all three editors:
+
+```bash
+cd web && npm run test:upstream        # GenOffice's screen tests for Word, Excel and PowerPoint
+```
+
+When `test:upstream` fails because a previously listed test now passes, remove it from `web/tests/upstream/exceptions.ts` (or `sheets-exceptions.ts` / `slides-exceptions.ts`); only add an exception for a reason documented in [CONTRIBUTING.md](../CONTRIBUTING.md), after confirming desktop-side failures in the desktop build.
+
+Finally, build the GenOffice desktop checkout at the new `base` commit (`RUSTUP_TOOLCHAIN=1.90.0 NODE_OPTIONS=--max-old-space-size=4096`, building `@genoffice/docs`, `@genoffice/sheets`, and `@genoffice/slides` as in [CONTRIBUTING.md](../CONTRIBUTING.md)) and run the desktop comparison and speed/memory checks:
+
+```bash
+export GENOFFICE_DESKTOP=/path/to/genoffice-at-base
+export BROWSER_CHANNEL=chrome
+cd web
+npm run compare
+npm run compare -- --speed --long-use
+npm run compare:commands               # optional full command parity (or :sheets / :slides)
+```
 
 Do not push GenOffice's tags. Tags in this repository are clara-office releases.

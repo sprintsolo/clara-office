@@ -31,6 +31,14 @@ test('PowerPoint: a title edit changes that slide only', async ({ page }) => {
   await expect(page.getByText('plan.pptx').first()).toBeVisible({ timeout: 30_000 })
   const stage = page.locator('canvas').last()
   await stage.dblclick({ position: { x: 486, y: 300 } })
+  await page.locator('.slide-text-editor').evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    range.collapse(false)
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+  })
   await compose(page, [[['ㅅ', '새'], '새']])
   await page.keyboard.press('Escape')
 
@@ -38,8 +46,7 @@ test('PowerPoint: a title edit changes that slide only', async ({ page }) => {
   expect(changed).toEqual(['ppt/slides/slide1.xml'])
   const texts = (xml: string) => [...xml.matchAll(/<a:t>(.*?)<\/a:t>/gs)].map((match) => match[1]!)
   const [was, is] = [before, after].map((read) => texts(read('ppt/slides/slide1.xml')))
-  expect(is).toHaveLength(was!.length)
-  const edited = is!.filter((text, index) => text !== was![index])
-  expect(edited).toEqual([expect.stringContaining('새')])
+  expect(was).toEqual(['사업 계획', '기획팀'])
+  expect(is).toEqual(['사업 계획새', '기획팀'])
   expect(problems).toEqual([])
 })

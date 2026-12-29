@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -47,7 +48,7 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,6 +81,8 @@ jobs:
     if: needs.changes.outputs.genoffice == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
     strategy:
       fail-fast: false
       matrix:
@@ -92,8 +95,10 @@ jobs:
               compound-file doc2docx hwp2docx ppt2pptx file-parse vsdx-reader pptx-engine
               xlsx-gateway pptx-ops pptx-render pipelines ai-search agent-core ai-provider
               project-store ui; do npm run test -w "@genoffice/$p" || exit 1; done
-          - name: docs
-            run: npm run test -w @genoffice/docs
+          - name: docs 1/2
+            run: npm run test -w @genoffice/docs -- --shard=1/2
+          - name: docs 2/2
+            run: npm run test -w @genoffice/docs -- --shard=2/2
           - name: sheets
             run: >-
               npm run native:build -w @genoffice/sheets && npm run fixtures -w @genoffice/sheets &&

@@ -7,8 +7,11 @@ licensed under the Apache License, Version 2.0. It is an independent project
 and is not affiliated with or endorsed by Genspark or Mainfunc, Inc.
 MODIFICATIONS.md states what was changed.
 
-A web build carries the notices of the packages, fonts and icons it contains in
-THIRD-PARTY-NOTICES.txt, which web/scripts/notices.mjs generates.
+The Clara name and logo marks (web/apps/brand/) are trademarks and are not
+licensed under the Apache License, Version 2.0 (see Section 6, Trademarks).
+
+A build carries the notices of the packages, copied code, fonts and icons it
+contains in THIRD-PARTY-NOTICES.txt, which web/scripts/notices.mjs generates.
 
 The notice that ships with GenOffice follows, unchanged.
 
@@ -79,7 +82,11 @@ apps/docs/src/renderer/icon-library/icons.json contains the outlines of the
 icons Docs offers under Insert > Icons. They are taken from Fluent UI System
 Icons (npm package @fluentui/svg-icons 1.1.346, filled style, 24 px) by
 tools/docs-icon-library/build.mjs, which reads the list of icons in
-tools/docs-icon-library/list.mjs:
+tools/docs-icon-library/list.mjs. The ribbon glyphs the editors draw with
+packages/ui/src/fluent-icon.tsx come from the same package (regular and
+filled styles, every artboard size), built into each app's generated table
+by packages/ui/scripts/build-fluent-icons.mjs from the shared list in
+packages/ui/scripts/fluent-dictionary.mjs:
 https://github.com/microsoft/fluentui-system-icons
 
 Copyright (c) 2020 Microsoft Corporation. The icons are distributed under the
@@ -133,3 +140,11 @@ Part 4, Transitional) XML Schema files for PresentationML and DrawingML, as
 distributed in the python-docx repository (ref/xsd), with one marked local
 amendment (see tools/ooxml-validate/README.md). They are used only by tests
 and development tooling and are not shipped in the application.
+
+web/tests/compare/schemas contains the WordprocessingML files of the same
+standard from the same place (python-docx, commit
+e45454602b53e8e572b179ccf1c91093ec9f4ed7, ref/xsd), unmodified: wml.xsd,
+dml-wordprocessingDrawing.xsd, shared-math.xsd and
+shared-customXmlSchemaProperties.xsd. docx.xsd and xml.xsd beside them are
+clara-office's own. They are used only by the comparison command and are not
+shipped.

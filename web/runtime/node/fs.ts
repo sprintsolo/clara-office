@@ -5,12 +5,15 @@ import {
   Directory,
   File,
   FsError,
-  fileWritten,
+  fileClosed,
+  fileOpened,
+  freeUnlessOpen,
   grown,
   lookup,
   makeDirs,
   mtimeOf,
   parentOf,
+  replaceBytes,
   touch,
 } from '../fs-tree'
 
@@ -136,9 +139,10 @@ export const realpathSync = Object.assign(
 )
 export function readFileSync(path: unknown, options?: Options): Buffer | string {
   const file = typeof path === 'number' ? descriptor(path).file : needFile(text(path), 'open')
-  const copy = Buffer.from(file.data)
   const encoding = encodingOf(options)
-  return encoding ? copy.toString(encoding as BufferEncoding) : copy
+  if (!encoding) return Buffer.from(file.data)
+  const { buffer, byteOffset, byteLength } = file.data
+  return Buffer.from(buffer, byteOffset, byteLength).toString(encoding as BufferEncoding)
 }
 function put(path: string, data: Uint8Array, exclusive = false): void {
   const { dir, name } = parentOf(path, 'open')
@@ -146,7 +150,7 @@ function put(path: string, data: Uint8Array, exclusive = false): void {
   if (existing instanceof Directory) throw new FsError('EISDIR', 'open', path)
   if (existing && exclusive) throw new FsError('EEXIST', 'open', path)
   const file = (existing as File | undefined) ?? new File(new ArrayBuffer(0))
-  file.data = new Uint8Array(data)
+  replaceBytes(file, new Uint8Array(data))
   touch(file)
   if (!existing) dir.contents.set(name, file)
 }
@@ -158,16 +162,14 @@ export function writeFileSync(path: unknown, data: Data, options?: Options): voi
   const fd = typeof path === 'number' ? path : openSync(path, flag)
   try {
     writeSync(fd, bytes)
-    descriptor(fd).written = true
   } finally {
     if (fd !== path) closeSync(fd)
   }
 }
-/** Not a finished save: the editors append only to their logs. */
 export function appendFileSync(path: unknown, data: Data, options?: Options): void {
   const fd = openSync(path, 'a')
   writeSync(fd, bytesOf(data, encodingOf(options) ?? 'utf8'))
-  descriptors.delete(fd)
+  closeSync(fd)
 }
 export function mkdirSync(path: unknown, options?: Options): string | undefined {
   const target = text(path)
@@ -193,9 +195,10 @@ export function readdirSync(path: unknown, options?: Options): unknown[] {
   })
 }
 export function unlinkSync(path: unknown): void {
-  needFile(text(path), 'unlink')
+  const file = needFile(text(path), 'unlink')
   const { dir, name } = parentOf(text(path), 'unlink')
   dir.contents.delete(name)
+  freeUnlessOpen(file)
 }
 export function rmSync(path: unknown, options?: Options): void {
   const target = text(path)
@@ -208,6 +211,7 @@ export function rmSync(path: unknown, options?: Options): void {
   if (node instanceof Directory && !o?.recursive) throw new FsError('ERR_FS_EISDIR', 'rm', target)
   const { dir, name } = parentOf(target, 'rm')
   dir.contents.delete(name)
+  freeUnlessOpen(node)
 }
 export function rmdirSync(path: unknown): void {
   const node = need(text(path), 'rmdir')
@@ -226,11 +230,15 @@ export function renameSync(from: unknown, to: unknown): void {
   }
   source.dir.contents.delete(source.name)
   target.dir.contents.set(target.name, node)
-  if (node instanceof File) fileWritten(text(to))
+  if (replaced && replaced !== node) freeUnlessOpen(replaced)
+  afterReplacing(text(to))
 }
+let afterReplacing = (_path: string): void => {}
+/** Hears of a file that was put in its place whole, as GenOffice writes its settings. */
+export const onReplaced = (listener: typeof afterReplacing): void =>
+  void (afterReplacing = listener)
 export function copyFileSync(from: unknown, to: unknown, mode = 0): void {
   put(text(to), needFile(text(from), 'copyfile').data, (mode & constants.COPYFILE_EXCL) !== 0)
-  fileWritten(text(to))
 }
 export const chmodSync = (): void => {}
 
@@ -258,6 +266,7 @@ export function openSync(path: unknown, flags: string | number = 'r'): number {
     put(target, new Uint8Array(0), exclusive)
   const file = needFile(target, 'open')
   const fd = nextDescriptor++
+  fileOpened(file)
   descriptors.set(fd, {
     file,
     path: target,
@@ -268,9 +277,9 @@ export function openSync(path: unknown, flags: string | number = 'r'): number {
   return fd
 }
 export function closeSync(fd: number): void {
-  const d = descriptor(fd)
+  const { file } = descriptor(fd)
   descriptors.delete(fd)
-  if (d.written) fileWritten(d.path)
+  fileClosed(file)
 }
 export const fsyncSync = (fd: number): void => void descriptor(fd)
 export const fstatSync = (fd: number) => new Stats(descriptor(fd).file)
@@ -390,12 +399,18 @@ class FileHandle {
   async datasync() {}
   async chmod() {}
   async close() {
+    const { path, file, written } = descriptor(this.fd)
     closeSync(this.fd)
+    if (written) await beforeLanding(path, () => new Uint8Array(file.data))
   }
-  async [Symbol.asyncDispose]() {
-    closeSync(this.fd)
+  [Symbol.asyncDispose]() {
+    return this.close()
   }
 }
+
+type BeforeLanding = (path: string, copyBytes: () => Uint8Array<ArrayBuffer>) => Promise<void>
+let beforeLanding: BeforeLanding = async () => {}
+export const onBeforeLanding = (ask: BeforeLanding): void => void (beforeLanding = ask)
 
 const later =
   <A extends unknown[], R>(fn: (...args: A) => R) =>
@@ -405,19 +420,33 @@ export const promises = {
   access: later(accessSync),
   appendFile: later(appendFileSync),
   chmod: later(chmodSync),
-  copyFile: later(copyFileSync),
+  async copyFile(from: unknown, to: unknown, mode?: number) {
+    await beforeLanding(text(to), () => new Uint8Array(needFile(text(from), 'copyfile').data))
+    copyFileSync(from, to, mode)
+  },
   lstat: later(statSync),
   mkdir: later(mkdirSync),
   mkdtemp: later(mkdtempSync),
   readdir: later(readdirSync),
   readFile: later(readFileSync),
   realpath: later(realpathSync),
-  rename: later(renameSync),
+  async rename(from: unknown, to: unknown) {
+    const node = need(text(from), 'rename')
+    if (node instanceof File) await beforeLanding(text(to), () => new Uint8Array(node.data))
+    renameSync(from, to)
+  },
   rm: later(rmSync),
   rmdir: later(rmdirSync),
   stat: later(statSync),
   unlink: later(unlinkSync),
-  writeFile: later(writeFileSync),
+  async writeFile(path: unknown, data: Data, options?: Options) {
+    if (typeof path !== 'number')
+      await beforeLanding(
+        text(path),
+        () => new Uint8Array(bytesOf(data, encodingOf(options) ?? 'utf8')),
+      )
+    writeFileSync(path, data, options)
+  },
   open: async (path: unknown, flags?: string | number) => new FileHandle(openSync(path, flags)),
   constants,
 }

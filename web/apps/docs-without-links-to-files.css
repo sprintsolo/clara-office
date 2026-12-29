@@ -1,0 +1,4 @@
+.tco-dialog .tco-check.insert-file-link,
+.link-address-row > button[name='linkSelectFile'] {
+  display: none;
+}

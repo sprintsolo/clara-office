@@ -30,15 +30,35 @@ export function shiftMarksThroughOps(
   if (relevant.length === 0) return [...marks]
   const out: CellMark[] = []
   for (const mark of marks) {
-    const startRow = fileToScreen(relevant, 'row' satisfies Axis, mark.startRow)
-    const endRow = fileToScreen(relevant, 'row' satisfies Axis, mark.endRow)
-    const startColumn = fileToScreen(relevant, 'column' satisfies Axis, mark.startColumn)
-    const endColumn = fileToScreen(relevant, 'column' satisfies Axis, mark.endColumn)
+    // Modified by clara-office: a mark grows with what is inserted into it, and what a deletion leaves of it stays
+    const [startRow, endRow] = whatIsLeft(relevant, 'row', mark.startRow, mark.endRow)
+    const [startColumn, endColumn] = whatIsLeft(
+      relevant,
+      'column',
+      mark.startColumn,
+      mark.endColumn,
+    )
     if (startRow === null || endRow === null) continue
     if (startColumn === null || endColumn === null) continue
     out.push({ ...mark, startRow, endRow, startColumn, endColumn })
   }
   return out
+}
+
+function whatIsLeft(
+  ops: Parameters<typeof fileToScreen>[0],
+  axis: Axis,
+  start: number,
+  end: number,
+): [number, number] | [null, null] {
+  for (const op of ops) {
+    const onScreen = (index: number) => fileToScreen([op], axis, index)
+    while (start <= end && onScreen(start) === null) start++
+    while (start <= end && onScreen(end) === null) end--
+    if (start > end) return [null, null]
+    ;[start, end] = [onScreen(start)!, onScreen(end)!]
+  }
+  return [start, end]
 }
 
 /** True when any op would move a mark, so a caller can refuse instead of shifting. */
@@ -59,6 +79,27 @@ export function opsWouldMoveMarks(
           was.endColumn !== m.endColumn)
       )
     })
+  )
+}
+
+const namesOfSheets = new WeakMap<object, Map<string, string[]>>()
+
+/** Two sheets can have had the same name one after the other. The marks then count for both. */
+export function statesUnderPresentNames<State extends { sheetName: string }>(
+  states: readonly State[],
+  workbook: object,
+  fileThenPresentSheets: readonly { id: string; name: string }[],
+): State[] {
+  const names = namesOfSheets.get(workbook) ?? new Map<string, string[]>()
+  namesOfSheets.set(workbook, names)
+  for (const { id, name } of fileThenPresentSheets) {
+    const earlier = (names.get(id) ?? []).filter((each) => each !== name)
+    names.set(id, [...earlier, name])
+  }
+  return states.flatMap((state) =>
+    [...names.values()]
+      .filter((each) => each.includes(state.sheetName))
+      .map((each) => ({ ...state, sheetName: each.at(-1)! })),
   )
 }
 

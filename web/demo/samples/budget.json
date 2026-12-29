@@ -1,0 +1,42 @@
+{
+  "sheets": [
+    {
+      "name": "Months",
+      "rows": [
+        ["Month", "Bread", "Pastry", "Coffee", "Sales", "Costs", "Result", "Margin"],
+        ["January", 18200, 9400, 6100, "=SUM(B2:D2)", 31200, "=E2-F2", "=G2/E2"],
+        ["February", 17900, 9800, 6000, "=SUM(B3:D3)", 30900, "=E3-F3", "=G3/E3"],
+        ["March", 19400, 10300, 6400, "=SUM(B4:D4)", 32100, "=E4-F4", "=G4/E4"],
+        ["April", 19800, 11200, 6300, "=SUM(B5:D5)", 32600, "=E5-F5", "=G5/E5"],
+        ["May", 20600, 11900, 6700, "=SUM(B6:D6)", 33400, "=E6-F6", "=G6/E6"],
+        ["June", 21100, 12400, 7200, "=SUM(B7:D7)", 34000, "=E7-F7", "=G7/E7"],
+        ["July", 20300, 12100, 7900, "=SUM(B8:D8)", 34300, "=E8-F8", "=G8/E8"],
+        ["August", 19900, 11700, 7800, "=SUM(B9:D9)", 33900, "=E9-F9", "=G9/E9"],
+        ["September", 21500, 12600, 7100, "=SUM(B10:D10)", 34500, "=E10-F10", "=G10/E10"],
+        ["October", 22400, 13400, 7000, "=SUM(B11:D11)", 35300, "=E11-F11", "=G11/E11"],
+        ["November", 23100, 14900, 6900, "=SUM(B12:D12)", 36800, "=E12-F12", "=G12/E12"],
+        ["December", 25800, 18600, 7600, "=SUM(B13:D13)", 41900, "=E13-F13", "=G13/E13"],
+        [
+          "Year",
+          "=SUM(B2:B13)",
+          "=SUM(C2:C13)",
+          "=SUM(D2:D13)",
+          "=SUM(E2:E13)",
+          "=SUM(F2:F13)",
+          "=SUM(G2:G13)",
+          "=G14/E14"
+        ]
+      ]
+    },
+    {
+      "name": "Quarters",
+      "rows": [
+        ["Quarter", "Sales", "Costs", "Result"],
+        ["Q1", "=SUM(Months!E2:E4)", "=SUM(Months!F2:F4)", "=SUM(Months!G2:G4)"],
+        ["Q2", "=SUM(Months!E5:E7)", "=SUM(Months!F5:F7)", "=SUM(Months!G5:G7)"],
+        ["Q3", "=SUM(Months!E8:E10)", "=SUM(Months!F8:F10)", "=SUM(Months!G8:G10)"],
+        ["Q4", "=SUM(Months!E11:E13)", "=SUM(Months!F11:F13)", "=SUM(Months!G11:G13)"]
+      ]
+    }
+  ]
+}

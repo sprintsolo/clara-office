@@ -1,2 +1,7 @@
-/** A page cannot list the system's font folders: every scan finds nothing. */
-export const scanFontDirs = (tasks: unknown[]): undefined[] => new Array(tasks.length)
+import type { ScanResult, ScanTask } from '../../../apps/slides/src/main/font-scan'
+import { putFilesInto } from '../../apps/slides-fonts'
+
+export const scanFontDirs = (tasks: ScanTask[]): (ScanResult | undefined)[] =>
+  tasks.map((task, i) =>
+    i === 0 && task.kind === 'flat' ? { kind: 'flat', files: putFilesInto(task.dir) } : undefined,
+  )

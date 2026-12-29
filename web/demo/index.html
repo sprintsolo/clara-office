@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Word, Excel and PowerPoint editors that run in a browser tab with no server. A web port of GenOffice (https://github.com/genspark-ai/genoffice)."
+    />
+    <link rel="icon" type="image/svg+xml" href="./brand/clara-monogram-icon.svg" />
+    <title>Clara Office</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --page: light-dark(#fff, #16161a);
+        --text: light-dark(#17171c, #ececf1);
+        --quiet: light-dark(#5c5c68, #a5a5b2);
+        --line: light-dark(#dedee6, #35353f);
+        --link: light-dark(#5b21e6, #b69cff);
+      }
+      body {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 48px 24px 64px;
+        background: var(--page);
+        color: var(--text);
+        font:
+          16px/1.55 system-ui,
+          sans-serif;
+      }
+      a {
+        color: var(--link);
+      }
+      .mark {
+        height: 28px;
+      }
+      h1 {
+        max-width: 18em;
+        margin: 28px 0 12px;
+        font-size: clamp(28px, 4.5vw, 44px);
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+      }
+      .about {
+        max-width: 42em;
+        margin: 0;
+        color: var(--quiet);
+      }
+      ul {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 32px 24px;
+        margin: 40px 0;
+        padding: 0;
+        list-style: none;
+      }
+      li img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 8 / 5;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        box-sizing: border-box;
+        object-fit: cover;
+        object-position: top left;
+      }
+      h2 {
+        margin: 14px 0 2px;
+        font-size: 18px;
+      }
+      li p {
+        margin: 0 0 8px;
+        color: var(--quiet);
+      }
+      li a + a {
+        margin-left: 16px;
+      }
+      footer {
+        max-width: 48em;
+        border-top: 1px solid var(--line);
+        padding-top: 20px;
+        color: var(--quiet);
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <picture>
+      <source srcset="./brand/clara-wordmark-on-dark.svg" media="(prefers-color-scheme: dark)" />
+      <img class="mark" src="./brand/clara-wordmark-on-light.svg" alt="Clara" />
+    </picture>
+    <h1>Word, Excel and PowerPoint in a browser tab</h1>
+    <p class="about">
+      Clara Office is a web port of
+      <a href="https://github.com/genspark-ai/genoffice">GenOffice</a>, the open-source office suite
+      by Genspark. A document stays in your tab. No server receives it, and saving downloads the
+      file.
+    </p>
+    <ul>
+      <li>
+        <img src="./pictures/word.png" alt="A report with a table and a chart in the Word editor" />
+        <h2>Word</h2>
+        <p>A report with a table, a chart and a comment.</p>
+        <a href="./office/docs.html?file=../samples/report.docx">Open the report</a>
+        <a href="./office/docs.html">New document</a>
+      </li>
+      <li>
+        <img
+          src="./pictures/excel.png"
+          alt="A budget with formulas and a chart in the Excel editor"
+        />
+        <h2>Excel</h2>
+        <p>A budget with formulas, rules and charts.</p>
+        <a href="./office/sheets.html?file=../samples/budget.xlsx">Open the budget</a>
+        <a href="./office/sheets.html">New workbook</a>
+      </li>
+      <li>
+        <img
+          src="./pictures/powerpoint.png"
+          alt="A plan of three slides in the PowerPoint editor"
+        />
+        <h2>PowerPoint</h2>
+        <p>Three slides with speaker notes.</p>
+        <a href="./office/slides.html?file=../samples/plan.pptx">Open the slides</a>
+        <a href="./office/slides.html">New presentation</a>
+      </li>
+    </ul>
+    <footer>
+      <p>
+        Use Chrome or Edge on a computer. To work on a file of your own, open an editor and drop the
+        file on it. The bakery in the samples is invented.
+      </p>
+      <p>
+        <a href="https://github.com/sprintsolo/clara-office">Put an editor on your own page</a>.
+        Clara Office is an independent project under the
+        <a href="./office/LICENSE">Apache License 2.0</a> and is not affiliated with or endorsed by
+        Genspark. It contains <a href="./office/THIRD-PARTY-NOTICES.txt">work of others</a>.
+      </p>
+    </footer>
+  </body>
+</html>

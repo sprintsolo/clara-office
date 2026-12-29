@@ -1,0 +1,7 @@
+[data-embedded] .ribbon-tab-file + .file-menu > button:first-child,
+[data-embedded] .csv-empty-notice > button:not(.csv-empty-notice-close) {
+  display: none;
+}
+:root:not([data-embedded]) .autosave-toggle {
+  display: none;
+}

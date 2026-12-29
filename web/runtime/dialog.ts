@@ -15,7 +15,7 @@ export interface Filter {
   extensions: string[]
 }
 
-function element<K extends keyof HTMLElementTagNameMap>(
+export function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   props: Partial<HTMLElementTagNameMap[K]> = {},
   ...children: Node[]
@@ -46,6 +46,11 @@ function ask(
       event.preventDefault()
       dialog.close(String(defaultId))
     })
+    for (const type of ['dragover', 'drop'] as const)
+      dialog.addEventListener(type, (event) => {
+        event.preventDefault()
+        event.dataTransfer!.dropEffect = 'none'
+      })
     dialog.addEventListener('close', () => {
       dialog.remove()
       resolve(dialog.returnValue === '' ? cancelId : Number(dialog.returnValue))
@@ -57,6 +62,19 @@ function ask(
       (footer.children[defaultId] as HTMLElement | undefined)
     )?.focus()
   })
+}
+
+export function coverPageForGood(title: string, detail: string): void {
+  const dialog = element(
+    'dialog',
+    { className: 'co-dialog' },
+    element('h2', { textContent: title }),
+    element('p', { textContent: detail }),
+  )
+  dialog.setAttribute('closedby', 'none')
+  dialog.addEventListener('cancel', (event) => event.preventDefault())
+  document.body.append(dialog)
+  dialog.showModal()
 }
 
 export async function showMessage(options: MessageOptions) {
@@ -71,12 +89,16 @@ export async function showMessage(options: MessageOptions) {
   return { response, checkboxChecked: checkbox.checked }
 }
 
-/** Asks for a file name; the page cannot choose a folder. Resolves null when cancelled. */
+/**
+ * Asks for a file name; the page cannot choose a folder. Resolves null when cancelled. `other`, a
+ * second way to save, has a button of its own.
+ */
 export async function askFileName(
   suggested: string,
   filters: Filter[],
   labels: { title: string; save: string; cancel: string },
-): Promise<string | null> {
+  other?: string,
+): Promise<{ name: string; inOtherWay: boolean } | null> {
   const dot = suggested.lastIndexOf('.')
   const stem = dot > 0 ? suggested.slice(0, dot) : suggested
   const extension = dot > 0 ? suggested.slice(dot + 1).toLowerCase() : ''
@@ -92,11 +114,15 @@ export async function askFileName(
   )
   const row = element('label', {}, input, ...(extensions.length ? [type] : []))
   const title = element('h2', { textContent: labels.title })
-  const pressed = await ask([title, row], [labels.cancel, labels.save], 1, 0)
+  const buttons = [labels.cancel, ...(other ? [other] : []), labels.save]
+  const pressed = await ask([title, row], buttons, buttons.length - 1, 0)
   // A slash would name a folder on the in-memory disk.
   const name = input.value.trim().replace(/[/\\]/g, '-')
-  if (pressed !== 1 || !name) return null
-  return extensions.length ? `${name}.${type.value}` : name
+  if (pressed === 0 || !name) return null
+  return {
+    name: extensions.length ? `${name}.${type.value}` : name,
+    inOtherWay: pressed < buttons.length - 1,
+  }
 }
 
 /** The system's file picker. Resolves [] when nothing was chosen. */

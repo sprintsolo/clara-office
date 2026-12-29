@@ -1,0 +1,3 @@
+.print-options > .dlg-group:first-child {
+  display: none;
+}

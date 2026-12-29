@@ -21,3 +21,4 @@ panic = "abort"
 strip = true
 
 [workspace]
+members = ["image-codec"]

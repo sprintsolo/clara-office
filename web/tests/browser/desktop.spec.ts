@@ -87,7 +87,9 @@ test('neither the page nor its worker can reach another site', async ({ page }) 
       () => 'reached',
       () => 'refused',
     )
-  expect(page.workers()).toHaveLength(1)
+  await expect
+    .poll(() => page.workers().map((worker) => worker.url()))
+    .toEqual([expect.stringContaining('slides.worker')])
   expect(await page.workers()[0]!.evaluate(leak)).toBe('refused')
   expect(await page.evaluate(leak)).toBe('refused')
   expect(attempts).toEqual([])
@@ -97,7 +99,7 @@ test('a new workbook is saved under the name the user gives', async ({ page }) =
   const problems = await openNew(page, 'sheets')
   const canvas = page.locator('canvas[id^=univer-sheet-main-canvas]')
   await expect(canvas).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByRole('button', { name: /^다른 이름으로 저장/ })).toBeEnabled()
+  await expect(page.getByRole('button', { name: /^저장 ?\(/ })).toBeEnabled()
   await canvas.click({ position: { x: 110, y: 97 } })
   await page.keyboard.type('123')
   await page.keyboard.press('Enter')

@@ -5,7 +5,13 @@ import { unavailable } from '../unavailable'
 export { EventEmitter }
 export const lookup = unavailable('dns.lookup')
 export const createServer = unavailable('http.createServer')
-export const createConnection = unavailable('net.createConnection')
+/** A page opens no sockets, so every program an editor looks for is one that is not running. */
+export function createConnection() {
+  const socket = Object.assign(new EventEmitter(), { setTimeout() {}, destroy() {} })
+  const refused = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })
+  queueMicrotask(() => socket.emit('error', refused))
+  return socket
+}
 export const isIP = unavailable('net.isIP')
 export class BlockList {
   addSubnet() {}
@@ -41,7 +47,6 @@ export const ok = (value: unknown, message = 'assertion failed'): void => {
 export const inspect = (value: unknown): string => String(value)
 const TextDecoderGlobal = globalThis.TextDecoder
 export { TextDecoderGlobal as TextDecoder }
-export const setImmediate = (fn: () => void) => setTimeout(fn, 0)
 export default {
   EventEmitter,
   StringDecoder,
@@ -50,7 +55,6 @@ export default {
   promisify,
   inspect,
   ok,
-  setImmediate,
   TextDecoder: TextDecoderGlobal,
   fileURLToPath,
   pathToFileURL,

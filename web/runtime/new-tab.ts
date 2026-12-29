@@ -1,0 +1,112 @@
+import { showMessage } from './dialog'
+import { inChosenLanguage, language } from './language'
+import { openBrowserTab } from './links'
+import { handOver } from './saved-files'
+
+const LABELS = {
+  en: {
+    blocked: 'The document did not open in a new tab',
+    allow: 'The browser may have blocked the tab.',
+    lost: 'The document is no longer in this tab',
+    again: 'Open it again from the tab that opened this one.',
+    open: 'Open in New Tab',
+    download: 'Download',
+    cancel: 'Cancel',
+  },
+  ko: {
+    blocked: '문서가 새 탭에서 열리지 않았습니다',
+    allow: '브라우저가 새 탭을 막았을 수 있습니다.',
+    lost: '문서가 이 탭에 남아 있지 않습니다',
+    again: '이 탭을 연 탭에서 다시 열어 주세요.',
+    open: '새 탭에서 열기',
+    download: '내려받기',
+    cancel: '취소',
+  },
+}
+const labels = inChosenLanguage(LABELS)
+
+export type HandedDocument =
+  { kind: 'blank' } | { kind: 'file'; name: string; bytes: Uint8Array } | UntitledDocument
+export type UntitledDocument = { kind: 'untitled'; bytes: Uint8Array }
+
+interface Handover {
+  document: HandedDocument
+  finish(opened: boolean): void
+}
+const PARAMETER = 'handed'
+const waiting = new Map<string, { handover: Handover; taken: boolean }>()
+let nextId = 0
+
+type Opener = Window & { takeHandover?(id: string): Handover | undefined }
+;(window as Opener).takeHandover = (id) => {
+  const entry = waiting.get(id)
+  if (entry) entry.taken = true
+  return entry?.handover
+}
+
+/** The page of a browser error belongs to no site, so nothing of it can be read. */
+function readFrom<T>(tab: Window, read: (tab: Window) => T): T | undefined {
+  try {
+    return tab.closed ? undefined : read(tab)
+  } catch {
+    return undefined
+  }
+}
+type Stage = 'loading' | 'loaded'
+const stageOf = (tab: Window) =>
+  readFrom(tab, ({ document }): Stage => {
+    const loaded = document.URL !== 'about:blank' && document.readyState === 'complete'
+    return loaded ? 'loaded' : 'loading'
+  })
+
+function openTab(document: HandedDocument): Promise<boolean> {
+  const id = String(++nextId)
+  const tab = openBrowserTab(`?${new URLSearchParams({ lang: language, [PARAMETER]: id })}`)
+  if (!tab) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    const finish = (opened: boolean) => {
+      clearInterval(watch)
+      waiting.delete(id)
+      resolve(opened)
+    }
+    const watch = setInterval(() => {
+      const stage = stageOf(tab)
+      if (!stage || (stage === 'loaded' && !waiting.get(id)?.taken)) finish(false)
+    }, 500)
+    waiting.set(id, { handover: { document, finish }, taken: false })
+  })
+}
+
+async function openUnlessDeclined(document: HandedDocument, decline: string): Promise<boolean> {
+  while (!(await openTab(document))) {
+    const { response } = await showMessage({
+      message: labels.blocked,
+      detail: labels.allow,
+      buttons: [decline, labels.open],
+      defaultId: 1,
+      cancelId: 0,
+    })
+    if (response === 0) return false
+  }
+  return true
+}
+export const openInNewTab = (document: HandedDocument): Promise<boolean> =>
+  openUnlessDeclined(document, labels.cancel)
+export async function openInNewTabOrDownload(
+  document: UntitledDocument,
+  name: string,
+): Promise<'opened' | 'downloaded'> {
+  if (await openUnlessDeclined(document, labels.download)) return 'opened'
+  await handOver({ kind: 'export', name, bytes: document.bytes })
+  return 'downloaded'
+}
+
+export function takeHandover(query: URLSearchParams): Handover | undefined {
+  const id = query.get(PARAMETER)
+  if (!id) return undefined
+  const opener = window.opener as Opener | null
+  const handover = opener ? readFrom(opener, () => opener.takeHandover?.(id)) : undefined
+  if (!handover) void showMessage({ message: labels.lost, detail: labels.again })
+  if (!handover || handover.document.kind === 'blank') query.delete(PARAMETER)
+  return handover
+}

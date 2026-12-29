@@ -2,7 +2,8 @@ import * as nodeFs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
-import { makeDirs, onFileWritten } from '../runtime/fs-tree'
+import { type File, lookup, makeDirs } from '../runtime/fs-tree'
+import { onBeforeLanding } from '../runtime/node/fs'
 import * as webFs from '../runtime/node/fs'
 
 type Fs = typeof nodeFs
@@ -132,16 +133,96 @@ test('errors carry the codes the editors branch on', () => {
   for (const script of failing) sameAsNode(script)
 })
 
-test('a finished save is reported once, under its final name', () => {
+test('a file lands after everyone agreed, once and under its final name', async () => {
   makeDirs('/work')
-  const seen: string[] = []
-  const stop = onFileWritten((path) => seen.push(path))
-  webFs.placeFile('/work/opened.xlsx', 'bytes from the page')
-  const fd = webFs.openSync('/work/opened.xlsx.1.tmp', 'w')
-  webFs.writeSync(fd, 'part one')
-  webFs.writeSync(fd, 'part two')
-  webFs.closeSync(fd)
-  webFs.renameSync('/work/opened.xlsx.1.tmp', '/work/opened.xlsx')
-  stop()
-  expect(seen).toEqual(['/work/opened.xlsx.1.tmp', '/work/opened.xlsx'])
+  makeDirs('/tmp')
+  const { promises: disk } = webFs
+  const asked: string[] = []
+  onBeforeLanding(async (path, bytes) => {
+    asked.push(`${path}: ${Buffer.from(bytes()).toString()}`)
+    if (path.endsWith('refused.xlsx')) throw new Error('no room')
+  })
+  webFs.placeFile('/work/refused.xlsx', 'old')
+
+  await disk.writeFile('/work/a.csv', 'direct')
+  await disk.writeFile('/tmp/b', 'renamed')
+  await disk.rename('/tmp/b', '/work/b.xlsx')
+  await disk.writeFile('/tmp/c', 'new')
+  await expect(disk.rename('/tmp/c', '/work/refused.xlsx')).rejects.toThrow('no room')
+  await expect(disk.writeFile('/work/refused.xlsx', 'new')).rejects.toThrow('no room')
+  const film = await disk.open('/work/film.mp4', 'w')
+  await film.write(Buffer.from('fi'))
+  await film.write(Buffer.from('lm'))
+  await film.close()
+  const read = await disk.open('/work/film.mp4', 'r+')
+  await read.close()
+  onBeforeLanding(async () => {})
+
+  expect(asked).toEqual([
+    '/work/a.csv: direct',
+    '/tmp/b: renamed',
+    '/work/b.xlsx: renamed',
+    '/tmp/c: new',
+    '/work/refused.xlsx: new',
+    '/work/refused.xlsx: new',
+    '/work/film.mp4: film',
+  ])
+  expect(webFs.readFileSync('/work/refused.xlsx', 'utf8')).toBe('old')
+  expect(webFs.readFileSync('/tmp/c', 'utf8')).toBe('new')
+})
+
+const FREED = { detached: true }
+const bufferOf = (path: string) => (lookup(path) as File).data.buffer
+
+test('deleting, replacing and growing a file frees its memory at once', () => {
+  makeDirs('/free/folder')
+  const names = ['unlinked', 'removed', 'folder/inside', 'written', 'renamed-over', 'grown']
+  for (const name of [...names, 'newer']) webFs.writeFileSync(`/free/${name}`, name)
+  const buffers = names.map((name) => bufferOf(`/free/${name}`))
+
+  webFs.unlinkSync('/free/unlinked')
+  webFs.rmSync('/free/removed')
+  webFs.rmSync('/free/folder', { recursive: true })
+  webFs.writeFileSync('/free/written', 'again')
+  webFs.renameSync('/free/newer', '/free/renamed-over')
+  webFs.appendFileSync('/free/grown', 'x'.repeat(100_000))
+
+  for (const [index, buffer] of buffers.entries()) expect(buffer, names[index]).toMatchObject(FREED)
+  expect(webFs.readFileSync('/free/written', 'utf8')).toBe('again')
+  expect(webFs.readFileSync('/free/renamed-over', 'utf8')).toBe('newer')
+  expect(webFs.readFileSync('/free/grown', 'utf8')).toBe(`grown${'x'.repeat(100_000)}`)
+})
+
+test('an open file can be read after it was deleted or replaced', () => {
+  for (const remove of ['unlink', 'rename'])
+    sameAsNode((fs, d) => {
+      fs.writeFileSync(`${d}/a`, 'still here')
+      fs.writeFileSync(`${d}/b`, 'another')
+      const [first, second] = [fs.openSync(`${d}/a`, 'r'), fs.openSync(`${d}/a`, 'r')]
+      fs.closeSync(first)
+      if (remove === 'unlink') fs.unlinkSync(`${d}/a`)
+      else fs.renameSync(`${d}/b`, `${d}/a`)
+      const read = Buffer.alloc(10)
+      fs.readSync(second, read)
+      fs.closeSync(second)
+      return read.toString()
+    })
+})
+
+test('a file renamed onto itself keeps its bytes', () => {
+  sameAsNode((fs, d) => {
+    fs.writeFileSync(`${d}/a`, 'same')
+    fs.renameSync(`${d}/a`, `${d}/a`)
+    return text(fs, `${d}/a`)
+  })
+})
+
+test('what was read stays when the file is written again and deleted', () => {
+  sameAsNode((fs, d) => {
+    fs.writeFileSync(`${d}/a`, 'first')
+    const read = fs.readFileSync(`${d}/a`)
+    fs.writeFileSync(`${d}/a`, 'later')
+    fs.unlinkSync(`${d}/a`)
+    return read.toString()
+  })
 })
