@@ -12,7 +12,9 @@ It runs GenOffice's Word, Excel and PowerPoint editors in the browser as static 
   <img src="web/demo/pictures/powerpoint.png" alt="Slides in the PowerPoint editor" width="32%" />
 </p>
 
-> **Status: early development.** There is no release yet. The table lists only what has been verified. [Not working yet](#not-working-yet) lists what is missing.
+> **Try the live demo:** [sprintsolo.github.io/clara-office](https://sprintsolo.github.io/clara-office/) · **npm:** `npm install clara-office`
+>
+> The table lists only what has been verified. [Not working yet](#not-working-yet) lists what is missing.
 
 |                         | Word | Excel | PowerPoint |
 | ----------------------- | ---- | ----- | ---------- |
@@ -49,7 +51,7 @@ Open `http://localhost:5181` in Chrome. The demo is a folder of static files, `w
 npm run package
 ```
 
-`web/release/clara-office-0.0.0.tgz` then holds the three editors, the function that embeds them, and the command line. It is 44 MB, and 131 MB once installed. Beside it are the editors alone and the demo, each as a `.zip` file. Nothing is published.
+`web/release/clara-office-0.1.0.tgz` then holds the three editors, the function that embeds them, and the command line. It is 44 MB, and 131 MB once installed. Beside it are the editors alone and the demo, each as a `.zip` file. Nothing is published.
 
 ## Put an editor on your page
 
@@ -61,7 +63,7 @@ A page of your application can hold an editor. Your page hands over a document a
    cd ../.. # from clara-office/web
    mkdir -p my-page/public/files && cd my-page
    npm init -y
-   npm install ../clara-office/web/release/clara-office-0.0.0.tgz
+   npm install ../clara-office/web/release/clara-office-0.1.0.tgz
    cp -R node_modules/clara-office/editors public/office
    echo '# My report' > report.md
    npx clara-office create --type docx --from report.md --out public/files/report.docx
@@ -281,7 +283,7 @@ clara-office sheet apply budget.xlsx --cells cells.json --out budget-2.xlsx
 clara-office help
 ```
 
-It is in the npm package. In `web`, after `npm run package`, `npm install --global ./release/clara-office-0.0.0.tgz` puts the command on your path. [web/cli/README.md](web/cli/README.md) describes it.
+It is in the npm package: `npm install --global clara-office` puts the command on your path (or, after `npm run package` in `web`, `npm install --global ./release/clara-office-0.1.0.tgz`). [web/cli/README.md](web/cli/README.md) describes it.
 
 An agent can use it too. `clara-office mcp` gives Claude Code, or another MCP client, 23 tools that read and change files on your computer:
 

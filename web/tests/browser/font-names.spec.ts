@@ -30,7 +30,10 @@ async function giveUsualFontKoreanName(page: Page) {
       browser.queryLocalFonts = async () => {
         browser.timesAsked++
         const fonts = await query()
-        const first = fonts.find((font) => usual.includes(font.family))
+        const first =
+          fonts.find(
+            (font) => usual.includes(font.family) && /^(regular|book|roman)$/i.test(font.style),
+          ) ?? fonts.find((font) => usual.includes(font.family))
         if (!first) return fonts
         const { family, postscriptName, style } = first
         const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0))

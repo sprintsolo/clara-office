@@ -181,7 +181,7 @@ for (const editor of NAMES) {
         .poll(() => ask(page, select))
         .toMatchObject({ blocks: [1, 1], collapsed: false, text: /^새들녘유통 물류기획팀/ })
     } else if (editor === 'excel') {
-      await EDITORS.excel.ready(frame).click({ position: { x: 110, y: 97 } })
+      await EDITORS.excel.ready(frame).click({ position: { x: 145, y: 97 } })
       await expect
         .poll(async () => JSON.stringify(await ask(page, select)))
         .toMatch(/"range":"[AB]\d","values":\[\["/)
@@ -475,7 +475,7 @@ test('word: a text box inside of what the person hides does not reach an agent',
 test('excel: what the person hides reaches an agent by no command', async ({ page, baseURL }) => {
   const frame = await open(page, baseURL!, 'excel', KOREAN)
   const grid = EDITORS.excel.ready(frame)
-  const position = { x: 110, y: 97 }
+  const position = { x: 145, y: 97 }
   await grid.click({ position })
   const selection = async () =>
     (await ask(page, 'get_sheet_selection')) as unknown as { range: string; values: unknown[][] }
@@ -670,7 +670,7 @@ test('excel: no result of a workbook too large to load whole reaches an agent wh
 
 test('excel: an agent waits while the person names what to hide', async ({ page, baseURL }) => {
   const frame = await open(page, baseURL!, 'excel', KOREAN)
-  const position = { x: 110, y: 97 }
+  const position = { x: 145, y: 97 }
   await EDITORS.excel.ready(frame).click({ position })
   await EDITORS.excel.ready(frame).click({ position, button: 'right' })
   await frame.getByText(HIDE_FROM_AI, { exact: true }).click()

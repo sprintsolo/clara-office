@@ -191,12 +191,25 @@ export function putFilesInto(folder: string): string[] {
   return [...files.keys()]
 }
 
+const LINUX_FONTCONFIG_ALIASES: Record<string, string> = {
+  arial: 'Liberation Sans',
+  'times new roman': 'Liberation Serif',
+  'courier new': 'Liberation Mono',
+  cambria: 'Caladea',
+  calibri: 'Carlito',
+}
+
 function measureBox(family: string): Box | null {
-  const isRenamed = RENAMED_BY_BLINK.includes(family.toLowerCase())
+  const lower = family.toLowerCase()
+  const isRenamed = RENAMED_BY_BLINK.includes(lower)
   if (isMac ? MACOS_FONTS_GENOFFICE_MISSES.has(withoutSpaces(family)) : isRenamed) return null
   if (/^pingfang /i.test(family) || MONOTYPE_POSTSCRIPT_NAME.test(family)) return null
   const box = boxOfInstalled(canvas, family)
   if (!box) return null
+  if (!isMac && lower in LINUX_FONTCONFIG_ALIASES) {
+    const alias = boxOfInstalled(canvas, LINUX_FONTCONFIG_ALIASES[lower]!)
+    if (alias && alias.ascent === box.ascent && alias.descent === box.descent) return null
+  }
   const { descent } = box
   const ascent = isRenamed ? (box.ascent - 0.15 * descent) / 1.15 : box.ascent
   const unitsPerEm = unitsPerEmOf({ ascent, descent, hheaTotal: ascent + descent })
@@ -223,7 +236,7 @@ function measuredFont(family: string, { ascent, descent }: Box, { weight, italic
       os2: { usWeightClass: weight < DRAWN_BOLD ? 400 : 700 },
       post: { italicAngle: italic ? -12 : 0 },
     },
-    charToGlyphIndex: (character: string) => (widthOf(character) < MARKER.advance ? 1 : 0),
+    charToGlyphIndex: (character: string) => (widthOf(character) < MARKER.advance - 0.1 ? 1 : 0),
     getAdvanceWidth(text: string, size: number, { kerning = true } = {}): number {
       let width = 0
       let previous = ''

@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-29
+
 Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.
 
 ### Added
@@ -32,7 +34,7 @@ Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.
 - A font is found by its Korean and by its English name, once you let the browser list your fonts.
 - Spelling in the Word editor, in English and Korean, with suggestions, the spelling dialog and your own dictionary. GenOffice checks no Korean. Each language can be switched off.
 - A command line that creates, reads, changes and checks Word, Excel and PowerPoint files with Node.js alone.
-- One npm package with the three editors, the function that embeds them, and the command line, and a demo of static files with invented samples. `npm run package` makes both. The package is not published yet.
+- One npm package (`clara-office`) with the three editors, the function that embeds them, and the command line, and a demo of static files with invented samples. `npm run package` makes both.
 - An MCP server, `clara-office mcp`, with which Claude Code and other agents work on those files.
 - Embedding: a page of another site opens a document in an editor, or starts a new one, and receives every saved file. When it says that it could not store a file, the save has failed and the edits stay unsaved. A document that cannot be opened is reported with a reason. `embed-sites.json` lists the sites that may embed an editor. This is version 1 of the contract, described in `docs/embedding.md`.
 - Embedding: the application hears when a document has unsaved edits and when it has none any more. It switches between editing and viewing, and the person cannot leave viewing alone. It sets the author of comments and tracked changes, the language, the theme and the unit of measurement, at the start and later, and gives the document another name.

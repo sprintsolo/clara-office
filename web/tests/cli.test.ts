@@ -324,8 +324,11 @@ test('takes nothing from the folder it is installed in', async () => {
 
 test.skipIf(ON_WINDOWS)('runs through a link, as npm installs it', async () => {
   symlinkSync(join(bundle, 'clara-office.cjs'), at('clara-office'))
+  const expected = JSON.parse(
+    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+  ).version
   const version = await new Promise((resolve) =>
     execFile(at('clara-office'), ['--version'], (_, stdout) => resolve(stdout)),
   )
-  expect(version).toBe('clara-office 0.0.0\n')
+  expect(version).toBe(`clara-office ${expected}\n`)
 })

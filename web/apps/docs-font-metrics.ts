@@ -107,7 +107,7 @@ function lineBoxOf(family: string, { line, canvas }: Ruler) {
 function hasEastAsianLetter(family: string, { canvas }: Ruler): boolean {
   canvas.font = fontOf(family)
   return HANGUL_KANA_HAN.some(
-    (letter) => canvas.measureText(letter).width < MARKER.advance * LARGEST,
+    (letter) => canvas.measureText(letter).width < (MARKER.advance - 0.1) * LARGEST,
   )
 }
 

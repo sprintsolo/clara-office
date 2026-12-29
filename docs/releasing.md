@@ -19,7 +19,7 @@ Maintainers make a release from `main`. Every commit there has passed CI.
    npm publish clara-office-<version>.tgz
    ```
 
-6. Put the content of the demo archive on the site of the demo.
+6. Deploy the demo archive: run the **Demo** workflow (`.github/workflows/pages.yml`) to publish it to GitHub Pages, or unpack `clara-office-demo-<version>.zip` on your own site.
 
 The first release also changes the READMEs: their status, and the commands that install the package from a local file.
 
