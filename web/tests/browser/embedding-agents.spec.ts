@@ -917,7 +917,8 @@ test('word: an agent undoes a picture that it put where the person is', async ({
   await expect(pictures).toHaveCount(before)
 })
 
-const wordsIn = (bytes: Buffer) => strFromU8(unzipSync(bytes)['word/document.xml']!)
+const wordsIn = (bytes: Buffer) =>
+  strFromU8(unzipSync(bytes)['word/document.xml']!).replace(/<[^>]*>/g, '')
 const tracksChanges = (bytes: Buffer) =>
   strFromU8(unzipSync(bytes)['word/settings.xml']!).includes('<w:trackRevisions')
 const reported = (page: Page) => page.evaluate(() => window.unsaved)

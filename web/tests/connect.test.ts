@@ -87,8 +87,8 @@ async function attempt(
   const challenge = parseChallenge(await nextMessage(peer))
   if (!challenge) return null
   const handshake = { secret, doorNonce: challenge.nonce, pageNonce: newNonce() }
-  const proof = await prove('page', handshake)
   const answer = nextMessage(peer)
+  const proof = await prove('page', handshake)
   peer.send(JSON.stringify({ type: 'proof', version, nonce: handshake.pageNonce, proof }))
   const welcome = parseWelcome(await answer)
   if (!welcome) return null
