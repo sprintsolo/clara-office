@@ -8,13 +8,13 @@ export interface SheetsDialogUseContext {
 }
 
 const MODAL_SELECTOR =
-  '.dialog-backdrop:visible [role="dialog"], [role="dialog"]:visible, dialog.co-dialog[open], .univer-dialog:visible'
+  '.dialog-backdrop:visible [role="dialog"]:not(.tool-window), [role="dialog"]:not(.tool-window):visible, dialog.co-dialog[open], .univer-dialog:visible'
 
 async function readVisibleDialog(page: Page): Promise<{ title: string; buttons: string[] }> {
   return page.evaluate(() => {
     const modals = [
       ...document.querySelectorAll<HTMLElement>(
-        '.dialog-backdrop [role="dialog"], [role="dialog"], dialog.co-dialog[open], .univer-dialog',
+        '.dialog-backdrop [role="dialog"]:not(.tool-window), [role="dialog"]:not(.tool-window), dialog.co-dialog[open], .univer-dialog',
       ),
     ].filter((el) => el.getClientRects().length > 0)
     const modal = modals.at(-1)
@@ -321,7 +321,33 @@ export async function useOpenSheetsDialog(ctx: SheetsDialogUseContext): Promise<
       break
     }
 
-    case 'sort-custom':
+    case 'sort-warning': {
+      const btn = await clickPrimary(page, /^(OK|Sort|Continue|Expand)$/i)
+      usedAction = btn ? `clicked ${btn}` : 'missing OK'
+      cancelled = !btn
+      break
+    }
+
+    case 'sort-custom': {
+      if (/Sort Warning/i.test(info.title)) {
+        const warnBtn = await clickPrimary(page, /^(OK|Sort)$/i)
+        await page.waitForTimeout(250)
+        const sortBtn = await clickPrimary(page, /^(OK|Apply|Sort)$/i)
+        usedAction =
+          warnBtn && sortBtn
+            ? `confirmed warning (${warnBtn}) & clicked ${sortBtn}`
+            : sortBtn
+              ? `clicked ${sortBtn}`
+              : 'missing Sort button'
+        cancelled = !sortBtn
+        break
+      }
+      const btn = await clickPrimary(page, /^(OK|Apply|Create|Sort|Insert|Delete|Remove)$/i)
+      usedAction = btn ? `clicked ${btn}` : 'missing primary button'
+      cancelled = !btn
+      break
+    }
+
     case 'remove-duplicates':
     case 'table-create':
     case 'insert-cells':

@@ -104,6 +104,9 @@ let primaryWindow = null
 
 app.on('browser-window-created', (_event, win) => {
   win.setContentSize(width, height)
+  win.once('ready-to-show', () => {
+    if (!win.isDestroyed()) win.setContentSize(width, height)
+  })
   if (!primaryWindow) {
     primaryWindow = win
   } else {

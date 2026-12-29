@@ -3,9 +3,12 @@ import type { CommandSpec, OutOfScopeReason } from './types.ts'
 
 const OOS = {
   builtInAi: (summary: string): OutOfScopeReason => ({ bucket: 'built-in-ai', summary }),
-  laterSpec: (summary: string): OutOfScopeReason => ({ bucket: 'later-spec', summary }),
   browserCannot: (summary: string): OutOfScopeReason => ({ bucket: 'browser-cannot', summary }),
   notPlanned: (summary: string): OutOfScopeReason => ({ bucket: 'not-planned', summary }),
+  browserSpelling: (summary: string): OutOfScopeReason => ({
+    bucket: 'browser-spelling',
+    summary,
+  }),
 }
 
 const CHART_CMDS: CommandSpec[] = [
@@ -14,66 +17,86 @@ const CHART_CMDS: CommandSpec[] = [
     category: 'Insert Charts',
     context: 'body-caret',
     payload: 'bar',
-    dialog: 'default',
+    dialog: 'chart-data',
   },
-  { id: 'insert-chart-bar', category: 'Insert Charts', context: 'body-caret', dialog: 'default' },
-  { id: 'insert-chart-area', category: 'Insert Charts', context: 'body-caret', dialog: 'default' },
+  {
+    id: 'insert-chart-bar',
+    category: 'Insert Charts',
+    context: 'body-caret',
+    dialog: 'chart-data',
+  },
+  {
+    id: 'insert-chart-area',
+    category: 'Insert Charts',
+    context: 'body-caret',
+    dialog: 'chart-data',
+  },
   {
     id: 'insert-chart-treemap',
     category: 'Insert Charts',
     context: 'body-caret',
-    dialog: 'default',
+    dialog: 'chart-data',
   },
   {
     id: 'insert-chart-sunburst',
     category: 'Insert Charts',
     context: 'body-caret',
-    dialog: 'default',
+    dialog: 'chart-data',
   },
   {
     id: 'insert-chart-histogram',
     category: 'Insert Charts',
     context: 'body-caret',
-    dialog: 'default',
+    dialog: 'chart-data',
   },
   {
     id: 'insert-chart-pareto',
     category: 'Insert Charts',
     context: 'body-caret',
-    dialog: 'default',
+    dialog: 'chart-data',
   },
   {
     id: 'insert-chart-box-whisker',
     category: 'Insert Charts',
     context: 'body-caret',
-    dialog: 'default',
+    dialog: 'chart-data',
   },
   {
     id: 'insert-chart-scatter',
     category: 'Insert Charts',
     context: 'body-caret',
-    dialog: 'default',
+    dialog: 'chart-data',
   },
   {
     id: 'insert-chart-waterfall',
     category: 'Insert Charts',
     context: 'body-caret',
-    dialog: 'default',
+    dialog: 'chart-data',
   },
   {
     id: 'insert-chart-funnel',
     category: 'Insert Charts',
     context: 'body-caret',
-    dialog: 'default',
+    dialog: 'chart-data',
   },
-  { id: 'insert-chart-stock', category: 'Insert Charts', context: 'body-caret', dialog: 'default' },
+  {
+    id: 'insert-chart-stock',
+    category: 'Insert Charts',
+    context: 'body-caret',
+    dialog: 'chart-data',
+  },
   {
     id: 'insert-chart-surface',
     category: 'Insert Charts',
     context: 'body-caret',
-    dialog: 'default',
+    dialog: 'chart-data',
   },
-  { id: 'insert-chart-radar', category: 'Insert Charts', context: 'body-caret', dialog: 'default' },
+  {
+    id: 'insert-chart-radar',
+    category: 'Insert Charts',
+    context: 'body-caret',
+    dialog: 'chart-data',
+  },
 ]
 
 export const COMMAND_SPECS: CommandSpec[] = [
@@ -90,7 +113,9 @@ export const COMMAND_SPECS: CommandSpec[] = [
     id: 'open-path',
     category: 'File & Export',
     context: 'body-caret',
-    outOfScope: OOS.laterSpec('reopening files by disk path belongs to the embedding contract'),
+    outOfScope: OOS.browserCannot(
+      'a standalone browser page cannot open arbitrary files by disk path',
+    ),
     note: 'opens snippet.docx path',
   },
   { id: 'save', category: 'File & Export', context: 'undo-ready' },
@@ -128,7 +153,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
     category: 'File & Export',
     context: 'body-caret',
     expectedAbsent: true,
-    outOfScope: OOS.laterSpec('renaming files belongs to the embedding contract'),
+    outOfScope: OOS.browserCannot('a standalone browser page cannot rename a file on disk'),
   },
   { id: 'file-always-read-only', category: 'File & Export', context: 'body-caret' },
   {
@@ -144,9 +169,6 @@ export const COMMAND_SPECS: CommandSpec[] = [
     context: 'body-caret',
     dialog: 'file-properties',
     dialogReadOnly: true,
-    outOfScope: OOS.laterSpec(
-      'document properties path/disk metadata belong to the embedding contract',
-    ),
   },
   { id: 'print', category: 'File & Export', context: 'body-caret', dialog: 'print' },
   {
@@ -154,7 +176,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
     category: 'File & Export',
     context: 'body-caret',
     dialog: 'print',
-    outOfScope: OOS.laterSpec('direct PDF export opens the browser print dialog instead'),
+    outOfScope: OOS.browserCannot('writing a PDF without the browser print dialog'),
   },
   {
     id: 'export-html',
@@ -178,7 +200,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
     category: 'File & Export',
     context: 'body-caret',
     expectedAbsent: true,
-    outOfScope: OOS.laterSpec('exporting pages as pictures depends on direct PDF generation'),
+    outOfScope: OOS.browserCannot('exporting pages as pictures depends on desktop printToPDF'),
   },
   {
     id: 'name-with-ai',
@@ -211,7 +233,6 @@ export const COMMAND_SPECS: CommandSpec[] = [
     context: 'clipboard-text',
     trigger: 'role',
     shortcut: 'ControlOrMeta+v',
-    outOfScope: OOS.laterSpec('Paste menu entry is omitted in browser; keyboard Cmd/Ctrl+V works'),
   },
   {
     id: 'paste-match-style',
@@ -219,8 +240,6 @@ export const COMMAND_SPECS: CommandSpec[] = [
     context: 'clipboard-text',
     trigger: 'role',
     shortcut: 'Shift+Alt+Meta+v',
-    expectedAbsent: true,
-    outOfScope: OOS.laterSpec('Paste and Match Formatting menu entry is omitted in browser'),
   },
   {
     id: 'select-all',
@@ -269,7 +288,13 @@ export const COMMAND_SPECS: CommandSpec[] = [
     expectedAbsent: true,
     outOfScope: OOS.browserCannot('links to other files on the user disk'),
   },
-  { id: 'edit-select-data', category: 'Edit & Find', context: 'chart-present' },
+  {
+    id: 'edit-select-data',
+    category: 'Edit & Find',
+    context: 'chart-present',
+    dialog: 'chart-data',
+    dialogReadOnly: true,
+  },
   { id: 'edit-toggle-drawing', category: 'Edit & Find', context: 'body-caret' },
 
   { id: 'zoom-in', category: 'View & Window', context: 'body-caret' },
@@ -371,7 +396,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
     context: 'body-caret',
     payload: 'header',
   },
-  { id: 'hf-link-previous', category: 'Header/Footer & Ink', context: 'header-editing' },
+  { id: 'hf-link-previous', category: 'Header/Footer & Ink', context: 'section-two' },
   {
     id: 'page-number',
     category: 'Header/Footer & Ink',
@@ -612,7 +637,6 @@ export const COMMAND_SPECS: CommandSpec[] = [
     id: 'format-text-effects',
     category: 'Character Format',
     context: 'body-selection',
-    dialog: 'format-text-effects',
   },
   { id: 'text-effects-pane', category: 'Character Format', context: 'body-selection' },
   {
@@ -756,6 +780,8 @@ export const COMMAND_SPECS: CommandSpec[] = [
     id: 'list-style-modify',
     category: 'Paragraph & Styles',
     context: 'custom-list-style',
+    dialog: 'inspect-and-close',
+    dialogReadOnly: true,
     payload: JSON.stringify({
       styleId: 'ParityListStyle',
       name: 'ParityListStyle2',
@@ -803,7 +829,9 @@ export const COMMAND_SPECS: CommandSpec[] = [
     context: 'body-caret',
     nativeFile: 'save-thmx',
     dialog: 'default',
-    outOfScope: OOS.laterSpec('saved themes live only in tab memory'),
+    outOfScope: OOS.browserCannot(
+      'saved themes are kept in browser storage instead of .thmx files on disk',
+    ),
   },
   {
     id: 'theme-custom-delete',
@@ -811,7 +839,9 @@ export const COMMAND_SPECS: CommandSpec[] = [
     context: 'custom-theme',
     payload: 'out-1.thmx',
     allowNoOp: true,
-    outOfScope: OOS.laterSpec('saved themes live only in tab memory'),
+    outOfScope: OOS.browserCannot(
+      'saved themes are kept in browser storage instead of .thmx files on disk',
+    ),
   },
   {
     id: 'design-paragraph-spacing',
@@ -943,7 +973,6 @@ export const COMMAND_SPECS: CommandSpec[] = [
     id: 'picture-replace-clipboard',
     category: 'Objects & Arrange',
     context: 'clipboard-image',
-    outOfScope: OOS.laterSpec('copying/replacing pictures from the system clipboard'),
   },
   {
     id: 'picture-edit',
@@ -1133,6 +1162,9 @@ export const COMMAND_SPECS: CommandSpec[] = [
     category: 'Review & Proofing',
     context: 'misspelled-word',
     dialog: 'tools-spelling',
+    outOfScope: OOS.browserSpelling(
+      'browser bundles Hunspell WASM en+ko spelling; headless Electron has no OS dictionary findings',
+    ),
   },
   { id: 'toggle-spellcheck', category: 'Review & Proofing', context: 'misspelled-word' },
   { id: 'tools-hide-spelling', category: 'Review & Proofing', context: 'misspelled-word' },
@@ -1155,18 +1187,27 @@ export const COMMAND_SPECS: CommandSpec[] = [
     category: 'Review & Proofing',
     context: 'misspelled-word',
     note: 'payload filled with caret pos at runtime',
+    outOfScope: OOS.browserSpelling(
+      'browser dismisses Hunspell WASM spell mark; headless Electron has no OS spell marks',
+    ),
   },
   {
     id: 'spell-ignore-all',
     category: 'Review & Proofing',
     context: 'misspelled-word',
-    payload: 'teh',
+    payload: 'mispelled',
+    outOfScope: OOS.browserSpelling(
+      'browser dismisses Hunspell WASM spell mark; headless Electron has no OS spell marks',
+    ),
   },
   {
     id: 'spell-add-word',
     category: 'Review & Proofing',
     context: 'misspelled-word',
-    payload: 'teh',
+    payload: 'mispelled',
+    outOfScope: OOS.browserSpelling(
+      'browser learns word in Hunspell WASM dictionary; headless Electron has no OS spell marks',
+    ),
   },
   {
     id: 'spell-autocorrect',
@@ -1174,7 +1215,14 @@ export const COMMAND_SPECS: CommandSpec[] = [
     context: 'misspelled-word',
     payload: JSON.stringify({ pos: null, word: 'teh', to: 'the', marked: false, story: false }),
   },
-  { id: 'spell-next', category: 'Review & Proofing', context: 'misspelled-word' },
+  {
+    id: 'spell-next',
+    category: 'Review & Proofing',
+    context: 'misspelled-word',
+    outOfScope: OOS.browserSpelling(
+      'browser jumps to Hunspell WASM misspelling; headless Electron has no OS dictionary findings',
+    ),
+  },
   {
     id: 'synonym-replace',
     category: 'Review & Proofing',
@@ -1372,7 +1420,6 @@ export const COMMAND_SPECS: CommandSpec[] = [
     context: 'body-caret',
     dialog: 'preferences',
     dialogReadOnly: true,
-    outOfScope: OOS.laterSpec('preferences unit choice does not survive closing the tab'),
   },
   {
     id: 'tools-customize-keyboard',
@@ -1380,7 +1427,6 @@ export const COMMAND_SPECS: CommandSpec[] = [
     context: 'body-caret',
     dialog: 'customize-keyboard',
     dialogReadOnly: true,
-    outOfScope: OOS.laterSpec('customised keyboard shortcuts live only while the tab is open'),
   },
   {
     id: 'shortcuts',

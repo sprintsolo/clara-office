@@ -172,7 +172,7 @@ function makeRichMainDocx(pngBytes: Buffer): Uint8Array {
     `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="${251659000 + id}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">` +
     `<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>${offsetX}</wp:posOffset></wp:positionH>` +
     `<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>` +
-    `<wp:extent cx="1371600" cy="685800"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="${id}" name="${name}"/>` +
+    `<wp:extent cx="1371600" cy="685800"/><wp:wrapTopAndBottom/><wp:docPr id="${id}" name="${name}"/>` +
     `<a:graphic><a:graphicData uri="${WPS}"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1371600" cy="685800"/></a:xfrm>` +
     `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="E8F0FE"/></a:solidFill></wps:spPr>` +
     `<wps:txbx><w:txbxContent><w:p><w:r><w:t>${label}</w:t></w:r></w:p></w:txbxContent></wps:txbx>` +
@@ -202,7 +202,8 @@ function makeRichMainDocx(pngBytes: Buffer): Uint8Array {
       `<w:tr><w:tc><w:p><w:r><w:t>Total</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t></w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t></w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
     inlineImg,
     floatImg,
-    `<w:p>${textbox(20, 'BoxOne', 0, 'Box One')}${textbox(21, 'BoxTwo', 1800000, 'Box Two')}<w:r><w:t>Shapes anchor.</w:t></w:r></w:p>`,
+    `<w:p>${textbox(20, 'BoxOne', 0, 'Box One')}</w:p>`,
+    `<w:p>${textbox(21, 'BoxTwo', 1800000, 'Box Two')}</w:p>`,
     `<w:p><w:r><w:t>Figure </w:t></w:r>${fieldXml('SEQ Figure \\* ARABIC', '1')}<w:r><w:t>: Sample caption</w:t></w:r></w:p>`,
     `<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="rIdHdr1"/><w:footerReference w:type="default" r:id="rIdFtr1"/>` +
       `<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:pPr>` +

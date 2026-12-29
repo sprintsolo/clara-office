@@ -358,10 +358,11 @@ export async function launchSheetsDesktopSession(
       .evaluate(() => {
         localStorage.clear()
         for (const closeBtn of document.querySelectorAll<HTMLButtonElement>(
-          '.watch-window .watch-close, .chart-format-pane button, .find-replace-panel button[aria-label*="Close"], .threaded-comments-pane button[aria-label*="Close"], .note-pictures-pane button[aria-label*="Close"], .pivot-fields-pane button[aria-label*="Close"]',
+          '.watch-window .watch-close, .tool-window button[aria-label*="Close"], .tool-window .modal-actions button, .chart-format-pane button, .find-replace-panel button[aria-label*="Close"], .threaded-comments-pane button[aria-label*="Close"], .note-pictures-pane button[aria-label*="Close"], .pivot-fields-pane button[aria-label*="Close"]',
         )) {
           if (
             closeBtn.textContent?.trim() === '✕' ||
+            /^close$/i.test(closeBtn.textContent?.trim() || '') ||
             /close/i.test(closeBtn.getAttribute('aria-label') || '')
           ) {
             closeBtn.click()
@@ -377,19 +378,6 @@ export async function launchSheetsDesktopSession(
         if (document.querySelector('.page-layout-view, .page-break-preview')) {
           void api?.executeCommand('genoffice.ctx.shell-command', { command: 'view-normal' })
         }
-        const header = document.querySelector<HTMLElement>('header.excel-header')
-        if (header?.className.includes('collapsed')) {
-          const homeTab = document.querySelector<HTMLButtonElement>(
-            '.ribbon-tabs > button:not(.qa-btn)',
-          )
-          homeTab?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-        }
-        const homeTabBtn = document.querySelector<HTMLButtonElement>(
-          '.ribbon-tabs > button:not(.qa-btn)',
-        )
-        if (homeTabBtn && !homeTabBtn.classList.contains('active')) {
-          homeTabBtn.click()
-        }
         if (document.getElementById('univer-container')?.classList.contains('formula-bar-hidden')) {
           void api?.executeCommand('genoffice.ctx.shell-command', { command: 'toggle-formula-bar' })
         }
@@ -397,6 +385,33 @@ export async function launchSheetsDesktopSession(
         if (autoSaveToggle) autoSaveToggle.click()
       })
       .catch(() => {})
+    if ((await page.locator('.page-layout-view, .page-break-preview').count()) > 0) {
+      await page
+        .locator('.page-layout-view, .page-break-preview')
+        .first()
+        .waitFor({ state: 'hidden', timeout: 2500 })
+        .catch(() => {})
+      await page.waitForTimeout(150)
+    }
+    const needsExpandOrHome = await page
+      .evaluate(() => {
+        const header = document.querySelector<HTMLElement>('header.excel-header')
+        const collapsed = Boolean(header?.className.includes('collapsed'))
+        const homeTab = [
+          ...document.querySelectorAll<HTMLButtonElement>('.ribbon-tabs > button:not(.qa-btn)'),
+        ].find((el) => /^Home$/i.test(el.textContent?.trim() ?? ''))
+        return collapsed || Boolean(homeTab && !homeTab.classList.contains('active'))
+      })
+      .catch(() => false)
+    if (needsExpandOrHome) {
+      const homeTab = page
+        .locator('.ribbon-tabs > button:not(.qa-btn)')
+        .filter({ hasText: /^Home$/i })
+        .first()
+      if ((await homeTab.count()) > 0) {
+        await homeTab.click().catch(() => {})
+      }
+    }
     desktopFileChooserQueue.length = 0
     desktopFileChooserEvents.length = 0
     await app.evaluate(({ Menu }) => {
@@ -1106,8 +1121,11 @@ export async function captureSheetsSnapshot(page: Page): Promise<SheetsStateSnap
     if (document.querySelector('.threaded-comments-pane, .comments-pane')) {
       openPanes.push('threaded-comments')
     }
-    for (const w of document.querySelectorAll<HTMLElement>('.watch-window')) {
-      const title = w.querySelector('.watch-title')?.textContent?.trim() ?? ''
+    for (const w of document.querySelectorAll<HTMLElement>('.watch-window, .tool-window')) {
+      const title =
+        w.querySelector('.watch-title, h2')?.textContent?.trim() ??
+        w.getAttribute('aria-label') ??
+        ''
       if (/link/i.test(title)) openPanes.push('external-links')
       else openPanes.push('watch-window')
     }
@@ -1118,7 +1136,7 @@ export async function captureSheetsSnapshot(page: Page): Promise<SheetsStateSnap
 
     const modal = [
       ...document.querySelectorAll<HTMLElement>(
-        '.dialog-backdrop [role="dialog"], [role="dialog"], dialog.co-dialog[open]',
+        '.dialog-backdrop [role="dialog"]:not(.tool-window), [role="dialog"]:not(.tool-window), dialog.co-dialog[open]',
       ),
     ]
       .filter((el) => el.getClientRects().length > 0)

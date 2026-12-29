@@ -407,9 +407,16 @@ export async function useOpenSlidesDialog({
       break
     }
     case 'paragraph-dialog': {
-      const sel = target.locator('select').first()
-      if ((await sel.count()) > 0) {
-        await sel.selectOption('right').catch(() => {})
+      const dd = target.locator('.gs-dd-btn').first()
+      if ((await dd.count()) > 0) {
+        await dd.click()
+        const opt = target.locator('.gs-dd-item[data-value="right"]').first()
+        if ((await opt.count()) > 0) await opt.click()
+      } else {
+        const sel = target.locator('select').first()
+        if ((await sel.count()) > 0) {
+          await sel.selectOption('right').catch(() => {})
+        }
       }
       const btn = await clickModalButton(target, /^(OK|Apply)$/i)
       usedAction = btn ? `set right align & clicked ${btn}` : 'missing OK'
@@ -493,16 +500,26 @@ export async function useOpenSlidesDialog({
       break
     }
     case 'compress-pictures': {
-      const sel = target.locator('select').first()
-      if ((await sel.count()) > 0) {
-        const opts = await sel.locator('option').evaluateAll((els) =>
-          els.map((e) => ({
-            value: (e as HTMLOptionElement).value,
-            label: (e as HTMLOptionElement).textContent ?? '',
-          })),
-        )
-        const pick = opts.find((o) => /96\s*ppi|Email/i.test(o.label)) ?? opts[0]
-        if (pick) await sel.selectOption(pick.value)
+      const dd = target.locator('.gs-dd-btn').first()
+      if ((await dd.count()) > 0) {
+        await dd.click()
+        const opt = target
+          .locator('.gs-dd-item')
+          .filter({ hasText: /96\s*ppi|Email/i })
+          .first()
+        if ((await opt.count()) > 0) await opt.click()
+      } else {
+        const sel = target.locator('select').first()
+        if ((await sel.count()) > 0) {
+          const opts = await sel.locator('option').evaluateAll((els) =>
+            els.map((e) => ({
+              value: (e as HTMLOptionElement).value,
+              label: (e as HTMLOptionElement).textContent ?? '',
+            })),
+          )
+          const pick = opts.find((o) => /96\s*ppi|Email/i.test(o.label)) ?? opts[0]
+          if (pick) await sel.selectOption(pick.value)
+        }
       }
       const btn = await clickModalButton(target, /^(OK|Compress|Apply)$/i)
       usedAction = btn ? `selected 96 ppi & clicked ${btn}` : 'missing OK'

@@ -22,6 +22,7 @@ const VOLATILE_KEYS = new Set([
   'rId',
   'blobUrl',
   'shapeId',
+  'groupId',
 ])
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
@@ -109,6 +110,7 @@ const UI_FIELDS: (keyof EditorStateSnapshot)[] = [
   'footerText',
   'fieldCodeCount',
   'modeLabel',
+  'spellMarkCount',
   'selection',
 ]
 
@@ -194,9 +196,16 @@ function hasObservableEffect(
 
 function isIgnorableUiDiff(
   key: string,
+  id: string,
   desktop: SideObservation,
   browser: SideObservation,
 ): boolean {
+  if (key === 'spellMarkCount') {
+    return (
+      (desktop.docChanged && browser.docChanged) ||
+      (id !== 'spell-ignore-once' && id !== 'spell-ignore-all' && id !== 'spell-add-word')
+    )
+  }
   if (key !== 'selection') return false
   return (
     (desktop.docChanged && browser.docChanged) ||
@@ -346,7 +355,7 @@ export function judgeRow(
 
   const uiKeys = new Set([...Object.keys(desktop.uiDiff), ...Object.keys(browser.uiDiff)])
   for (const key of uiKeys) {
-    if (isIgnorableUiDiff(key, desktop, browser)) continue
+    if (isIgnorableUiDiff(key, meta.id, desktop, browser)) continue
     const dVal = desktop.uiDiff[key]?.after
     const bVal = browser.uiDiff[key]?.after
     if (JSON.stringify(dVal) !== JSON.stringify(bVal)) {

@@ -182,6 +182,7 @@ async function runCommandOnSide(
       await session.page.waitForTimeout(150)
     }
 
+    await session.drainSideEffects()
     const before = await captureSheetsSnapshot(session.page)
     if (recorder) await recorder.shot('before')
 

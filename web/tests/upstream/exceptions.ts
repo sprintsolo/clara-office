@@ -371,8 +371,9 @@ export const exceptions: ExceptionGroup[] = [
     ],
   },
   {
-    reason: 'it belongs to a later spec',
-    because: 'it exports a PDF file and reads it',
+    reason: 'a browser cannot do it',
+    because:
+      'a browser page prints through the print dialog and cannot write a PDF file directly to disk',
     fails: ['Expected: true\nReceived: false', 'docs-save-as-formats.spec.ts:77'],
     tests: [
       'docs-collapsible-headings.spec.ts › "Collapsed by default" is saved as w15:collapsed, reopens collapsed and prints without the body',
@@ -418,9 +419,9 @@ export const exceptions: ExceptionGroup[] = [
     ],
   },
   {
-    reason: 'it belongs to a later spec',
+    reason: 'a browser cannot do it',
     because:
-      "it changes the document through GenOffice's MCP server, the entrance for external agents",
+      "a browser page cannot listen on a local TCP port to host GenOffice's desktop HTTP MCP server",
     fails: ['await expect.poll(() => healthy(port), { timeout: 20_000 }).toBe(true)'],
     tests: [
       'docs-table-border-nil.spec.ts › the AI table tool writes nil for borders it removes, whether asked with null or with "none"',
