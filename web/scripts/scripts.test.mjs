@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { checkRules, COMMAND_SPECS, jobsFor } from './ci-jobs.mjs'
 import { COPIED, entriesFor } from './copied.mjs'
 import { addedLines, problemsIn } from './public-text.mjs'
 import { changelogSection, notes, releaseVersion } from './release.mjs'
@@ -152,4 +153,88 @@ test('every entry names its license, its source and a license text that exists',
       name,
     )
   }
+})
+
+const jobs = (...files) => {
+  const { web, 'web-browser': browser, 'cli-windows': windows, genoffice } = jobsFor(files)
+  const tests = browser && (browser.length > 1 ? 'all' : 'command specs')
+  return { web, browser: tests, windows, genoffice }
+}
+const NOTHING = { web: false, browser: false, windows: false, genoffice: false }
+const EVERYTHING = { web: true, browser: 'all', windows: true, genoffice: true }
+
+test('a change runs the CI jobs that can notice it', () => {
+  for (const [file, expected] of [
+    ['docs/architecture.md', {}],
+    ['.github/workflows/release.yml', {}],
+    ['CHANGELOG.md', { web: true }],
+    ['web/tests/fs.test.ts', { web: true }],
+    ['web/tests/cli-windows.test.ts', { web: true }],
+    ['web/tests/mcp.test.ts', { web: true, windows: true }],
+    ['web/scripts/windows-cli-check.mjs', { web: true, windows: true }],
+    ['README.ko.md', { web: true, browser: 'command specs' }],
+    ['web/cli/main.ts', { web: true, browser: 'command specs', windows: true }],
+    ['packages/cli/src/cli.ts', { ...EVERYTHING, browser: 'command specs' }],
+    ['web/tests/browser/docs.spec.ts', { web: true, browser: 'all' }],
+    ['web/runtime/node/fs.ts', { ...EVERYTHING, genoffice: false }],
+    ['web/package-lock.json', { ...EVERYTHING, genoffice: false }],
+  ])
+    assert.deepEqual(jobs(file), { ...NOTHING, ...expected }, file)
+})
+
+test('shared code, the CI itself and a file that no rule names run every job', () => {
+  for (const file of [
+    'apps/markdown/src/renderer/editor/ops.ts',
+    'packages/ui/src/tokens.css',
+    'packages/ui/README.md',
+    'package-lock.json',
+    '.github/workflows/ci.yml',
+    '.github/actions/build-web/action.yml',
+    'web/scripts/ci-jobs.mjs',
+    'a-new-folder/file',
+  ])
+    assert.deepEqual(jobs(file), EVERYTHING, file)
+  assert.deepEqual(jobsFor(null), jobsFor(['a-new-folder/file']))
+})
+
+test('a change of several files runs what each of them needs', () => {
+  assert.deepEqual(jobs('docs/a.md', 'web/tests/fs.test.ts'), { ...NOTHING, web: true })
+  assert.deepEqual(jobs('web/cli/main.ts', 'web/runtime/fs-tree.ts'), {
+    ...EVERYTHING,
+    genoffice: false,
+  })
+  assert.deepEqual(jobs(), NOTHING)
+})
+
+test('a change of a test that the Windows job names runs that job', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8')
+  const job = workflow.slice(
+    workflow.indexOf('\n  cli-windows:'),
+    workflow.indexOf('\n  genoffice:'),
+  )
+  const named = job.match(/(?:web\/scripts|tests)\/[\w-]+\.(?:test\.ts|mjs)/g)
+  assert.equal(named.length, 4)
+  for (const file of named)
+    assert.ok(jobs(file.startsWith('web/') ? file : `web/${file}`).windows, file)
+})
+
+test('a build stops at a file whose change would not run its tests', () => {
+  checkRules(['web/runtime/fs-tree.ts', 'node_modules/a/index.js'], ['browser'])
+  assert.throws(() => checkRules(['web/cli/text.mjs'], ['browser']), /web\/cli\/text\.mjs/)
+})
+
+test('the command specs are the browser tests that reach the command line, the package or the demo', () => {
+  const folder = new URL('../tests/browser/', import.meta.url)
+  const read = (name) => readFileSync(new URL(name, folder), 'utf8')
+  const reaches = (name, seen = new Set()) => {
+    if (seen.has(name)) return false
+    seen.add(name)
+    const code = read(name)
+    if (/\.\.\/(?:cli|demo|examples|scripts)\/|\bREADME\b/.test(code)) return true
+    return [...code.matchAll(/from '\.\/([\w-]+)'/g)].some(([, next]) =>
+      reaches(`${next}.ts`, seen),
+    )
+  }
+  const specs = readdirSync(folder).filter((name) => name.endsWith('.spec.ts'))
+  assert.deepEqual(specs.filter((name) => reaches(name)).sort(), [...COMMAND_SPECS].sort())
 })

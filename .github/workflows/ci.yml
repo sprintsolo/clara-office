@@ -46,7 +46,31 @@ jobs:
           base=$(node -p "require('./web/upstream.json').base")
           ./gitleaks git --no-banner --redact --log-opts="${base}..HEAD" .
 
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      web: ${{ steps.jobs.outputs.web }}
+      web-browser: ${{ steps.jobs.outputs.web-browser }}
+      cli-windows: ${{ steps.jobs.outputs.cli-windows }}
+      genoffice: ${{ steps.jobs.outputs.genoffice }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      - id: jobs
+        run: |
+          node web/scripts/ci-jobs.mjs > jobs.txt
+          cat jobs.txt
+          cat jobs.txt >> "$GITHUB_OUTPUT"
+
   web:
+    needs: [changes]
+    if: needs.changes.outputs.web != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -71,14 +95,15 @@ jobs:
           retention-days: 1
 
   web-browser:
-    needs: [web]
+    needs: [changes, web]
+    if: needs.changes.outputs.web-browser != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
-    name: web-browser (${{ matrix.shard }}/6)
+        include: ${{ fromJSON(needs.changes.outputs.web-browser) }}
+    name: web-browser (${{ matrix.name }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -102,7 +127,7 @@ jobs:
           path: web
       - run: |
           npx playwright install --with-deps chromium
-          npm run test:browser -- --workers=2 --retries=1 --reporter=list --shard=${{ matrix.shard }}/6
+          npm run test:browser -- --workers=2 --retries=1 --reporter=list ${{ matrix.tests }}
         working-directory: web
         env:
           BROWSER_CHANNEL: chromium
@@ -110,12 +135,13 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: browser-test-results-${{ matrix.shard }}
+          name: browser-test-results-${{ strategy.job-index }}
           path: web/test-results
           retention-days: 7
 
   cli-windows:
-    needs: [web]
+    needs: [changes, web]
+    if: needs.changes.outputs.cli-windows != 'false'
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -154,27 +180,9 @@ jobs:
           npm install --global web/release/clara-office-*.tgz
           node web/scripts/windows-cli-check.mjs
 
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      genoffice: ${{ steps.diff.outputs.genoffice }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - id: diff
-        name: Did GenOffice's own code change?
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] ||
-            ! git diff --quiet HEAD^1 HEAD -- . ':!web' ':!docs' ':!.github' ':!*.md' ':!NOTICE'; then
-            echo genoffice=true >> "$GITHUB_OUTPUT"
-          fi
-
-  # GenOffice's own tests: after a merge of a new version, or a patch to its sources.
   genoffice:
     needs: [changes]
-    if: needs.changes.outputs.genoffice == 'true'
+    if: needs.changes.outputs.genoffice != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -227,12 +235,14 @@ jobs:
   # The one check that branch protection requires.
   ci:
     if: always()
-    needs: [repository, web, web-browser, cli-windows, changes, genoffice]
+    needs: [repository, changes, web, web-browser, cli-windows, genoffice]
     runs-on: ubuntu-latest
     steps:
-      - name: Every job passed
+      - name: Every job passed, or was not needed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "$RESULTS"
-          for result in $RESULTS; do [ "$result" = success ] || [ "$result" = skipped ] || exit 1; done
+          jq -r '.changes.outputs as $needed | to_entries[]
+            | "\(.key) \(.value.result) \($needed[.key] // "always")"' <<< "$NEEDS"
+          jq -e '.changes.outputs as $needed | to_entries | all(
+            .value.result == "success" or (.value.result == "skipped" and $needed[.key] == "false"))' <<< "$NEEDS"

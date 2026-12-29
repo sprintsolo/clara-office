@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { isText, ourText } from '../cli/text.mjs'
 import { agentTools } from './agent-tools.mjs'
+import { checkRules } from './ci-jobs.mjs'
 import { writeNotices } from './notices.mjs'
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -177,7 +178,9 @@ export async function bundleCli(out) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const out = ours('dist')
-  const { packages, engine, copied } = writeNotices(await bundleCli(out), out)
+  const used = await bundleCli(out)
+  checkRules(used.map(inRepo), ['command specs', 'windows'])
+  const { packages, engine, copied } = writeNotices(used, out)
   copyFileSync(ours('README.md'), join(out, 'README.md'))
   console.log(
     `command line: notices: ${packages.length} npm packages, ${engine.length} Rust crates, ${copied.length} copied parts`,

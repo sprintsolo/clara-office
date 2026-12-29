@@ -36,7 +36,7 @@ npm run preview                          # http://localhost:5180/sheets.html
 
 ## Checks
 
-CI runs these on every pull request. Run them before you push:
+CI runs those of these that your change can break, and all of them after the merge. `web/scripts/ci-jobs.mjs` has the rules; a file that they do not name runs everything, and a build stops at a file whose change would not run its tests. Run the checks before you push:
 
 ```bash
 cd web
