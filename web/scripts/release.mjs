@@ -7,7 +7,6 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { zipSync } from 'fflate'
 import { RUST_LIBRARY } from './copied.mjs'
 import { makeDemo } from './demo.mjs'
 import { makePackage } from './package.mjs'
@@ -53,7 +52,8 @@ This release is based on GenOffice ${release} at commit [\`${base.slice(0, 9)}\`
 Check a download with \`sha256sum --ignore-missing -c SHA256SUMS.txt\`.
 `
 
-function zipFolder(from, name, out) {
+async function zipFolder(from, name, out) {
+  const { zipSync } = await import('fflate')
   const files = readdirSync(from, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => relative(from, join(entry.parentPath, entry.name)))
@@ -65,7 +65,7 @@ function zipFolder(from, name, out) {
   writeFileSync(join(out, `${name}.zip`), zipSync(Object.fromEntries(files.map(entry))))
 }
 
-function main(tag) {
+async function main(tag) {
   const read = (path) => readFileSync(join(repo, path), 'utf8')
   const { version, section } = releaseVersion(tag, JSON.parse(read('web/package.json')).version)
   const changes = changelogSection(read('CHANGELOG.md'), section)
@@ -83,8 +83,8 @@ function main(tag) {
   const { filename, unpackedSize } = makePackage(out)
   const demo = join(repo, 'web/demo/dist')
   makeDemo(demo)
-  zipFolder(dist, `clara-office-editors-${version}`, out)
-  zipFolder(demo, `clara-office-demo-${version}`, out)
+  await zipFolder(dist, `clara-office-editors-${version}`, out)
+  await zipFolder(demo, `clara-office-demo-${version}`, out)
   const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`
   const sums = readdirSync(out).map((name) => {
     const bytes = readFileSync(join(out, name))
@@ -96,4 +96,4 @@ function main(tag) {
   writeFileSync(join(out, 'notes.md'), notes({ changes, version, base, release }))
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main(process.argv[2])
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main(process.argv[2])
