@@ -161,7 +161,20 @@ export function answerEditorsThatRead(
 }
 
 const TEXT_FIELD = 'input, textarea, select'
-export const isDialogOpen = (): boolean => document.querySelector('dialog:modal') !== null
+export const isDialogOpen = (): boolean => {
+  const root = document.body
+  if (!root) return false
+  const stack: Element[] = [root]
+  while (stack.length > 0) {
+    const el = stack.pop()!
+    if (el.classList.contains('ProseMirror') || el.classList.contains('page-wrap')) continue
+    if (el.tagName === 'DIALOG' && el.matches(':modal')) return true
+    for (let child = el.firstElementChild; child; child = child.nextElementSibling) {
+      stack.push(child)
+    }
+  }
+  return false
+}
 
 const HIDDEN_FIELD_FOR_INPUT_METHODS = '[data-clara-ime-catcher]'
 export const isTextTarget = (target: EventTarget | null): boolean =>

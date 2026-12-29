@@ -54,6 +54,7 @@
     "runtime/stub/slides-file-actions.ts",
     "runtime/stub/slides-fonts.ts",
     "tests/docs-file-actions.test.ts",
+    "tests/docs-modal-open.test.ts",
     "tests/docs-questions.test.ts",
     "tests/sheets-hidden-cells.test.ts",
     "tests/sheets-journal-lock.test.ts",

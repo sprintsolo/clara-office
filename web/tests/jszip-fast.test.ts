@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
 import JSZip from '../runtime/stub/jszip-fast'
+import { assertZipInflatesWithinLimits } from '../runtime/stub/zip-gate'
 
 const SAMPLES = new URL('./samples/', import.meta.url)
 
@@ -128,6 +129,68 @@ describe('jszip-fast', () => {
     first[0] = 99
     const second = await zip.file('a.bin')!.async('uint8array')
     expect([...second]).toEqual([10, 20, 30])
+  })
+
+  test('caches string entries cleanly across repeated reads and binary overwrites', async () => {
+    const zip = new JSZip()
+    zip.file('word/document.xml', '<w:document>첫 번째</w:document>')
+    expect(await zip.file('word/document.xml')!.async('string')).toBe(
+      '<w:document>첫 번째</w:document>',
+    )
+    expect(await zip.file('word/document.xml')!.async('string')).toBe(
+      '<w:document>첫 번째</w:document>',
+    )
+    const encoded = await zip.file('word/document.xml')!.async('uint8array')
+    expect(new TextDecoder().decode(encoded)).toBe('<w:document>첫 번째</w:document>')
+
+    zip.file('word/document.xml', new TextEncoder().encode('<w:document>두 번째</w:document>'))
+    expect(await zip.file('word/document.xml')!.async('string')).toBe(
+      '<w:document>두 번째</w:document>',
+    )
+
+    const bytes = await zip.generateAsync({
+      type: 'uint8array',
+      compression: 'DEFLATE',
+      compressionOptions: { level: 6 },
+    })
+    const loaded = await JSZip.loadAsync(bytes)
+    expect(await loaded.file('word/document.xml')!.async('string')).toBe(
+      '<w:document>두 번째</w:document>',
+    )
+    expect(await loaded.file('word/document.xml')!.async('string')).toBe(
+      '<w:document>두 번째</w:document>',
+    )
+  })
+
+  test('produces valid CRC32, UTF-8 names, STORE/DEFLATE mix, and UTC dates on large native-deflated zips', async () => {
+    const zip = new JSZip()
+    const date = new Date(Date.UTC(2026, 6, 15, 9, 45, 22))
+    const largeXml = `<w:document>${'<w:p><w:r><w:t>Hello 안녕하세요</w:t></w:r></w:p>'.repeat(3000)}</w:document>`
+    const stored = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])
+    zip.file('word/document.xml', largeXml, { date, createFolders: false })
+    zip.file('word/한글.xml', '<w:part/>', { date, createFolders: false })
+    zip.file('word/media/raw.bin', stored, { date, compression: 'STORE', createFolders: false })
+
+    const bytes = (await zip.generateAsync({
+      type: 'uint8array',
+      compression: 'DEFLATE',
+      compressionOptions: { level: 6 },
+    })) as Uint8Array
+    await assertZipInflatesWithinLimits(bytes)
+
+    const checked = await JSZip.loadAsync(bytes, { checkCRC32: true })
+    expect(await checked.file('word/document.xml')!.async('string')).toBe(largeXml)
+    expect(await checked.file('word/한글.xml')!.async('string')).toBe('<w:part/>')
+    expect([...(await checked.file('word/media/raw.bin')!.async('uint8array'))]).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8,
+    ])
+    expect(checked.file('word/document.xml')!.date.toISOString()).toBe(date.toISOString())
+
+    await assertZipInflatesWithinLimits(bytes)
+    const fastLoaded = await JSZip.loadAsync(bytes)
+    const entry = fastLoaded.file('word/document.xml') as unknown as { _data?: unknown }
+    entry._data = undefined
+    expect(await fastLoaded.file('word/document.xml')!.async('string')).toBe(largeXml)
   })
 
   test('falls back cleanly for directory entries and arraybuffer output', async () => {
