@@ -4,9 +4,10 @@ import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { writeAgentTools } from './agent-tools.mjs'
+import { checkRules } from './ci-jobs.mjs'
 import { writeNotices } from './notices.mjs'
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -28,6 +29,8 @@ for (const app of (process.env.WEB_APPS ?? 'docs,sheets,slides').split(',')) {
   for (const file of JSON.parse(readFileSync(list, 'utf8'))) sources.add(file)
 }
 rmSync(lists, { recursive: true })
+const inRepo = (file) => relative(resolve(web, '..'), file).replaceAll('\\', '/')
+checkRules([...sources].map(inRepo), ['browser'])
 
 const embed = join(web, 'embed')
 const typescript = join(dirname(require.resolve('typescript/package.json')), 'bin/tsc')
