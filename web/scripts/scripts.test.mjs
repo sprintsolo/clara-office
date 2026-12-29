@@ -197,6 +197,20 @@ test('shared code, the CI itself and a file that no rule names run every job', (
   assert.deepEqual(jobsFor(null), jobsFor(['a-new-folder/file']))
 })
 
+test('the browser shards leave no test out', () => {
+  const shards = Map.groupBy(
+    jobsFor(null)['web-browser'].map(({ tests }) => tests.split(' --shard=')),
+    ([tests]) => tests,
+  )
+  assert.deepEqual([...shards.keys()], ['--grep=@slow', '--grep-invert=@slow'])
+  for (const [tests, group] of shards)
+    assert.deepEqual(
+      group.map(([, shard]) => shard),
+      group.map((_, i) => `${i + 1}/${group.length}`),
+      tests,
+    )
+})
+
 test('a change of several files runs what each of them needs', () => {
   assert.deepEqual(jobs('docs/a.md', 'web/tests/fs.test.ts'), { ...NOTHING, web: true })
   assert.deepEqual(jobs('web/cli/main.ts', 'web/runtime/fs-tree.ts'), {

@@ -152,7 +152,7 @@ export function everyEntryDoesSomething(
   greyedInGenOfficeToo: string[] = [],
 ) {
   for (let part = 0; part < parts; part++)
-    test(`${editor}: every menu entry does something, part ${part + 1} of ${parts}`, async ({
+    test(`${editor}: every menu entry does something, part ${part + 1} of ${parts} @slow`, async ({
       context,
     }) => {
       test.setTimeout(240_000)
