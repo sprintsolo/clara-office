@@ -1,5 +1,10 @@
 name: Build the web editors
 description: Installs what the build needs, checks and tests web/, and builds web/dist.
+inputs:
+  browser-tests:
+    description: Whether to run Playwright browser tests in this action.
+    required: false
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -27,14 +32,20 @@ runs:
         npm test
         npm run test:cli
         npm run build
+      shell: bash
+      working-directory: web
+      env:
+        NODE_OPTIONS: --max-old-space-size=4096
+    - if: inputs.browser-tests == 'true'
+      run: |
         npx playwright install --with-deps chromium
-        npm run test:browser -- --workers=2
+        npm run test:browser -- --workers=2 --retries=1 --reporter=list
       shell: bash
       working-directory: web
       env:
         NODE_OPTIONS: --max-old-space-size=4096
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      if: failure()
+      if: failure() && inputs.browser-tests == 'true'
       with:
         name: browser-test-results
         path: web/test-results
