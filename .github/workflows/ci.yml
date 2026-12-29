@@ -46,7 +46,6 @@ jobs:
           base=$(node -p "require('./web/upstream.json').base")
           ./gitleaks git --no-banner --redact --log-opts="${base}..HEAD" .
 
-  # Which of the jobs below this change needs. Only pull requests skip any.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -30,6 +30,7 @@ const RULES = [
   [/^web\/tests\/cli-package(?:-setup)?\.ts$/, ['web', 'windows']],
   [/^web\/scripts\/windows-cli-check\.mjs$/, ['web', 'windows']],
   [/^web\/tests\/(?:[^/]+\.test\.ts$|compare\/|upstream\/)/, ['web']],
+  [/^web\/tests\/(?:as-on-windows\.cjs|korean-mistakes\.ts)$/, ['web']],
   [/^web\/scripts\/[^/]+\.test\.mjs$/, ['web']],
   [/^web\/tests\/browser\//, ['web', 'browser']],
   [/^web\/(?:cli\/|scripts\/build-cli\.mjs$)/, ['web', 'command specs', 'windows']],
@@ -37,7 +38,7 @@ const RULES = [
   [/^(?:web\/|NOTICE$)/, OURS],
 ]
 
-export const needsOf = (file) => RULES.find(([files]) => files.test(file))?.[1] ?? EVERYTHING
+export const needsOf = (file) => RULES.find(([pattern]) => pattern.test(file))?.[1] ?? EVERYTHING
 
 export function checkRules(files, needs) {
   for (const file of files)

@@ -206,6 +206,18 @@ test('a change of several files runs what each of them needs', () => {
   assert.deepEqual(jobs(), NOTHING)
 })
 
+test('a change of a test that the Windows job names runs that job', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8')
+  const job = workflow.slice(
+    workflow.indexOf('\n  cli-windows:'),
+    workflow.indexOf('\n  genoffice:'),
+  )
+  const named = job.match(/(?:web\/scripts|tests)\/[\w-]+\.(?:test\.ts|mjs)/g)
+  assert.equal(named.length, 4)
+  for (const file of named)
+    assert.ok(jobs(file.startsWith('web/') ? file : `web/${file}`).windows, file)
+})
+
 test('a build stops at a file whose change would not run its tests', () => {
   checkRules(['web/runtime/fs-tree.ts', 'node_modules/a/index.js'], ['browser'])
   assert.throws(() => checkRules(['web/cli/text.mjs'], ['browser']), /web\/cli\/text\.mjs/)
