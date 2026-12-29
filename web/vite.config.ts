@@ -154,6 +154,16 @@ const REPLACED_MODULES = [
     stub: 'stub/docs-template.ts',
   },
   {
+    id: './xml-namespaces',
+    importer: 'packages/docx-engine/src/patch.ts',
+    stub: 'stub/docx-xml-namespaces.ts',
+  },
+  {
+    id: '@genoffice/zip-gate',
+    importer: 'packages/docx-engine/src/zip-load.ts',
+    stub: 'stub/zip-gate.ts',
+  },
+  {
     id: './page-layout-actions',
     importer: 'apps/sheets/src/renderer/App.tsx',
     stub: 'stub/sheets-page-layout-actions.ts',
