@@ -4,6 +4,19 @@ import { bundle } from './test-setup'
 
 const local = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
+const windowsExcluded =
+  process.platform === 'win32'
+    ? [
+        // Stripped in clara-office (build-cli.mjs LEFT_OUT) or POSIX-only chmod(0600) check.
+        'tests/app-export.test.ts',
+        'tests/cloud.test.ts',
+        'tests/install.test.ts',
+        'tests/mcp-http.test.ts',
+        'tests/mcp-install.test.ts',
+        'tests/suggest.test.ts',
+      ]
+    : []
+
 export default defineConfig({
   root: local('../../packages/cli'),
   plugins: [
@@ -19,6 +32,7 @@ export default defineConfig({
   ],
   test: {
     include: ['tests/**/*.test.ts'],
+    exclude: ['**/node_modules/**', ...windowsExcluded],
     testTimeout: 60_000,
     globalSetup: local('test-setup.ts'),
     env: { XLSX_SIDECAR_PATH: `${bundle}/engine.cjs` },

@@ -39,21 +39,29 @@ function changedParts(before, after) {
     .join(', ')
 }
 
-function runCli(args, { cwd = docs, env = {}, input } = {}) {
-  const res =
-    process.platform === 'win32'
-      ? spawnSync('cmd', ['/c', 'clara-office', ...args, '--json'], {
-          cwd,
-          input,
-          encoding: 'utf8',
-          env: { ...process.env, ...env },
-        })
-      : spawnSync('clara-office', [...args, '--json'], {
-          cwd,
-          input,
-          encoding: 'utf8',
-          env: { ...process.env, ...env },
-        })
+function spawnCommand(args, { cwd = docs, env = {}, input } = {}) {
+  if (process.platform === 'win32') {
+    const quoted = ['clara-office', ...args]
+      .map((arg) => `"${arg.replaceAll('"', '""')}"`)
+      .join(' ')
+    return spawnSync('cmd.exe', ['/d', '/s', '/c', `"chcp 65001 >nul && ${quoted}"`], {
+      cwd,
+      input,
+      encoding: 'utf8',
+      windowsVerbatimArguments: true,
+      env: { ...process.env, ...env },
+    })
+  }
+  return spawnSync('clara-office', args, {
+    cwd,
+    input,
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+  })
+}
+
+function runCli(args, options = {}) {
+  const res = spawnCommand([...args, '--json'], options)
   assert.equal(res.error, undefined, String(res.error))
   try {
     return JSON.parse(res.stdout)
@@ -180,20 +188,11 @@ try {
         },
       }),
     ].join('\n') + '\n'
-  const mcp =
-    process.platform === 'win32'
-      ? spawnSync('cmd', ['/c', 'clara-office', 'mcp'], {
-          cwd: docs,
-          input: mcpInput,
-          encoding: 'utf8',
-          env: { ...process.env, CLARA_OFFICE_ALLOWED_ROOTS: docs },
-        })
-      : spawnSync('clara-office', ['mcp'], {
-          cwd: docs,
-          input: mcpInput,
-          encoding: 'utf8',
-          env: { ...process.env, CLARA_OFFICE_ALLOWED_ROOTS: docs },
-        })
+  const mcp = spawnCommand(['mcp'], {
+    cwd: docs,
+    input: mcpInput,
+    env: { CLARA_OFFICE_ALLOWED_ROOTS: docs },
+  })
   assert.equal(mcp.error, undefined, String(mcp.error))
   const replies = mcp.stdout
     .split(/\r?\n/)

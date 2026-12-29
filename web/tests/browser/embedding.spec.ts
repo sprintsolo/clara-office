@@ -293,7 +293,9 @@ test.describe('only the page around the editor, and only from a listed site', ()
       (from) =>
         new Promise<string>((resolve) => {
           const connect = { type: 'clara-office:connect', version: 1, document: 'new' }
+          const host = document.querySelector('#editor')!
           const stranger = document.createElement('iframe')
+          stranger.style.cssText = 'position: absolute; width: 0; height: 0; border: 0'
           stranger.srcdoc = `<script>
             onmessage = ({ data }) => {
               parent.frames[1].postMessage(data, '*', [new MessageChannel().port2])
@@ -301,6 +303,7 @@ test.describe('only the page around the editor, and only from a listed site', ()
             }
           </script>`
           const editor = document.createElement('iframe')
+          editor.style.cssText = 'width: 100%; height: 100%; border: 0'
           editor.src = `${from}/sheets.html?embed=1`
           addEventListener('message', ({ data }) => {
             if (data.type === 'clara-office:hello')
@@ -310,8 +313,8 @@ test.describe('only the page around the editor, and only from a listed site', ()
             port1.onmessage = ({ data }) => resolve(data.type)
             editor.contentWindow!.postMessage(connect, from, [port2])
           })
-          stranger.onload = () => document.body.append(editor)
-          document.body.append(stranger)
+          stranger.onload = () => host.append(editor)
+          host.append(stranger)
         }),
       baseURL!,
     )
