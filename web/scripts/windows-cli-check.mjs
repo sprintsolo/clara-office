@@ -184,7 +184,7 @@ try {
         method: 'tools/call',
         params: {
           name: 'docs_read',
-          arguments: { path: join(docs, '\uace0\uce5c report.docx') },
+          arguments: { file: join(docs, '\uace0\uce5c report.docx') },
         },
       }),
     ].join('\n') + '\n'

@@ -85,7 +85,7 @@ A code works once, for one document, for ten minutes. For several documents ask 
 
 **What leaves your computer.** The page and the command talk inside your computer only. What the agent reads, the agent may send to the service it uses. For Claude Code that is Anthropic. What you hide with "Hide the selection from AI" does not reach the agent: it sees a placeholder. [Two things in Excel are exceptions](https://github.com/sprintsolo/clara-office/blob/main/docs/embedding.md#agents): a result that you move, sort or paste elsewhere as a value, and the results of a What-If data table. Text in a document can try to give the agent orders, so look at what it does in documents from others. The record of calls gets one line for `clara-office connect`, when the command ends. It does not hold what was done in the documents.
 
-This was tested in Chrome. The browser tests run on macOS and answer Chrome's question by a setting. Firefox and Safari have not been tried.
+This was tested in Chrome. The browser tests run on macOS and Linux and answer Chrome's question by a setting. Firefox and Safari have not been tried.
 
 ## What it does to a file
 
@@ -99,7 +99,7 @@ This was tested in Chrome. The browser tests run on macOS and answer Chrome's qu
 
 ## On Windows
 
-The tests of the command and of every tool run on macOS and on Linux x64. **Nobody has run it on Windows yet.** Paths such as `C:\Work\report.docx` and `\\server\share\report.docx` are tested only with an imitation of the path rules of Windows. Three things differ from the examples above:
+The tests of the command, its tools, and MCP stdio run on macOS, Linux x64, and Windows x64 in CI, including Windows paths with drive letters, spaces, and Korean names (`C:\Work\...`). Network share paths such as `\\server\share\report.docx` are tested with unit tests of the path rules. Three things differ from the examples above:
 
 - Set up Claude Code with `.mcp.json`. The `claude mcp add` line is for a Unix shell.
 - Give the operations as a file, `--ops ops.json`. The `echo` line is for a Unix shell too, and Windows PowerShell 5.1 pipes text to a program [as ASCII](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_preference_variables?view=powershell-5.1) by default, which has no Korean letters.
