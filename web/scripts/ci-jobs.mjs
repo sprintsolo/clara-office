@@ -5,7 +5,11 @@
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-const SHARDS = 6
+/** Playwright gives each shard the same number of tests, however long they take, so the slow ones have shards of their own. */
+const BROWSER_SHARDS = [
+  ...shardsOf(4, 'slow', '--grep=@slow'),
+  ...shardsOf(4, 'other', '--grep-invert=@slow'),
+]
 export const COMMAND_SPECS = [
   'agent-connection',
   'agent-dialog',
@@ -40,6 +44,13 @@ const RULES = [
 
 export const needsOf = (file) => RULES.find(([pattern]) => pattern.test(file))?.[1] ?? EVERYTHING
 
+function shardsOf(count, name, tests) {
+  return Array.from({ length: count }, (_, i) => `${i + 1}/${count}`).map((shard) => ({
+    name: `${name} ${shard}`,
+    tests: `${tests} --shard=${shard}`,
+  }))
+}
+
 export function checkRules(files, needs) {
   for (const file of files)
     for (const need of needs)
@@ -52,9 +63,8 @@ export function checkRules(files, needs) {
 /** @param files the changed files, or nothing to run every job */
 export function jobsFor(files) {
   const needs = new Set(files ? files.flatMap(needsOf) : EVERYTHING)
-  const shards = Array.from({ length: SHARDS }, (_, i) => `${i + 1}/${SHARDS}`)
   const browser = needs.has('browser')
-    ? shards.map((shard) => ({ name: shard, tests: `--shard=${shard}` }))
+    ? BROWSER_SHARDS
     : needs.has('command specs') && [{ name: 'command line', tests: COMMAND_SPECS.join(' ') }]
   return {
     web: needs.has('web'),

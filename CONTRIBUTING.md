@@ -54,6 +54,8 @@ npx vitest run tests/fs.test.ts
 BROWSER_CHANNEL=chrome npx playwright test -c tests/browser edit-save.spec.ts
 ```
 
+Give a browser test that takes more than a minute the tag `@slow`. CI runs those in shards of their own, because Playwright gives each shard the same number of tests, however long they take.
+
 `readme.spec.ts` runs the code of both READMEs as it is printed there, so change the test only when the steps change.
 
 A change that touches opening or saving needs a test that edits one place and shows that the rest of the file is unchanged.
