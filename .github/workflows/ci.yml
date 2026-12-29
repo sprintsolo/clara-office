@@ -149,10 +149,10 @@ jobs:
           npx vitest run tests/cli.test.ts tests/mcp.test.ts tests/connect.test.ts
           npm run test:cli
       - name: Verify packed npm package on Windows drive, space, and Korean paths
-        shell: cmd
+        shell: bash
         run: |
-          for %%f in (web\release\clara-office-*.tgz) do npm install --global "%%f"
-          node web\scripts\windows-cli-check.mjs
+          npm install --global web/release/clara-office-*.tgz
+          node web/scripts/windows-cli-check.mjs
 
   changes:
     runs-on: ubuntu-latest
