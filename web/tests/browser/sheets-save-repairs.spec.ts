@@ -235,6 +235,23 @@ test.describe('Excel: rules', () => {
       expect(problemsSince()).toEqual([])
     })
 
+  test('do not grow when they ended just above a row that is back after a save', async ({
+    page,
+  }) => {
+    const rule =
+      '<conditionalFormatting sqref="A2:A39"><cfRule type="expression" priority="9"><formula>$C2&gt;5</formula></cfRule></conditionalFormatting>'
+    const workbook = changeParts(sample('marks.xlsx'), (xml, part) =>
+      part === SHEET ? xml.replace('<conditionalFormatting', `${rule}$&`) : xml,
+    )
+    await openWorkbook(page, 'marks.xlsx', workbook)
+    await change(page, 'deleteRows', 39)
+    expect(allRules(await savedSheet(page))[0]).toBe(rule)
+    await everythingLoaded(page)
+    await change(page, 'undo')
+    await page.keyboard.press('ControlOrMeta+s')
+    await expect(page.locator('.status-msg')).toHaveText(/확장\(x14\) 조건부 서식이 있어/)
+  })
+
   test('are not saved without the half that only the file has', async ({ page }) => {
     await openWorkbook(page, 'marks.xlsx')
     await page.evaluate(() => {

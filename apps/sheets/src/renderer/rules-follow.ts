@@ -39,23 +39,32 @@ const cellsOf = (area: CellArea): string =>
 
 /// The undo of a deletion that is saved already is an insert into the file. It makes the rules
 /// as large as before if none was deleted, and all that the deletion cut short lost their
-/// first lines, or all their last ones. Null if not, or how the insert has to be made.
+/// first lines, or all their last ones. Null if not, or how the insert has to be made. It
+/// must not grow a rule that the deletion left alone: `now` has the cells of all rules.
 export function howToGrowBack(
   step: IUndoRedoItem,
   insert: Extract<StructuralOp, { index: number }>,
+  now: readonly CellArea[],
 ): { rulesTakeIn: RulesTakeIn } | null {
   if (!onlyMovesRules(step)) return null
   const { index, count } = insert
   const kind = insert.kind === 'insert-cols' ? 'remove-cols' : 'remove-rows'
+  type Way = { rulesTakeIn: RulesTakeIn }
+  const afterInsert = (area: CellArea, way: Way) => {
+    const back = shiftFormatArea(area, { ...insert, ...way })
+    return back && cellsOf(back)
+  }
   const before = ofRules(step.undoMutations).flatMap(({ rule }) => rule?.ranges ?? [])
-  const ways = [{ rulesTakeIn: 'none' }, { rulesTakeIn: 'first' }, { rulesTakeIn: 'last' }] as const
+  const left = before.map((area) => shiftFormatArea(area, { kind, index, count }))
+  const none: Way = { rulesTakeIn: 'none' }
+  const takenIn = (areas: readonly (CellArea | null)[], way: Way) =>
+    areas.filter((area) => area && afterInsert(area, way) !== afterInsert(area, none)).length
+  const ways: Way[] = [none, { rulesTakeIn: 'first' }, { rulesTakeIn: 'last' }]
   return (
-    ways.find((way) =>
-      before.every((area) => {
-        const left = shiftFormatArea(area, { kind, index, count })
-        const back = left && shiftFormatArea(left, { ...insert, ...way })
-        return back !== null && cellsOf(back) === cellsOf(area)
-      }),
+    ways.find(
+      (way) =>
+        before.every((area, at) => left[at] && afterInsert(left[at], way) === cellsOf(area)) &&
+        takenIn(now, way) <= takenIn(left, way),
     ) ?? null
   )
 }

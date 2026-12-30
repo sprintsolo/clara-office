@@ -3949,7 +3949,12 @@ export function App({
             structuralOp.kind.startsWith('insert')
           ) {
             // Rules that a deletion cut short are as they were only in a file that still has them.
-            const back = inFile ? {} : howToGrowBack(step, structuralOp)
+            const rules = runtime.univerAPI
+              .getActiveWorkbook()
+              ?.getSheetBySheetId(structuralSheetId)
+              ?.getConditionalFormattingRules()
+            const cells = rules?.flatMap(({ ranges }) => ranges) ?? []
+            const back = inFile ? {} : howToGrowBack(step, structuralOp, cells)
             Object.assign(structuralOp, back)
             follows = back !== null
           } else if (step) {
