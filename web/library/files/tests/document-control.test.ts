@@ -194,37 +194,37 @@ describe('all blocks that take the place of a paragraph in a content control are
   })
 
   const heading = words('Heading', '<w:pStyle w:val="Heading2"/>')
-  const numbered = (tag: string, content: string, id = 7) =>
-    control(tag, content).replace('<w:sdtPr>', `<w:sdtPr><w:id w:val="${id}"/>`)
+  const withoutId = (tag: string, content: string) =>
+    control(tag, content).replace(/<w:id [^>]*>/, '')
   const mixed = '<p>N1</p><h2>K</h2><p>N2</p>'
   test.each<[string, string[], Edit, string]>([
     [
       'of a control and the heading behind it',
-      [numbered('a', words('X')), heading],
+      [control('a', words('X')), heading],
       replace(1, 2, mixed),
       'Before a [ N1 ] K N2 After',
     ],
     [
       'of a control and the table behind it',
-      [numbered('a', words('X')), table(['T'])],
+      [control('a', words('X')), table(['T'])],
       replace(1, 2, '<p>N1</p><table><tr><td>K</td></tr></table><p>N2</p>'),
       'Before a [ N1 ] ( K ) N2 After',
     ],
     [
       'of a control and the heading that starts another one',
-      [numbered('a', words('X')), numbered('b', heading + words('Y'), 8)],
+      [control('a', words('X')), control('bb', heading + words('Y'))],
       replace(1, 2, mixed),
-      'Before a [ N1 ] b [ K N2 Y ] After',
+      'Before a [ N1 ] bb [ K N2 Y ] After',
     ],
     [
       'of the second of two controls of one id',
-      [numbered('a', words('X')), numbered('a', words('Y'))],
+      [control('a', words('X')), control('a', words('Y'))],
       replace(2, 2, '<h2>K</h2><p>N1</p>'),
       'Before a [ X ] a [ K N1 ] After',
     ],
     [
       'of the second of two controls of one tag and no id',
-      [control('a', words('X')), control('a', words('Y'))],
+      [withoutId('a', words('X')), withoutId('a', words('Y'))],
       replace(2, 2, '<h2>K</h2><p>N1</p>'),
       'Before a [ X ] a [ K N1 ] After',
     ],

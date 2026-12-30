@@ -12,7 +12,7 @@ import {
 import { pmTableToModel, tableModelToPmNode, type PmMark, type PmNode } from '../editor/convert'
 import { wordTableCell, wordTableModel } from '../editor/new-table'
 import { equationBlockJson, inlineEquationNodeJson } from '../editor/equation'
-import { isSameControl, sdtShellOf } from '../editor/control-ends'
+import { anchorOf, areInOneControl, sdtShellOf } from '../editor/control-ends'
 import { inheritFrom, inheritTableFormatting, sameBlockRole } from './inherit-formatting'
 import { TRACK_AUTHOR, TRACK_IGNORE, type RevisionRange } from '../editor/revisions'
 import { aiRevisionAuthor } from './revision-author'
@@ -1615,21 +1615,15 @@ function withEndOf(old: ProseMirrorNode, nodes: PmNode[]): PmNode[] {
 
 // Modified by clara-office
 function withControlOf(old: readonly ProseMirrorNode[], nodes: PmNode[]): PmNode[] {
+  if (!areInOneControl(old)) return nodes
   const last = old[old.length - 1]!
-  const control = sdtShellOf(last)
-  const isIn = (node: ProseMirrorNode) => {
-    const shell = sdtShellOf(node)
-    return shell && control && isSameControl(shell, control)
-  }
-  if (!old.every(isIn)) return nodes
-  const { sdtShell } = last.attrs
-  const isInGroup = control!.group !== undefined
-  const withoutEnd = isInGroup ? JSON.stringify({ ...control, closeXml: '' }) : sdtShell
-  const fromFile = nodes.findIndex(({ attrs }) => attrs?.docxIndex != null)
-  return nodes.map((node, at) => ({
-    ...node,
-    attrs: { sdtShell: at < fromFile ? withoutEnd : sdtShell, ...node.attrs },
-  }))
+  const fromFile = nodes.filter(({ attrs }) => attrs?.docxIndex != null)
+  let tookPlaceOf = anchorOf(fromFile[0] ?? last)
+  return nodes.map((node) => {
+    if (fromFile.includes(node)) tookPlaceOf = anchorOf(node)
+    const sdtShell = JSON.stringify({ ...sdtShellOf(last), tookPlaceOf })
+    return { ...node, attrs: { ...node.attrs, sdtShell } }
+  })
 }
 
 /**
@@ -1653,7 +1647,7 @@ export function replaceBlockRange(
   const inherited = finish(inheritBlockFormatting(editor, startIndex, endIndex, parsed, !track))
   const { doc } = editor.state
   const old = Array.from({ length: endIndex - startIndex + 1 }, (_, i) => doc.child(startIndex + i))
-  const nodes = track ? inherited : withControlOf(old, withEndOf(old[old.length - 1]!, inherited))
+  const nodes = withControlOf(old, track ? inherited : withEndOf(old[old.length - 1]!, inherited))
   const { from, to } = blockRangePositions(editor, startIndex, endIndex)
   const pmNodes = nodes.map((n) => editor.schema.nodeFromJSON(n))
 

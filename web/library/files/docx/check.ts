@@ -15,7 +15,7 @@ import {
   resolveParagraphPropsXml,
 } from '../../../../packages/docx-engine/src/resolve-props'
 import { applyRevisionResolutions } from '../../../../packages/docx-engine/src/revision-xml'
-import { sdtRanges } from '../../../../packages/docx-engine/src/parse-sdt'
+import { sdtMeta, sdtRanges } from '../../../../packages/docx-engine/src/parse-sdt'
 import { readSections } from '../../../../packages/docx-engine/src/section'
 import { decodeXmlText } from '../../../../packages/docx-engine/src/zotero-doc-props'
 import type { Edit, Place } from '../contract'
@@ -701,6 +701,27 @@ function outsideOfControl({ edited, saved, places, edits }: Checked): Problem | 
   }
 }
 
+function doubledControl({ source, saved, places, edits }: Checked): Problem | undefined {
+  const startsIn = (parts: Parts) => {
+    const xml = textOf(parts, parts.main) ?? ''
+    return sdtRanges(xml).map(({ openStart, openEnd }) => xml.slice(openStart, openEnd))
+  }
+  const left = startsIn(source)
+  for (const start of startsIn(saved.parts)) {
+    const at = left.indexOf(start)
+    if (at >= 0) left.splice(at, 1)
+    else if (startsIn(source).includes(start)) {
+      const { edit, names } = onlyEdit([...edits.keys()], places.nameOf)
+      const { tag, alias } = sdtMeta(start)
+      return {
+        reason: `The content control ${written(tag.trim() || alias)} is in the new file once more than before.${names}`,
+        edit,
+        places: [{ part: saved.parts.main }],
+      }
+    }
+  }
+}
+
 const crowdedIn = (xml = '') =>
   sdtRanges(xml).filter(
     ({ openStart, openEnd, closeStart }) =>
@@ -752,6 +773,7 @@ export const problemOf = (checked: Checked): Problem | undefined =>
   lostFrom(checked) ??
   controlProblem(checked) ??
   outsideOfControl(checked) ??
+  doubledControl(checked) ??
   crowdedInHeader(checked) ??
   brokenLink(checked) ??
   chartProblem(checked) ??

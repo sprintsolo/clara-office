@@ -2561,6 +2561,14 @@ export function pmDocToSavePlan(
   const saveBlocks: SaveBlock[] = []
   // Modified by clara-office
   const inControls: InControl[] = []
+  const inControl = (node: PmNode): InControl => {
+    const own = sdtShellOf(node)
+    const docxIndex = validDocxIndex(node.attrs, expectedEpoch)
+    const hasPlaceOf = docxIndex ?? validDocxIndex(own?.tookPlaceOf, expectedEpoch)
+    const shell = originalByIndex.get(hasPlaceOf ?? -1)?.sdtShell
+    const hasOwnControl = !!own && !own.tookPlaceOf
+    return { shell, isNew: docxIndex === null && !hasOwnControl, hasPlaceOf }
+  }
   const chartPatches: ChartPartEdit[] = []
   const saveBlockIndexByDocx = new Map<number, number>()
   let changedCount = 0
@@ -2678,9 +2686,7 @@ export function pmDocToSavePlan(
     } | null
     const pushBlock = (block: SaveBlock) => {
       recordSdtEmit(node, block, saveBlocks.length)
-      const original = originalByIndex.get(validDocxIndex(node.attrs, expectedEpoch) ?? -1)
-      const shell = original ? original.sdtShell : sdtShellOf(node)
-      inControls.push({ shell, isNew: !original })
+      inControls.push(inControl(node))
       noteGroupedDrawings(node, saveBlocks.length)
       saveBlocks.push(revision ? { ...block, revision } : block)
     }
@@ -4710,7 +4716,8 @@ export function pmNodeToGeneratedBlock(node: PmNode): GeneratedBlock {
       runs: [{ text: '• ' }, ...runs],
     }
   }
-  const sdtShell = sdtShellOf(node)
+  const shell = sdtShellOf(node)
+  const sdtShell = shell?.tookPlaceOf ? undefined : shell
   // pPrChange: propagate to GeneratedBlock so applyRawPPr can strip it when accepted
   const pPrChange = node.attrs?.pPrChange as string | null | undefined
   const blockRevision = node.attrs?.blockRevision as GeneratedBlock['blockRevision']

@@ -139,6 +139,14 @@ describe('text that takes the place of a content control and of what follows it'
     expect(await save()).toBe('Before a [ N1 ] K N2 After')
   })
 
+  test('is not in the control beside its own, when the rest of its own is deleted', async () => {
+    const inner = [control('b', words('X') + words('Y'), '2'), control('c', words('Z'), '3')]
+    const { remove, replace, save } = await open(before, control('a', inner.join(''), '1'), after)
+    replace(2, 2, '<p>N1</p><p>N2</p>')
+    remove(1, 2)
+    expect(await save()).toBe('Before N2 a [ b [ ] c [ Z ] ] After')
+  })
+
   test('leaves one control, when the change is tracked', async () => {
     const { editor, replace, save } = await open(
       ...[before, control('a', words('X'), '1'), words('Y'), after],

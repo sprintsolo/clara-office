@@ -438,7 +438,7 @@ The check does not see:
 - **How large a watermark picture without `scale` is.** GenOffice fits it to the page when it saves.
 - **The empty paragraph behind a table that has become the last block.** The editor adds it, and Word needs it.
 
-`replace_blocks` puts all new blocks into the content control of the block that they take the place of. A control for plain text, a date, a picture, a check box or a choice from a list holds one paragraph, so several blocks in the place of that are `failed`. A block that is inserted behind the last one in a control is behind the control.
+`replace_blocks` puts all new blocks into the content control that all replaced blocks were in. When only some of them were in it, new blocks behind it are not in it. A control for plain text, a date, a picture, a check box or a choice from a list holds one paragraph, so several blocks in the place of that are `failed`. A block that is inserted behind the last one in a control is behind the control.
 
 After `accept_changes` or `reject_changes`, a table that lost rows or cells and a paragraph that was joined with another cannot be followed. An edit in the same list that points at one of them is `unsupported`, and so is `accept_changes` or `reject_changes` itself when an earlier edit named a row, a column or a cell of such a table, or changed a paragraph that is joined to the one before it. Make the later edit in the next call. The other blocks can be edited in the same list.
 
@@ -452,8 +452,9 @@ Some correct edits are `failed` as well, and your file is untouched. Make the se
 
 GenOffice still loses some things in rare documents. The answer is then `failed`, and your file is untouched:
 
-- a content control around a heading or an item of a list that a normal paragraph takes the place of, or around a paragraph that only a table takes the place of
-- a content control whose last block is a heading or an item of a list, when several blocks take the place of that one
+- a content control around a heading or an item of a list that a normal paragraph takes the place of
+- a content control that holds only a table, when other blocks take the place of it
+- a content control, when several blocks take the place of its first or its last ones and a heading or an item of a list is among those
 - a content control directly inside another one, when both hold only the paragraph that is replaced
 - a content control that holds only a picture, when text takes the place of it: the picture stays, and the text would be beside the control
 - fields, form fields and content controls in the cells of a table, when anything in the table changes

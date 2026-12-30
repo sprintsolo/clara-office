@@ -1,7 +1,10 @@
 import type { Block, SaveBlock, SdtShell } from '@genoffice/docx-engine'
 
 /** Modified by clara-office: a new file. */
-export type InControl = { shell: SdtShell | undefined; isNew: boolean }
+export type InControl = { shell: SdtShell | undefined; isNew: boolean; hasPlaceOf: number | null }
+type Anchor = { docxIndex: number; docxEpoch: number | null }
+type NodeShell = SdtShell & { tookPlaceOf?: Anchor }
+type Attrs = { attrs?: Record<string, unknown> }
 type Ends = Pick<SdtShell, 'openXml' | 'closeXml'>
 
 const NONE: Ends = { openXml: '', closeXml: '' }
@@ -10,7 +13,7 @@ const CONTENT = /<w:(?:p|tbl)(?=[\s/>])[\s\S]*(?:<\/w:(?:p|tbl)>|<w:p(?:\s[^>]*)
 export const HOLDS_ONE_PARAGRAPH =
   /<w:(?:text|date|dropDownList|comboBox|picture)(?=[\s/>])|<w14:checkbox(?=[\s/>])/
 
-export function sdtShellOf({ attrs }: { attrs?: Record<string, unknown> }): SdtShell | undefined {
+export function sdtShellOf({ attrs }: Attrs): NodeShell | undefined {
   if (!attrs?.sdtShell) return undefined
   try {
     const parsed = JSON.parse(String(attrs.sdtShell))
@@ -24,6 +27,19 @@ export const isSameControl = (one: SdtShell, other: SdtShell) =>
   one.id || other.id
     ? one.id === other.id
     : one.group === other.group && one.tag === other.tag && one.alias === other.alias
+
+export const anchorOf = ({ attrs }: Attrs): Anchor | undefined =>
+  typeof attrs?.docxIndex === 'number'
+    ? { docxIndex: attrs.docxIndex, docxEpoch: (attrs.docxEpoch as number | null) ?? null }
+    : sdtShellOf({ attrs })?.tookPlaceOf
+
+export function areInOneControl(nodes: readonly Attrs[]): boolean {
+  const controls = nodes.map((node) => {
+    const shell = sdtShellOf(node)
+    return shell && (shell.group ?? JSON.stringify(anchorOf(node)))
+  })
+  return controls[0] !== undefined && controls.every((control) => control === controls[0])
+}
 
 export function wrapControlsAroundNewBlocks(
   saveBlocks: SaveBlock[],
@@ -61,14 +77,27 @@ export function wrapControlsAroundNewBlocks(
     else if (block.kind === 'xml') block.xml = openXml + block.xml + closeXml
   }
 
+  const isWritten = ({ shell, hasPlaceOf }: InControl) =>
+    blocks.some((block) => !block.isNew && block.hasPlaceOf === hasPlaceOf) ||
+    saveBlocks.some(
+      (block) => block.kind === 'generated' && block.block.sdtShell?.openXml === shell!.openXml,
+    )
+
+  const isEndBetween = (one: number, other: number) => {
+    for (let at = Math.min(one, other); at < Math.max(one, other); at++)
+      if (originals.get(at)?.sdtShell?.closeXml) return true
+    return false
+  }
+
   let run: number[] = []
   let fromFile: number | undefined
   const finish = () => {
     const [first, last] = [run[0], run.at(-1)]
-    if (first !== undefined && (fromFile === undefined || run.length > 1)) {
+    const isWhole =
+      first !== undefined && blocks[first]!.shell!.group === undefined && !isWritten(blocks[first]!)
+    if (first !== undefined && (fromFile === undefined ? isWhole : run.length > 1)) {
       const shell = blocks[fromFile ?? first]!.shell!
-      const ends =
-        fromFile !== undefined ? takeEnds(fromFile) : shell.group === undefined ? shell : NONE
+      const ends = fromFile === undefined ? shell : takeEnds(fromFile)
       const holder = HOLDS_ONE_PARAGRAPH.test(ends.openXml) ? (fromFile ?? first) : undefined
       for (const at of run)
         putEnds(at, shell, {
@@ -79,13 +108,17 @@ export function wrapControlsAroundNewBlocks(
     run = []
     fromFile = undefined
   }
-  for (const [at, { shell, isNew }] of blocks.entries()) {
+  for (const [at, { shell, isNew, hasPlaceOf }] of blocks.entries()) {
     if (!shell && isNew) continue
-    const first = blocks[run[0] ?? at]!.shell
-    const old = fromFile === undefined ? undefined : blocks[fromFile]!.shell
-    const isInSame = shell && first && isSameControl(shell, first)
-    const hasEnded = isNew && !!old?.closeXml && old.closeXml !== shell?.closeXml
-    const startsAnew = !isNew && (!!old || (!!shell?.openXml && shell.openXml !== first?.openXml))
+    const previous = blocks[run.at(-1) ?? at]!
+    const old = fromFile === undefined ? undefined : blocks[fromFile]!
+    const isInSame =
+      hasPlaceOf === previous.hasPlaceOf ||
+      (shell?.group !== undefined &&
+        shell.group === previous.shell?.group &&
+        !isEndBetween(hasPlaceOf!, previous.hasPlaceOf!))
+    const hasEnded = isNew && !!old?.shell?.closeXml && old.hasPlaceOf !== hasPlaceOf
+    const startsAnew = !isNew && (!!old || (!!shell?.openXml && previous.hasPlaceOf !== hasPlaceOf))
     if (!isInSame || hasEnded || startsAnew) finish()
     if (!shell) continue
     run.push(at)
