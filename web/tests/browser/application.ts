@@ -140,6 +140,16 @@ export const untilAskedToStoreWithoutAnswering = (page: Page) =>
 export const press = (page: Page, key: string) => page.keyboard.press(`ControlOrMeta+${key}`)
 export const innerFrame = (page: Page) =>
   page.frames().find((each) => each.url().includes('embed='))!
+/** GenOffice also saves at once when its window loses the focus. */
+export async function leaveEditor(page: Page) {
+  await page.evaluate(() => {
+    document.querySelector('iframe')!.focus()
+    const button = document.createElement('button')
+    document.body.append(button)
+    button.focus()
+    button.remove()
+  })
+}
 export const asksBeforeLeaving = (page: Page) =>
   innerFrame(page).evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })))
 
