@@ -1,0 +1,373 @@
+import { expect } from '@playwright/test'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import { PNG } from 'pngjs'
+import type { Place, Rendered } from '../../library/render/contract'
+import { type Library, nothing, sample, test } from './render-package'
+
+test.beforeEach(() => test.slow())
+test.afterEach(({ library }) => expect(library.left()).toEqual(nothing))
+
+const OFFICE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+const NOT_DRAWN = 'picture that is linked from another place or can not be drawn'
+
+type Color = [red: number, green: number, blue: number]
+
+const DAMAGES = {
+  'random bytes': (picture: Uint8Array) => picture.map((_, index) => (index * 151 + 89) % 256),
+  'a file that is cut off': (picture: Uint8Array) => picture.slice(0, 40),
+  'an empty file': () => new Uint8Array(),
+  'a missing part': () => undefined,
+}
+type Defect = keyof typeof DAMAGES | 'a link to another place' | 'no relationship'
+
+type Holder = {
+  /** The file is written with this around the place of the picture. */
+  put: (parts: Parts, blip: string) => void
+  /** The part with the relationship. */
+  part: string
+  page: number
+  place: Place
+  what?: string
+  color: Color
+  defect: Defect
+}
+
+class Parts {
+  private readonly parts: Record<string, Uint8Array>
+  constructor(name: string) {
+    this.parts = unzipSync(sample(name))
+  }
+  edit(part: string, change: (text: string) => string, before = ''): void {
+    const text = this.parts[part] ? strFromU8(this.parts[part]) : before
+    const after = change(text)
+    if (after === text) throw new Error(`${part} did not change.`)
+    this.parts[part] = strToU8(after)
+  }
+  put(part: string, bytes: Uint8Array): void {
+    this.parts[part] = bytes
+  }
+  relate(part: string, relationship: string): void {
+    this.edit(
+      part.replace(/([^/]+)$/, '_rels/$1.rels'),
+      (text) => text.replace('</Relationships>', `${relationship}</Relationships>`),
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>',
+    )
+  }
+  has = (part: string) => part in this.parts
+  file = () => zipSync(this.parts)
+}
+
+function pictureOf([red, green, blue]: Color): Uint8Array {
+  const picture = new PNG({ width: 64, height: 64 })
+  for (let at = 0; at < picture.data.length; at += 4) picture.data.set([red, green, blue, 255], at)
+  return new Uint8Array(PNG.sync.write(picture))
+}
+
+function fileWith(
+  name: string,
+  holders: readonly Holder[],
+  isDamaged: (holder: Holder) => boolean,
+) {
+  const parts = new Parts(name)
+  parts.edit('[Content_Types].xml', (types) =>
+    types.replace(
+      /(<Types[^>]*>)/,
+      '$1<Default Extension="clara" ContentType="image/png"/><Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>',
+    ),
+  )
+  for (const [index, holder] of holders.entries()) {
+    const { put, part, color, defect } = holder
+    const id = `picture${index}`
+    const isLink = isDamaged(holder) && defect === 'a link to another place'
+    put(parts, `<a:blip xmlns:r="${OFFICE}" r:${isLink ? 'link' : 'embed'}="${id}"/>`)
+    const target = isLink
+      ? 'Target="https://pictures.invalid/a.png" TargetMode="External"'
+      : `Target="../media/${id}.png"`
+    if (!isDamaged(holder) || defect !== 'no relationship')
+      parts.relate(part, `<Relationship Id="${id}" Type="${OFFICE}/image" ${target}/>`)
+    const damage = isDamaged(holder) ? DAMAGES[defect as keyof typeof DAMAGES] : undefined
+    const bytes = damage ? damage(pictureOf(color)) : pictureOf(color)
+    if (bytes) parts.put(`${part.split('/')[0]}/media/${id}.png`, bytes)
+  }
+  return parts.file()
+}
+
+/** Nothing else in the files has one of these colors. */
+const pixelsOf = ({ files }: Rendered, { page, color }: Holder): number => {
+  const { data } = PNG.sync.read(Buffer.from(files.find((file) => file.page === page)!.bytes))
+  let count = 0
+  for (let at = 0; at < data.length; at += 4)
+    if (color.every((value, channel) => Math.abs(data[at + channel]! - value) < 6)) count++
+  return count
+}
+
+const picturesLeftOut = ({ leftOut }: Rendered, before: Rendered) => {
+  const known = before.leftOut.map((each) => JSON.stringify(each))
+  return leftOut.filter((each) => !known.includes(JSON.stringify(each)))
+}
+
+async function expectTruth(library: Library, name: string, holders: readonly Holder[]) {
+  const render = (source: Uint8Array) =>
+    library.rendered({ source, as: { pictures: 'all' } }, { timeMs: 120_000 })
+  const before = await render(sample(name))
+  for (const isDamaged of [
+    () => false,
+    () => true,
+    (holder: Holder) => holder === holders[0],
+    (holder: Holder) => holder !== holders[0],
+  ]) {
+    const rendered = await render(fileWith(name, holders, isDamaged))
+    const missing = holders.filter((holder) => pixelsOf(rendered, holder) < 500)
+    expect(missing.map(({ place }) => place)).toEqual(
+      holders.filter(isDamaged).map(({ place }) => place),
+    )
+    const named = picturesLeftOut(rendered, before)
+    expect(named).toHaveLength(missing.length)
+    expect(named).toEqual(
+      expect.arrayContaining(missing.map(({ place, what = NOT_DRAWN }) => ({ place, what }))),
+    )
+  }
+}
+
+const frame = (x: number, y: number) =>
+  `<a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="900000" cy="900000"/></a:xfrm>`
+const RECTANGLE = '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+const STRETCHED = '<a:stretch><a:fillRect/></a:stretch>'
+
+const inTree = (part: string, drawn: (blip: string) => string) => (parts: Parts, blip: string) =>
+  parts.edit(part, (text) => text.replace('</p:spTree>', () => `${drawn(blip)}</p:spTree>`))
+
+const asBackground = (part: string) => (parts: Parts, blip: string) =>
+  parts.edit(part, (text) =>
+    text
+      .replace(/<p:bg>[\s\S]*?<\/p:bg>/, '')
+      .replace(
+        /<p:cSld[^>]*>/,
+        (start) =>
+          `${start}<p:bg><p:bgPr><a:blipFill>${blip}${STRETCHED}</a:blipFill><a:effectLst/></p:bgPr></p:bg>`,
+      ),
+  )
+
+const names = (kind: string, id: number, more = '') =>
+  `<p:nv${kind}Pr><p:cNvPr id="${id}" name="${kind} ${id}"/><p:cNv${kind}Pr/><p:nvPr${more}/></p:nv${kind}Pr>`
+
+const picture = (id: number, x: number, y: number) => (blip: string) =>
+  `<p:pic>${names('Pic', id, ' userDrawn="1"')}<p:blipFill>${blip}${STRETCHED}</p:blipFill><p:spPr>${frame(x, y)}${RECTANGLE}</p:spPr></p:pic>`
+
+const shape = (id: number, x: number, y: number) => (blip: string) =>
+  `<p:sp>${names('Sp', id)}<p:spPr>${frame(x, y)}${RECTANGLE}<a:blipFill>${blip}${STRETCHED}</a:blipFill></p:spPr></p:sp>`
+
+const group = (id: number, x: number, y: number) => (blip: string) => {
+  const child = frame(x, y).replace(
+    '</a:xfrm>',
+    `<a:chOff x="${x}" y="${y}"/><a:chExt cx="900000" cy="900000"/></a:xfrm>`,
+  )
+  return `<p:grpSp>${names('GrpSp', id)}<p:grpSpPr>${child}</p:grpSpPr>${picture(id + 1, x, y)(blip)}</p:grpSp>`
+}
+
+const table = (id: number, x: number, y: number) => (blip: string) =>
+  `<p:graphicFrame>${names('GraphicFrame', id)}<p:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="900000" cy="900000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="900000"/></a:tblGrid><a:tr h="900000"><a:tc><a:txBody><a:bodyPr/><a:p/></a:txBody><a:tcPr><a:blipFill>${blip}${STRETCHED}</a:blipFill></a:tcPr></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`
+
+const slide = (index: number) => `ppt/slides/slide${index + 1}.xml`
+const LAYOUT_OF_THE_LAST = 'ppt/slideLayouts/slideLayout6.xml'
+const LAYOUT_OF_THE_SECOND = 'ppt/slideLayouts/slideLayout2.xml'
+const MASTER = 'ppt/slideMasters/slideMaster1.xml'
+
+test('each picture of a deck that no slide shows is named, and no other', async ({ library }) => {
+  const [right, middle, low] = [7_800_000, 3_000_000, 5_600_000]
+  await expectTruth(library, 'plan.pptx', [
+    {
+      put: inTree(slide(0), picture(90, right, middle)),
+      part: slide(0),
+      page: 0,
+      place: { slide: 0, el: 'e_90' },
+      color: [255, 0, 255],
+      defect: 'random bytes',
+    },
+    {
+      put: inTree(slide(0), group(91, right, low)),
+      part: slide(0),
+      page: 0,
+      place: { slide: 0, el: 'e_91' },
+      color: [255, 0, 0],
+      defect: 'a file that is cut off',
+    },
+    {
+      put: inTree(slide(2), shape(93, right, middle)),
+      part: slide(2),
+      page: 2,
+      place: { slide: 2, el: 'e_93' },
+      color: [0, 255, 0],
+      defect: 'no relationship',
+    },
+    {
+      put: inTree(slide(2), table(94, right, low)),
+      part: slide(2),
+      page: 2,
+      place: { slide: 2, el: 'e_94' },
+      color: [0, 0, 255],
+      defect: 'an empty file',
+    },
+    {
+      put: asBackground(slide(2)),
+      part: slide(2),
+      page: 2,
+      place: { slide: 2 },
+      color: [255, 255, 0],
+      defect: 'random bytes',
+    },
+    {
+      put: asBackground(LAYOUT_OF_THE_SECOND),
+      part: LAYOUT_OF_THE_SECOND,
+      page: 1,
+      place: { part: LAYOUT_OF_THE_SECOND },
+      color: [0, 255, 255],
+      defect: 'a missing part',
+    },
+    {
+      put: inTree(LAYOUT_OF_THE_LAST, shape(95, 100_000, 100_000)),
+      part: LAYOUT_OF_THE_LAST,
+      page: 2,
+      place: { part: LAYOUT_OF_THE_LAST },
+      color: [255, 128, 0],
+      defect: 'random bytes',
+    },
+    {
+      put: inTree(MASTER, picture(96, 100_000, 5_800_000)),
+      part: MASTER,
+      page: 1,
+      place: { part: MASTER },
+      color: [128, 0, 255],
+      defect: 'a link to another place',
+    },
+  ])
+})
+
+const sheetPart = (number: number) => `xl/worksheets/sheet${number}.xml`
+const NEW_DRAWING = 'xl/drawings/drawing9.xml'
+const DRAWING_NAMESPACES =
+  'xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+
+/** Over the cells of three rows and one column, from the row that is given, counted from 0. */
+const overCells =
+  (row: number, drawn: (blip: string) => string) => (parts: Parts, blip: string) => {
+    const corner = (name: string, row: number, column: number) =>
+      `<xdr:${name}><xdr:col>${column}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:${name}>`
+    const isFirst = !parts.has(NEW_DRAWING)
+    parts.edit(
+      NEW_DRAWING,
+      (text) =>
+        text.replace(
+          '</xdr:wsDr>',
+          () =>
+            `<xdr:twoCellAnchor>${corner('from', row, 1)}${corner('to', row + 3, 2)}${drawn(blip)}<xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>`,
+        ),
+      `<xdr:wsDr ${DRAWING_NAMESPACES}></xdr:wsDr>`,
+    )
+    if (!isFirst) return
+    parts.edit('[Content_Types].xml', (types) =>
+      types.replace(
+        '</Types>',
+        `<Override PartName="/${NEW_DRAWING}" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>`,
+      ),
+    )
+    parts.relate(
+      sheetPart(1),
+      `<Relationship Id="drawing" Type="${OFFICE}/drawing" Target="../drawings/drawing9.xml"/>`,
+    )
+    parts.edit(sheetPart(1), (text) =>
+      text.replace(
+        /(<legacyDrawingHF[^>]*>)?<\/worksheet>/,
+        `<drawing xmlns:r="${OFFICE}" r:id="drawing"/>$1</worksheet>`,
+      ),
+    )
+  }
+
+const inSheet = (kind: 'pic' | 'sp', id: number) => (blip: string) => {
+  const filled = `${blip}${STRETCHED}`
+  const look = (fill = '') => `<xdr:spPr>${frame(0, 0)}${RECTANGLE}${fill}</xdr:spPr>`
+  return kind === 'pic'
+    ? `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="Picture"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill>${filled}</xdr:blipFill>${look()}</xdr:pic>`
+    : `<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="${id}" name="Shape"/><xdr:cNvSpPr/></xdr:nvSpPr>${look(`<a:blipFill>${filled}</a:blipFill>`)}</xdr:sp>`
+}
+
+const vmlPart = (number: number) => `xl/drawings/vmlDrawing${number}.vml`
+
+const inHeader =
+  (number: number, slot: string, headerFooter: string) => (parts: Parts, blip: string) => {
+    const [, id] = /r:(?:embed|link)="([^"]+)"/.exec(blip)!
+    parts.edit(
+      vmlPart(number),
+      (text) => `${text}</xml>`,
+      `<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><v:shape id="${slot}" type="#_x0000_t75" style="position:absolute;width:60pt;height:40pt"><v:imagedata o:relid="${id}"/></v:shape>`,
+    )
+    parts.relate(
+      sheetPart(number),
+      `<Relationship Id="header" Type="${OFFICE}/vmlDrawing" Target="../drawings/vmlDrawing${number}.vml"/>`,
+    )
+    parts.edit(sheetPart(number), (text) =>
+      text
+        .replace(/(<pageMargins[^>]*>)/, `$1<headerFooter>${headerFooter}</headerFooter>`)
+        .replace(
+          '</worksheet>',
+          `<legacyDrawingHF xmlns:r="${OFFICE}" r:id="header"/></worksheet>`,
+        ),
+    )
+  }
+
+test('each picture of a workbook that no page shows is named, and no other', async ({
+  library,
+}) => {
+  await expectTruth(library, 'sales.xlsx', [
+    {
+      put: overCells(1, inSheet('pic', 2)),
+      part: NEW_DRAWING,
+      page: 0,
+      place: { sheet: '매출', range: 'B2:C5' },
+      color: [255, 0, 255],
+      defect: 'random bytes',
+    },
+    {
+      put: overCells(7, inSheet('pic', 3)),
+      part: NEW_DRAWING,
+      page: 0,
+      place: { sheet: '매출', range: 'B8:C11' },
+      color: [255, 0, 0],
+      defect: 'a missing part',
+    },
+    {
+      put: overCells(13, inSheet('sp', 4)),
+      part: NEW_DRAWING,
+      page: 0,
+      place: { sheet: '매출', range: 'B14:C17' },
+      color: [0, 255, 0],
+      defect: 'a file that is cut off',
+    },
+    {
+      put: overCells(19, inSheet('pic', 5)),
+      part: NEW_DRAWING,
+      page: 0,
+      place: { sheet: '매출', range: 'B20:C23' },
+      color: [0, 0, 255],
+      defect: 'no relationship',
+    },
+    {
+      put: inHeader(1, 'LH', '<oddHeader>&amp;L&amp;G</oddHeader>'),
+      part: vmlPart(1),
+      page: 0,
+      place: { sheet: '매출' },
+      what: 'picture in the header or footer',
+      color: [0, 255, 255],
+      defect: 'random bytes',
+    },
+    {
+      put: inHeader(2, 'CF', '<oddFooter>&amp;C&amp;G</oddFooter>'),
+      part: vmlPart(2),
+      page: 1,
+      place: { sheet: '요약' },
+      what: 'picture in the header or footer',
+      color: [255, 128, 0],
+      defect: 'a missing part',
+    },
+  ])
+})
