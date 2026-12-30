@@ -2,6 +2,7 @@ import { expect, test, type FrameLocator, type Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
 import type { EditorSettings } from '../../embed/embed'
 import {
+  accept,
   asksBeforeLeaving,
   EDITORS,
   embed,
@@ -10,6 +11,7 @@ import {
   outcome,
   press,
   received,
+  untilAskedToStoreWithoutAnswering,
   visit,
 } from './application'
 import { confirmHiding, HIDE_FROM_AI, SHOW_TO_AI } from './editor'
@@ -80,6 +82,41 @@ for (const editor of NAMES)
     await expect.poll(() => count(page)).toBe(2)
   })
 
+for (const editor of NAMES)
+  for (const off of [{ showAutoSave: false }, { autoSave: false }])
+    test(`${editor}: no AutoSave follows a slow one after ${Object.keys(off)[0]} became false`, async ({
+      page,
+      baseURL,
+    }) => {
+      await visit(page)
+      const { name, file, type } = EDITORS[editor]
+      const given = { name, bytes: file }
+      const frame = await embed(page, baseURL!, editor, given, { autoSave: true })
+      expect(await outcome(page)).toBe('opened')
+      const edit = async (text: string) => {
+        await type(page, frame, text)
+        if (editor === 'powerpoint') await page.keyboard.press('Escape')
+      }
+      await edit('Quokka')
+      await expect.poll(async () => (await unsaved(page)).at(-1)).toBe(true)
+      const asked = untilAskedToStoreWithoutAnswering(page)
+      await leaveEditor(page)
+      await asked
+      await leaveEditor(page)
+      await set(page, off)
+      await edit('Wombat')
+      await accept(page)
+      await page.evaluate(() => window.finishStoring())
+      await expect.poll(() => count(page)).toBe(1)
+      await settle(page)
+      expect(await count(page)).toBe(1)
+      expect((await unsaved(page)).at(-1)).toBe(true)
+      await page.locator('iframe').focus()
+      await press(page, 's')
+      await expect.poll(() => count(page)).toBe(2)
+      expect(textIn((await received(page))[1]!.bytes)).toContain('Wombat')
+    })
+
 const MENU_OF_A_PLACE = {
   async word(_page: Page, frame: FrameLocator) {
     const paragraph = frame.locator('.doc-page p', { hasText: '서부센터는 4월에 지게차' })
@@ -139,7 +176,11 @@ for (const editor of NAMES)
     await openMenu()
     await entry.click()
     await confirmHiding(frame as unknown as Page, '비밀')
+    await openMenu()
+    if (editor !== 'word') await expect(entry).toBeVisible()
     await set(page, { showHideFromAi: false })
+    await expect(entry).toBeHidden()
+    await page.keyboard.press('Escape')
     await openMenu()
     await expect(entry).toBeHidden()
     if (editor === 'word') await expect(frame.getByText(SHOW_TO_AI)).toBeVisible()
@@ -149,6 +190,8 @@ for (const editor of NAMES)
     expect(textIn((await received(page))[0]!.bytes)).toMatch(MARKED[editor])
   })
 
+const slidesIn = (bytes: Buffer) =>
+  Object.keys(unzipSync(bytes)).filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name)).length
 const CONVERT = 'Convert and open'
 for (const [name, content, words] of [
   ['old.ppt', legacyDeck, PPT_WORDS],
@@ -213,6 +256,87 @@ for (const [name, content, words] of [
     await leaveEditor(page)
     await expect.poll(() => count(page)).toBe(2)
     await expect.poll(() => unsaved(page)).toEqual([true, false])
+  })
+}
+
+const { name: PLAN, file: plan } = EDITORS.powerpoint
+for (const [name, content] of [
+  ['old.ppt', legacyDeck],
+  ['old.odp', () => openDocumentDeck('presentation')],
+  [PLAN, () => plan],
+] as const) {
+  const openDeck = async (page: Page, baseURL: string, autoSave: boolean) => {
+    await visit(page)
+    const given = { name, bytes: content() }
+    const frame = await embed(page, baseURL, 'powerpoint', given, { autoSave })
+    if (name !== PLAN) await frame.getByRole('button', { name: CONVERT, exact: true }).click()
+    expect(await outcome(page)).toBe('opened')
+    const thumbs = frame.locator('.thumb')
+    await expect(thumbs.first()).toBeVisible()
+    return { frame, thumbs, slides: await thumbs.count() }
+  }
+  const step = async (page: Page, key: string) => {
+    await page.locator('iframe').focus()
+    await press(page, key)
+  }
+
+  test(`powerpoint: ${name} is unsaved after an undo of what was stored, and saved again after a redo`, async ({
+    page,
+    baseURL,
+  }) => {
+    const { frame, thumbs, slides } = await openDeck(page, baseURL!, false)
+    const save = frame.getByRole('button', { name: /^Save ?\(/ })
+    await addSlide(frame)
+    await expect.poll(() => unsaved(page)).toEqual([true])
+    await step(page, 'z')
+    await expect(thumbs).toHaveCount(slides)
+    await expect.poll(() => unsaved(page)).toEqual([true, false])
+
+    await addSlide(frame)
+    await expect.poll(() => unsaved(page)).toEqual([true, false, true])
+    await step(page, 's')
+    await expect.poll(() => count(page)).toBe(1)
+    await expect.poll(() => unsaved(page)).toEqual([true, false, true, false])
+    await step(page, 'z')
+    await expect(thumbs).toHaveCount(slides)
+    await expect.poll(async () => (await unsaved(page)).at(-1)).toBe(true)
+    await expect(save).toBeEnabled()
+    expect(await asksBeforeLeaving(page)).toBe(true)
+    await step(page, 'y')
+    await expect(thumbs).toHaveCount(slides + 1)
+    await expect.poll(async () => (await unsaved(page)).at(-1)).toBe(false)
+    await expect(save).toBeDisabled()
+
+    await step(page, 'z')
+    await expect(thumbs).toHaveCount(slides)
+    await set(page, { autoSave: true })
+    await leaveEditor(page)
+    await expect.poll(() => count(page)).toBe(2)
+    expect(slidesIn((await received(page))[1]!.bytes)).toBe(slides)
+    await expect.poll(async () => (await unsaved(page)).at(-1)).toBe(false)
+  })
+
+  test(`powerpoint: ${name} is unsaved after an undo while the application stores it`, async ({
+    page,
+    baseURL,
+  }) => {
+    const { frame, thumbs, slides } = await openDeck(page, baseURL!, true)
+    await addSlide(frame)
+    await expect.poll(() => unsaved(page)).toEqual([true])
+    const asked = untilAskedToStoreWithoutAnswering(page)
+    await leaveEditor(page)
+    await asked
+    await step(page, 'z')
+    await expect(thumbs).toHaveCount(slides)
+    await accept(page)
+    await page.evaluate(() => window.finishStoring())
+    await expect.poll(() => count(page)).toBe(1)
+    await settle(page)
+    expect((await unsaved(page)).at(-1)).toBe(true)
+    await leaveEditor(page)
+    await expect.poll(() => count(page)).toBe(2)
+    const stored = (await received(page)).map(({ bytes }) => slidesIn(bytes))
+    expect(stored).toEqual([slides + 1, slides])
   })
 }
 async function addSlide(frame: FrameLocator) {
