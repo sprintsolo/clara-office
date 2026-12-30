@@ -181,7 +181,29 @@ const group = (id: number, x: number, y: number) => (blip: string) => {
 const table = (id: number, x: number, y: number) => (blip: string) =>
   `<p:graphicFrame>${names('GraphicFrame', id)}<p:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="900000" cy="900000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="900000"/></a:tblGrid><a:tr h="900000"><a:tc><a:txBody><a:bodyPr/><a:p/></a:txBody><a:tcPr><a:blipFill>${blip}${STRETCHED}</a:blipFill></a:tcPr></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`
 
+/** A place of the theme that has a picture, and what takes its look from there. */
+const inTheme =
+  (list: 'fillStyleLst' | 'bgFillStyleLst', part: string, drawn: (text: string) => string) =>
+  (parts: Parts, blip: string) => {
+    parts.edit(THEME, (text) =>
+      text.replace(
+        `</a:${list}>`,
+        () => `<a:blipFill>${blip}${STRETCHED}</a:blipFill></a:${list}>`,
+      ),
+    )
+    parts.edit(part, drawn)
+  }
+
+const withNumbers = (put: Holder['put']) => (parts: Parts, blip: string) => {
+  put(parts, blip)
+  parts.edit(MASTER, (text) =>
+    text.replace('<p:txStyles>', '<p:hf hdr="0" ftr="0" dt="0" sldNum="1"/>$&'),
+  )
+}
+
 const slide = (index: number) => `ppt/slides/slide${index + 1}.xml`
+const THEME = 'ppt/theme/theme1.xml'
+const LAYOUT_OF_THE_FIRST = 'ppt/slideLayouts/slideLayout1.xml'
 const LAYOUT_OF_THE_LAST = 'ppt/slideLayouts/slideLayout6.xml'
 const LAYOUT_OF_THE_SECOND = 'ppt/slideLayouts/slideLayout2.xml'
 const MASTER = 'ppt/slideMasters/slideMaster1.xml'
@@ -253,6 +275,40 @@ test('each picture of a deck that no slide shows is named, and no other', async 
       color: [128, 0, 255],
       defect: 'a link to another place',
     },
+    {
+      put: withNumbers(inTree(LAYOUT_OF_THE_FIRST, picture(98, 100_000, 100_000))),
+      part: LAYOUT_OF_THE_FIRST,
+      page: 0,
+      place: { part: LAYOUT_OF_THE_FIRST },
+      color: [0, 128, 255],
+      defect: 'a link to another place',
+    },
+    {
+      put: inTheme('bgFillStyleLst', slide(0), (text) =>
+        text.replace(
+          '<p:cSld>',
+          '$&<p:bg><p:bgRef idx="1004"><a:schemeClr val="bg1"/></p:bgRef></p:bg>',
+        ),
+      ),
+      part: THEME,
+      page: 0,
+      place: { part: THEME },
+      color: [128, 255, 0],
+      defect: 'a link to another place',
+    },
+    {
+      put: inTheme('fillStyleLst', slide(1), (text) =>
+        text.replace(
+          '</p:spTree>',
+          `<p:sp>${names('Sp', 99)}<p:spPr>${frame(right, middle)}${RECTANGLE}</p:spPr><p:style><a:lnRef idx="0"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="4"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"/></p:style></p:sp>$&`,
+        ),
+      ),
+      part: THEME,
+      page: 1,
+      place: { slide: 1, el: 'e_99' },
+      color: [255, 0, 128],
+      defect: 'no relationship',
+    },
   ])
 })
 
@@ -279,6 +335,83 @@ function cutOffMetafile(): Uint8Array {
 
 const textFilled = (id: number) => (blip: string) =>
   `<p:sp>${names('Sp', id)}<p:spPr>${frame(7_800_000, 1_000_000)}${RECTANGLE}</p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US" sz="4000"><a:blipFill>${blip}${STRETCHED}</a:blipFill></a:rPr><a:t>W</a:t></a:r></a:p></p:txBody></p:sp>`
+
+const CHART = 'ppt/charts/chart1.xml'
+
+test('a deck is printed whatever its parts are like', async ({ library }) => {
+  const parts = open('plan.pptx')
+  parts.put('ppt/media/good.png', pictureOf([255, 0, 0]))
+  const nested = (blip: string) => {
+    let inside = picture(900, 7_800_000, 3_000_000)(blip)
+    for (let id = 901; id < 1000; id++)
+      inside = `<p:grpSp>${names('GrpSp', id)}<p:grpSpPr/>${inside}</p:grpSp>`
+    return inside
+  }
+  addPicture(parts, { part: slide(0), put: inTree(slide(0), nested) }, 'good.png')
+  parts.edit(
+    CHART,
+    (text) => `${text.replace('</c:chartSpace>', '')}<c:spPr><a:blipFill><a:blip r:embed="rId`,
+  )
+  const { leftOut } = await library.rendered({ source: parts.file(), as: 'pdf' })
+  expect(leftOut).toEqual([])
+})
+
+const text = (id: number, paragraphs: string, styles = '') =>
+  `<p:sp>${names('Sp', id)}<p:spPr>${frame(7_800_000, 1_000_000)}${RECTANGLE}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle>${styles}</a:lstStyle>${paragraphs}</p:txBody></p:sp>`
+
+test('a picture that nothing on the slide uses is not named', async ({ library }) => {
+  const parts = open('plan.pptx')
+  parts.put('ppt/media/damaged.png', DAMAGES['random bytes'](pictureOf([255, 0, 0])))
+  const WORDS = '<a:p><a:r><a:rPr lang="en-US"/><a:t>Words</a:t></a:r></a:p>'
+  const bullet = (blip: string) => `<a:buBlip>${blip}</a:buBlip>`
+  const filled = (blip: string) => `<a:blipFill>${blip}${STRETCHED}</a:blipFill>`
+  const unused: ((blip: string) => string)[] = [
+    (blip) => text(90, WORDS, `<a:lvl3pPr>${bullet(blip)}</a:lvl3pPr>`),
+    (blip) => text(91, `${WORDS}<a:p><a:pPr>${bullet(blip)}</a:pPr></a:p>`),
+    (blip) =>
+      text(
+        92,
+        WORDS.replace('</a:p>', `<a:endParaRPr lang="en-US">${filled(blip)}</a:endParaRPr></a:p>`),
+      ),
+    (blip) => text(93, WORDS.replace('Words', ' ').replace('"/>', `">${filled(blip)}</a:rPr>`)),
+    (blip) =>
+      `<p:grpSp>${names('GrpSp', 94)}<p:grpSpPr>${filled(blip)}</p:grpSpPr>${text(95, WORDS)}</p:grpSp>`,
+    (blip) =>
+      table(
+        96,
+        7_800_000,
+        3_000_000,
+      )(blip)
+        .replace('<a:gridCol w="900000"/>', '<a:gridCol w="450000"/><a:gridCol w="450000"/>')
+        .replace(
+          '<a:tc>',
+          '<a:tc gridSpan="2"><a:txBody><a:bodyPr/><a:p/></a:txBody><a:tcPr/></a:tc><a:tc hMerge="1">',
+        ),
+  ]
+  for (const drawn of unused)
+    addPicture(parts, { part: slide(0), put: inTree(slide(0), drawn) }, 'damaged.png')
+  const { leftOut } = await library.rendered({ source: parts.file(), as: 'pdf' })
+  expect(leftOut).toEqual([])
+})
+
+const USER_SHAPES = 'ppt/drawings/drawing1.xml'
+
+/** What the author drew over a chart is in a part of its own. */
+const inUserShapes = (parts: Parts, blip: string) => {
+  parts.put(
+    USER_SHAPES,
+    strToU8(
+      `<c:userShapes xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><cdr:relSizeAnchor xmlns:cdr="http://schemas.openxmlformats.org/drawingml/2006/chartDrawing"><cdr:from><cdr:x>0.2</cdr:x><cdr:y>0.2</cdr:y></cdr:from><cdr:to><cdr:x>0.6</cdr:x><cdr:y>0.6</cdr:y></cdr:to><cdr:pic><cdr:nvPicPr><cdr:cNvPr id="2" name="Picture"/><cdr:cNvPicPr/></cdr:nvPicPr><cdr:blipFill>${blip}${STRETCHED}</cdr:blipFill><cdr:spPr>${frame(0, 0)}${RECTANGLE}</cdr:spPr></cdr:pic></cdr:relSizeAnchor></c:userShapes>`,
+    ),
+  )
+  parts.relate(
+    CHART,
+    `<Relationship Id="drawing" Type="${OFFICE}/chartUserShapes" Target="../drawings/drawing1.xml"/>`,
+  )
+  parts.edit(CHART, (text) =>
+    text.replace('</c:chartSpace>', `<c:userShapes xmlns:r="${OFFICE}" r:id="drawing"/>$&`),
+  )
+}
 
 test('a picture that GenOffice can not draw is named wherever it is, and not one that the deck hides', async ({
   library,
@@ -312,6 +445,7 @@ test('a picture that GenOffice can not draw is named wherever it is, and not one
       '<p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>',
     ),
   )
+  addPicture(parts, { part: USER_SHAPES, put: inUserShapes }, 'good.png')
   const source = parts.file()
   for (const as of ['pdf', { pictures: [{ slide: 2 }] }] as const) {
     const { leftOut } = await library.rendered({ source, as })
@@ -321,6 +455,7 @@ test('a picture that GenOffice can not draw is named wherever it is, and not one
         { slide: 0, el: 'e_91' },
         { slide: 0, el: 'e_92' },
         { slide: 1, el: 'e_93' },
+        { slide: 2, el: 'e_3' },
       ].map((place) => ({ place, what: NOT_DRAWN })),
     )
   }
@@ -498,4 +633,45 @@ test('a picture of a workbook that GenOffice never prints is named, and not one 
     { place: { sheet: '매출', range: 'H37' }, what: 'picture in a cell' },
     { place: { sheet: '요약', range: 'D2' }, what: NOT_DRAWN },
   ])
+})
+
+const inView = (headerFooter: string) =>
+  `<customSheetViews><customSheetView guid="{9F2B0E5C-0000-4000-8000-000000000001}"><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><headerFooter>${headerFooter}</headerFooter></customSheetView></customSheetViews>`
+
+test('a view that is kept in a workbook does not change what is named', async ({ library }) => {
+  const parts = open('sales.xlsx')
+  const before = await library.rendered({ source: parts.file(), as: 'pdf' })
+  parts.put('xl/media/good.png', pictureOf([255, 0, 0]))
+  parts.put('xl/media/damaged.png', DAMAGES['random bytes'](pictureOf([255, 0, 0])))
+  const PICTURE = '<oddHeader>&amp;L&amp;G</oddHeader>'
+  const WORDS = '<oddHeader>&amp;LWords</oddHeader>'
+  for (const [number, file, own, kept] of [
+    [1, 'damaged.png', PICTURE, WORDS],
+    [2, 'good.png', WORDS, PICTURE],
+  ] as const) {
+    addPicture(parts, { part: vmlPart(number), put: inHeader(number, 'LH', own) }, file)
+    parts.edit(sheetPart(number), (text) => text.replace(/<pageMargins/, `${inView(kept)}$&`))
+  }
+  const rendered = await library.rendered({ source: parts.file(), as: 'pdf' })
+  expect(picturesLeftOut(rendered, before)).toEqual([
+    { place: { sheet: '매출' }, what: 'picture in the header or footer' },
+  ])
+})
+
+test('a picture without a color, a very wide one and the fill of a line are not named', async ({
+  library,
+}) => {
+  const parts = open('sales.xlsx')
+  const before = await library.rendered({ source: parts.file(), as: 'pdf' })
+  const [clear, wide] = [new PNG({ width: 1, height: 1 }), new PNG({ width: 70_000, height: 8 })]
+  parts.put('docProps/thumbnail.emf', cutOffMetafile())
+  parts.put('xl/media/clear.png', new Uint8Array(PNG.sync.write(clear)))
+  parts.put('xl/media/wide.png', new Uint8Array(PNG.sync.write(wide)))
+  const add = (row: number, file: string, drawn: (blip: string) => string) =>
+    addPicture(parts, { part: NEW_DRAWING, put: overCells(row, drawn) }, file)
+  add(1, 'clear.png', inSheet('pic', 2))
+  add(7, 'wide.png', inSheet('pic', 3))
+  add(13, 'clear.png', (blip) => inSheet('sp', 4)(blip).replace('prst="rect"', 'prst="line"'))
+  const rendered = await library.rendered({ source: parts.file(), as: 'pdf' })
+  expect(picturesLeftOut(rendered, before)).toEqual([])
 })
