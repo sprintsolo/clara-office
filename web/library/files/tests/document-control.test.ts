@@ -2,7 +2,17 @@ import { unzipSync } from 'fflate'
 import { describe, expect, test } from 'vitest'
 import type { Edit } from '../contract'
 import { withPart } from './decks'
-import { control, documentOf, on, paragraph, pictureOf, report, run, sheet } from './documents'
+import {
+  control,
+  documentOf,
+  on,
+  paragraph,
+  pictureOf,
+  report,
+  run,
+  sheet,
+  table,
+} from './documents'
 import { bytesOf, changedParts, xmlOf } from './library'
 import { documentIn, openSession } from './session'
 
@@ -183,6 +193,46 @@ describe('all blocks that take the place of a paragraph in a content control are
     expect(outlineOf(bytesOf(await edit(source, edits)))).toBe(expected)
   })
 
+  const heading = words('Heading', '<w:pStyle w:val="Heading2"/>')
+  const numbered = (tag: string, content: string, id = 7) =>
+    control(tag, content).replace('<w:sdtPr>', `<w:sdtPr><w:id w:val="${id}"/>`)
+  const mixed = '<p>N1</p><h2>K</h2><p>N2</p>'
+  test.each<[string, string[], Edit, string]>([
+    [
+      'of a control and the heading behind it',
+      [numbered('a', words('X')), heading],
+      replace(1, 2, mixed),
+      'Before a [ N1 ] K N2 After',
+    ],
+    [
+      'of a control and the table behind it',
+      [numbered('a', words('X')), table(['T'])],
+      replace(1, 2, '<p>N1</p><table><tr><td>K</td></tr></table><p>N2</p>'),
+      'Before a [ N1 ] ( K ) N2 After',
+    ],
+    [
+      'of a control and the heading that starts another one',
+      [numbered('a', words('X')), numbered('b', heading + words('Y'), 8)],
+      replace(1, 2, mixed),
+      'Before a [ N1 ] b [ K N2 Y ] After',
+    ],
+    [
+      'of the second of two controls of one id',
+      [numbered('a', words('X')), numbered('a', words('Y'))],
+      replace(2, 2, '<h2>K</h2><p>N1</p>'),
+      'Before a [ X ] a [ K N1 ] After',
+    ],
+    [
+      'of the second of two controls of one tag and no id',
+      [control('a', words('X')), control('a', words('Y'))],
+      replace(2, 2, '<h2>K</h2><p>N1</p>'),
+      'Before a [ X ] a [ K N1 ] After',
+    ],
+  ])('and no other block is, in the place %s', async (_, content, change, expected) => {
+    const source = documentOf(before, ...content, after)
+    expect(outlineOf(bytesOf(await edit(source, [change])))).toBe(expected)
+  })
+
   test('and in a call for the file that came out', async () => {
     const first = bytesOf(await edit(alone, [replace(1, 1, two)]))
     const { blocks } = documentIn(await read(first))
@@ -274,6 +324,29 @@ describe('there is no file when a block would not be in the control', () => {
     const [start] = /<w:sdt>[\s\S]*?<w:sdtContent>/.exec(xml)!
     return xml.replace(/(<w:t[^>]*>New<\/w:t><\/w:r><\/w:p>)/, `$1${END}${start}`)
   }
+  test('because the control is there twice', async () => {
+    const source = documentOf(before, control('a', words('Old')), words('Next'), after)
+    const twice = spoiled((xml) => {
+      const [start] = /<w:sdt>[\s\S]*?<w:sdtContent>/.exec(xml)!
+      return xml.replace(/<w:p>(?:(?!<w:p>).)*More<\/w:t><\/w:r><\/w:p>/, `${start}$&${END}`)
+    })
+    expect(await edit(source, [replace(1, 2, two)], twice)).toMatchObject({
+      status: 'failed',
+      step: 'check',
+      reason: expect.stringContaining('content control "a"'),
+    })
+  })
+
+  test('because it was around a table', async () => {
+    const source = documentOf(before, control('a', table(['T'])), after)
+    expect(await edit(source, [replace(1, 1, two)])).toMatchObject({
+      status: 'failed',
+      step: 'check',
+      edit: 0,
+      reason: expect.stringContaining('content control "a" around block 1'),
+    })
+  })
+
   test.each<[string, Uint8Array, number, (xml: string) => string]>([
     ['the last new block is behind it', alone, 1, endBehind('New')],
     ['the last new block is behind one of three', three, 3, endBehind('New')],
