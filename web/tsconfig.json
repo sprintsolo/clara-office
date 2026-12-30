@@ -53,6 +53,7 @@
     "runtime/stub/slides-engine.ts",
     "runtime/stub/slides-file-actions.ts",
     "runtime/stub/slides-fonts.ts",
+    "tests/docs-enter.test.ts",
     "tests/docs-file-actions.test.ts",
     "tests/docs-modal-open.test.ts",
     "tests/docs-questions.test.ts",

@@ -2483,11 +2483,14 @@ export async function saveDocx(
     xml = resolveNewHfRefs(resolvePictureHyperlinkTokens(xml, relatePictureHyperlink))
     // Inject newly created per-section header/footer references into the section's sectPr
     // (the reference must be the first sectPr child)
-    const refTags = fbDocxIndex !== undefined ? sectionRefTags.get(fbDocxIndex) : undefined
+    // Modified by clara-office: the last part of a paragraph that was split ends its section
+    const sectionIndex =
+      (fb.kind === 'generated' ? fb.block.sectionDocxIndex : undefined) ?? fbDocxIndex
+    const refTags = sectionIndex !== undefined ? sectionRefTags.get(sectionIndex) : undefined
     if (refTags && refTags.length > 0) {
       xml = injectIntoSectPr(xml, refTags.join(''))
     }
-    if (fbDocxIndex !== undefined) xml = unlinkSectionHf(xml, fbDocxIndex)
+    if (sectionIndex !== undefined) xml = unlinkSectionHf(xml, sectionIndex)
     // The ink list is authoritative: old aidocs-ink runs go away, the desired
     // set is re-injected at its (possibly new) anchor paragraphs.
     if (options.inks !== undefined) xml = stripInkRuns(xml)

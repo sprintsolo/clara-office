@@ -293,7 +293,8 @@ export function buildRebaseIndexMap(
       typeof oldIdx === 'number' &&
       typeof newIdx === 'number' &&
       liveEpoch === fromEpoch &&
-      !indexMap.has(oldIdx)
+      // Modified by clara-office: a section ends with the last part of a paragraph that was split
+      (!indexMap.has(oldIdx) || rebasedChild.attrs.endsSection)
     ) {
       indexMap.set(oldIdx, newIdx)
     }

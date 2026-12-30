@@ -570,6 +570,8 @@ const anchorAttrs = {
   // Modified by clara-office: section-end.ts keeps the section when this paragraph is joined to another
   /** the paragraph mark carries a w:sectPr */
   endsSection: { default: false, rendered: false },
+  /** Enter in front of a paragraph made this one, which has the docxIndex of that paragraph */
+  isPutBefore: { default: false, rendered: false },
   /** move revision type: 'from' (content moved away) or 'to' (content moved here) */
   moveRevision: { default: null as string | null },
   /** JSON {author,date?,id?} when the paragraph has a pPrChange tracked format change */

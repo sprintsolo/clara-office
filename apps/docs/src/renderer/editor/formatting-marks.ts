@@ -4,6 +4,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { t } from '../i18n/locale'
+import { hasLaterPart } from './heading-collapse'
 import { containsNode, localEditBlocks, touchedNeedsRecompute } from './local-edit'
 import { HfMarkLayer } from './hf-marks'
 import { SpaceMarkLayer } from './space-marks'
@@ -112,7 +113,7 @@ const hasNbsp = (node: PmNode): boolean => node.isText && !!node.text?.includes(
 function build(doc: PmNode, meta: FormattingMarksMeta): DecorationSet {
   if (!meta.on) return DecorationSet.empty
   const decos: Decoration[] = []
-  doc.descendants((node, pos) => {
+  doc.descendants((node, pos, parent, index) => {
     // non-breaking spaces (genoffice#2809): the character itself carries the
     // mark, drawn over it (CSS), so the text keeps its advance
     if (node.isText) {
@@ -137,6 +138,8 @@ function build(doc: PmNode, meta: FormattingMarksMeta): DecorationSet {
     if (typeof idx !== 'number') return true
     const type = meta.breaks.get(idx)
     if (type === undefined) return true
+    // Modified by clara-office: the first part of a paragraph that was split said that the section ends there
+    if (parent === doc && hasLaterPart(doc, index)) return true
     const label = sectionBreakLabel(type)
     decos.push(
       Decoration.node(pos, pos + node.nodeSize, {

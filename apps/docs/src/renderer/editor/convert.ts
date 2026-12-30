@@ -2563,8 +2563,32 @@ export function pmDocToSavePlan(
   let changedCount = 0
   const usedIndexes = new Set<number>()
   const newRangeEnds = { commentStarts: new Set<string>(), commentEnds: new Set<string>() }
+  const keptIndexes = new Set(
+    doc.content?.filter((n) => !n.attrs?.isPutBefore).map((n) => n.attrs?.docxIndex),
+  )
   /** record where an original anchor ended up in saveBlocks (set before push) */
   const mapAnchor = (idx: number) => saveBlockIndexByDocx.set(idx, saveBlocks.length)
+
+  // Modified by clara-office: the first part of a paragraph that was split kept the end of the section
+  const docxIndexAt: Array<number | null> = []
+  const partsAt = new Map<number, number[]>()
+  /** what the original paragraph has behind its text goes with the last part of it */
+  const joinParts = (idx: number) => {
+    const at = saveBlocks.length - 1
+    const parts = partsAt.get(idx) ?? []
+    const previous = parts.at(-1)
+    const isNext =
+      previous !== undefined &&
+      docxIndexAt.slice(previous + 1, at).every((other) => (other ?? idx) <= idx)
+    partsAt.set(idx, isNext ? [...parts, at] : [at])
+    const block = saveBlocks[at]!
+    const own = saveBlockIndexByDocx.get(idx)
+    if (!isNext || own === undefined || own === at || block.kind !== 'generated') return
+    const taken = withoutSectPr(saveBlocks[previous]!, originalByIndex.get(idx)!)
+    if (!taken) return
+    saveBlocks[previous] = taken.block
+    Object.assign(block.block, { sectPr: taken.sectPr, sectionDocxIndex: idx })
+  }
 
   const groupMembers = new Map<string, GroupMember[]>()
   const carried: number[] = []
@@ -2676,7 +2700,10 @@ export function pmDocToSavePlan(
     const pushBlock = (block: SaveBlock) => {
       recordSdtEmit(node, block, saveBlocks.length)
       noteGroupedDrawings(node, saveBlocks.length)
+      const idx = validDocxIndex(node.attrs, expectedEpoch)
+      docxIndexAt[saveBlocks.length] = idx
       saveBlocks.push(revision ? { ...block, revision } : block)
+      if (idx !== null) joinParts(idx)
     }
     if (node.type === 'docTable') {
       const idx = validDocxIndex(node.attrs, expectedEpoch)
@@ -3225,9 +3252,11 @@ export function pmDocToSavePlan(
     const idx = validDocxIndex(node.attrs, expectedEpoch)
     const original = idx !== null ? originalByIndex.get(idx) : undefined
     const hasOwnShell = !!node.attrs?.endsSection && isOtherControl(generated, original)
+    const isPutBefore = !!node.attrs?.isPutBefore && keptIndexes.has(idx)
     if (
       original &&
       !hasOwnShell &&
+      !isPutBefore &&
       !usedIndexes.has(idx!) &&
       signatureOfBlock(original) === signatureOfGenerated(generated)
     ) {
@@ -3242,7 +3271,7 @@ export function pmDocToSavePlan(
       // deleted — and may reuse the anchor's original pPr bytes. A split twin
       // (anchor already consumed) gets no rawPPr, so revision records and
       // section props are never duplicated.
-      const replacesOriginal = original !== undefined && !usedIndexes.has(idx!)
+      const replacesOriginal = original !== undefined && !isPutBefore && !usedIndexes.has(idx!)
       dropCommentsHeldElsewhere(node, generated.runs)
       const inPlaceXml =
         replacesOriginal && !revision && !hasOwnShell
@@ -4503,13 +4532,37 @@ function isOtherControl({ sdtShell: now }: GeneratedBlock, original: Block | und
 function keepStructureAround(generated: GeneratedBlock, original: Block): void {
   if (original.sdtShell && !generated.sdtShell) generated.sdtShell = { ...original.sdtShell }
   if (generated.rawPPr !== undefined) return
-  // a w:sectPrChange has a w:sectPr inside
-  const sectPr = /<w:sectPr\b[^>]*\/>|<w:sectPr\b[\s\S]*<\/w:sectPr>/.exec(
-    original.rawPPr ?? '',
-  )?.[0]
+  const sectPr = sectPrOf(original.rawPPr)
   if (!sectPr) return
   const verdict = original.sectPrChange && sectPrChangeMode(generated.sectPrChange)
   generated.sectPr = verdict ? resolvePropChangeXml(sectPr, 'w:sectPrChange', verdict) : sectPr
+}
+
+// a w:sectPrChange has a w:sectPr inside
+const sectPrOf = (pPr: string | undefined): string | undefined =>
+  /<w:sectPr\b[^>]*\/>|<w:sectPr\b[\s\S]*<\/w:sectPr>/.exec(pPr ?? '')?.[0]
+
+// Modified by clara-office: the first part of a paragraph that was split kept the end of the section
+function withoutSectPr(
+  sb: SaveBlock,
+  original: Block,
+): { block: SaveBlock; sectPr: string } | null {
+  if (sb.kind === 'generated') {
+    const { sectPr = sectPrOf(sb.block.rawPPr), sectionDocxIndex: _, ...block } = sb.block
+    if (!sectPr) return null
+    if (block.rawPPr) block.rawPPr = block.rawPPr.replace(sectPr, '')
+    return { block: { ...sb, block }, sectPr }
+  }
+  const xml = sb.kind === 'original' ? original.originalXml : sb.kind === 'xml' ? sb.xml : undefined
+  const sectPr = xml && sectPrOf(rawPPrOf(xml.slice(xml.search(/<w:p[\s/>]/))))
+  if (!sectPr) return null
+  const block: SaveBlock = {
+    kind: 'xml',
+    xml: xml.replace(sectPr, ''),
+    docxIndex: original.docxIndex!,
+    ...(sb.revision ? { revision: sb.revision } : {}),
+  }
+  return { block, sectPr }
 }
 
 const PAGINATION_FLAG_KEYS = [

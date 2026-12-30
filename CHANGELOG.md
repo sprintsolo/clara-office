@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Word editor: Enter in the last paragraph of a section, or a paste of several paragraphs into it, leaves both parts in the section. GenOffice ends the section with the first part, and the rest gets the page setup of the next one.
+
 ## [0.2.0] - 2026-12-30
 
 Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.

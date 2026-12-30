@@ -1,17 +1,27 @@
 // @vitest-environment jsdom
 import { Editor } from '@tiptap/core'
+import { closeHistory } from '@tiptap/pm/history'
 import { Fragment, Slice } from '@tiptap/pm/model'
 import JSZip from 'jszip'
-import { describe, expect, onTestFinished, test } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { insertPageBreak } from '../../apps/docs/src/renderer/editor/page-break'
 import {
   blocksToPmDoc,
   pmDocToSavePlan,
   type PmNode,
 } from '../../apps/docs/src/renderer/editor/convert'
+import { EMPTY_HF_VARIANTS } from '../../apps/docs/src/renderer/doc-state'
 import { editorExtensions } from '../../apps/docs/src/renderer/editor/extensions'
+import { formattingMarksPluginKey } from '../../apps/docs/src/renderer/editor/formatting-marks'
+import {
+  headingBodyRange,
+  sectionEndTest,
+} from '../../apps/docs/src/renderer/editor/heading-collapse'
+import { collectHeadings } from '../../apps/docs/src/renderer/editor/headings'
+import { rejectAllRevisions } from '../../apps/docs/src/renderer/editor/revisions'
+import { save as saveFile, type FileActionContext } from '../../apps/docs/src/renderer/file-actions'
 import { applySectPrRewrites } from '../../apps/docs/src/renderer/sectpr-rewrite'
-import { parseDocx, saveDocx } from '@genoffice/docx-engine'
+import { parseDocx, readSections, saveDocx } from '@genoffice/docx-engine'
 import { buildDocx } from '../../packages/docx-engine/tests/helpers/build-docx'
 
 const END = '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/></w:sectPr>'
@@ -29,6 +39,45 @@ function outline(xml: string): string {
       return `¶${text.join('')}${part.includes('<w:sectPr>') ? '§' : ''}`
     })
     .join(' ')
+}
+
+async function documentXml(bytes: Uint8Array | ArrayBuffer): Promise<string> {
+  const zip = await JSZip.loadAsync(bytes)
+  return zip.file('word/document.xml')!.async('string')
+}
+
+/** What the editor's own Save writes, which goes on with the numbers of the blocks in the new file. */
+function saving(editor: Editor, parsed: Awaited<ReturnType<typeof parseDocx>>) {
+  let written = new ArrayBuffer(0)
+  const saveDocxFile = async (_path: string, data: ArrayBuffer) => {
+    written = data
+    return { ok: true }
+  }
+  window.desktop = { saveDocx: saveDocxFile } as unknown as typeof window.desktop
+  vi.stubGlobal('CSS', { escape: String })
+  onTestFinished(() => void vi.unstubAllGlobals())
+  const state: Record<string, unknown> = {
+    editor,
+    doc: { parsed, filePath: '/a.docx', fileName: 'a.docx', hash: 'a' },
+    ...{ dirtyRef: { current: false }, saveInFlightRef: { current: false } },
+    ...{ saveIncompleteRef: { current: false }, inkAnnotations: [], sectionsDirty: [] },
+    ...{ sections: readSections(parsed), pgNumDirtySections: [], hfVariants: EMPTY_HF_VARIANTS },
+    ...{ hfVariantsDirty: [], sectionHfEdits: {}, hfLinks: {}, styleUpserts: {} },
+    pendingNumbering: { newDefs: [], restartNums: [] },
+    setDoc: (next: (doc: unknown) => unknown) => (state.doc = next(state.doc)),
+  }
+  const context = new Proxy(state, {
+    get: (target, name) =>
+      name in target
+        ? target[String(name)]
+        : /^(?:set|on|end)[A-Z]/.test(String(name))
+          ? () => {}
+          : undefined,
+  })
+  return async () => {
+    expect(await saveFile(context as unknown as FileActionContext, false)).toBe(true)
+    return documentXml(written)
+  }
 }
 
 async function open(bodyXml: string) {
@@ -49,6 +98,7 @@ async function open(bodyXml: string) {
   return {
     editor,
     place,
+    saveOn: saving(editor, parsed),
     enter(from: number, to = from) {
       editor.commands.setTextSelection({ from, to })
       const event = new KeyboardEvent('keydown', { key: 'Enter' })
@@ -71,8 +121,7 @@ async function open(bodyXml: string) {
             new Map([[own.docxIndex!, edit]]),
           )
         : plan.saveBlocks
-      const zip = await JSZip.loadAsync(await saveDocx(parsed, blocks, options))
-      return zip.file('word/document.xml')!.async('string')
+      return documentXml(await saveDocx(parsed, blocks, options))
     },
   }
 }
@@ -156,6 +205,60 @@ describe('a section ends with the second half of its last paragraph after', () =
     editor.commands.setTextSelection(place('OneTwo', 3))
     insertPageBreak(editor)
     expect(outline(await save())).toBe('¶First ¶One ¶Two§ ¶Next')
+  })
+
+  test('Enter and a paste while changes are tracked, until they are rejected', async () => {
+    for (const split of ['enter', 'paste'] as const) {
+      const { editor, enter, paste, place, save } = await open(inSection(END))
+      Object.assign(editor.storage.trackChanges, { enabled: true, author: 'A' })
+      if (split === 'enter') enter(place('OneTwo', 6))
+      else paste(place('OneTwo', 6), ['x', 'More'])
+      expect(outline(await save())).toBe(
+        split === 'enter' ? '¶First ¶OneTwo ¶§ ¶Next' : '¶First ¶OneTwox ¶More§ ¶Next',
+      )
+      rejectAllRevisions(editor)
+      expect(outline(await save())).toBe('¶First ¶OneTwo§ ¶Next')
+    }
+  })
+
+  test('Enter, a save, undo and redo, each with a save behind it', async () => {
+    const { editor, enter, place, saveOn } = await open(inSection(END))
+    enter(place('OneTwo', 3))
+    const split = await saveOn()
+    expect(outline(split)).toBe('¶First ¶One ¶Two§ ¶Next')
+    editor.commands.undo()
+    expect(outline(await saveOn())).toBe('¶First ¶OneTwo§ ¶Next')
+    editor.commands.redo()
+    expect(outline(await saveOn())).toBe('¶First ¶One ¶Two§ ¶Next')
+    editor.commands.undo()
+    editor.commands.redo()
+    expect(outline(await saveOn())).toBe('¶First ¶One ¶Two§ ¶Next')
+  })
+
+  test('Enter twice, when the last part comes back after a save without it', async () => {
+    const { editor, enter, place, saveOn } = await open(inSection(END))
+    enter(place('OneTwo', 3))
+    enter(place('Two', 1))
+    editor.view.dispatch(closeHistory(editor.state.tr))
+    editor.commands.deleteRange({ from: place('wo') - 1, to: place('wo') + 3 })
+    expect(outline(await saveOn())).toBe('¶First ¶One ¶T§ ¶Next')
+    editor.commands.undo()
+    expect(outline(await saveOn())).toBe('¶First ¶One ¶T ¶wo§ ¶Next')
+  })
+
+  test('Enter on the screen as well', async () => {
+    const { editor, enter, place } = await open(
+      paragraph('Head', HEADING) + paragraph('OneTwo', END) + paragraph('Next'),
+    )
+    const { state, view } = editor
+    const breaks = new Map([[1, 'nextPage']])
+    view.dispatch(state.tr.setMeta(formattingMarksPluginKey, { on: true, breaks }))
+    enter(place('OneTwo', 3))
+    const marked = view.dom.querySelectorAll('.doc-sect-break-mark')
+    expect([...marked].map((each) => each.textContent)).toEqual([expect.stringContaining('Two')])
+    const { doc } = editor.state
+    const hidden = headingBodyRange(doc, collectHeadings(doc), 0, sectionEndTest(new Set([1])))
+    expect(doc.textBetween(hidden!.from, hidden!.to)).toBe('One')
   })
 
   test('Enter, with the page setup and the header that it gets in the same save', async () => {

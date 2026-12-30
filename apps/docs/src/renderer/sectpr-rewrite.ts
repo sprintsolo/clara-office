@@ -28,7 +28,7 @@ export function applySectPrRewrites(
         ? fb.docxIndex
         : fb.kind === 'xml'
           ? (fb.docxIndex ?? docxAt.get(at))
-          : docxAt.get(at)
+          : ((fb.kind === 'generated' ? fb.block.sectionDocxIndex : undefined) ?? docxAt.get(at))
     if (docxIndex === undefined) return fb
     const rw = rewrites.get(docxIndex)
     if (!rw) return fb

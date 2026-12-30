@@ -1,6 +1,7 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { ReplaceStep } from '@tiptap/pm/transform'
+import { isHistoryTransaction } from '@tiptap/pm/history'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { activeTracking, TRACK_IGNORE } from './revisions'
 
@@ -11,31 +12,44 @@ import { activeTracking, TRACK_IGNORE } from './revisions'
  * joined to the one before it, its mark is the one that stays, so the section still ends there.
  * ProseMirror keeps the attributes of the first paragraph. The end of a section is found by
  * `docxIndex`, which the joined paragraph takes from the second one here.
+ *
+ * The parts of a paragraph that is split all keep its `docxIndex`, and the save puts the end of
+ * the section into the last of them. A part that comes from a paste, or from Enter in front of a
+ * heading or a list item, has none of its own and gets it here.
  */
 type Attrs = PmNode['attrs']
-type Joined = { pos: number; end: Attrs }
+type Part = { pos: number; end: Attrs; isFirst?: boolean }
 
-function joinedSectionEnds(
+function partsOfParagraphs(
   transactions: readonly Transaction[],
   isTracking: boolean,
-): readonly Joined[] {
-  let found: Joined[] = []
+): readonly Part[] {
+  let found: Part[] = []
   for (const tr of transactions) {
-    const isReverted = isTracking && !tr.getMeta(TRACK_IGNORE)
+    const isJoinReverted = isTracking && !tr.getMeta(TRACK_IGNORE)
+    const isSplitRestored = isHistoryTransaction(tr)
     tr.steps.forEach((step, at) => {
       const before = found
       const map = tr.mapping.maps[at]!
-      found = before.map(({ pos, end }) => ({ pos: map.map(pos), end }))
-      if (isReverted || !(step instanceof ReplaceStep)) return
+      found = before.map((part) => ({ ...part, pos: map.map(part.pos) }))
+      if (!(step instanceof ReplaceStep)) return
       const { content, openEnd } = step.slice
       if (content.firstChild?.isBlock && !openEnd) return
       const [$from, $to] = [tr.docs[at]!.resolve(step.from), tr.docs[at]!.resolve(step.to)]
-      if ($from.depth !== 1 || $to.depth !== 1 || $from.index(0) === $to.index(0)) return
+      if ($from.depth !== 1 || $to.depth !== 1) return
       const end = before.find(({ pos }) => pos === $to.before())?.end ?? $to.parent.attrs
-      const $joined = (tr.docs[at + 1] ?? tr.doc).resolve(map.map(step.to))
-      if (!end.endsSection || end.docxIndex == null || $joined.depth !== 1) return
-      const pos = $joined.before()
-      found = [...found.filter((each) => each.pos !== pos), { pos, end }]
+      const after = tr.docs[at + 1] ?? tr.doc
+      const [$first, $last] = [
+        after.resolve(map.map(step.from, -1)),
+        after.resolve(map.map(step.to)),
+      ]
+      if (end.docxIndex == null || $last.depth !== 1) return
+      const parts: Part[] = [{ pos: $last.before(), end }]
+      if ($from.index(0) === $to.index(0)) {
+        if (isSplitRestored || $first.sameParent($last)) return
+        parts.push({ pos: $first.before(), end, isFirst: true })
+      } else if (isJoinReverted || !end.endsSection) return
+      found = [...found.filter((each) => parts.every(({ pos }) => pos !== each.pos)), ...parts]
     })
   }
   return found
@@ -49,15 +63,17 @@ export function keepSectionEnds(
   state: EditorState,
 ): Transaction | null {
   const { tr } = state
-  for (const { pos, end } of joinedSectionEnds(transactions, !!activeTracking(state))) {
+  for (const { pos, end, isFirst } of partsOfParagraphs(transactions, !!activeTracking(state))) {
     const node = tr.doc.nodeAt(pos)
     if (!node?.isTextblock || node.attrs.docxIndex === end.docxIndex) continue
+    if (node.attrs.docxIndex != null && !end.endsSection) continue
     const { docxIndex, docxEpoch, endsSection, sectPrChange } = end
     const own = isInGroup(node.attrs.sdtShell) ? null : node.attrs.sdtShell
     const sdtShell = end.sdtShell ?? own
     tr.setNodeMarkup(pos, undefined, {
       ...node.attrs,
       ...{ docxIndex, docxEpoch, endsSection, sectPrChange, sdtShell },
+      ...(isFirst && { isPutBefore: true }),
     })
   }
   return tr.docChanged ? tr.setMeta(TRACK_IGNORE, true) : null

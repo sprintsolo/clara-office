@@ -53,6 +53,17 @@ export function sectionEndTest(sectionEnds?: ReadonlySet<number>): SectionEndTes
     (typeof node.attrs.docxIndex === 'number' && !!sectionEnds?.has(node.attrs.docxIndex))
 }
 
+// Modified by clara-office: a section ended with the first part of a paragraph that was split, not with the last
+/** whether a block further down is a part of the same paragraph of the file, split by Enter or a paste */
+export function hasLaterPart(doc: PmNode, index: number): boolean {
+  const { docxIndex } = doc.child(index).attrs
+  for (let at = index + 1; at < doc.childCount; at++) {
+    const next = doc.child(at).attrs.docxIndex
+    if (next != null) return next === docxIndex
+  }
+  return false
+}
+
 /** the blocks a collapsed headings[index] hides; null when it has none */
 export function headingBodyRange(
   doc: PmNode,
@@ -60,14 +71,16 @@ export function headingBodyRange(
   index: number,
   isSectionEnd: SectionEndTest,
 ): { from: number; to: number } | null {
+  const endsSection = (node: PmNode, pos: number) =>
+    isSectionEnd(node) && !hasLaterPart(doc, doc.resolve(pos).index(0))
   const heading = doc.nodeAt(headings[index].pos)
-  if (!heading || isSectionEnd(heading)) return null
+  if (!heading || endsSection(heading, headings[index].pos)) return null
   const from = headings[index].pos + heading.nodeSize
   const limit = subtreeEnd(headings, index, doc.content.size)
   let to = from
   while (to < limit) {
     const node = doc.nodeAt(to)
-    if (!node || isSectionEnd(node)) break
+    if (!node || endsSection(node, to)) break
     to += node.nodeSize
   }
   return to > from ? { from, to } : null
