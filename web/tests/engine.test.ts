@@ -119,16 +119,18 @@ test('a panic in a recalculation fails that request and keeps the open workbook'
   parts['xl/styles.xml'] = strToU8(
     '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
       '<fonts count="1"><font/></fonts><cellStyleXfs count="1"><xf/></cellStyleXfs>' +
-      '<cellXfs count="5"><xf/><xf/><xf/><xf/><xf/></cellXfs></styleSheet>',
+      '<cellXfs count="5"><xf fontId="1"/><xf fontId="1"/><xf fontId="1"/><xf fontId="1"/><xf fontId="1"/></cellXfs></styleSheet>',
   )
   placeFile('/work/odd.xlsx', zipSync(parts))
   const request = client()
   const { result } = await request('open', { path: '/work/odd.xlsx', locale: 'ko' })
-  const recalc = { path: '/work/odd.xlsx', edits: [], reads: [] }
+  const range = { startRow: 1, endRow: 1, startColumn: 4, endColumn: 4 }
+  const reads = [{ sheet: result.sheets[0]!.name, range }]
+  const recalc = { path: '/work/odd.xlsx', edits: [], reads }
   const failed = await request('recalc_cells', recalc)
   expect(failed).toMatchObject({ ok: false, error: { code: 'engine_panicked' } })
-  const range = await request('read_range', firstRows(result.sessionId, result.sheets[0]!.id))
-  expect(range.result.cells).toHaveLength(6)
+  const rows = await request('read_range', firstRows(result.sessionId, result.sheets[0]!.id))
+  expect(rows.result.cells).toHaveLength(6)
   expect((await request('recalc_cells', recalc)).ok).toBe(false)
 })
 

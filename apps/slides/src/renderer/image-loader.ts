@@ -94,9 +94,14 @@ export function createImageLoader(apply: ApplyImages, batchSize = 16, delayMs = 
   }
 
   return {
-    /** urls still decoding — 0 means every image the deck asked for has settled */
-    pending(): number {
-      return loading.size
+    /**
+     * urls still decoding — 0 means every image the deck asked for has settled.
+     * Modified by clara-office: with `shown`, the images the caller has rendered, also those
+     * that it was given and has not rendered yet
+     */
+    pending(shown?: ReadonlyMap<string, HTMLImageElement>): number {
+      const given = shown ? [...loaded.keys()].filter((url) => !shown.has(url)) : []
+      return loading.size + given.length
     },
     load(urls: Iterable<string>) {
       for (const u of urls) {

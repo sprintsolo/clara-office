@@ -2999,6 +2999,8 @@ export function generateParagraphXml(block: GeneratedBlock, ctx: GenerateContext
     if (rPr) rPr.xml = rPr.xml.replace('<w:rPr>', `<w:rPr>${markRevision}`)
     else children.push({ name: 'w:rPr', xml: `<w:rPr>${markRevision}</w:rPr>` })
   }
+  // Modified by clara-office: a paragraph that got another style, or became a heading or a list item, lost the end of its section
+  if (block.sectPr) children.push({ name: 'w:sectPr', xml: block.sectPr })
   children.sort((a, b) => PPR_CHILD_ORDER.indexOf(a.name) - PPR_CHILD_ORDER.indexOf(b.name))
   const pPr = children.length > 0 ? `<w:pPr>${children.map((c) => c.xml).join('')}</w:pPr>` : ''
   return `<w:p>${pPr}${content}</w:p>`

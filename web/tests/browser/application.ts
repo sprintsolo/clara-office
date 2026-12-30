@@ -164,7 +164,7 @@ export const EDITORS = {
     ready: (frame: FrameLocator) => frame.locator('canvas[id^=univer-sheet-main-canvas]'),
     async type(page: Page, frame: FrameLocator, text: string) {
       const grid = frame.locator('canvas[id^=univer-sheet-main-canvas]')
-      await grid.click({ position: { x: 145, y: 97 } })
+      await grid.click({ position: { x: 130, y: 97 } })
       await page.keyboard.type(text)
       await page.keyboard.press('Enter')
     },

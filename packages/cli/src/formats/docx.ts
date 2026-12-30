@@ -6,6 +6,7 @@ import {
   BLANK_BULLET_NUM_ID,
   BLANK_ORDERED_NUM_ID,
   buildBlankDocx,
+  buildChartWorkbookXlsxBase64,
   cleanMoveRangeMarkers,
   compareDocuments,
   countTrackedChangesXml,
@@ -20,9 +21,11 @@ import {
   planRemoveParts,
   readDocxPartBase64,
   readSections,
+  rebuildChartPart,
   removePartsRefusalMessage,
   removePartsRefusalMessageFor,
   saveDocx,
+  scatterXValues,
   type CommentInfo,
   type CompareGranularity,
   type CompareIgnore,
@@ -244,13 +247,20 @@ function sideStateOf(parsed: Parsed): SideState {
   }
 }
 
+/** Modified by clara-office: these only draw, and compare each paragraph with every other one. */
+const DRAWN = new Set(['lineFactorLive', 'scriptFonts'])
+
 export async function openDocument(bytes: Uint8Array): Promise<OpenDocument> {
   const mods = await docsModules()
   const parsed = await parseDocx(bytes)
+  // Modified by clara-office: an editor without an element draws nothing, which took most of the
+  // memory. It does not add its plugins either, and the app takes a plugin of the keymap away.
   const editor = new mods.Editor({
-    element: document.createElement('div'),
-    extensions: mods.extensions.editorExtensions,
+    element: null,
+    extensions: mods.extensions.editorExtensions.filter(({ name }) => !DRAWN.has(name)),
+    enableCoreExtensions: { keymap: false },
   })
+  editor.view.updateState(editor.state.reconfigure({ plugins: editor.extensionManager.plugins }))
   editor.commands.setContent(
     mods.convert.blocksToPmDoc(parsed.blocks, readSections(parsed)) as never,
   )
@@ -383,7 +393,9 @@ function setContentControl(
     const anyShell = doc.parsed.blocks.some((b) =>
       (b.sdtShells ?? (b.sdtShell ? [b.sdtShell] : [])).some((shell) => shell.tag === tag),
     )
-    if (!anyShell) {
+    // Modified by clara-office: a control that the same list wrapped before stayed in the file
+    const wrap = controls.wrap?.filter(({ spec }) => spec.tag !== tag)
+    if (!anyShell && wrap?.length === controls.wrap?.length) {
       // an inline (run-level) control is real and `docs read` lists it under
       // inlineContentControls, so "no content control" would mislead; unwrap
       // is a block-level op (genoffice#2554)
@@ -396,7 +408,7 @@ function setContentControl(
         }
       return { error: `no content control is tagged ${tag}` }
     }
-    side.contentControls = { ...controls, unwrap: [...(controls.unwrap ?? []), { tag }] }
+    side.contentControls = { wrap, unwrap: [...(controls.unwrap ?? []), { tag }] }
     return { output: `unwrap the content control tagged ${tag}` }
   }
   const start = Number(op.startBlockIndex)
@@ -468,6 +480,8 @@ async function applyRevisionOp(
   if ('error' in sel) return { error: sel.error }
   const bodyOnly = !!sel.ids || sel.blockIndex !== undefined || !!sel.blockRange
   const body = ops.applyRevisionSelection(doc.editor, sel, mode)
+  // Modified by clara-office: the next edit of the list was refused, as if the user had changed the document
+  doc.mods.tools.markDocSeen(doc.editor)
   let elsewhere = 0
   if (!bodyOnly) {
     const filter: RevisionXmlFilter = {
@@ -522,9 +536,22 @@ async function chartPartPatches(
   const partXml: Record<string, string> = {}
   const partBinary: Record<string, string> = {}
   const original = doc.parsed.internal.originalBytes
-  for (const { partPath, patch } of patches) {
+  for (const { partPath, patch, rebuild } of patches) {
     const part = doc.parsed.extras.chartParts[partPath]
     if (!part) continue
+    // Modified by clara-office: a chart that GenOffice made is written anew, as the editor's save does.
+    if (rebuild) {
+      const read = parseChartPartXml(part, partPath)
+      const built = read && rebuildChartPart(part, read, rebuild)
+      if (!built) throw new Error(`chart part ${partPath} cannot be rebuilt`)
+      partXml[partPath] = built.xml
+      const wbPath = await findChartWorkbookPath(original, partPath)
+      const { kind, categories, series } = built.chart
+      const xValues = kind === 'scatter' ? scatterXValues(categories) : undefined
+      if (wbPath)
+        partBinary[wbPath] = await buildChartWorkbookXlsxBase64(categories, series, xValues)
+      continue
+    }
     const patched = patchChartPartXml(part, patch)
     partXml[partPath] = patched
     const wbPath = await findChartWorkbookPath(original, partPath)
@@ -538,6 +565,7 @@ async function chartPartPatches(
           name: s.name ?? `Series${i + 1}`,
           values: s.values as (number | null)[],
         })),
+        patched,
       )
       if (updated) partBinary[wbPath] = updated
     }
@@ -1249,7 +1277,7 @@ function commentsAccess(doc: OpenDocument): AiCommentsAccess {
   return {
     list: () => side.comments,
     add: (range, text, meta) => {
-      const id = doc.mods.comments.nextCommentId(side.comments)
+      const id = doc.mods.comments.nextCommentId(side.comments, doc.parsed.comments)
       if (!doc.mods.comments.addCommentToRange(doc.editor, range.from, range.to, id)) return null
       side.comments.push({
         id,
@@ -1273,7 +1301,7 @@ function commentsAccess(doc: OpenDocument): AiCommentsAccess {
       return true
     },
     reply: (parentId, text) => {
-      const id = doc.mods.comments.nextCommentId(side.comments)
+      const id = doc.mods.comments.nextCommentId(side.comments, doc.parsed.comments)
       if (!doc.mods.comments.addReplyToCommentRange(doc.editor, parentId, id)) return false
       side.comments.push({ id, author: CLI_COMMENT_AUTHOR, date: commentDate(), text, parentId })
       side.commentsDirty = true

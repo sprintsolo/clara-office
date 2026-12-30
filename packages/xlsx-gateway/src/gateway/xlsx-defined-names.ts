@@ -5,7 +5,10 @@
 
 import { GRID_COLUMN, GRID_ROW } from '../shared/grid-bounds'
 import { withFutureFunctionMarkers } from './future-functions'
+import { decodeXmlText as unescapeXml } from './xlsx-escapes' // Modified by clara-office
 import { formulaOnGrid } from './xlsx-structure'
+
+export { unescapeXml }
 
 export class DefinedNameError extends Error {}
 
@@ -33,7 +36,8 @@ export interface DefinedNamesState {
 /// Excel accepts CJK names, and Create from Selection builds them from
 /// localized headers, so this must accept everything definedNameFromLabel
 /// produces.
-const NAME_PATTERN = /^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u
+/// Modified by clara-office: combining marks (बिक्री) and `・` are letters of a name, too.
+const NAME_PATTERN = /^[\p{L}_\\][\p{L}\p{M}\p{N}_.・\\]*$/u
 const CELL_REF_PATTERN = new RegExp(`^(?:${GRID_COLUMN}${GRID_ROW}|R[0-9]*C[0-9]*|[RC])$`, 'i')
 
 const scopedName = ({ name, sheetIndex }: DefinedNameKey): string =>
@@ -155,14 +159,6 @@ function validateName(name: string): void {
   if (name.startsWith('_xlnm')) {
     throw new DefinedNameError('Names starting with "_xlnm" are reserved by Excel.')
   }
-}
-
-export function unescapeXml(input: string): string {
-  return input
-    .replaceAll('&quot;', '"')
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&amp;', '&')
 }
 
 export function escapeXmlText(input: string): string {

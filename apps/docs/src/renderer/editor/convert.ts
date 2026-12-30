@@ -520,6 +520,7 @@ function blockToPmNode(
           permEditable: block.permEditable ?? false,
           commentStarts: block.commentStarts ?? null,
           commentEnds: block.commentEnds ?? null,
+          endsSection: /<w:sectPr\b/.test(block.rawPPr ?? ''),
           pPrChange: block.pPrChangeInfo ? JSON.stringify(block.pPrChangeInfo) : null,
           paraMarkDel: block.paraMarkDel ? JSON.stringify(block.paraMarkDel) : null,
           paraMarkIns: block.paraMarkIns ? JSON.stringify(block.paraMarkIns) : null,
@@ -548,6 +549,7 @@ function blockToPmNode(
           permEditable: block.permEditable ?? false,
           commentStarts: block.commentStarts ?? null,
           commentEnds: block.commentEnds ?? null,
+          endsSection: /<w:sectPr\b/.test(block.rawPPr ?? ''),
           pPrChange: block.pPrChangeInfo ? JSON.stringify(block.pPrChangeInfo) : null,
           paraMarkDel: block.paraMarkDel ? JSON.stringify(block.paraMarkDel) : null,
           paraMarkIns: block.paraMarkIns ? JSON.stringify(block.paraMarkIns) : null,
@@ -573,6 +575,7 @@ function blockToPmNode(
           permEditable: block.permEditable ?? false,
           commentStarts: block.commentStarts ?? null,
           commentEnds: block.commentEnds ?? null,
+          endsSection: /<w:sectPr\b/.test(block.rawPPr ?? ''),
           sdtShell: block.sdtShell ? JSON.stringify(block.sdtShell) : null,
           moveRevision: block.moveRevision ?? null,
           pPrChange: block.pPrChangeInfo ? JSON.stringify(block.pPrChangeInfo) : null,
@@ -3221,8 +3224,10 @@ export function pmDocToSavePlan(
     const generated = pmNodeToGeneratedBlock(node)
     const idx = validDocxIndex(node.attrs, expectedEpoch)
     const original = idx !== null ? originalByIndex.get(idx) : undefined
+    const hasOwnShell = !!node.attrs?.endsSection && isOtherControl(generated, original)
     if (
       original &&
+      !hasOwnShell &&
       !usedIndexes.has(idx!) &&
       signatureOfBlock(original) === signatureOfGenerated(generated)
     ) {
@@ -3240,7 +3245,9 @@ export function pmDocToSavePlan(
       const replacesOriginal = original !== undefined && !usedIndexes.has(idx!)
       dropCommentsHeldElsewhere(node, generated.runs)
       const inPlaceXml =
-        replacesOriginal && !revision ? paragraphTextEditedInPlace(original!, generated) : null
+        replacesOriginal && !revision && !hasOwnShell
+          ? paragraphTextEditedInPlace(original!, generated)
+          : null
       if (inPlaceXml !== null) {
         usedIndexes.add(idx!)
         mapAnchor(idx!)
@@ -3260,6 +3267,7 @@ export function pmDocToSavePlan(
         usedIndexes.add(idx!)
         mapAnchor(idx!)
         applyRawPPr(generated, original!)
+        keepStructureAround(generated, original!)
       } else if (original) {
         // A split twin inherits the source node's attrs, but pPrChange and
         // bookmark anchors belong only to the anchored original.
@@ -4483,6 +4491,25 @@ function applyRawPPr(generated: GeneratedBlock, original: Block): void {
     if (hasColor(original.runs) && !hasColor(generated.runs)) rawPPr = stripParaMarkColor(rawPPr)
   }
   generated.rawPPr = rawPPr
+}
+
+// Modified by clara-office: a paragraph in a content control that is joined to the end of a section is written anew with the control
+function isOtherControl({ sdtShell: now }: GeneratedBlock, original: Block | undefined): boolean {
+  const before = original?.sdtShell
+  return !!now && (now.openXml !== before?.openXml || now.closeXml !== before?.closeXml)
+}
+
+// Modified by clara-office: a paragraph that became a heading or a list item, or got another style, ended its section no more and left its content control
+function keepStructureAround(generated: GeneratedBlock, original: Block): void {
+  if (original.sdtShell && !generated.sdtShell) generated.sdtShell = { ...original.sdtShell }
+  if (generated.rawPPr !== undefined) return
+  // a w:sectPrChange has a w:sectPr inside
+  const sectPr = /<w:sectPr\b[^>]*\/>|<w:sectPr\b[\s\S]*<\/w:sectPr>/.exec(
+    original.rawPPr ?? '',
+  )?.[0]
+  if (!sectPr) return
+  const verdict = original.sectPrChange && sectPrChangeMode(generated.sectPrChange)
+  generated.sectPr = verdict ? resolvePropChangeXml(sectPr, 'w:sectPrChange', verdict) : sectPr
 }
 
 const PAGINATION_FLAG_KEYS = [

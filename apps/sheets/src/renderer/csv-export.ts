@@ -16,6 +16,7 @@ import { t } from './i18n/locale'
 import { workbookCellCounts } from './load-budget'
 import { type Synchronous, withCanonicalNumbers } from './number-separators'
 import { DATE_1904_OFFSET, isCalendarDatePattern, patternType } from './numfmt-fix'
+import { shownText, typedValue } from './print-html'
 import { fullLoadGate, type FullLoadGateVerdict } from './reorder-gate'
 import { showToast } from './toast-bus'
 import type { LazyWorkbookState, UniverRuntime } from './univer-state'
@@ -49,6 +50,7 @@ export interface CsvWorksheet {
     numColumns: number,
   ): { getDisplayValues(): string[][]; getRawValues(): unknown[][] }
   getSheet(): {
+    getCellRaw?(row: number, column: number): { readonly t?: unknown } | null | undefined
     getCellMatrix(): {
       forValue(
         callback: (row: number, column: number, cell: { f?: string | null } | null) => unknown,
@@ -204,7 +206,11 @@ export function serializeActiveSheetCsv(
           const displayRow = displays[rowOffset]
           if (!displayRow) continue
           for (let column = 0; column < displayRow.length; column += 1) {
-            const raw = raws[rowOffset]?.[column]
+            // Modified by clara-office
+            const raw = typedValue(raws[rowOffset]?.[column], () =>
+              sheet.getSheet().getCellRaw?.(start + rowOffset, column),
+            )
+            if (typeof raw === 'boolean') displayRow[column] = shownText(raw, undefined)
             if (typeof raw !== 'number' || !Number.isFinite(raw)) continue
             const display = displayRow[column] ?? ''
             const full = String(raw)

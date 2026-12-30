@@ -162,13 +162,14 @@ function copiedComponent({ files, note, text, ...entry }) {
 
 const byName = (a, b) => a.name.localeCompare(b.name)
 
-export function writeNotices(absoluteSources, out) {
+export function writeNotices(absoluteSources, out, { withEngine = true } = {}) {
   const slashed = [...new Set(absoluteSources.map((file) => file.replaceAll('\\', '/')))]
   const directories = new Set(slashed.map((file) => PACKAGE_FOLDER.exec(file)?.[1]).filter(Boolean))
   if (!directories.size) throw new Error('the build listed no npm package')
-  const { crates, sources } = engineParts()
+  const { crates, sources } = withEngine ? engineParts() : { crates: [], sources: [] }
+  const modules = withEngine ? [ENGINE, IMAGE_CODEC] : []
   const inRepo = [...slashed, ...sources].map((file) => relative(repo, file).replaceAll('\\', '/'))
-  const copied = entriesFor([...inRepo, ENGINE, IMAGE_CODEC], { read, list })
+  const copied = entriesFor([...inRepo, ...modules], { read, list })
   const packages = [...directories].map(npmPackage).sort(byName)
   const engine = crates.sort(byName)
   const { version } = JSON.parse(read('web/package.json'))
@@ -182,11 +183,12 @@ export function writeNotices(absoluteSources, out) {
       ...entries(copied.map(copiedComponent)),
       heading(`npm packages (${packages.length})`),
       ...entries(packages),
-      heading(`Rust crates in WebAssembly modules (${engine.length})`),
-      ...entries(engine),
+      ...(withEngine
+        ? [heading(`Rust crates in WebAssembly modules (${engine.length})`), ...entries(engine)]
+        : []),
     ].join(''),
   )
-  copyFileSync(rustLibraryNotices(), join(out, RUST_LIBRARY))
+  if (withEngine) copyFileSync(rustLibraryNotices(), join(out, RUST_LIBRARY))
   const licenses = list('.').filter((name) => name.startsWith('LICENSE'))
   for (const file of [...licenses, 'NOTICE', 'MODIFICATIONS.md'])
     copyFileSync(join(repo, file), join(out, file))

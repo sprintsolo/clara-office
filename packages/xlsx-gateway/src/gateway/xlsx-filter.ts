@@ -50,11 +50,29 @@ const CUSTOM_OPERATORS = new Set([
   'lessThanOrEqual',
 ])
 
-export function applyFilterState(worksheetXml: string, state: SheetFilterState): string {
+const AUTO_FILTER = /<autoFilter\b[^>]*\/>|<autoFilter\b[^>]*>[\s\S]*?<\/autoFilter>/
+
+/// Modified by clara-office: the rows that the filter of a worksheet or a table part
+/// decides about. Rows that are hidden elsewhere, or under a filter without criteria,
+/// were hidden by hand.
+export function filteredRows(partXml: string): FilteredRows[] {
+  const element = AUTO_FILTER.exec(partXml)?.[0] ?? ''
+  const rows = /\bref="\$?[A-Z]+\$?([0-9]+):\$?[A-Z]+\$?([0-9]+)"/.exec(element)
+  if (!rows || !/<filterColumn\b[^>]*(?<!\/)>/.test(element)) return []
+  return [{ startRow: Number(rows[1]), endRow: Number(rows[2]) - 1 }]
+}
+export interface FilteredRows {
+  readonly startRow: number
+  readonly endRow: number
+}
+
+export function applyFilterState(
+  worksheetXml: string,
+  state: SheetFilterState,
+  filteredInOldTables: readonly FilteredRows[] = [],
+): string {
   const element = state.filter === null ? '' : serializeAutoFilter(state.filter)
-  const existing = /<autoFilter\b[^>]*\/>|<autoFilter\b[^>]*>[\s\S]*?<\/autoFilter>/.exec(
-    worksheetXml,
-  )
+  const existing = AUTO_FILTER.exec(worksheetXml)
   let xml = worksheetXml
   if (existing) {
     xml =
@@ -64,14 +82,18 @@ export function applyFilterState(worksheetXml: string, state: SheetFilterState):
   } else if (element !== '') {
     xml = insertAfterSheetData(worksheetXml, element)
   }
-  return applyRowVisibilityState(xml, state)
+  return applyRowVisibility(xml, state, [...filteredRows(worksheetXml), ...filteredInOldTables])
 }
 
 /// The worksheet half of a table-routed filter: row visibility only. The
 /// `<autoFilter>` element itself lives in the table part, and a worksheet
 /// element overlapping a table is invalid OOXML that Excel repairs away.
-export function applyRowVisibilityState(worksheetXml: string, state: SheetFilterState): string {
-  return applyRowVisibility(worksheetXml, state.visibilityRange, new Set(state.hiddenRows))
+export function applyRowVisibilityState(
+  worksheetXml: string,
+  state: SheetFilterState,
+  filteredBefore: readonly FilteredRows[],
+): string {
+  return applyRowVisibility(worksheetXml, state, filteredBefore)
 }
 
 /// Geometry of the table part a filter routed into, in final (post-shift)
@@ -190,14 +212,15 @@ function insertAfterSheetData(worksheetXml: string, element: string): string {
   return worksheetXml.slice(0, insertAt) + element + worksheetXml.slice(insertAt)
 }
 
-/// Declarative row visibility inside the filter's data rows: listed rows are
-/// hidden, every other row in the span is unhidden (matching how Excel
-/// re-evaluates a filter). The header row is never touched.
+/// Declarative row visibility: listed rows inside the filter's data rows are
+/// hidden, every other row that the older filter hid is unhidden (matching how
+/// Excel re-evaluates a filter). The header row is never touched.
 function applyRowVisibility(
   worksheetXml: string,
-  range: CellArea,
-  hiddenRows: ReadonlySet<number>,
+  { visibilityRange: range, ...state }: SheetFilterState,
+  filteredBefore: readonly FilteredRows[],
 ): string {
+  const hiddenRows: ReadonlySet<number> = new Set(state.hiddenRows)
   const firstDataRow = range.startRow + 1
   const seen = new Set<number>()
   const xml = worksheetXml.replace(
@@ -206,10 +229,14 @@ function applyRowVisibility(
       const rowNumber = /(?:^|\s)r="([0-9]+)"/.exec(attributes)?.[1]
       if (rowNumber === undefined) return full
       const rowIndex = Number(rowNumber) - 1
-      if (rowIndex < firstDataRow || rowIndex > range.endRow) return full
-      seen.add(rowIndex)
+      const hides = rowIndex >= firstDataRow && rowIndex <= range.endRow && hiddenRows.has(rowIndex)
+      if (hides) seen.add(rowIndex)
+      const wasFiltered = filteredBefore.some(
+        ({ startRow, endRow }) => rowIndex >= startRow && rowIndex <= endRow,
+      )
+      if (!wasFiltered && !hides) return full
       const withoutHidden = attributes.replace(/\s*hidden="[^"]*"/, '')
-      const hidden = hiddenRows.has(rowIndex) ? ' hidden="1"' : ''
+      const hidden = hides ? ' hidden="1"' : ''
       return `<row${withoutHidden}${hidden}${close}`
     },
   )

@@ -29,7 +29,7 @@ import type {
   Transform,
   PPrDirty,
 } from './types'
-import { escapeXmlText, escapeXmlAttr } from './xml-utils'
+import { decodeNumericCharRefs, escapeXmlText, escapeXmlAttr } from './xml-utils'
 import { schemeClrWithAlpha } from './scheme-color'
 import { ommlToText } from './omml-text'
 import { hasRedactExtIn, redactExtXml, syncRedactExt } from './redaction-xml'
@@ -80,6 +80,9 @@ export function patchTextElementXml(el: TextElement, originalXml: string): strin
   if (originalXml.includes('<a:fld')) return rebuildTxBody(el, originalXml)
 
   const modelParagraphs = el.text.paragraphs
+  // Modified by clara-office: nor can the patch of a plain run turn it into a field
+  if (modelParagraphs.some(({ runs }) => runs.some(({ field }) => field)))
+    return rebuildTxBody(el, originalXml)
   // Collect all model runs (flattened across paragraphs, incl. "\n" soft-break sentinels),
   // one-to-one with the original XML's <a:r>/<a:br> sequence (parse rewrites <a:br/>
   // as a sentinel run, order preserved)
@@ -325,6 +328,8 @@ export function patchElementPPr(el: TextElement, xml: string, which: PPrDirty): 
   return out
 }
 
+const LINE_END = /\r\n?|\n/
+
 /** Soft-break sentinel run (parse rewrites <a:br/> as a run with text="\n"). */
 function isSoftBreakRun(r: TextRun): boolean {
   return r.text === '\n' && !r.field
@@ -420,8 +425,23 @@ const spcPctXml = (pct: number) => `<a:spcPct val="${clampInt(pct * 1000, 0, 132
 /** Replacement-string form of a fragment: String.replace expands $& / $1 in the replacement. */
 const literal = (s: string) => s.replace(/\$/g, '$$$$')
 
+/** Whether the run says this already, however the file writes its line ends and characters. */
+function hasText(runXml: string, text: string): boolean {
+  const [, was = ''] = /<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/.exec(runXml) ?? []
+  const plain = decodeNumericCharRefs(was)
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+  return plain.split(LINE_END).join('\n') === escapeXmlText(text).split(LINE_END).join('\n')
+}
+
 /** Patch a single <a:r>: replace the <a:t> text + adjust <a:rPr> formatting as needed. */
 function patchRun(runXml: string, run: TextRun): string {
+  // Modified by clara-office: a line end typed into a run stayed a character of its text
+  const lines = run.text.split(LINE_END)
+  if (lines.length > 1 && !hasText(runXml, run.text))
+    return lines.map((text) => (text ? patchRun(runXml, { ...run, text }) : '')).join('<a:br/>')
+  // Modified by clara-office: the effects and the gradient of the mark were not among its props
+  if (run.paraMark && run.text && (run.effectsXml || run.fillXml)) return generateRunXml(run)
   let out = runXml
 
   // 1. Replace the <a:t> text content (keeping attributes like xml:space); a self-closing
@@ -1252,9 +1272,10 @@ function generateRunXml(r: TextRun): string {
   if (r.rawXml) return equationXml(r)
   // Soft-break sentinel → <a:br/>; embedded "\n" in text (new editor Shift+Enter input) splits into alternating run+br
   if (isSoftBreakRun(r)) return '<a:br/>'
-  if (r.text.includes('\n') && !r.field) {
+  // Modified by clara-office: "\r\n" ends a line as well, and left a stray "\r"
+  if (LINE_END.test(r.text) && !r.field) {
     return r.text
-      .split('\n')
+      .split(LINE_END)
       .map((part) => (part ? generateRunXml({ ...r, text: part }) : ''))
       .join('<a:br/>')
   }
@@ -1268,7 +1289,7 @@ function generateRunXml(r: TextRun): string {
     ? `<a:solidFill>${r.colorNodeXml}</a:solidFill>`
     : r.color && !r.colorInherited
       ? `<a:solidFill><a:srgbClr val="${hex6(r.color)}"/></a:solidFill>`
-      : ''
+      : (r.fillXml ?? '')
   // Text highlight (CT_TextCharacterProperties order: after the fill group, before the font slots)
   const highlight = r.highlight
     ? `<a:highlight><a:srgbClr val="${hex6(r.highlight)}"/></a:highlight>`
@@ -1289,7 +1310,9 @@ function generateRunXml(r: TextRun): string {
   // requires to be the last child. rebuildTxBody regenerates rPr from the model
   // alone, so this is the only place the mark can come back on that path.
   const redact = r.redact ? redactExtXml(r.redact) : ''
-  const rprInner = ln + color + highlight + underlineFillXml(r) + font + hlink
+  // Modified by clara-office: the effects, and the fill above, which a run that is written anew lost
+  const rprInner =
+    ln + color + (r.effectsXml ?? '') + highlight + underlineFillXml(r) + font + hlink
   const rPr = redact
     ? `<a:rPr${attrs}>${rprInner}<a:extLst>${redact}</a:extLst></a:rPr>`
     : rprInner
@@ -1298,13 +1321,11 @@ function generateRunXml(r: TextRun): string {
         ? `<a:rPr${attrs}/>`
         : '<a:rPr/>'
   // Dynamic fields (slide number/date): <a:fld> has the same structure as <a:r>, text is the cached value, refreshed when PowerPoint opens
-  if (r.field) {
-    return (
-      `<a:fld id="${escapeXmlAttr(r.fieldId ?? `{${fieldGuid()}}`)}" type="${escapeXmlAttr(r.field)}">` +
+  const runXml = r.field
+    ? `<a:fld id="${escapeXmlAttr(r.fieldId ?? `{${fieldGuid()}}`)}" type="${escapeXmlAttr(r.field)}">` +
       `${rPr}${r.fieldCopied ? '<a:pPr/>' : ''}<a:t>${escapeXmlText(r.text)}</a:t></a:fld>`
-    )
-  }
-  return `<a:r>${rPr}<a:t>${escapeXmlText(r.text)}</a:t></a:r>`
+    : `<a:r>${rPr}<a:t>${escapeXmlText(r.text)}</a:t></a:r>`
+  return r.effectsPatch ? patchRunEffects(runXml, r.effectsPatch) : runXml
 }
 
 /** <a:fld> requires a unique GUID id. */

@@ -2920,6 +2920,9 @@ export interface GeneratedBlock {
   format?: ParaFormat
   /** emit this exact <w:pPr> instead of rebuilding it (see Block.rawPPr) */
   rawPPr?: string
+  // Modified by clara-office: a rebuilt w:pPr left out the end of the section
+  /** the w:sectPr of a paragraph that ends a section, for a w:pPr that is rebuilt */
+  sectPr?: string
   /** bookmark names to re-emit at the paragraph start (w:bookmarkStart/End pair) */
   bookmarks?: string[]
   /** internal (_-prefixed) bookmark names, re-emitted before `bookmarks` */
@@ -3224,6 +3227,12 @@ export interface DocDefaults {
   suppressAutoHyphens?: boolean
   /** pPrDefault w:adjustRightInd off */
   adjustRightInd?: boolean
+  // Modified by clara-office: align, autoSpaceDE and autoSpaceDN
+  /** pPrDefault w:jc */
+  align?: ParaAlign
+  /** pPrDefault w:autoSpaceDE / w:autoSpaceDN as written */
+  autoSpaceDE?: boolean
+  autoSpaceDN?: boolean
   /** pPrDefault w:pBdr: the root of every paragraph style's border chain (display-only) */
   borderSides?: ParaBorderSides
 }

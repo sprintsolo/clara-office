@@ -336,6 +336,13 @@ export interface TextRun {
   glow?: GlowEffect
   /** Run-level reflection (<a:rPr><a:effectLst><a:reflection>), rendered as a faded mirror */
   reflection?: boolean
+  /** The run's own <a:effectLst> or <a:effectDag>, for a run that is written anew.
+   * Modified by clara-office: such a run lost its shadow, glow and reflection */
+  effectsXml?: string
+  /** The run's own fill where it is not <a:solidFill>, for a run that is written anew. A color
+   * that is set takes its place.
+   * Modified by clara-office: such a run lost its gradient */
+  fillXml?: string
   /** effects set or removed by an edit, applied to the run's <a:effectLst> on write-back */
   effectsPatch?: import('./effects-xml').EffectLstPatch
 }

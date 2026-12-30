@@ -7,7 +7,9 @@
  * land in archive.entries: savePptx persists automatically, and the main process's
  * snapshot-style undo covers them automatically.
  */
+import { cloneChartPart, retargetRelationshipTarget } from './chart-insert'
 import type { OpenedPptx } from './index'
+import { nextSlideId } from './slide-ids'
 import { resolveTarget, type PackageArchive } from './zip'
 import { escapeXmlAttr, escapeXmlText, hasContentTypeOverride } from './xml-utils'
 import { appendRelationship, unescapeXml } from './notes'
@@ -24,6 +26,8 @@ const COMMENTS_CT = 'application/vnd.openxmlformats-officedocument.presentationm
 const AUTHORS_CT = 'application/vnd.openxmlformats-officedocument.presentationml.commentAuthors+xml'
 
 const AUTHORS_PATH = 'ppt/commentAuthors.xml'
+/** Modified by clara-office: PowerPoint also writes an author with something inside, `<p:cmAuthor …><p:extLst>…` */
+const AUTHOR_TAG = /<p:cmAuthor\b((?:"[^"]*"|[^">])*?)\/?>/g
 
 export interface SlideComment {
   authorId: number
@@ -62,7 +66,7 @@ function readAuthors(archive: PackageArchive): Map<number, { name: string; initi
   const map = new Map<number, { name: string; initials: string }>()
   const xml = archive.readText(AUTHORS_PATH)
   if (!xml) return map
-  for (const m of xml.matchAll(/<p:cmAuthor\b([^>]*)\/>/g)) {
+  for (const m of xml.matchAll(AUTHOR_TAG)) {
     const attrs = m[1]!
     const id = Number(/\bid="(\d+)"/.exec(attrs)?.[1] ?? -1)
     if (id < 0) continue
@@ -132,7 +136,7 @@ function ensureAuthor(
     appendRelationship(archive, 'ppt/presentation.xml', AUTHORS_REL, 'commentAuthors.xml')
   }
   // Existing author with the same name: reuse its id, lastIdx + 1
-  for (const m of xml.matchAll(/<p:cmAuthor\b([^>]*)\/>/g)) {
+  for (const m of xml.matchAll(AUTHOR_TAG)) {
     const attrs = m[1]!
     if (unescapeXml(/\bname="([^"]*)"/.exec(attrs)?.[1] ?? '') !== name) continue
     const authorId = Number(/\bid="(\d+)"/.exec(attrs)?.[1] ?? 0)
@@ -140,7 +144,7 @@ function ensureAuthor(
     const nextIdx = lastIdx + 1
     const bumped = m[0].includes('lastIdx="')
       ? m[0].replace(/\blastIdx="\d+"/, `lastIdx="${nextIdx}"`)
-      : m[0].replace('/>', () => ` lastIdx="${nextIdx}"/>`)
+      : m[0].replace(/\/?>$/, (end) => ` lastIdx="${nextIdx}"${end}`)
     setEntry(
       archive,
       AUTHORS_PATH,
@@ -162,6 +166,49 @@ function ensureAuthor(
     xml.replace('</p:cmAuthorLst>', () => `${tag}</p:cmAuthorLst>`),
   )
   return { authorId, nextIdx: 1 }
+}
+
+/**
+ * Give a copied slide comments of its own. A comment is known by its author and number, a newer
+ * one by its id, and no two of a file may be the same. A newer one also names its slide.
+ * Modified by clara-office: the copy shared the part, so a change of one slide changed both.
+ */
+export function cloneSlideComments(archive: PackageArchive, slidePath: string): void {
+  const slideId = nextSlideId(archive.readText('ppt/presentation.xml') ?? '')
+  for (const { id, type, target } of archive.readRels(slidePath).values()) {
+    const copy =
+      type.endsWith('/comments') && cloneChartPart(archive, resolveTarget(slidePath, target))
+    if (!copy) continue
+    retargetRelationshipTarget(archive, slidePath, id, copy)
+    const xml = archive.readText(copy) ?? ''
+    const own = new Map<string, number>()
+    let authors = archive.readText(AUTHORS_PATH) ?? ''
+    const numberIn = (tag: string, name: string) =>
+      Number(new RegExp(`\\s${name}="(\\d+)"`).exec(tag)?.[1] ?? 0)
+    for (const [tag] of xml.matchAll(/<p:cm\b[^>]*>/g)) {
+      const author = numberIn(tag, 'authorId')
+      authors = authors.replace(
+        new RegExp(`<p:cmAuthor\\b[^>]*\\sid="${author}"[^>]*>`),
+        (entry) => {
+          const next = numberIn(entry, 'lastIdx') + 1
+          own.set(`${author} ${numberIn(tag, 'idx')}`, next)
+          return entry.replace(/\slastIdx="\d+"/, ` lastIdx="${next}"`)
+        },
+      )
+    }
+    if (own.size) setEntry(archive, AUTHORS_PATH, authors)
+    const numbered = xml
+      .replace(/<(?:p:cm|p15:parentCm)\b[^>]*>/g, (tag) => {
+        const next = own.get(`${numberIn(tag, 'authorId')} ${numberIn(tag, 'idx')}`)
+        return next === undefined ? tag : tag.replace(/\sidx="\d+"/, ` idx="${next}"`)
+      })
+      .replace(
+        /(<\w+:(?:cm|reply)\b[^>]*?\sid=")\{[^}"]*\}/g,
+        (_, before) => `${before}{${globalThis.crypto.randomUUID().toUpperCase()}}`,
+      )
+      .replace(/(<\w+:sldMk\b[^>]*?\ssldId=")\d+/g, (_, before) => before + slideId)
+    setEntry(archive, copy, numbered)
+  }
 }
 
 /** Add a comment; returns the new comment (with assigned authorId/idx). */

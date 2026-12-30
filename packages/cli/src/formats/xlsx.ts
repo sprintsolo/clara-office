@@ -10,8 +10,8 @@ import {
 import { blankXlsxBuffer } from '@genoffice/xlsx-gateway/gateway/csv-import-xlsx'
 import { columnLabel, parseAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
 import {
-  assembleWithJsZip,
   createBufferEntrySource,
+  packWithJsZip,
   planCellEditsToXlsx,
   toA1Address,
   type CellEdit,
@@ -1321,7 +1321,8 @@ export async function writeWorkbook(
         'the workbook has no theme part, so theme colors were written as their Office-theme rgb values',
     })
   }
-  const save = async (formulaValues: readonly SheetFormulaValues[]): Promise<XlsxMutation> => {
+  type Saved = Pick<XlsxMutation, 'buffer'>
+  const save = async (formulaValues: readonly SheetFormulaValues[]): Promise<Saved> => {
     const mutation = await planCellEditsToXlsx(
       await createBufferEntrySource(source),
       edits,
@@ -1352,9 +1353,10 @@ export async function writeWorkbook(
       [],
       gateway.cellImageAdditions,
     )
-    return assembleWithJsZip(source, mutation)
+    // Modified by clara-office
+    return { buffer: await packWithJsZip(source, mutation) }
   }
-  let first: XlsxMutation
+  let first: Saved
   try {
     first = await save(opts.formulaValues ?? [])
   } catch (err) {
@@ -1863,8 +1865,7 @@ export async function breakExternalLinks(
   const indices = [...new Set(rawIndices)]
   const source = await readFile(path)
   const mutation = await planExternalLinkBreak(await createBufferEntrySource(source), indices)
-  const result = await assembleWithJsZip(source, mutation)
-  await atomicWriteFile(outputPath, result.buffer)
+  await atomicWriteFile(outputPath, await packWithJsZip(source, mutation))
   return { removedLinks: indices.length }
 }
 
@@ -2148,7 +2149,8 @@ export async function computedValues(
     const { cells } = await recalcRange(client, path, sheet, bounds)
     for (const cell of cells) {
       out.set(`${cell.row}|${cell.column}`, {
-        value: cell.number ?? (cell.formatted === '' ? null : cell.formatted),
+        // Modified by clara-office: TRUE was turned into a text.
+        value: cell.boolean ?? cell.number ?? (cell.formatted === '' ? null : cell.formatted),
         isError: cell.isError === true,
       })
     }

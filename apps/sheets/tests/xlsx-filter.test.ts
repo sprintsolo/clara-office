@@ -61,8 +61,13 @@ describe('applyFilterState', () => {
     )
   })
 
+  // Modified by clara-office
   it('unhides previously hidden rows that the filter no longer excludes', () => {
-    const xml = applyFilterState(worksheet, {
+    const filtered = worksheet.replace(
+      '</sheetData>',
+      '$&<autoFilter ref="A1:D10"><filterColumn colId="0"><filters><filter val="1"/></filters></filterColumn></autoFilter>',
+    )
+    const xml = applyFilterState(filtered, {
       sheetName: 'Data',
       filter: { range: AREA, columns: [] },
       hiddenRows: [],

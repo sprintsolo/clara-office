@@ -456,20 +456,29 @@ pub(crate) fn update_external_link_values(
         // the rewrite output carries the formula's own leading `=`, which is
         // exactly the user-input form set_user_input expects
         let applied = rewrite_formula(text, &statuses, &mut sources)
-            .and_then(|literal| model.set_user_input(*sheet, *row, *column, literal).ok())
+            .and_then(|literal| {
+                // Modified by clara-office
+                crate::name_aliases::set_input(&mut model, *sheet, *row, *column, &literal).ok()
+            })
             .is_some();
         if applied {
             rewritten.push((*sheet, *row, *column));
         }
     }
     if !rewritten.is_empty() {
+        crate::name_aliases::take_aliases_back(&mut model);
         model.evaluate();
     }
     // One report entry per cell: rewritten cells read the model, the rest
     // report the file's cached value (genoffice#235).
     let mut cells: Vec<ExternalLinkCell> = Vec::new();
     for (sheet, row, column, text, cached) in &pending {
-        let rewritten_now = rewritten.contains(&(*sheet, *row, *column));
+        // Modified by clara-office: #NAME? is a name or a function that IronCalc
+        // does not know, not a result of the formula.
+        let rewritten_now = rewritten.contains(&(*sheet, *row, *column))
+            && model
+                .get_formatted_cell_value(*sheet, *row, *column)
+                .is_ok_and(|value| value != "#NAME?");
         let (formatted, number, kind) = if rewritten_now {
             (
                 model
@@ -1502,6 +1511,43 @@ pub(crate) mod tests {
         // the source has no such sheet: the file's cached value stands
         let missing = cell_of(&report, "'[1]Missing Sheet'!A1+1");
         assert_eq!(missing.formatted, "9");
+    }
+
+    /// IronCalc has no names that stand for a number.
+    #[test]
+    fn update_keeps_the_cache_of_a_formula_with_a_name_it_does_not_know() {
+        let dir = tempfile::tempdir().unwrap();
+        write_source_fixture(&dir.path().join("source.xlsx"));
+        let plain = dir.path().join("plain.xlsx");
+        write_dependent_fixture(&plain, "source.xlsx");
+        let path = dir.path().join("book.xlsx");
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&plain).unwrap()).unwrap();
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).unwrap();
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut entry, &mut text).unwrap();
+            writer
+                .start_file(
+                    entry.name().unwrap().into_owned(),
+                    zip::write::SimpleFileOptions::default(),
+                )
+                .unwrap();
+            writer
+                .write_all(
+                    text.replace("[1]Sheet1!A1*2", "[1]Sheet1!A1*Rate")
+                        .replace(
+                            "</externalReferences>",
+                            r#"</externalReferences><definedNames><definedName name="Rate">2</definedName></definedNames>"#,
+                        )
+                        .as_bytes(),
+                )
+                .unwrap();
+        }
+        writer.finish().unwrap();
+        let report = update_external_link_values(&path).unwrap();
+        assert_eq!(cell_of(&report, "[1]Sheet1!A1*Rate").formatted, "84");
+        assert_eq!(cell_of(&report, "SUM([1]Sheet1!A1:B3)").formatted, "60");
     }
 
     /// A sheet the live source no longer has must not fall back to the

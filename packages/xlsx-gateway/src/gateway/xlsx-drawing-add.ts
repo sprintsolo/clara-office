@@ -3,6 +3,7 @@
 /// worksheet/drawing relationships, and the [Content_Types].xml overrides.
 
 import { ensureRelationshipNamespace } from './xlsx-namespace'
+import { worksheetChildOffset } from './xlsx-root-tail' // Modified by clara-office
 import { nextFreeRelationshipId } from './xlsx-sheets'
 
 export class VisualAddError extends Error {}
@@ -283,19 +284,6 @@ export async function ensureSheetDrawing(
   return { path: drawingPath }
 }
 
-/// `<drawing>` sits near the end of CT_Worksheet — before the trailing
-/// optional members if any of them are present.
-const AFTER_DRAWING_ELEMENTS = [
-  'legacyDrawing',
-  'legacyDrawingHF',
-  'picture',
-  'oleObjects',
-  'controls',
-  'webPublishItems',
-  'tableParts',
-  'extLst',
-] as const
-
 async function insertWorksheetDrawingElement(
   pkg: MutablePackage,
   worksheetPath: string,
@@ -308,12 +296,8 @@ async function insertWorksheetDrawingElement(
   }
   xml = ensureRelationshipNamespace(xml)
   const element = `<drawing r:id="${escapeXmlAttribute(relId)}"/>`
-  let insertAt = xml.lastIndexOf('</worksheet>')
+  const insertAt = worksheetChildOffset(xml, 'drawing')
   if (insertAt < 0) throw new VisualAddError(`${worksheetPath} has no closing worksheet tag.`)
-  for (const name of AFTER_DRAWING_ELEMENTS) {
-    const match = xml.search(new RegExp(`<${name}[\\s/>]`))
-    if (match >= 0 && match < insertAt) insertAt = match
-  }
   pkg.write(worksheetPath, xml.slice(0, insertAt) + element + xml.slice(insertAt))
   touchedEntries.add(worksheetPath)
 }

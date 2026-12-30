@@ -132,6 +132,45 @@ test('Excel: the dialog prints the chosen pages of every sheet, each on its own 
   await expect(dialog(page)).toHaveCount(0)
 })
 
+test('Excel: TRUE and FALSE are printed as the grid shows them', async ({ page }) => {
+  const rows = [
+    '<c r="A1" t="b"><v>1</v></c><c r="B1"><v>1</v></c>',
+    '<c r="A2" t="b"><v>0</v></c><c r="B2"><v>0</v></c>',
+    '<c r="A3"><f>B1&gt;B2</f></c><c r="B3" t="b"><f>B1&lt;B2</f><v>0</v></c>',
+  ].map((cells, index) => `<row r="${index + 1}">${cells}</row>`)
+  await openWorkbook(
+    page,
+    changed('sales.xlsx', {
+      'xl/workbook.xml': (xml) =>
+        xml.replace(
+          '</definedNames>',
+          `<definedName name="_xlnm.Print_Titles" localSheetId="0">'매출'!$1:$1</definedName></definedNames>`,
+        ),
+      'xl/worksheets/sheet1.xml': () =>
+        `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows.join('')}</sheetData>` +
+        '<rowBreaks count="1" manualBreakCount="1"><brk id="2" max="16383" man="1"/></rowBreaks></worksheet>',
+    }),
+  )
+  await openPrintDialog(page)
+  await pressPrint(page)
+  await page.waitForFunction(() => window.framePrinted, null, { timeout: 60_000 })
+  const cells = await page.evaluate(() => {
+    const { body } = new DOMParser().parseFromString(window.framePrinted!.html, 'text/html')
+    return [...body.querySelectorAll<HTMLElement>('[data-rc]')].map(
+      (cell) => `${cell.dataset.rc} ${cell.textContent} ${cell.closest('td')!.style.textAlign}`,
+    )
+  })
+  const titles = ['0:0 TRUE center', '0:1 1 right']
+  expect(cells).toEqual([
+    ...titles,
+    '1:0 FALSE center',
+    '1:1 0 right',
+    ...titles,
+    '2:0 TRUE center',
+    '2:1 FALSE center',
+  ])
+})
+
 test('Excel: fills are printed although the browser leaves backgrounds out', async ({ page }) => {
   await openWorkbook(page)
   await choose(page, '파일', 'PDF 내보내기…')

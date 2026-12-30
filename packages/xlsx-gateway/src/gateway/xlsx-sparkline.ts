@@ -3,6 +3,7 @@
 
 import { parseAddress } from '../domain/cell-address'
 import { MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '../shared/grid-bounds'
+import { insertWorksheetExt } from './xlsx-root-tail'
 
 export class SparklineAddError extends Error {}
 
@@ -87,19 +88,11 @@ function insertGroups(worksheetXml: string, groupsXml: string): string {
   }
   const ext =
     `<ext uri="${SPARKLINE_EXT_URI}" xmlns:x14="${X14_NS}">` + `${wrapGroups(groupsXml)}</ext>`
-  // Only the worksheet-level extLst (past sheetData) qualifies — cells may
-  // carry their own extLst.
-  const extLstClose = worksheetXml.lastIndexOf('</extLst>')
-  if (extLstClose !== -1 && extLstClose > worksheetXml.lastIndexOf('</sheetData>')) {
-    return worksheetXml.slice(0, extLstClose) + ext + worksheetXml.slice(extLstClose)
-  }
-  const worksheetClose = worksheetXml.lastIndexOf('</worksheet>')
-  if (worksheetClose === -1) throw new SparklineAddError('Worksheet has no closing element.')
-  return (
-    worksheetXml.slice(0, worksheetClose) +
-    `<extLst>${ext}</extLst>` +
-    worksheetXml.slice(worksheetClose)
-  )
+  // Modified by clara-office: only the worksheet-level extLst qualifies — cells
+  // and rules may carry their own extLst.
+  const extended = insertWorksheetExt(worksheetXml, ext)
+  if (extended === null) throw new SparklineAddError('Worksheet has no closing element.')
+  return extended
 }
 
 /// Appends one x14:sparklineGroup per addition. Fails closed when a host

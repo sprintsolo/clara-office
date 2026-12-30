@@ -1,6 +1,8 @@
 import JSZip from 'jszip'
 import { parseChartPart, type ChartModel } from '@genoffice/pptx-engine/chart-part'
 import { chartWorkbookParts, colLetter } from '@genoffice/pptx-engine/chart-workbook'
+import { resolveRelationshipTargetPath } from './parse-package'
+import { decodeXmlText } from './zotero-doc-props'
 import type {
   ChartAxis,
   ChartDisplay,
@@ -1173,6 +1175,29 @@ async function zipToBase64(zip: JSZip): Promise<string> {
   return btoa(binary)
 }
 
+// Modified by clara-office: the numbers of a chart that reads another sheet went over the cells of the first one
+async function sheetOfValues(zip: JSZip, chartXml: string): Promise<string | null> {
+  const values = /<(?:c:)?(val|yVal)>([\s\S]*?)<\/(?:c:)?\1>/.exec(chartXml)?.[2]
+  const range = decodeXmlText(/<(?:c:)?f>([^<]*)</.exec(values ?? '')?.[1] ?? '')
+  const [, quoted, plain] = /^\(?(?:'((?:[^']|'')*)'|([^'!]+))!/.exec(range) ?? []
+  const name = quoted?.replaceAll("''", "'") ?? plain
+  const [book, links] = await Promise.all(
+    ['xl/workbook.xml', 'xl/_rels/workbook.xml.rels'].map((path) =>
+      zip.file(path)?.async('string'),
+    ),
+  )
+  const sheets = book?.match(/<(?:\w+:)?sheet\b[^>]*>/g) ?? []
+  if (name === undefined || sheets.length < 2) return 'xl/worksheets/sheet1.xml'
+  const attribute = (tag: string | undefined, key: string) =>
+    decodeXmlText(new RegExp(`\\s${key}="([^"]*)"`).exec(tag ?? '')?.[1] ?? '')
+  const id = attribute(
+    sheets.find((sheet) => attribute(sheet, 'name') === name),
+    'r:id',
+  )
+  const link = links?.match(/<Relationship\b[^>]*>/g)?.find((tag) => attribute(tag, 'Id') === id)
+  return link ? resolveRelationshipTargetPath('xl/workbook.xml', attribute(link, 'Target')) : null
+}
+
 /**
  * Patch the Sheet1 sheetData inside an embedded xlsx file (base64).
  * Rewrites category column A and each series column with the provided values.
@@ -1182,6 +1207,7 @@ export async function patchChartWorkbookXlsxBase64(
   base64: string,
   categories: string[],
   series: Array<{ name: string; values: (number | null)[] }>,
+  chartXml = '',
 ): Promise<string | null> {
   try {
     const binaryStr = atob(base64)
@@ -1189,8 +1215,9 @@ export async function patchChartWorkbookXlsxBase64(
     for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i)
 
     const zip = await JSZip.loadAsync(bytes)
-    const sheetFile = zip.file('xl/worksheets/sheet1.xml')
-    if (!sheetFile) return null
+    const sheetPath = await sheetOfValues(zip, chartXml)
+    const sheetFile = sheetPath ? zip.file(sheetPath) : null
+    if (!sheetPath || !sheetFile) return null
 
     // Replace only Sheet1's sheetData in place, using inline strings so
     // sharedStrings.xml (and every other part: styles, extra sheets, defined
@@ -1224,7 +1251,7 @@ export async function patchChartWorkbookXlsxBase64(
     const lastRef = `${series.length > 0 ? colLetter(series.length - 1) : 'A'}${categories.length + 1}`
     updatedSheet = updatedSheet.replace(/<dimension[^>]*\/>/, `<dimension ref="A1:${lastRef}"/>`)
 
-    zip.file('xl/worksheets/sheet1.xml', updatedSheet)
+    zip.file(sheetPath, updatedSheet)
     return await zipToBase64(zip)
   } catch {
     return null

@@ -315,11 +315,9 @@ describe('liveFormulaCacheValues', () => {
     ).toContainEqual({ sheetId: 'sheet-1', row: 1, column: 1, value: { error: '#DIV/0!' } })
   })
 
-  it('skips the comparison on a sheet whose rows shifted', () => {
-    // The formula text is in file coordinates after an insert, while the cache
-    // and the live grid are in screen coordinates: comparing them would
-    // rewrite the wrong cells.
-    const read = reader(new Map([['sheet-1', { B2: cellOf(10, '=A2*2') }]]))
+  it('compares the cells of a sheet whose rows shifted where they are on screen', () => {
+    // Modified by clara-office
+    const read = reader(new Map([['sheet-1', { B3: cellOf(10, '=A3*2') }]]))
     expect(
       liveFormulaCacheValues(
         state({
@@ -329,8 +327,8 @@ describe('liveFormulaCacheValues', () => {
         }),
         read,
       ),
-    ).toEqual([])
-    expect(read.asked).toEqual([])
+    ).toEqual([{ sheetId: 'sheet-1', row: 2, column: 1, value: 10 }])
+    expect(read.asked).toEqual(['sheet-1!B3'])
   })
 
   it("still reads the journal's own formula cells on a shifted sheet", () => {

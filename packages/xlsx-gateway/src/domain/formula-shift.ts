@@ -99,15 +99,23 @@ function shiftRangeEnds(
 // What can stand in front of a reference: 'My Sheet'!, Sheet1!, [1]Sheet1! in
 // another workbook, or Jan:Dec! for all sheets from Jan to Dec. Unquoted Unicode
 // names match as in the save path (FORMULA_REFERENCE_PATTERN).
-const SHEET =
-  "(?:(?:'((?:[^']|'')+)'|((?:\\[[^[\\]]+\\])?[\\p{L}\\p{N}_.]+(?::[\\p{L}\\p{N}_.]+)?))!)?"
+// Modified by clara-office: combining marks (बिक्री) and `・` belong to a name.
+const NAME_CHARACTERS = '\\p{L}\\p{M}\\p{N}_.・'
+const SHEET = `(?:(?:'((?:[^']|'')+)'|((?:\\[[^[\\]]+\\])?[${NAME_CHARACTERS}]+(?::[${NAME_CHARACTERS}]+)?))!)?`
 // Keep column letters explicitly ASCII: /iu would also match the Kelvin sign as K.
 const COLUMN = '(?:[A-Za-z]{1,2}|[A-Wa-w][A-Za-z]{2}|[Xx][A-Ea-e][A-Za-z]|[Xx][Ff][A-Da-d])'
 const CELL = `(\\$?)(${COLUMN})(\\$?)(${GRID_ROW})`
 
+// Modified by clara-office: a quoted name in front of anything else is stepped over, as 'Q1' in
+// 'Q1'!A:A looks like a cell. No part of the reference is captured then.
+const OTHER_QUOTED_NAME = `|'(?:[^']|'')+'!`
+
+// Modified by clara-office: Sales!A1:Sales!B3 is one range, like Sales!A1:B3.
+const SAME_SHEET = `((?:'\\1'|\\2)!)?`
+
 // Guard both ends against matching part of a defined name.
 const REF_RE = new RegExp(
-  `(?<![\\p{L}\\p{N}_.\\\\$!])${SHEET}${CELL}(?::${CELL})?(?![\\p{L}\\p{N}_.\\\\(!])`,
+  `(?<![${NAME_CHARACTERS}\\\\$!])${SHEET}${CELL}(?::${SAME_SHEET}${CELL})?(?![${NAME_CHARACTERS}\\\\(!])${OTHER_QUOTED_NAME}`,
   'gu',
 )
 
@@ -120,11 +128,19 @@ const REF_RE = new RegExp(
 // `index % 2` guard covers both kinds. One level of nesting covers [[...],[...]].
 // A table may omit its name inside the table (e.g. [@Q1]). Keep an
 // external workbook prefix with its sheet name so the qualifier stays intact.
+// Modified by clara-office: a quoted sheet name is no such run, also with a `"` in it ('24" Monitors'!A1).
 const REWRITE_SKIP_RE =
-  /("(?:[^"]|"")*"|(?<!['\\])\[(?:'.|[^\][']|\[(?:'.|[^\]['])*\])*\](?![\p{L}\p{N}_.]))/su
+  /'(?:[^']|'')*'|("(?:[^"]|"")*"|(?<!['\\])\[(?:'.|[^\][']|\[(?:'.|[^\]['])*\])*\](?![\p{L}\p{N}_.]))/gsu
 
 export function splitFormulaForRewrite(formula: string): string[] {
-  return formula.split(REWRITE_SKIP_RE)
+  const parts: string[] = []
+  let from = 0
+  for (const match of formula.matchAll(REWRITE_SKIP_RE)) {
+    if (match[1] === undefined) continue
+    parts.push(formula.slice(from, match.index), match[1])
+    from = match.index + match[1].length
+  }
+  return [...parts, formula.slice(from)]
 }
 
 function decodeQuotedSheetName(quoted: string): string {
@@ -154,7 +170,7 @@ function offsetRefPart(part: RefPart, rowDelta: number, columnDelta: number): Re
 // The `:` in the lookbehind stops the second column of one span (or the end
 // cell of B2:D4) from starting a new match. Quoted names use '' escaping like REF_RE.
 const COLUMN_SPAN_RE = new RegExp(
-  `(?<![\\p{L}\\p{N}_.\\\\$!:])${SHEET}(\\$?)(${COLUMN}):(\\$?)(${COLUMN})(?![\\p{L}\\p{N}_.\\\\($!:])`,
+  `(?<![${NAME_CHARACTERS}\\\\$!:])${SHEET}(\\$?)(${COLUMN}):(\\$?)(${COLUMN})(?![${NAME_CHARACTERS}\\\\($!:])${OTHER_QUOTED_NAME}`,
   'gu',
 )
 
@@ -173,7 +189,7 @@ function sheetPrefixApplies(
 // Whole-row spans (2:4) — the row-axis mirror of COLUMN_SPAN_RE, same
 // lookbehind and '' sheet-name escaping.
 const ROW_SPAN_RE = new RegExp(
-  `(?<![\\p{L}\\p{N}_.\\\\$!:])${SHEET}(\\$?)(${GRID_ROW}):(\\$?)(${GRID_ROW})(?![\\p{L}\\p{N}_.\\\\($!:])`,
+  `(?<![${NAME_CHARACTERS}\\\\$!:])${SHEET}(\\$?)(${GRID_ROW}):(\\$?)(${GRID_ROW})(?![${NAME_CHARACTERS}\\\\($!:])${OTHER_QUOTED_NAME}`,
   'gu',
 )
 
@@ -192,7 +208,8 @@ export function offsetFormulaRefs(formula: string, rowDelta: number, columnDelta
     if (index % 2 === 1) return segment
     let out = segment.replace(
       REF_RE,
-      (match, quoted, bare, aAbsC, aCol, aAbsR, aRow, bAbsC, bCol, bAbsR, bRow) => {
+      (match, quoted, bare, aAbsC, aCol, aAbsR, aRow, again, bAbsC, bCol, bAbsR, bRow) => {
+        if (aCol === undefined) return match
         const prefix = quoted !== undefined ? `'${quoted}'!` : bare !== undefined ? `${bare}!` : ''
         const first = offsetRefPart(
           {
@@ -218,11 +235,12 @@ export function offsetFormulaRefs(formula: string, rowDelta: number, columnDelta
           columnDelta,
         )
         if (!first || !second) return `${prefix}#REF!`
-        return `${prefix}${formatRef(first)}:${formatRef(second)}`
+        return `${prefix}${formatRef(first)}:${again ?? ''}${formatRef(second)}`
       },
     )
     if (columnDelta !== 0) {
       out = out.replace(COLUMN_SPAN_RE, (match, quoted, bare, aAbs, aCol, bAbs, bCol) => {
+        if (aCol === undefined) return match
         const prefix = quoted !== undefined ? `'${quoted}'!` : bare !== undefined ? `${bare}!` : ''
         // Returns the full component including its anchor ("$B" stays "$B").
         const shift = (abs: string, letters: string): string | null => {
@@ -242,6 +260,7 @@ export function offsetFormulaRefs(formula: string, rowDelta: number, columnDelta
     // whole-row refs silently stay stale on copy/fill.
     if (rowDelta !== 0) {
       out = out.replace(ROW_SPAN_RE, (match, quoted, bare, aAbs, aRow, bAbs, bRow) => {
+        if (aRow === undefined) return match
         const prefix = quoted !== undefined ? `'${quoted}'!` : bare !== undefined ? `${bare}!` : ''
         // Returns the full component including its anchor ("$2" stays "$2").
         const shift = (abs: string, digits: string): string | null => {
@@ -279,7 +298,8 @@ export function shiftFormulaRefs(
     if (index % 2 === 1) return segment
     let out = segment.replace(
       REF_RE,
-      (match, quoted, bare, aAbsC, aCol, aAbsR, aRow, bAbsC, bCol, bAbsR, bRow) => {
+      (match, quoted, bare, aAbsC, aCol, aAbsR, aRow, again, bAbsC, bCol, bAbsR, bRow) => {
+        if (aCol === undefined) return match
         const applies = sheetPrefixApplies(
           quoted as string | undefined,
           bare as string | undefined,
@@ -322,7 +342,7 @@ export function shiftFormulaRefs(
           hasRefError = true
           return `${prefix}#REF!`
         }
-        const next = `${prefix}${formatRef(ends[0])}:${formatRef(ends[1])}`
+        const next = `${prefix}${formatRef(ends[0])}:${again ?? ''}${formatRef(ends[1])}`
         if (next !== match) changed = true
         return next
       },
@@ -332,6 +352,7 @@ export function shiftFormulaRefs(
     // deleted endpoints become #REF!, partial overlap shrinks).
     if (spec.axis === 'column') {
       out = out.replace(COLUMN_SPAN_RE, (match, quoted, bare, aAbs, aCol, bAbs, bCol) => {
+        if (aCol === undefined) return match
         const applies = sheetPrefixApplies(
           quoted as string | undefined,
           bare as string | undefined,
@@ -370,6 +391,7 @@ export function shiftFormulaRefs(
     // refs stale while the save path moves them.
     if (spec.axis === 'row') {
       out = out.replace(ROW_SPAN_RE, (match, quoted, bare, aAbs, aRow, bAbs, bRow) => {
+        if (aRow === undefined) return match
         const applies = sheetPrefixApplies(
           quoted as string | undefined,
           bare as string | undefined,

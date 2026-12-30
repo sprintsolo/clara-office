@@ -8,6 +8,7 @@
 /// Excel itself writes for those rules.
 
 import { MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '../shared/grid-bounds'
+import { insertWorksheetExt, worksheetChildOffset } from './xlsx-root-tail' // Modified by clara-office
 import { formulaOnGrid } from './xlsx-structure'
 
 export class DvEditError extends Error {}
@@ -147,12 +148,7 @@ function normalizeRef(ref: string): string {
 }
 
 function insertDvSection(xml: string, section: string): string {
-  const anchor =
-    /<hyperlinks\b|<printOptions\b|<pageMargins\b|<pageSetup\b|<headerFooter\b|<rowBreaks\b|<colBreaks\b|<drawing\b|<legacyDrawing\b|<picture\b|<oleObjects\b|<tableParts\b|<extLst\b/.exec(
-      xml,
-    )
-  if (anchor) return xml.slice(0, anchor.index) + section + xml.slice(anchor.index)
-  const end = xml.lastIndexOf('</worksheet>')
+  const end = worksheetChildOffset(xml, 'dataValidations')
   if (end === -1) throw new DvEditError('Worksheet has no closing element.')
   return xml.slice(0, end) + section + xml.slice(end)
 }
@@ -347,16 +343,12 @@ function reconcileX14DataValidations(xml: string, entriesXml: string): string {
     if (close === -1) throw new DvEditError('The data-validation extension element is malformed.')
     return xml.slice(0, close) + block + xml.slice(close)
   }
-  // No {CCE6A557} extension yet: only the worksheet-level extLst (past
-  // sheetData) qualifies — cells may carry their own extLst.
+  // No {CCE6A557} extension yet: only the worksheet-level extLst qualifies —
+  // cells and rules may carry their own extLst.
   const ext = `<ext uri="${X14_DV_EXT_URI}" xmlns:x14="${X14_XMLNS}">${block}</ext>`
-  const extLstClose = xml.lastIndexOf('</extLst>')
-  if (extLstClose !== -1 && extLstClose > xml.lastIndexOf('</sheetData>')) {
-    return xml.slice(0, extLstClose) + ext + xml.slice(extLstClose)
-  }
-  const worksheetClose = xml.lastIndexOf('</worksheet>')
-  if (worksheetClose === -1) throw new DvEditError('Worksheet has no closing element.')
-  return xml.slice(0, worksheetClose) + `<extLst>${ext}</extLst>` + xml.slice(worksheetClose)
+  const extended = insertWorksheetExt(xml, ext)
+  if (extended === null) throw new DvEditError('Worksheet has no closing element.')
+  return extended
 }
 
 /// One worksheet extLst extension element: its open tag, its content and

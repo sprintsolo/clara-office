@@ -994,7 +994,13 @@ export function dvWireRule(rule: DvRule): DvWireRule['rule'] {
     case 'list':
       return { ...common, type: 'list', formula1: rule.values.join(','), showDropDown: true }
     case 'listRef':
-      return { ...common, type: 'list', formula1: `=${rule.range}`, showDropDown: true }
+      // Modified by clara-office: absolute, because Excel moves a relative range with each cell
+      return {
+        ...common,
+        type: 'list',
+        formula1: `=${rule.range.replace(/([A-Z]+)(\d+)/g, '$$$1$$$2')}`,
+        showDropDown: true,
+      }
     case 'numberBetween':
       return {
         ...common,

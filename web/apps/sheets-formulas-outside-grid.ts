@@ -74,8 +74,8 @@ async function readAllFormulas(state: LazyWorkbookState): Promise<void> {
 export const areFormulasInFileLoaded = (state: LazyWorkbookState): boolean => inFile.has(state)
 
 /**
- * GenOffice shows the stored result of an array formula, a table reference, a defined name or a function
- * that Univer lacks as a plain value, and those of a large workbook too.
+ * GenOffice shows the stored result of an array formula, a table reference, a function that Univer lacks
+ * or a name that it cannot resolve as a plain value, and those of a large workbook too.
  */
 export function resultsInFile(state: LazyWorkbookState, sheetId: string): ResultsOfFormula[] {
   const { editJournal: journal } = state

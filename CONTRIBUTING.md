@@ -16,7 +16,7 @@ Change a GenOffice source file only when `web/` cannot solve the problem. If you
 
 ## Set up
 
-You need Git, Node.js 22.12 or later, npm 10 or later, and Rust, installed with [rustup](https://rustup.rs). Open a new terminal after that, so that the build finds `cargo`. On Linux, Rust also needs a C compiler. The engine build installs its pinned Rust toolchain through rustup. The README says how much memory and disk the build needs.
+You need Git, Node.js 22.12 or later, npm 10 or later, and Rust, installed with [rustup](https://rustup.rs). Open a new terminal after that, so that the build finds `cargo`. On Linux, Rust also needs a C compiler. The engine build installs its pinned Rust toolchain through rustup. The unit tests and the browser tests also run the packages in `web/library` on Node.js 26: install it with `nvm install 26`, or give the path of its program in `CLARA_OFFICE_NODE_26`. The README says how much memory and disk the build needs.
 
 Fork the repository on GitHub and clone your fork whole, without `--depth`, because a check compares your files with a GenOffice commit in the history.
 
@@ -32,7 +32,7 @@ npm run build
 npm run preview                          # http://localhost:5180/sheets.html
 ```
 
-`WEB_APPS=sheets npm run build` builds one editor, and `npm run build:cli` only the command line. The build collects the licenses of everything it bundles. It stops at an npm package or a Rust crate whose license is not permissive, except the Korean dictionary, which ships as files of its own under the GPL-3.0, and at a file that looks like other people's work and has no entry in `web/scripts/copied.mjs`. Add the license and the source there, or say why the file is not copied. `npm run demo` serves the first page and the samples of the demo, whose sources are in `web/demo`, and `npm run package` makes the files of a release without publishing them. There is no hot-reloading server: the page and the worker need different replacements for the same modules, and Vite can only do that in a build.
+`WEB_APPS=sheets npm run build` builds one editor, `npm run build:cli` only the command line, and `npm run build:library` the two packages in `web/library`, which `npm run build` leaves out and which need its pages. The build collects the licenses of everything it bundles. It stops at an npm package or a Rust crate whose license is not permissive, except the Korean dictionary, which ships as files of its own under the GPL-3.0, and at a file that looks like other people's work and has no entry in `web/scripts/copied.mjs`. Add the license and the source there, or say why the file is not copied. `npm run demo` serves the first page and the samples of the demo, whose sources are in `web/demo`, and `npm run package` makes the files of a release without publishing them. There is no hot-reloading server: the page and the worker need different replacements for the same modules, and Vite can only do that in a build.
 
 ## Checks
 

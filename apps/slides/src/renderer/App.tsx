@@ -1392,7 +1392,8 @@ export function App() {
           return {
             slideCount: fromFile ? deck.slides.length : 0,
             // no loader yet = the deck's image effect has not run; -1 keeps waiting
-            pendingImages: imageLoaderRef.current?.pending() ?? -1,
+            // Modified by clara-office: a loaded image counts until React has rendered it
+            pendingImages: imageLoaderRef.current?.pending(deck.images) ?? -1,
             failed: deck?.path === '',
           }
         },
