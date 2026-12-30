@@ -125,7 +125,7 @@ A file that reaches a limit is `tooLarge`, and `limit` says which. A file of mor
 
 ### How large a file can be
 
-These are the middle values of three runs, measured on a Mac with an M1 Pro processor, at a load of 3 to 9 on its eight cores. A picture of one page of a document, or of one slide, takes as long as the PDF, because all pages are drawn first. Pictures of a workbook were not measured.
+These are the middle values of three runs, measured on a Mac with an M1 Pro processor, at a load of 3 to 9 on its eight cores. A picture of one page of a document, or of one slide, takes as long as the PDF, because all pages are drawn first. A picture of one page of a workbook takes less than the PDF.
 
 | File                                        | PDF          |
 | ------------------------------------------- | ------------ |
@@ -141,6 +141,14 @@ These are the middle values of three runs, measured on a Mac with an M1 Pro proc
 | Excel, 200,000 cells                        | 54 s, 4.7 GB |
 
 Most of this is the browser: the memory that its processes share counts for each of them. With the default limits all of them pass but the last one. A slower server needs more time.
+
+| Workbook      | Picture of one page |
+| ------------- | ------------------- |
+| 10,000 cells  | 5 to 7 s, 2.0 GB    |
+| 50,000 cells  | 10 to 13 s, 3.3 GB  |
+| 100,000 cells | 17 s, 4.1 GB        |
+
+From 100,000 cells on, a picture reaches the default limit on memory in some runs and is `tooLarge` then. Raise `memoryMb` for such a workbook.
 
 Chromium's sandbox stays on, and a page can not reach the network: every request that is not for a file of the package is refused, and Chromium is told that no host name exists.
 
