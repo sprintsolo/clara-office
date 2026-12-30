@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
+Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.
+
 ### Added
 
 - Decks that GenOffice reads or saves wrongly: a deck with a group without properties opens, an edit in a table row with an empty cell goes into the right cell, a style for a whole table reaches every cell, and a link in a table cell or a run that is turned into a field, such as a slide number, is saved.

@@ -16,7 +16,7 @@ This page shows how the two work together, how to run them on a server, and what
 
 You need Node.js 26 or later, on macOS or Linux. For PDFs and pictures you also need a Chromium or Chrome on the computer.
 
-The packages are not on npm. Each version is two files on a [release of this repository](https://github.com/sprintsolo/clara-office/releases), from the first one after 0.1.0. Download them, put them in your project, and install them from there:
+The packages are not on npm. Each version is two files on a [release of this repository](https://github.com/sprintsolo/clara-office/releases), from 0.2.0 on. Download them, put them in your project, and install them from there:
 
 ```bash
 npm install ./vendor/clara-office-files-<version>.tgz ./vendor/clara-office-render-<version>.tgz
