@@ -418,8 +418,15 @@ type WorkbookOpened = {
     anchor: Anchor
     mediaPath?: string
     fillMediaPath?: string
+    shapeType?: string
   }[]
 }
+
+/** Runs in the editor. */
+export const findVisualsWithMetafile = (): string[] =>
+  (window.claraOpened as WorkbookOpened).visuals
+    .filter(({ mediaPath, fillMediaPath }) => /\.[ew]mf$/i.test(mediaPath ?? fillMediaPath ?? ''))
+    .map(({ id }) => id)
 
 export type LeftOut = { sheet: string; range?: RangeBounds; what: string }
 
@@ -557,10 +564,11 @@ export function readLeftOut({
     })
     for (const each of comments) leave('comment', cellAt(each))
     for (const each of [...cellImages, ...picturesOfWps]) leave('picture in a cell', cellAt(each))
-    for (const { id: visual, sheetId, kind, anchor, mediaPath, fillMediaPath } of visuals) {
+    for (const { id: visual, sheetId, kind, anchor, ...look } of visuals) {
       if (sheetId !== id) continue
+      const isLine = /^(?:line|straightConnector1)$/.test(look.shapeType ?? '')
       const shown = visualsShown.filter((each) => each.id === visual)
-      const hasPicture = (mediaPath ?? fillMediaPath) !== undefined
+      const hasPicture = (look.mediaPath ?? (isLine ? undefined : look.fillMediaPath)) !== undefined
       const isWithout = shown.some((each) => each.lacksPicture || (hasPicture && !each.pictures))
       if (!shown.length || isWithout)
         leave(isWithout ? pictureNotDrawn : (VISUALS[kind] ?? kind), {

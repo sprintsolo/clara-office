@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- `leftOut` of `clara-office-render` names every picture of a deck or a workbook that is damaged, missing in the file or not drawn by GenOffice, with its slide, layout, master or cells. Before, it named only pictures that the file links to, also those that the deck hides. What it says for these is now "picture that is linked from another place or can not be drawn", as for Word files.
+- `leftOut` of `clara-office-render` names every picture of a deck or a workbook that is damaged, missing in the file or not drawn by GenOffice, with its slide, layout, master, theme or cells. Before, it named only pictures that the file links to, also those that the deck hides. What it says for these is now "picture that is linked from another place or can not be drawn", as for Word files.
 
 ## [0.2.0] - 2026-12-30
 

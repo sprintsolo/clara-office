@@ -37,7 +37,12 @@ export type SheetOfFile = {
   newerIconSets: RangeBounds[]
   /** GenOffice reads these from the file and leaves them out. */
   picturesNotRead: (RangeBounds | undefined)[]
-  picturesInHeaders: { odd: number; even: number | undefined; first: number | undefined }
+  picturesInHeaders: {
+    odd: number
+    even: number | undefined
+    first: number | undefined
+    areMetafiles: boolean
+  }
 }
 
 export type WorkbookOfFile = {
@@ -89,6 +94,9 @@ const named = (elements: readonly Element[], name: string) =>
 const relationshipsPart = (part: string) =>
   posix.join(posix.dirname(part), '_rels', `${posix.basename(part)}.rels`)
 
+/** A view that a user kept has a header and a footer of its own, which GenOffice does not print. */
+const KEPT_VIEWS = /<((?:[\w.-]+:)?customSheetViews)\b[\s\S]*?<\/\1>/
+
 /** The cells of a sheet can be hundreds of megabytes. */
 function afterTheCells(sheet: Uint8Array): string {
   const bytes = Buffer.from(sheet.buffer, sheet.byteOffset, sheet.length)
@@ -97,7 +105,7 @@ function afterTheCells(sheet: Uint8Array): string {
     const end = at + NAME.length + 1
     const tag = bytes.toString('latin1', Math.max(at - LONGEST_TAG, 0), end)
     if (/<\/?(?:[\w.-]+:)?sheetData[\s/>]$/.test(tag))
-      return `<worksheet>${strFromU8(sheet.subarray(bytes.indexOf('>', at) + 1))}`
+      return `<worksheet>${strFromU8(sheet.subarray(bytes.indexOf('>', at) + 1)).replace(KEPT_VIEWS, '')}`
   }
   return ''
 }
@@ -199,10 +207,22 @@ export function readWorkbook(source: Uint8Array): WorkbookOfFile {
         Object.values(unzipSync(source, { filter: ({ name }) => drawingsInHeader.includes(name) }))
           .map((vml) => strFromU8(vml))
           .join(''),
+        drawingsInHeader.flatMap(targetsOf).map(({ part }) => part),
       ),
     }
   })
   return { parts, sheets, fonts, partsOf, hasFormulaWithoutValue }
+}
+
+/** A `mc:Fallback` is for programs that do not know the `mc:Choice` before it. Excel shows the choice. */
+function withoutFallbacks(elements: readonly Element[]): Element[] {
+  let next = 0
+  return elements.filter((element, index) => {
+    if (index < next) return false
+    if (element.name !== 'Fallback') return true
+    next = index + 1 + element.all.length
+    return false
+  })
 }
 
 function picturesNotRead(
@@ -217,14 +237,15 @@ function picturesNotRead(
   const isShown = ({ all }: Element) =>
     !/^(?:1|true)$/.test(named(all, 'cNvPr')[0]?.attributes.hidden ?? '')
   const lacksPicture = ({ all }: Element) =>
-    [...named(all, 'pic'), ...named(all, 'sp')]
+    ['pic', 'sp']
+      .flatMap((name) => named(withoutFallbacks(all), name))
       .filter(isShown)
       .some((each) => named(each.all, 'blip').some(isWithoutFile) || hasPictureInText(each.all)) ||
     named(all, 'chart').some(
       ({ attributes: { id = '' } }) =>
         named(elements.get(targets.get(id) ?? '') ?? [], 'blip').length > 0,
     )
-  return drawing
+  return withoutFallbacks(drawing)
     .filter(({ name }) => /^(?:twoCell|oneCell|absolute)Anchor$/.test(name))
     .filter((anchor) => isShown(anchor) && lacksPicture(anchor))
     .map(({ all }) => {
@@ -249,6 +270,7 @@ const PICTURE_IN_HEADER =
 function countPicturesInHeaders(
   sheet: readonly Element[],
   vml: string,
+  pictures: readonly string[],
 ): SheetOfFile['picturesInHeaders'] {
   const slots = new Set([...vml.matchAll(PICTURE_IN_HEADER)].map(([, slot]) => slot!.toUpperCase()))
   const settings = named(sheet, 'headerFooter')[0]?.attributes ?? {}
@@ -270,6 +292,7 @@ function countPicturesInHeaders(
     odd: countOn('odd'),
     even: isOn(settings.differentOddEven) ? countOn('even') : undefined,
     first: isOn(settings.differentFirst) ? countOn('first') : undefined,
+    areMetafiles: pictures.every((part) => /\.[ew]mf$/i.test(part)),
   }
 }
 

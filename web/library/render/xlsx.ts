@@ -26,6 +26,7 @@ import {
   completeScreen,
   drawMarks,
   findSheetsOfPages,
+  findVisualsWithMetafile,
   readBlob,
   readLeftOut,
   watchWorkbook,
@@ -125,7 +126,9 @@ export async function printWorkbook(
   const editor = await office.newPage()
   const paper = await office.newPage()
   await editor.addInitScript(watchWorkbook)
-  const hasMetafile = [...file.parts].some((part) => /\.[ew]mf$/i.test(part))
+  const sheetsWithMetafiles = new Set(
+    file.sheets.filter((sheet) => sheet.picturesInHeaders.areMetafiles).map(({ name }) => name),
+  )
   const parts: Buffer[] = []
   const pages: PageOfSheet[] = []
   const letters: Letters[] = []
@@ -162,9 +165,12 @@ export async function printWorkbook(
           pages.push(...found)
           letters.push(...(await paper.evaluate(readLetters)))
           await paper.evaluate(defineIsEmpty)
-          const { visuals, loadedInHeaders } = await paper.evaluate(readPictures, hasMetafile)
+          const { visuals, seenInHeaders } = await paper.evaluate(readPictures, {
+            visualsWithMetafile: await editor.evaluate(findVisualsWithMetafile),
+            hasMetafilesInHeadersByPage: found.map(({ sheet }) => sheetsWithMetafiles.has(sheet)),
+          })
           visualsShown.push(...visuals)
-          picturesInHeaders.push(...loadedInHeaders)
+          picturesInHeaders.push(...seenInHeaders)
           parts.push(await paper.pdf({ preferCSSPageSize: true, printBackground: true }))
           return { canceled: false, path: '/work/workbook.pdf' }
         },

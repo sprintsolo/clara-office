@@ -181,8 +181,7 @@ const group = (id: number, x: number, y: number) => (blip: string) => {
 const table = (id: number, x: number, y: number) => (blip: string) =>
   `<p:graphicFrame>${names('GraphicFrame', id)}<p:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="900000" cy="900000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="900000"/></a:tblGrid><a:tr h="900000"><a:tc><a:txBody><a:bodyPr/><a:p/></a:txBody><a:tcPr><a:blipFill>${blip}${STRETCHED}</a:blipFill></a:tcPr></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`
 
-/** A place of the theme that has a picture, and what takes its look from there. */
-const inTheme =
+const inThemeListUsedBy =
   (list: 'fillStyleLst' | 'bgFillStyleLst', part: string, drawn: (text: string) => string) =>
   (parts: Parts, blip: string) => {
     parts.edit(THEME, (text) =>
@@ -284,7 +283,7 @@ test('each picture of a deck that no slide shows is named, and no other', async 
       defect: 'a link to another place',
     },
     {
-      put: inTheme('bgFillStyleLst', slide(0), (text) =>
+      put: inThemeListUsedBy('bgFillStyleLst', slide(0), (text) =>
         text.replace(
           '<p:cSld>',
           '$&<p:bg><p:bgRef idx="1004"><a:schemeClr val="bg1"/></p:bgRef></p:bg>',
@@ -297,7 +296,7 @@ test('each picture of a deck that no slide shows is named, and no other', async 
       defect: 'a link to another place',
     },
     {
-      put: inTheme('fillStyleLst', slide(1), (text) =>
+      put: inThemeListUsedBy('fillStyleLst', slide(1), (text) =>
         text.replace(
           '</p:spTree>',
           `<p:sp>${names('Sp', 99)}<p:spPr>${frame(right, middle)}${RECTANGLE}</p:spPr><p:style><a:lnRef idx="0"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="4"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"/></p:style></p:sp>$&`,
@@ -396,7 +395,6 @@ test('a picture that nothing on the slide uses is not named', async ({ library }
 
 const USER_SHAPES = 'ppt/drawings/drawing1.xml'
 
-/** What the author drew over a chart is in a part of its own. */
 const inUserShapes = (parts: Parts, blip: string) => {
   parts.put(
     USER_SHAPES,
@@ -413,6 +411,12 @@ const inUserShapes = (parts: Parts, blip: string) => {
   )
 }
 
+const equation = (id: number) =>
+  text(
+    id,
+    '<a:p><a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main"><m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:f><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:oMath></a14:m></a:p>',
+  )
+
 test('a picture that GenOffice can not draw is named wherever it is, and not one that the deck hides', async ({
   library,
 }) => {
@@ -424,6 +428,7 @@ test('a picture that GenOffice can not draw is named wherever it is, and not one
   parts.put('ppt/media/cut.emf', cutOffMetafile())
   const add = (part: string, file: string, put: Holder['put']) =>
     addPicture(parts, { put, part }, file)
+  inTree(slide(0), () => equation(99))(parts, '')
   add(slide(0), 'good.png', inTree(slide(0), textFilled(90)))
   add(slide(0), 'cut.emf', inTree(slide(0), picture(91, 7_800_000, 3_000_000)))
   add(slide(0), 'damaged.png', inTree(slide(0), picture(92, 7_800_000, 5_000_000)))

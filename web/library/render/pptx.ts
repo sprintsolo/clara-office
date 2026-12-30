@@ -20,7 +20,7 @@ import type { ExportPdfOp } from '../../../apps/slides/src/shared/ipc'
 import { resolveTarget } from '../../../packages/pptx-engine/src/zip'
 import type { Office } from './browser'
 import type { Place } from './contract'
-import { picturesLeftOut, readPicturesNotLoaded } from './deck-pictures'
+import { picturesLeftOut, readPicturesShown } from './deck-pictures'
 import { exportFrom } from './editor'
 import { defineIsEmpty } from './empty-picture'
 import { findSubstitutes, isEastAsian, type Lettering } from './fonts'
@@ -179,6 +179,20 @@ async function print(office: Office, page: Page, op: ExportPdfOp): Promise<Buffe
   })
 }
 
+/** No part of the deck that is read only for this may cost the caller the PDF. */
+async function findPicturesLeftOut(
+  editor: Page,
+  opened: OpenedPptx,
+  visible: readonly number[],
+): Promise<Place[]> {
+  try {
+    await editor.evaluate(defineIsEmpty)
+    return picturesLeftOut(opened, visible, await editor.evaluate(readPicturesShown))
+  } catch {
+    return []
+  }
+}
+
 export async function printDeck(
   source: Uint8Array,
   openOffice: () => Promise<Office>,
@@ -214,8 +228,7 @@ export async function printDeck(
     throw new Refusal(failed(pdf ? 'save' : 'open', report.error ?? 'No PDF came.'))
   const letterings = await editor.evaluate(readLettering)
   const substitutedFonts = await findSubstitutes(paper, withLatinFonts(letterings, slides))
-  await editor.evaluate(defineIsEmpty)
-  const notLoaded = await editor.evaluate(readPicturesNotLoaded)
+  const pictures = await findPicturesLeftOut(editor, opened, visible)
   await office.close()
 
   const partsOfSlides = slides.map((slide) => partsOf(opened, slide))
@@ -229,7 +242,7 @@ export async function printDeck(
       ...visible
         .filter((slide) => hasComments(opened, slides[slide]!))
         .map((slide) => ({ place: { slide }, what: 'comment' })),
-      ...picturesLeftOut(opened, visible, notLoaded).map((place) => ({
+      ...pictures.map((place) => ({
         place,
         what: PICTURE_NOT_DRAWN,
       })),
