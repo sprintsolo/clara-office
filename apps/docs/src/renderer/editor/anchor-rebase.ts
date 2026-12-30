@@ -371,7 +371,8 @@ export function droppedProtectedAnchor(
   if (originalProtected.size === 0) return false
   for (let i = 0; i < liveDoc.childCount; i++) {
     const child = liveDoc.child(i)
-    if (child.type.name !== 'docProtected') continue
+    // Modified by clara-office: an empty paragraph that ends a section is a protected block of the file
+    if (child.type.name !== 'docProtected' && !child.attrs.endsSection) continue
     const idx = child.attrs.docxIndex
     if (typeof idx !== 'number') continue
     if (expectedEpoch === null || (child.attrs.docxEpoch ?? null) === expectedEpoch) {

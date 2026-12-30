@@ -227,18 +227,24 @@ describe('a section ends with the second half of its last paragraph after', () =
     }
   })
 
-  test('Enter, a save, undo and redo, each with a save behind it', async () => {
-    const { editor, enter, place, saveOn } = await open(inSection(END))
-    enter(place('OneTwo', 3))
-    const split = await saveOn()
-    expect(outline(split)).toBe('¶First ¶One ¶Two§ ¶Next')
-    editor.commands.undo()
-    expect(outline(await saveOn())).toBe('¶First ¶OneTwo§ ¶Next')
-    editor.commands.redo()
-    expect(outline(await saveOn())).toBe('¶First ¶One ¶Two§ ¶Next')
-    editor.commands.undo()
-    editor.commands.redo()
-    expect(outline(await saveOn())).toBe('¶First ¶One ¶Two§ ¶Next')
+  test('Enter, undo and redo, each with a save behind it', async () => {
+    for (const pPr of ['', HEADING, ITEM])
+      for (const [offset, halves] of [
+        [3, '¶One ¶Two§'],
+        [6, '¶OneTwo ¶§'],
+        [0, '¶ ¶OneTwo§'],
+      ] as const) {
+        const { editor, enter, place, saveOn } = await open(inSection(pPr + END))
+        enter(place('OneTwo', offset))
+        expect(outline(await saveOn())).toBe(`¶First ${halves} ¶Next`)
+        editor.commands.undo()
+        expect(outline(await saveOn())).toBe('¶First ¶OneTwo§ ¶Next')
+        editor.commands.redo()
+        expect(outline(await saveOn())).toBe(`¶First ${halves} ¶Next`)
+        editor.commands.undo()
+        editor.commands.redo()
+        expect(outline(await saveOn())).toBe(`¶First ${halves} ¶Next`)
+      }
   })
 
   test('Enter at its end and a save, and the new line can still be typed into', async () => {
@@ -246,6 +252,7 @@ describe('a section ends with the second half of its last paragraph after', () =
       const { editor, enter, place, saveOn } = await open(inSection(pPr + END))
       enter(place('OneTwo', 6))
       expect(outline(await saveOn())).toBe('¶First ¶OneTwo ¶§ ¶Next')
+      editor.view.dispatch(closeHistory(editor.state.tr))
       editor.commands.insertContent('More')
       const typed = await saveOn()
       expect(outline(typed)).toBe('¶First ¶OneTwo ¶More§ ¶Next')

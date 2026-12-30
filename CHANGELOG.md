@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- Word editor: Enter in the last paragraph of a section, or a paste of several paragraphs into it, leaves both parts in the section. GenOffice ends the section with the first part, and the rest gets the page setup of the next one.
+- Word editor: Enter in the last paragraph of a section, or a paste of several paragraphs into it, leaves both parts in the section. GenOffice ends the section with the first part, and the rest gets the page setup of the next one. A new line that Enter makes there can still be typed into after a save.
 - Word editor: a paragraph that Enter or a paste splits stays in its content control. GenOffice saves two controls with one id, or the second half behind the control. In a control for plain text, a date or a choice, which may have only one paragraph, Enter puts a line break where the text may have several lines, as in Word, and does nothing elsewhere.
 - Word editor: a document can be saved after undo brings back a paragraph of a content control that the last save left out. In GenOffice that save fails.
 

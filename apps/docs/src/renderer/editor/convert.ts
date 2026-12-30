@@ -104,7 +104,7 @@ import { charScaleEm, textHasCjk, textHasComplexScript, wordKerns } from '../lin
 import { wordKernsFace } from '../text-layout/font-rules'
 import { blockFingerprint } from './carried-nodes'
 import { enterInControl } from './one-paragraph-control'
-import { paragraphParts, sectPrOf, refreshedWrapper } from './paragraph-parts'
+import { pPrIn, paragraphParts, refreshedWrapper, sectPrOf } from './paragraph-parts'
 import { textEditedInPlace, type RunIdentity } from './text-in-place'
 import type { SeqRenumber } from './field-results'
 import { inferredBidi } from './direction'
@@ -4532,7 +4532,7 @@ function isOtherControl({ sdtShell: now }: GeneratedBlock, original: Block | und
 function keepStructureAround(generated: GeneratedBlock, original: Block): void {
   if (original.sdtShell && !generated.sdtShell) generated.sdtShell = { ...original.sdtShell }
   if (generated.rawPPr !== undefined) return
-  const sectPr = sectPrOf(original.rawPPr)
+  const sectPr = sectPrOf(original.rawPPr ?? pPrIn(original.originalXml ?? ''))
   if (!sectPr) return
   const verdict = original.sectPrChange && sectPrChangeMode(generated.sectPrChange)
   generated.sectPr = verdict ? resolvePropChangeXml(sectPr, 'w:sectPrChange', verdict) : sectPr

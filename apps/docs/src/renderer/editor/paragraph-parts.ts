@@ -164,10 +164,13 @@ function withoutSectPr(
     return { block: { ...saved, block }, sectPr }
   }
   const xml = xmlOf(saved, original)
-  const sectPr = xml && sectPrOf(rawPPrOf(xml.slice(xml.search(/<w:p[\s/>]/))))
+  const sectPr = xml && sectPrOf(pPrIn(xml))
   if (!sectPr) return null
   return { block: withXml(saved, original, xml.replace(sectPr, '')), sectPr }
 }
+
+export const pPrIn = (xml: string): string | undefined =>
+  rawPPrOf(xml.slice(xml.search(/<w:p[\s/>]/)))
 
 const xmlOf = (saved: SaveBlock, original: Block): string | null =>
   saved.kind === 'original' ? original.originalXml : saved.kind === 'xml' ? saved.xml : null
