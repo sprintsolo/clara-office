@@ -1,16 +1,16 @@
 import { Extension } from '@tiptap/core'
 import type { Block } from '@genoffice/docx-engine'
+import { HOLDS_ONE_PARAGRAPH } from './control-ends'
 
 /**
  * Modified by clara-office: a new file.
  *
- * What Enter does in a control for plain text, a date or a choice, which may have only one
- * paragraph (ISO/IEC 29500-1, `w:text`, `w:date`, `w:comboBox` and `w:dropDownList`). Word
- * puts a line break into plain text that may have several lines.
+ * What Enter does in a control that may have only one paragraph. Word puts a line break into
+ * plain text that may have several lines.
  */
 export function enterInControl(block: Block): 'line' | 'nothing' | null {
   const { openXml = '' } = block.sdtShells?.at(-1) ?? block.sdtShell ?? {}
-  if (!/<w:(?:text|date|comboBox|dropDownList)\b/.test(openXml)) return null
+  if (!HOLDS_ONE_PARAGRAPH.test(openXml)) return null
   return /<w:text\b[^>]*w:multiLine="(?:1|true|on)"/.test(openXml) ? 'line' : 'nothing'
 }
 

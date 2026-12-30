@@ -104,8 +104,14 @@ import { charScaleEm, textHasCjk, textHasComplexScript, wordKerns } from '../lin
 import { wordKernsFace } from '../text-layout/font-rules'
 import { blockFingerprint } from './carried-nodes'
 import { enterInControl } from './one-paragraph-control'
-import { pPrIn, paragraphParts, refreshedWrapper, sectPrOf } from './paragraph-parts'
+import { moveSectionEnd, sectPrOfBlock } from './split-section-end'
 import { textEditedInPlace, type RunIdentity } from './text-in-place'
+import {
+  refreshedShell,
+  sdtShellOf,
+  wrapControlsAroundNewBlocks,
+  type InControl,
+} from './control-ends'
 import type { SeqRenumber } from './field-results'
 import { inferredBidi } from './direction'
 import { splitCellBoxGroup } from './protected-render'
@@ -2562,17 +2568,10 @@ export function pmDocToSavePlan(
   >()
 
   const saveBlocks: SaveBlock[] = []
+  // Modified by clara-office
+  const inControls: InControl[] = []
   const chartPatches: ChartPartEdit[] = []
   const saveBlockIndexByDocx = new Map<number, number>()
-  // Modified by clara-office: the first part of a paragraph that was split kept the end of the section and the content control
-  const parts = paragraphParts({
-    ...{
-      saveBlocks,
-      originalByIndex,
-      positionOfIndex: saveBlockIndexByDocx,
-      groupEmits: sdtGroupEmits,
-    },
-  })
   let changedCount = 0
   const usedIndexes = new Set<number>()
   const newRangeEnds = { commentStarts: new Set<string>(), commentEnds: new Set<string>() }
@@ -2581,6 +2580,21 @@ export function pmDocToSavePlan(
   )
   /** record where an original anchor ended up in saveBlocks (set before push) */
   const mapAnchor = (idx: number) => saveBlockIndexByDocx.set(idx, saveBlocks.length)
+
+  // Modified by clara-office: a section ended with the first part of a paragraph that was split
+  const docxIndexAt: Array<number | null> = []
+  const lastPartAt = new Map<number, number>()
+  const endSectionWithLastPart = (idx: number, original: Block) => {
+    const at = saveBlocks.length - 1
+    const previous = lastPartAt.get(idx)
+    const isNext =
+      previous !== undefined &&
+      docxIndexAt.slice(previous + 1, at).every((other) => (other ?? idx) <= idx)
+    if (previous !== undefined && !isNext) return
+    lastPartAt.set(idx, at)
+    if (isNext && (saveBlockIndexByDocx.get(idx) ?? at) < at)
+      moveSectionEnd(saveBlocks, previous, at, original)
+  }
 
   const groupMembers = new Map<string, GroupMember[]>()
   const carried: number[] = []
@@ -2691,9 +2705,18 @@ export function pmDocToSavePlan(
     } | null
     const pushBlock = (block: SaveBlock) => {
       recordSdtEmit(node, block, saveBlocks.length)
+      const at = saveBlocks.length
+      const idx = validDocxIndex(node.attrs, expectedEpoch)
+      const original = originalByIndex.get(idx ?? -1)
+      const written = block.kind === 'generated' ? block.block.sdtShell : undefined
+      const shell = written ?? (original ? original.sdtShell : sdtShellOf(node))
+      const partOf = original && saveBlockIndexByDocx.get(idx!) !== at ? idx! : undefined
+      const isNew = !original || partOf !== undefined
+      inControls.push({ shell: shell && { ...shell }, isNew, partOf })
       noteGroupedDrawings(node, saveBlocks.length)
       saveBlocks.push(revision ? { ...block, revision } : block)
-      parts.add(validDocxIndex(node.attrs, expectedEpoch))
+      docxIndexAt.push(idx)
+      if (original) endSectionWithLastPart(idx!, original)
     }
     if (node.type === 'docTable') {
       const idx = validDocxIndex(node.attrs, expectedEpoch)
@@ -3242,8 +3265,7 @@ export function pmDocToSavePlan(
     const idx = validDocxIndex(node.attrs, expectedEpoch)
     const original = idx !== null ? originalByIndex.get(idx) : undefined
     // Modified by clara-office: a heading or a list item that is new in the file left the control
-    if (node.attrs?.sdtShell)
-      generated.sdtShell = refreshedWrapper(JSON.parse(String(node.attrs.sdtShell)), original)
+    if (node.attrs?.sdtShell) generated.sdtShell = refreshedShell(sdtShellOf(node), original)
     const hasOwnShell = !!node.attrs?.endsSection && isOtherControl(generated, original)
     const isPutBefore = !!node.attrs?.isPutBefore && keptIndexes.has(idx)
     if (
@@ -3398,8 +3420,9 @@ export function pmDocToSavePlan(
     if (shell.openXml && !emits.some((e) => e.open)) attachShell(emits[0], 'open')
     if (shell.closeXml && !emits.some((e) => e.close)) attachShell(emits[emits.length - 1], 'close')
   }
+  // Modified by clara-office
+  wrapControlsAroundNewBlocks(saveBlocks, inControls, originalByIndex)
 
-  parts.finish()
   const deletedCount = [...originalByIndex.keys()].filter((i) => !usedIndexes.has(i)).length
   // the trailing sectPr's record rides on a paragraph (blocksToPmDoc); a verdict there resolves the hidden block
   let trailingSectPrChange: SavePlan['trailingSectPrChange']
@@ -4532,7 +4555,7 @@ function isOtherControl({ sdtShell: now }: GeneratedBlock, original: Block | und
 function keepStructureAround(generated: GeneratedBlock, original: Block): void {
   if (original.sdtShell && !generated.sdtShell) generated.sdtShell = { ...original.sdtShell }
   if (generated.rawPPr !== undefined) return
-  const sectPr = sectPrOf(original.rawPPr ?? pPrIn(original.originalXml ?? ''))
+  const sectPr = sectPrOfBlock(original)
   if (!sectPr) return
   const verdict = original.sectPrChange && sectPrChangeMode(generated.sectPrChange)
   generated.sectPr = verdict ? resolvePropChangeXml(sectPr, 'w:sectPrChange', verdict) : sectPr
@@ -4728,17 +4751,7 @@ export function pmNodeToGeneratedBlock(node: PmNode): GeneratedBlock {
       runs: [{ text: '• ' }, ...runs],
     }
   }
-  // Extract sdtShell from node attrs (serialized as JSON)
-  const sdtShell = node.attrs?.sdtShell
-    ? (() => {
-        try {
-          const parsed = JSON.parse(String(node.attrs.sdtShell))
-          return parsed && typeof parsed === 'object' ? parsed : undefined
-        } catch {
-          return undefined
-        }
-      })()
-    : undefined
+  const sdtShell = sdtShellOf(node)
   // pPrChange: propagate to GeneratedBlock so applyRawPPr can strip it when accepted
   const pPrChange = node.attrs?.pPrChange as string | null | undefined
   const blockRevision = node.attrs?.blockRevision as GeneratedBlock['blockRevision']

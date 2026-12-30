@@ -481,6 +481,50 @@ describe('both halves of a paragraph stay in its content control after', () => {
     }
   })
 
+  test('Enter, undo and redo between controls that look the same', async () => {
+    const lookalikes = [
+      (content: string) => control(7, content),
+      (content: string) => control(7, content).replace('<w:id w:val="7"/>', '<w:rPr/>'),
+    ]
+    const beside = (xml: string) =>
+      outline(xml.replaceAll('<w:rPr/></w:sdtPr>', '<w:id w:val="7"/></w:sdtPr>'))
+    for (const alike of lookalikes)
+      for (const [offset, halves] of [
+        [3, '¶One ¶Two'],
+        [6, '¶OneTwo ¶'],
+        [0, '¶ ¶OneTwo'],
+      ] as const) {
+        const { editor, enter, place, saveOn } = await open(
+          around(['Aaa', 'OneTwo', 'Bbb'].map((words) => alike(paragraph(words))).join('')),
+        )
+        const all = (middle: string) => `¶First [7 ¶Aaa ] [7 ${middle} ] [7 ¶Bbb ] ¶Next`
+        enter(place('OneTwo', offset))
+        expect(beside(await saveOn())).toBe(all(halves))
+        editor.commands.undo()
+        expect(beside(await saveOn())).toBe(all('¶OneTwo'))
+        editor.commands.redo()
+        expect(beside(await saveOn())).toBe(all(halves))
+      }
+  })
+
+  test('all paragraphs come back that a save left out, also into a control in another', async () => {
+    const lines = ['Aaa', 'Bbb', 'Ccc'].map((line) => paragraph(line)).join('')
+    const gone = await open(around(control(7, lines)))
+    gone.editor.commands.deleteRange({ from: gone.place('Aaa') - 1, to: gone.place('Ccc') + 4 })
+    expect(outline(await gone.saveOn())).toBe('¶First ¶Next')
+    gone.editor.commands.undo()
+    expect(outline(await gone.saveOn())).toBe('¶First [7 ¶Aaa ¶Bbb ¶Ccc ] ¶Next')
+
+    const inner = await open(around(control(7, control(8, paragraph('OneTwo')))))
+    inner.paste(inner.place('OneTwo', 3), ['x', 'y', 'z'])
+    const pasted = '¶First [7 [8 ¶Onex ¶y ¶zTwo ] ] ¶Next'
+    expect(outline(await inner.saveOn())).toBe(pasted)
+    inner.editor.commands.undo()
+    expect(outline(await inner.saveOn())).toBe('¶First [7 [8 ¶OneTwo ] ] ¶Next')
+    inner.editor.commands.redo()
+    expect(outline(await inner.saveOn())).toBe(pasted)
+  })
+
   test('Enter on the screen as well', async () => {
     const { editor, enter, place } = await open(
       around(control(7, paragraph('OneTwo')) + control(7, paragraph('Aaa'))),

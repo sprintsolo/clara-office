@@ -57,6 +57,7 @@ export type Block = {
   node: Node
   removedBy?: number
   replacedBy?: readonly Block[]
+  newBlocksBeside?: readonly Block[]
   movedBy?: number
   lossOrdered?: 'rows or columns' | 'anything'
   settled: Set<string>
@@ -805,6 +806,7 @@ export class Places {
       const gone = old.filter((block) => !placed.includes(block))
       const made = placed.filter((block) => !old.includes(block))
       for (const block of gone) block.replacedBy = made
+      if (!gone.length) for (const block of old) block.newBlocksBeside = made
       const last = made.at(-1)
       const isKeptBeside =
         made.length > 1 &&
