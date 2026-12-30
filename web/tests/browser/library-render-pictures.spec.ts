@@ -466,6 +466,53 @@ test('a picture that GenOffice can not draw is named wherever it is, and not one
   }
 })
 
+test('a picture is named where GenOffice draws something else instead', async ({ library }) => {
+  const parts = open('plan.pptx')
+  parts.put('ppt/media/good.png', pictureOf([255, 0, 0]))
+  const bulleted = (blip: string) =>
+    `<a:p><a:pPr><a:buClr><a:srgbClr val="00FF00"/></a:buClr><a:buBlip>${blip}</a:buBlip></a:pPr><a:r><a:rPr lang="en-US"/><a:t>W</a:t></a:r></a:p>`
+  const vertical = (id: number, direction: string) => (blip: string) =>
+    text(id, bulleted(blip)).replace('<a:bodyPr/>', `<a:bodyPr vert="${direction}"/>`)
+  const inTable = (id: number, change: (table: string, blip: string) => string) => (blip: string) =>
+    change(table(id, 7_800_000, 3_000_000)(blip).replace(/<a:tcPr>.*<\/a:tcPr>/, '<a:tcPr/>'), blip)
+  const behindCells = (id: number) =>
+    inTable(id, (table, blip) =>
+      table.replace(
+        '<a:tblPr/>',
+        `<a:tblPr><a:blipFill>${blip}${STRETCHED}</a:blipFill></a:tblPr>`,
+      ),
+    )
+  const inVerticalCell = inTable(95, (table, blip) =>
+    table.replace('<a:p/>', bulleted(blip)).replace('<a:tcPr/>', '<a:tcPr vert="eaVert"/>'),
+  )
+  const drawings: [drawn: (blip: string) => string, defect?: Defect][] = [
+    [vertical(90, 'eaVert'), 'a link to another place'],
+    [vertical(91, 'wordArtVert'), 'a link to another place'],
+    [behindCells(92), 'a link to another place'],
+    [vertical(93, 'eaVert')],
+    [behindCells(94)],
+    [inVerticalCell],
+    [vertical(96, 'horz')],
+  ]
+  for (const [drawn, defect] of drawings)
+    addPicture(parts, { part: slide(0), put: inTree(slide(0), drawn) }, 'good.png', defect)
+  const inSlice = (parts: Parts, blip: string) =>
+    parts.edit(CHART, (text) =>
+      text.replace(
+        /<c:barChart>[\s\S]*<\/c:barChart>/,
+        `<c:pieChart><c:varyColors val="1"/><c:ser><c:idx val="0"/><c:order val="0"/><c:dPt><c:idx val="0"/><c:spPr><a:blipFill>${blip}${STRETCHED}</a:blipFill></c:spPr></c:dPt><c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt></c:numLit></c:val></c:ser></c:pieChart>`,
+      ),
+    )
+  addPicture(parts, { part: CHART, put: inSlice }, 'good.png')
+  const { leftOut } = await library.rendered({ source: parts.file(), as: 'pdf' })
+  expect(leftOut).toEqual(
+    [
+      ...[90, 91, 92, 93, 94, 95].map((id) => ({ slide: 0, el: `e_${id}` })),
+      { slide: 2, el: 'e_3' },
+    ].map((place) => ({ place, what: NOT_DRAWN })),
+  )
+})
+
 const sheetPart = (number: number) => `xl/worksheets/sheet${number}.xml`
 const NEW_DRAWING = 'xl/drawings/drawing9.xml'
 const DRAWING_NAMESPACES =
