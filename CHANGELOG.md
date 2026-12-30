@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Embedding: an entry of `embed-sites.json` that the browser cannot read no longer shuts out the other sites on the list. A web page and an Electron application with a scheme of its own, such as `my-app://app`, can use the same editors.
+
 ## [0.1.0] - 2026-12-29
 
 Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.

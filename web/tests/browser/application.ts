@@ -25,7 +25,7 @@ const application = createServer(({ url }, response) => {
     .writeHead(200, { 'Content-Type': type })
     .end(readFileSync(new URL(file, import.meta.url)))
 })
-const site = new Promise<string>((resolve) => {
+export const site = new Promise<string>((resolve) => {
   application.listen(0, '127.0.0.1', () =>
     resolve(`http://127.0.0.1:${(application.address() as AddressInfo).port}`),
   )

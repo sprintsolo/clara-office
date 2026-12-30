@@ -13,6 +13,7 @@ import {
   press,
   received,
   refuseWith,
+  site,
   untilAskedToStoreWithoutAnswering,
   visit,
 } from './application'
@@ -273,6 +274,8 @@ test('Excel: an export beside a save that is waiting does not pass for the docum
 
 test.describe('only the page around the editor, and only from a listed site', () => {
   const { name, file } = EDITORS.excel
+  const notAnOrigin = (entry: unknown) =>
+    `embed-sites.json: ${JSON.stringify(entry)} is not like https://example.com`
 
   for (const [title, sites] of [
     ['a site that is not on the list', { sites: ['https://example.com'] }],
@@ -286,6 +289,28 @@ test.describe('only the page around the editor, and only from a listed site', ()
       await expect(frame.locator('.co-dialog')).toBeVisible()
       await expect(frame.locator('canvas')).toHaveCount(0)
     })
+
+  test('entries that are no origin allow nothing, and leave the others in force', async ({
+    page,
+    baseURL,
+  }) => {
+    const [{ origin }, mistakes] = [new URL(await site), ['my-app://app', '*', 'null', 7]]
+    const named: string[] = []
+    page.on('console', (message) => {
+      if (message.text().startsWith('embed-sites.json')) named.push(message.text())
+    })
+
+    await visit(page, { sites: [...mistakes, `${origin}/page`] })
+    await embed(page, baseURL!, 'excel', { name, bytes: file })
+    expect(await outcome(page)).toMatch(/^site-not-allowed: ./)
+    expect(named).toEqual([...mistakes, `${origin}/page`].map(notAnOrigin))
+
+    named.length = 0
+    await visit(page, { sites: [...mistakes, origin] })
+    await embed(page, baseURL!, 'excel', { name, bytes: file })
+    expect(await outcome(page)).toBe('opened')
+    expect(named).toEqual(mistakes.map(notAnOrigin))
+  })
 
   test('another frame of the same page is not heard', async ({ page, baseURL }) => {
     await visit(page)
