@@ -22,8 +22,10 @@ import {
   betweenCommandsOfAgents,
   isDocumentAt,
   isEmbedded,
+  isViewing,
   replaceDocument,
   untilSavesEnd,
+  wasDocumentHandedOver,
 } from '../runtime/host'
 import { basename } from '../runtime/node/path'
 import { oneAtATime } from '../runtime/one-at-a-time'
@@ -38,7 +40,7 @@ import {
   type OpenEvent,
 } from '../runtime/open-files'
 import { filesOf } from './office-open'
-import { DECK_REPLACED, FINISH_TYPING, TYPING_FINISHED } from './slides-page-channels'
+import { DECK_REPLACED, FINISH_TYPING, IS_EDITED, TYPING_FINISHED } from './slides-page-channels'
 
 type Opened = Promise<OpenResult | null>
 type OpenPath = (event: OpenEvent, path: string, fitWidthPx: number) => Opened
@@ -52,6 +54,8 @@ const { showMessageBox } = dialog
 /** GenOffice tells the user why it refuses a deck, and then answers the page as if the user had cancelled. */
 dialog.showMessageBox = async (...args) => {
   const refusal = args.at(-1) as { message: string; detail?: string; buttons?: string[] }
+  const asksToConvert = refusal.buttons?.[0] === tm('odpImportConvertBtn')
+  if (asksToConvert && isViewing()) return { response: 0, checkboxChecked: false }
   if (opening === null || (refusal.buttons?.length ?? 0) > 1) return showMessageBox(...args)
   reportOpenFailure({
     reason: refusal.message === tm('encryptedPptxTitle') ? 'password-protected' : 'damaged',
@@ -77,10 +81,22 @@ async function readOrSayWhyNot(path: string, open: () => Opened): Opened {
   }
 }
 
+let applicationGaveOldFormat = false
 function countCopyAsUnsaved({ sender }: OpenEvent, path: string, { path: copy }: OpenResult): void {
   if (copy === path) return
-  markMetaDirty(sessions.get(sender.id)!)
+  if (isEmbedded()) applicationGaveOldFormat = true
+  else markMetaDirty(sessions.get(sender.id)!)
   sender.send('slides:renamed', copy)
+}
+/** The Save button asks the same question of GenOffice as AutoSave. */
+function tellEditsFromCopyNotStored(): void {
+  ipcMain.handle(IS_EDITED, (event) => slidesIsDirty((event as OpenEvent).sender.id))
+  wrapHandler(
+    'slides:is-dirty',
+    (isDirty) =>
+      (...args) =>
+        (applicationGaveOldFormat && !wasDocumentHandedOver()) || isDirty(...args),
+  )
 }
 
 const FIRST_DECK = /^slides:(?:consume-pending-open|new-blank)$/
@@ -108,6 +124,7 @@ export function openDecks(
 ): void {
   let openPath: OpenPath
   let lastBeside = FAR_FROM_IDS_OF_VIEWS
+  tellEditsFromCopyNotStored()
   async function readBesideThePresentDeck(event: OpenEvent, path: string, fitWidthPx: number) {
     const id = --lastBeside
     const sender = Object.create(event.sender, { id: { value: id } }) as WebContents

@@ -6,6 +6,7 @@ import {
   EDITORS,
   embed,
   innerFrame,
+  leaveEditor,
   NAMES,
   outcome,
   press,
@@ -22,16 +23,6 @@ const textIn = (bytes: Buffer) =>
   Object.values(unzipSync(bytes))
     .map((part) => strFromU8(part))
     .join()
-/** GenOffice also saves at once when its window loses the focus. */
-async function leaveEditor(page: Page) {
-  await page.evaluate(() => {
-    document.querySelector('iframe')!.focus()
-    const button = document.createElement('button')
-    document.body.append(button)
-    button.focus()
-    button.remove()
-  })
-}
 const settle = (page: Page) => page.waitForTimeout(1_500)
 const count = async (page: Page) => (await received(page)).length
 const unsaved = (page: Page) => page.evaluate(() => window.unsaved.at(-1))

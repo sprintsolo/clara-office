@@ -29,7 +29,7 @@ test('a deck that GenOffice takes long to open is not lost when an agent reads t
   let hasBegun = () => {}
   const begun = new Promise<void>((resolve) => (hasBegun = resolve))
   const opening = new Promise<void>((resolve) => (goOn = resolve))
-  for (const channel of ['open', 'new-blank', 'new-from-template', 'add-media-bytes'])
+  for (const channel of ['open', 'is-dirty', 'new-blank', 'new-from-template', 'add-media-bytes'])
     ipcMain.handle(`slides:${channel}`, async () => null)
   ipcMain.handle('slides:open-path', async (event: unknown, path: string) => {
     sessions.set((event as { sender: { id: number } }).sender.id, deckAt(path))

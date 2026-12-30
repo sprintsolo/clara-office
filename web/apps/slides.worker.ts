@@ -20,6 +20,7 @@ import { keepDeckAsItIsWhileViewing, setViewing } from './slides-viewing'
 import { showSlidesMenu } from './slides-menu'
 import { openDecks } from './slides-open'
 import { enableSlidesPresentation } from './slides-present-worker'
+import { countUndoOfStoredEditsAsUnsaved } from './slides-saved-state'
 import { shareCopiesWithOtherTabs } from './slides-transfer'
 
 const isOpenDocument = (path: string) => [...sessions.values()].some((each) => each.path === path)
@@ -57,6 +58,7 @@ serve({
     enableSlidesPresentation()
     enableSlidesMedia()
     keepDeckAsItIsWhileViewing()
+    countUndoOfStoredEditsAsUnsaved()
     return webContents as unknown as WebContents
   },
   isOpenDocumentOutsideWork: (_id, path) => isOpenDocument(path),

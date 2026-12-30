@@ -46,6 +46,7 @@
     "runtime/stub/sheets-page-layout-actions.ts",
     "runtime/stub/sheets-paste-special.ts",
     "runtime/stub/sheets-ribbon-actions.ts",
+    "runtime/stub/sheets-redact-menu.ts",
     "runtime/stub/sheets-save-actions.ts",
     "runtime/stub/sheets-visual-arrange-actions.ts",
     "runtime/stub/sheets-workbook-readers.ts",
