@@ -12,10 +12,6 @@ import { activeTracking, TRACK_IGNORE } from './revisions'
  * joined to the one before it, its mark is the one that stays, so the section still ends there.
  * ProseMirror keeps the attributes of the first paragraph. The end of a section is found by
  * `docxIndex`, which the joined paragraph takes from the second one here.
- *
- * The parts of a paragraph that is split all keep its `docxIndex`, and the save puts the end of
- * the section into the last of them. A part that comes from a paste, or from Enter in front of a
- * heading or a list item, has none of its own and gets it here.
  */
 type Attrs = PmNode['attrs']
 type Part = { pos: number; end: Attrs; isFirst?: boolean }

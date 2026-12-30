@@ -54,7 +54,6 @@ export function sectionEndTest(sectionEnds?: ReadonlySet<number>): SectionEndTes
 }
 
 // Modified by clara-office: a section ended with the first part of a paragraph that was split, not with the last
-/** whether a block further down is a part of the same paragraph of the file, split by Enter or a paste */
 export function hasLaterPart(doc: PmNode, index: number): boolean {
   const { docxIndex } = doc.child(index).attrs
   for (let at = index + 1; at < doc.childCount; at++) {

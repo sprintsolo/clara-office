@@ -103,6 +103,8 @@ import { symbolFontCovers } from '../font-check'
 import { charScaleEm, textHasCjk, textHasComplexScript, wordKerns } from '../line-metrics'
 import { wordKernsFace } from '../text-layout/font-rules'
 import { blockFingerprint } from './carried-nodes'
+import { enterInControl } from './one-paragraph-control'
+import { paragraphParts, sectPrOf, refreshedWrapper } from './paragraph-parts'
 import { textEditedInPlace, type RunIdentity } from './text-in-place'
 import type { SeqRenumber } from './field-results'
 import { inferredBidi } from './direction'
@@ -521,6 +523,7 @@ function blockToPmNode(
           commentStarts: block.commentStarts ?? null,
           commentEnds: block.commentEnds ?? null,
           endsSection: /<w:sectPr\b/.test(block.rawPPr ?? ''),
+          ...controlAttrs(block),
           pPrChange: block.pPrChangeInfo ? JSON.stringify(block.pPrChangeInfo) : null,
           paraMarkDel: block.paraMarkDel ? JSON.stringify(block.paraMarkDel) : null,
           paraMarkIns: block.paraMarkIns ? JSON.stringify(block.paraMarkIns) : null,
@@ -550,6 +553,7 @@ function blockToPmNode(
           commentStarts: block.commentStarts ?? null,
           commentEnds: block.commentEnds ?? null,
           endsSection: /<w:sectPr\b/.test(block.rawPPr ?? ''),
+          ...controlAttrs(block),
           pPrChange: block.pPrChangeInfo ? JSON.stringify(block.pPrChangeInfo) : null,
           paraMarkDel: block.paraMarkDel ? JSON.stringify(block.paraMarkDel) : null,
           paraMarkIns: block.paraMarkIns ? JSON.stringify(block.paraMarkIns) : null,
@@ -576,7 +580,7 @@ function blockToPmNode(
           commentStarts: block.commentStarts ?? null,
           commentEnds: block.commentEnds ?? null,
           endsSection: /<w:sectPr\b/.test(block.rawPPr ?? ''),
-          sdtShell: block.sdtShell ? JSON.stringify(block.sdtShell) : null,
+          ...controlAttrs(block),
           moveRevision: block.moveRevision ?? null,
           pPrChange: block.pPrChangeInfo ? JSON.stringify(block.pPrChangeInfo) : null,
           paraMarkDel: block.paraMarkDel ? JSON.stringify(block.paraMarkDel) : null,
@@ -2560,6 +2564,15 @@ export function pmDocToSavePlan(
   const saveBlocks: SaveBlock[] = []
   const chartPatches: ChartPartEdit[] = []
   const saveBlockIndexByDocx = new Map<number, number>()
+  // Modified by clara-office: the first part of a paragraph that was split kept the end of the section and the content control
+  const parts = paragraphParts({
+    ...{
+      saveBlocks,
+      originalByIndex,
+      positionOfIndex: saveBlockIndexByDocx,
+      groupEmits: sdtGroupEmits,
+    },
+  })
   let changedCount = 0
   const usedIndexes = new Set<number>()
   const newRangeEnds = { commentStarts: new Set<string>(), commentEnds: new Set<string>() }
@@ -2568,27 +2581,6 @@ export function pmDocToSavePlan(
   )
   /** record where an original anchor ended up in saveBlocks (set before push) */
   const mapAnchor = (idx: number) => saveBlockIndexByDocx.set(idx, saveBlocks.length)
-
-  // Modified by clara-office: the first part of a paragraph that was split kept the end of the section
-  const docxIndexAt: Array<number | null> = []
-  const partsAt = new Map<number, number[]>()
-  /** what the original paragraph has behind its text goes with the last part of it */
-  const joinParts = (idx: number) => {
-    const at = saveBlocks.length - 1
-    const parts = partsAt.get(idx) ?? []
-    const previous = parts.at(-1)
-    const isNext =
-      previous !== undefined &&
-      docxIndexAt.slice(previous + 1, at).every((other) => (other ?? idx) <= idx)
-    partsAt.set(idx, isNext ? [...parts, at] : [at])
-    const block = saveBlocks[at]!
-    const own = saveBlockIndexByDocx.get(idx)
-    if (!isNext || own === undefined || own === at || block.kind !== 'generated') return
-    const taken = withoutSectPr(saveBlocks[previous]!, originalByIndex.get(idx)!)
-    if (!taken) return
-    saveBlocks[previous] = taken.block
-    Object.assign(block.block, { sectPr: taken.sectPr, sectionDocxIndex: idx })
-  }
 
   const groupMembers = new Map<string, GroupMember[]>()
   const carried: number[] = []
@@ -2700,10 +2692,8 @@ export function pmDocToSavePlan(
     const pushBlock = (block: SaveBlock) => {
       recordSdtEmit(node, block, saveBlocks.length)
       noteGroupedDrawings(node, saveBlocks.length)
-      const idx = validDocxIndex(node.attrs, expectedEpoch)
-      docxIndexAt[saveBlocks.length] = idx
       saveBlocks.push(revision ? { ...block, revision } : block)
-      if (idx !== null) joinParts(idx)
+      parts.add(validDocxIndex(node.attrs, expectedEpoch))
     }
     if (node.type === 'docTable') {
       const idx = validDocxIndex(node.attrs, expectedEpoch)
@@ -3251,6 +3241,9 @@ export function pmDocToSavePlan(
     const generated = pmNodeToGeneratedBlock(node)
     const idx = validDocxIndex(node.attrs, expectedEpoch)
     const original = idx !== null ? originalByIndex.get(idx) : undefined
+    // Modified by clara-office: a heading or a list item that is new in the file left the control
+    if (node.attrs?.sdtShell)
+      generated.sdtShell = refreshedWrapper(JSON.parse(String(node.attrs.sdtShell)), original)
     const hasOwnShell = !!node.attrs?.endsSection && isOtherControl(generated, original)
     const isPutBefore = !!node.attrs?.isPutBefore && keptIndexes.has(idx)
     if (
@@ -3307,7 +3300,7 @@ export function pmDocToSavePlan(
         delete generated.hiddenBookmarks
         // A grouped shell (partial open/close of a multi-block sdt) must be
         // emitted exactly once, by the anchor.
-        if (generated.sdtShell?.group !== undefined) delete generated.sdtShell
+        if (generated.sdtShell?.group !== undefined || isPutBefore) delete generated.sdtShell
       }
       // Twins of one paragraph all carry its comment ranges: the first written keeps them.
       // A range made on a twin after the split (a comment on the new empty line) is its own.
@@ -3406,6 +3399,7 @@ export function pmDocToSavePlan(
     if (shell.closeXml && !emits.some((e) => e.close)) attachShell(emits[emits.length - 1], 'close')
   }
 
+  parts.finish()
   const deletedCount = [...originalByIndex.keys()].filter((i) => !usedIndexes.has(i)).length
   // the trailing sectPr's record rides on a paragraph (blocksToPmDoc); a verdict there resolves the hidden block
   let trailingSectPrChange: SavePlan['trailingSectPrChange']
@@ -4522,6 +4516,12 @@ function applyRawPPr(generated: GeneratedBlock, original: Block): void {
   generated.rawPPr = rawPPr
 }
 
+// Modified by clara-office: the node of a heading or a list item did not say that it is in a content control
+const controlAttrs = (block: Block) => ({
+  sdtShell: block.sdtShell ? JSON.stringify(block.sdtShell) : null,
+  enterInControl: enterInControl(block),
+})
+
 // Modified by clara-office: a paragraph in a content control that is joined to the end of a section is written anew with the control
 function isOtherControl({ sdtShell: now }: GeneratedBlock, original: Block | undefined): boolean {
   const before = original?.sdtShell
@@ -4536,33 +4536,6 @@ function keepStructureAround(generated: GeneratedBlock, original: Block): void {
   if (!sectPr) return
   const verdict = original.sectPrChange && sectPrChangeMode(generated.sectPrChange)
   generated.sectPr = verdict ? resolvePropChangeXml(sectPr, 'w:sectPrChange', verdict) : sectPr
-}
-
-// a w:sectPrChange has a w:sectPr inside
-const sectPrOf = (pPr: string | undefined): string | undefined =>
-  /<w:sectPr\b[^>]*\/>|<w:sectPr\b[\s\S]*<\/w:sectPr>/.exec(pPr ?? '')?.[0]
-
-// Modified by clara-office: the first part of a paragraph that was split kept the end of the section
-function withoutSectPr(
-  sb: SaveBlock,
-  original: Block,
-): { block: SaveBlock; sectPr: string } | null {
-  if (sb.kind === 'generated') {
-    const { sectPr = sectPrOf(sb.block.rawPPr), sectionDocxIndex: _, ...block } = sb.block
-    if (!sectPr) return null
-    if (block.rawPPr) block.rawPPr = block.rawPPr.replace(sectPr, '')
-    return { block: { ...sb, block }, sectPr }
-  }
-  const xml = sb.kind === 'original' ? original.originalXml : sb.kind === 'xml' ? sb.xml : undefined
-  const sectPr = xml && sectPrOf(rawPPrOf(xml.slice(xml.search(/<w:p[\s/>]/))))
-  if (!sectPr) return null
-  const block: SaveBlock = {
-    kind: 'xml',
-    xml: xml.replace(sectPr, ''),
-    docxIndex: original.docxIndex!,
-    ...(sb.revision ? { revision: sb.revision } : {}),
-  }
-  return { block, sectPr }
 }
 
 const PAGINATION_FLAG_KEYS = [

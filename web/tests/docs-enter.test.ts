@@ -34,10 +34,6 @@ const control = (id: number, content: string, kind = '') =>
   `<w:sdt><w:sdtPr><w:tag w:val="t${id}"/><w:id w:val="${id}"/>${kind}</w:sdtPr>` +
   `<w:sdtContent>${content}</w:sdtContent></w:sdt>`
 
-/**
- * Each paragraph as `¶` and its text, with `|` for a line break and `§` behind the text when a
- * section ends there. A content control is `[`, its id, what is in it, and `]`.
- */
 function outline(xml: string): string {
   const body = xml.slice(xml.indexOf('<w:body>'))
   const parts = /<w:sdt>[\s\S]*?<w:id w:val="(\d+)"\/>|<\/w:sdt>|<w:p[ >][\s\S]*?<\/w:p>/g
@@ -57,7 +53,6 @@ async function documentXml(bytes: Uint8Array | ArrayBuffer): Promise<string> {
   return zip.file('word/document.xml')!.async('string')
 }
 
-/** What the editor's own Save writes, which goes on with the numbers of the blocks in the new file. */
 function saving(editor: Editor, parsed: Awaited<ReturnType<typeof parseDocx>>) {
   let written = new ArrayBuffer(0)
   const saveDocxFile = async (_path: string, data: ArrayBuffer) => {
@@ -427,18 +422,40 @@ describe('both halves of a paragraph stay in its content control after', () => {
     }
   })
 
-  test('Enter, a save, undo and redo, each with a save behind it', async () => {
-    const { editor, enter, place, saveOn } = await open(around(control(7, paragraph('OneTwo'))))
-    enter(place('OneTwo', 3))
-    expect(outline(await saveOn())).toBe('¶First [7 ¶One ¶Two ] ¶Next')
-    enter(place('Two', 1))
-    expect(outline(await saveOn())).toBe('¶First [7 ¶One ¶T ¶wo ] ¶Next')
-    editor.commands.undo()
-    expect(outline(await saveOn())).toBe('¶First [7 ¶One ¶Two ] ¶Next')
-    editor.commands.undo()
-    expect(outline(await saveOn())).toBe('¶First [7 ¶OneTwo ] ¶Next')
-    editor.commands.redo()
-    expect(outline(await saveOn())).toBe('¶First [7 ¶One ¶Two ] ¶Next')
+  test.each([
+    ['a paragraph', ''],
+    ['a heading', HEADING],
+    ['an item of a list', ITEM],
+  ])('Enter, undo and redo, each with a save behind it, in %s', async (_kind, pPr) => {
+    for (const [offset, halves] of [
+      [3, '¶One ¶Two'],
+      [0, '¶ ¶OneTwo'],
+    ] as const) {
+      const { editor, enter, place, saveOn } = await open(
+        around(control(7, paragraph('OneTwo', pPr))),
+      )
+      enter(place('OneTwo', offset))
+      expect(outline(await saveOn())).toBe(`¶First [7 ${halves} ] ¶Next`)
+      editor.commands.undo()
+      expect(outline(await saveOn())).toBe('¶First [7 ¶OneTwo ] ¶Next')
+      editor.commands.redo()
+      expect(outline(await saveOn())).toBe(`¶First [7 ${halves} ] ¶Next`)
+    }
+  })
+
+  test('a paragraph comes back that a save left out', async () => {
+    for (const [words, left] of [
+      ['Aaa', '¶Bbb ¶Ccc'],
+      ['Bbb', '¶Aaa ¶Ccc'],
+      ['Ccc', '¶Aaa ¶Bbb'],
+    ] as const) {
+      const lines = ['Aaa', 'Bbb', 'Ccc'].map((line) => paragraph(line)).join('')
+      const { editor, place, saveOn } = await open(around(control(7, lines)))
+      editor.commands.deleteRange({ from: place(words) - 1, to: place(words) + 4 })
+      expect(outline(await saveOn())).toBe(`¶First [7 ${left} ] ¶Next`)
+      editor.commands.undo()
+      expect(outline(await saveOn())).toBe('¶First [7 ¶Aaa ¶Bbb ¶Ccc ] ¶Next')
+    }
   })
 
   test('Enter on the screen as well', async () => {
