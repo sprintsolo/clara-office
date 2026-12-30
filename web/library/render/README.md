@@ -79,7 +79,9 @@ A part that no page holds, such as `ppt/presentation.xml`, `docProps/core.xml`, 
 
 - **`files`** holds one PDF, or one PNG for each page. `page` is the page of the PDF, counted from 0, and `null` for the PDF itself. `shows` lists the slide, or the blocks, and in a table the rows, or the cells of a sheet, that can be seen in it.
 - **`substitutedFonts`** lists each font that the file asks for and that was not drawn, as `wanted`, with the font that was `used` in its place. A font can have more than one replacement, for example for Latin letters and for symbols.
-- **`leftOut`** lists what the file has and no page shows, as a `place` and `what` it is: hidden slides, comments, hidden text, pictures that the file only links to, and parts that you asked for and no page holds. GenOffice prints the comments and tracked changes of a Word file in the margin, so only comments without a place in the text are listed. The words that GenOffice adds to them, such as "Commented", are in English. The notes for the speaker are never on a slide, and are not listed. A place on a hidden slide gives no picture. For a workbook, see below.
+- **`leftOut`** lists what the file has and no page shows, as a `place` and `what` it is: hidden slides, comments, hidden text, pictures that the file only links to or that can not be drawn, and parts that you asked for and no page holds. GenOffice prints the comments and tracked changes of a Word file in the margin, so only comments without a place in the text are listed. The words that GenOffice adds to them, such as "Commented", are in English. The notes for the speaker are never on a slide, and are not listed. A place on a hidden slide gives no picture. For a workbook, see below.
+
+A picture can not be drawn when it is damaged, or missing in the file, or of a kind that GenOffice does not show in that place, such as the filling of letters. For a deck its place is the slide with the element that has the picture, which is the group for a member of one, only the slide for its background, and the layout or master as a `part` for a picture on one of these. What the deck itself hides is not listed: a hidden element, and the background and pictures of a layout or master that a slide covers or turns off. A picture that is cut off in the middle is drawn as far as its file goes, and is not listed. The list is about all slides, pages or sheets, also when you asked for pictures of some.
 
 The steps are `open`, `address` (the place is not in the file), `save` and `crash` (the process or the browser ended without an answer). A presentation in which every slide is hidden fails at `save`.
 
@@ -103,7 +105,7 @@ GenOffice's own export leaves out the data bars, icons and sparklines in the cel
 - formatting that GenOffice shows on the screen and does not print: turned and indented text, diagonal borders, raised and lowered text, and letters that look different from the rest of their cell. The text itself is printed. A sheet that runs from right to left is printed from left to right, and is named as well
 - results of formulas: a cell that shows `#NAME?` because its formula was saved without a result and could not be calculated. An error that is saved in the file is not named
 - charts, pictures, shapes and embedded objects that are on no page
-- pictures that the file only links to
+- pictures that the file only links to or that can not be drawn, also one that fills a shape or a part of a chart. For a header or footer only the sheet is given
 - data bars, icons and sparklines that GenOffice does not show. It shows the first 200 sparklines of a sheet, none of the icon sets that came with Excel 2010, such as stars, no data bars that are only written in the way of Excel 2010, and no data bars for formulas that have no result in the file and get none from the engine
 
 The name of the file is not known to the package. A header or footer that shows it has "document".

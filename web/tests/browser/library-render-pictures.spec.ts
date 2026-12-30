@@ -21,9 +21,7 @@ const DAMAGES = {
 type Defect = keyof typeof DAMAGES | 'a link to another place' | 'no relationship'
 
 type Holder = {
-  /** The file is written with this around the place of the picture. */
   put: (parts: Parts, blip: string) => void
-  /** The part with the relationship. */
   part: string
   page: number
   place: Place
@@ -63,36 +61,51 @@ function pictureOf([red, green, blue]: Color): Uint8Array {
   return new Uint8Array(PNG.sync.write(picture))
 }
 
+function open(name: string): Parts {
+  const parts = new Parts(name)
+  parts.edit('[Content_Types].xml', (types) =>
+    types.replace(
+      /(<Types[^>]*>)/,
+      '$1<Default Extension="emf" ContentType="image/x-emf"/><Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>',
+    ),
+  )
+  return parts
+}
+
+function addPicture(
+  parts: Parts,
+  { put, part }: Pick<Holder, 'put' | 'part'>,
+  file: string,
+  defect?: Defect,
+): void {
+  const id = `picture-${file.replace('.', '-')}`
+  const isLink = defect === 'a link to another place'
+  put(parts, `<a:blip xmlns:r="${OFFICE}" r:${isLink ? 'link' : 'embed'}="${id}"/>`)
+  const target = isLink
+    ? 'Target="https://pictures.invalid/a.png" TargetMode="External"'
+    : `Target="../media/${file}"`
+  if (defect !== 'no relationship')
+    parts.relate(part, `<Relationship Id="${id}" Type="${OFFICE}/image" ${target}/>`)
+}
+
 function fileWith(
   name: string,
   holders: readonly Holder[],
   isDamaged: (holder: Holder) => boolean,
 ) {
-  const parts = new Parts(name)
-  parts.edit('[Content_Types].xml', (types) =>
-    types.replace(
-      /(<Types[^>]*>)/,
-      '$1<Default Extension="clara" ContentType="image/png"/><Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>',
-    ),
-  )
+  const parts = open(name)
   for (const [index, holder] of holders.entries()) {
-    const { put, part, color, defect } = holder
-    const id = `picture${index}`
-    const isLink = isDamaged(holder) && defect === 'a link to another place'
-    put(parts, `<a:blip xmlns:r="${OFFICE}" r:${isLink ? 'link' : 'embed'}="${id}"/>`)
-    const target = isLink
-      ? 'Target="https://pictures.invalid/a.png" TargetMode="External"'
-      : `Target="../media/${id}.png"`
-    if (!isDamaged(holder) || defect !== 'no relationship')
-      parts.relate(part, `<Relationship Id="${id}" Type="${OFFICE}/image" ${target}/>`)
-    const damage = isDamaged(holder) ? DAMAGES[defect as keyof typeof DAMAGES] : undefined
-    const bytes = damage ? damage(pictureOf(color)) : pictureOf(color)
-    if (bytes) parts.put(`${part.split('/')[0]}/media/${id}.png`, bytes)
+    const { part, color } = holder
+    const defect = isDamaged(holder) ? holder.defect : undefined
+    addPicture(parts, holder, `${index}.png`, defect)
+    const picture = pictureOf(color)
+    const bytes =
+      defect && defect in DAMAGES ? DAMAGES[defect as keyof typeof DAMAGES](picture) : picture
+    if (bytes) parts.put(`${part.split('/')[0]}/media/${index}.png`, bytes)
   }
   return parts.file()
 }
 
-/** Nothing else in the files has one of these colors. */
 const pixelsOf = ({ files }: Rendered, { page, color }: Holder): number => {
   const { data } = PNG.sync.read(Buffer.from(files.find((file) => file.page === page)!.bytes))
   let count = 0
@@ -243,14 +256,83 @@ test('each picture of a deck that no slide shows is named, and no other', async 
   ])
 })
 
+/** An EMF that was cut off after the 108 bytes of its header. */
+function cutOffMetafile(): Uint8Array {
+  const header = Buffer.alloc(108)
+  const [KIND, LENGTH] = [1, 108]
+  const numbers = [KIND, LENGTH, 0, 0, 200, 150, 0, 0, 5292, 3969]
+  for (const [index, value] of numbers.entries()) header.writeInt32LE(value, 4 * index)
+  header.write(' EMF', 40)
+  for (const [at, value] of [
+    [44, 0x10000],
+    [48, 5000],
+    [52, 20],
+    [56, 2],
+    [72, 1920],
+    [76, 1080],
+    [80, 508],
+    [84, 286],
+  ] as const)
+    header.writeInt32LE(value, at)
+  return header
+}
+
+const textFilled = (id: number) => (blip: string) =>
+  `<p:sp>${names('Sp', id)}<p:spPr>${frame(7_800_000, 1_000_000)}${RECTANGLE}</p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US" sz="4000"><a:blipFill>${blip}${STRETCHED}</a:blipFill></a:rPr><a:t>W</a:t></a:r></a:p></p:txBody></p:sp>`
+
+test('a picture that GenOffice can not draw is named wherever it is, and not one that the deck hides', async ({
+  library,
+}) => {
+  const parts = open('plan.pptx')
+  const damaged = DAMAGES['random bytes'](pictureOf([255, 0, 0]))
+  parts.put('ppt/media/good.png', pictureOf([255, 0, 0]))
+  parts.put('ppt/media/damaged.png', damaged)
+  parts.put('ppt/media/hidden.png', damaged)
+  parts.put('ppt/media/cut.emf', cutOffMetafile())
+  const add = (part: string, file: string, put: Holder['put']) =>
+    addPicture(parts, { put, part }, file)
+  add(slide(0), 'good.png', inTree(slide(0), textFilled(90)))
+  add(slide(0), 'cut.emf', inTree(slide(0), picture(91, 7_800_000, 3_000_000)))
+  add(slide(0), 'damaged.png', inTree(slide(0), picture(92, 7_800_000, 5_000_000)))
+  add(slide(1), 'damaged.png', inTree(slide(1), picture(93, 7_800_000, 5_000_000)))
+  add(
+    slide(2),
+    'hidden.png',
+    inTree(slide(2), (blip) =>
+      picture(94, 7_800_000, 3_000_000)(blip).replace('name=', 'hidden="1" name='),
+    ),
+  )
+  add(MASTER, 'hidden.png', inTree(MASTER, picture(95, 100_000, 100_000)))
+  add(LAYOUT_OF_THE_SECOND, 'hidden.png', asBackground(LAYOUT_OF_THE_SECOND))
+  for (const index of [0, 1, 2])
+    parts.edit(slide(index), (text) => text.replace('<p:sld ', '<p:sld showMasterSp="0" '))
+  parts.edit(slide(1), (text) =>
+    text.replace(
+      '<p:cSld>',
+      '<p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>',
+    ),
+  )
+  const source = parts.file()
+  for (const as of ['pdf', { pictures: [{ slide: 2 }] }] as const) {
+    const { leftOut } = await library.rendered({ source, as })
+    expect(leftOut).toEqual(
+      [
+        { slide: 0, el: 'e_90' },
+        { slide: 0, el: 'e_91' },
+        { slide: 0, el: 'e_92' },
+        { slide: 1, el: 'e_93' },
+      ].map((place) => ({ place, what: NOT_DRAWN })),
+    )
+  }
+})
+
 const sheetPart = (number: number) => `xl/worksheets/sheet${number}.xml`
 const NEW_DRAWING = 'xl/drawings/drawing9.xml'
 const DRAWING_NAMESPACES =
   'xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
 
-/** Over the cells of three rows and one column, from the row that is given, counted from 0. */
 const overCells =
-  (row: number, drawn: (blip: string) => string) => (parts: Parts, blip: string) => {
+  (firstRow: number, drawn: (blip: string) => string) => (parts: Parts, blip: string) => {
     const corner = (name: string, row: number, column: number) =>
       `<xdr:${name}><xdr:col>${column}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:${name}>`
     const isFirst = !parts.has(NEW_DRAWING)
@@ -260,7 +342,7 @@ const overCells =
         text.replace(
           '</xdr:wsDr>',
           () =>
-            `<xdr:twoCellAnchor>${corner('from', row, 1)}${corner('to', row + 3, 2)}${drawn(blip)}<xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>`,
+            `<xdr:twoCellAnchor>${corner('from', firstRow, 1)}${corner('to', firstRow + 3, 2)}${drawn(blip)}<xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>`,
         ),
       `<xdr:wsDr ${DRAWING_NAMESPACES}></xdr:wsDr>`,
     )
@@ -369,5 +451,51 @@ test('each picture of a workbook that no page shows is named, and no other', asy
       color: [255, 128, 0],
       defect: 'a missing part',
     },
+  ])
+})
+
+test('a picture of a workbook that GenOffice never prints is named, and not one that the workbook hides', async ({
+  library,
+}) => {
+  const parts = open('sales.xlsx')
+  parts.put('xl/media/good.png', pictureOf([255, 0, 0]))
+  parts.put('xl/media/damaged.png', DAMAGES['random bytes'](pictureOf([255, 0, 0])))
+  const before = await library.rendered({ source: parts.file(), as: 'pdf' })
+  const chart = 'xl/charts/chart1.xml'
+  addPicture(
+    parts,
+    {
+      part: chart,
+      put: (parts, blip) =>
+        parts.edit(chart, (text) =>
+          text.replace(
+            /(<\/(?:c:)?chart>)/,
+            `$1<spPr xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:blipFill>${blip}${STRETCHED}</a:blipFill></spPr>`,
+          ),
+        ),
+    },
+    'good.png',
+  )
+  addPicture(
+    parts,
+    {
+      part: NEW_DRAWING,
+      put: overCells(1, (blip) => inSheet('pic', 2)(blip).replace('name=', 'hidden="1" name=')),
+    },
+    'damaged.png',
+  )
+  parts.edit(sheetPart(1), (text) =>
+    text.replace(
+      /<\/row><\/sheetData>/,
+      '<c r="H37" t="str"><f>_xlfn.DISPIMG("ID_1",1)</f><v>=DISPIMG("ID_1",1)</v></c>$&',
+    ),
+  )
+  const { leftOut } = await library.rendered({
+    source: parts.file(),
+    as: { pictures: [{ sheet: '요약' }] },
+  })
+  expect(picturesLeftOut({ leftOut } as Rendered, before)).toEqual([
+    { place: { sheet: '매출', range: 'H37' }, what: 'picture in a cell' },
+    { place: { sheet: '요약', range: 'D2' }, what: NOT_DRAWN },
   ])
 })

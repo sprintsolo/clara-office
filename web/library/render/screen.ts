@@ -5,7 +5,7 @@ import type {} from '@univerjs/sheets-conditional-formatting/facade'
 import type {} from '@univerjs/sheets-drawing-ui/facade'
 import type {} from '@univerjs/ui/facade'
 import type { RangeBounds } from '@genoffice/xlsx-gateway/domain/cell-address'
-import type { CellsOfPage, Mark } from './paper'
+import type { CellsOfPage, Mark, PicturesOnPaper } from './paper'
 
 type CellsPrinted = { sheetId: string; range: IRange }
 type SparklineInCell = { sheetId: string; row: number; column: number; svg: string }
@@ -411,7 +411,14 @@ type WorkbookOpened = {
     comments: { row: number; column: number }[]
     cellImages: { row: number; column: number }[]
   }[]
-  visuals: { id: string; sheetId: string; kind: string; anchor: Anchor }[]
+  visuals: {
+    id: string
+    sheetId: string
+    kind: string
+    anchor: Anchor
+    mediaPath?: string
+    fillMediaPath?: string
+  }[]
 }
 
 export type LeftOut = { sheet: string; range?: RangeBounds; what: string }
@@ -421,10 +428,12 @@ export function readLeftOut({
   pages,
   visualsShown,
   without,
+  pictureNotDrawn,
 }: {
   pages: readonly PageOfSheet[]
-  visualsShown: readonly string[]
+  visualsShown: PicturesOnPaper['visuals']
   without: readonly { sheet: string; row: number; column: number }[]
+  pictureNotDrawn: string
 }): LeftOut[] {
   const VISUALS: Record<string, string> = {
     chart: 'chart',
@@ -481,11 +490,15 @@ export function readLeftOut({
       if ((result ?? '#NAME?') === '#NAME?') widen(notCalculated, row, column)
     }
     let isCut = false
+    /** GenOffice takes the text for that of a cell when the file does not have the picture. */
+    const picturesOfWps: { row: number; column: number }[] = []
     sheet.getCellMatrix().forValue((row, column, cell) => {
       const isShown = shownByRow.get(row)?.some((columns) => columns.has(column))
       const style = (isShown && sheet.getCellStyle(row, column)) || {}
       if (style.bd?.tl_br ?? style.bd?.bl_tr) widen(diagonals, row, column)
       if (!cell || ((cell.v ?? '') === '' && !cell.p)) return
+      if (isShown && /^=(?:_xlfn\.)?DISPIMG\(/i.test(String(cell.v)))
+        picturesOfWps.push({ row, column })
       for (const { has, rows } of notPrinted)
         if (has(style, (isShown && cell.p?.body?.textRuns) || [])) widen(rows, row, column)
       if (!sheet.getRowVisible(row) || !sheet.getRowHeight(row)) widen(hiddenRows, row, column)
@@ -543,15 +556,20 @@ export function readLeftOut({
       endColumn: column,
     })
     for (const each of comments) leave('comment', cellAt(each))
-    for (const each of cellImages) leave('picture in a cell', cellAt(each))
-    for (const { id: visual, sheetId, kind, anchor } of visuals)
-      if (sheetId === id && !visualsShown.includes(visual))
-        leave(VISUALS[kind] ?? kind, {
+    for (const each of [...cellImages, ...picturesOfWps]) leave('picture in a cell', cellAt(each))
+    for (const { id: visual, sheetId, kind, anchor, mediaPath, fillMediaPath } of visuals) {
+      if (sheetId !== id) continue
+      const shown = visualsShown.filter((each) => each.id === visual)
+      const hasPicture = (mediaPath ?? fillMediaPath) !== undefined
+      const isWithout = shown.some((each) => each.lacksPicture || (hasPicture && !each.pictures))
+      if (!shown.length || isWithout)
+        leave(isWithout ? pictureNotDrawn : (VISUALS[kind] ?? kind), {
           startRow: anchor.fromRow,
           endRow: anchor.toRow,
           startColumn: anchor.fromColumn,
           endColumn: anchor.toColumn,
         })
+    }
     return all
   })
 }

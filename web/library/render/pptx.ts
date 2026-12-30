@@ -1,6 +1,4 @@
 import {
-  elementCNvPrId,
-  elementDurableId,
   findGroupMember,
   getSlideComments,
   getSlideHidden,
@@ -22,13 +20,15 @@ import type { ExportPdfOp } from '../../../apps/slides/src/shared/ipc'
 import { resolveTarget } from '../../../packages/pptx-engine/src/zip'
 import type { Office } from './browser'
 import type { Place } from './contract'
+import { picturesLeftOut, readPicturesNotLoaded } from './deck-pictures'
 import { exportFrom } from './editor'
+import { defineIsEmpty } from './empty-picture'
 import { findSubstitutes, isEastAsian, type Lettering } from './fonts'
 import {
   failed,
-  LINKED_PICTURE,
   namesSomethingCreated,
   notOpened,
+  PICTURE_NOT_DRAWN,
   Refusal,
   type Printed,
 } from './printed'
@@ -98,33 +98,6 @@ function slidesOf(
   return [...partsOfSlides.entries()]
     .filter(([, parts]) => parts.has(place.part))
     .map(([index]) => index)
-}
-
-function linkedPictures({ deck, archive }: OpenedPptx, visible: readonly number[]): Place[] {
-  const onSlide = (index: number): Place[] => {
-    const slide = deck.slides[index]!
-    const elements = slide.elements.filter(({ anchor }) =>
-      LINKED_PICTURE.test(anchor?.originalXml ?? ''),
-    )
-    const rest = elements.reduce(
-      (xml, { anchor }) => xml.replace(anchor!.originalXml, ''),
-      slide.originalXml,
-    )
-    return [
-      ...elements.map((each) => ({
-        slide: index,
-        el: elementDurableId(each) ?? elementCNvPrId(each) ?? each.id,
-      })),
-      ...(LINKED_PICTURE.test(rest) ? [{ slide: index }] : []),
-    ]
-  }
-  const inherited = new Set(
-    visible.flatMap((index) => [deck.slides[index]!.layoutPath, deck.slides[index]!.masterPath]),
-  )
-  const parts = [...inherited].filter(
-    (part) => part !== undefined && LINKED_PICTURE.test(archive.readText(part) ?? ''),
-  )
-  return [...visible.flatMap(onSlide), ...parts.map((part) => ({ part: part! }))]
 }
 
 const hasComments = ({ archive }: OpenedPptx, { path }: Slide) =>
@@ -241,6 +214,8 @@ export async function printDeck(
     throw new Refusal(failed(pdf ? 'save' : 'open', report.error ?? 'No PDF came.'))
   const letterings = await editor.evaluate(readLettering)
   const substitutedFonts = await findSubstitutes(paper, withLatinFonts(letterings, slides))
+  await editor.evaluate(defineIsEmpty)
+  const notLoaded = await editor.evaluate(readPicturesNotLoaded)
   await office.close()
 
   const partsOfSlides = slides.map((slide) => partsOf(opened, slide))
@@ -254,9 +229,9 @@ export async function printDeck(
       ...visible
         .filter((slide) => hasComments(opened, slides[slide]!))
         .map((slide) => ({ place: { slide }, what: 'comment' })),
-      ...linkedPictures(opened, visible).map((place) => ({
+      ...picturesLeftOut(opened, visible, notLoaded).map((place) => ({
         place,
-        what: 'picture that is linked from another place',
+        what: PICTURE_NOT_DRAWN,
       })),
     ],
     pagesOf: (place) =>

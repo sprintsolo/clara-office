@@ -1,3 +1,4 @@
+import type {} from './empty-picture'
 import type { Letters } from './sheets'
 
 /** These run in the page that is printed, and each stands alone for that. */
@@ -81,7 +82,47 @@ export function readLetters(): Letters[] {
   return [...all.values()]
 }
 
-export const readVisualsShown = (): string[] =>
-  [...document.querySelectorAll<HTMLElement>('[data-print-visual]')].map(
-    ({ dataset }) => dataset.printVisual!,
-  )
+export type PicturesOnPaper = {
+  visuals: { id: string; pictures: number; lacksPicture: boolean }[]
+  loadedInHeaders: number[]
+}
+
+export async function readPictures(hasMetafile: boolean): Promise<PicturesOnPaper> {
+  const loaded = new Map<string, Promise<boolean>>()
+  const load = (address: string) =>
+    new Promise<boolean>((resolve) => {
+      const picture = new Image()
+      picture.onload = () => resolve(!hasMetafile || !window.claraIsEmpty(picture))
+      picture.onerror = () => resolve(false)
+      picture.src = address
+    })
+  const picturesIn = (element: Element) =>
+    Promise.all(
+      [...element.querySelectorAll('img[src], image[href]')].map((picture) => {
+        const address = picture.getAttribute('src') ?? picture.getAttribute('href')!
+        if (!loaded.has(address)) loaded.set(address, load(address))
+        return loaded.get(address)!
+      }),
+    )
+  const visuals = [...document.querySelectorAll<HTMLElement>('[data-print-visual]')]
+  const pages = [...document.querySelectorAll('body > .page')]
+  return {
+    visuals: await Promise.all(
+      visuals.map(async (visual) => {
+        const pictures = await picturesIn(visual)
+        const isWithout = visual.querySelector('.xlsx-visual-unavailable, .xlsx-visual-loading')
+        return {
+          id: visual.dataset.printVisual!,
+          pictures: pictures.length,
+          lacksPicture: !!isWithout || pictures.includes(false),
+        }
+      }),
+    ),
+    loadedInHeaders: await Promise.all(
+      pages.map(async (page) => {
+        const all = await Promise.all([...page.querySelectorAll('.hf')].map(picturesIn))
+        return all.flat().filter(Boolean).length
+      }),
+    ),
+  }
+}

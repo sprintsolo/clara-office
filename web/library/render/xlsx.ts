@@ -12,9 +12,16 @@ import type { Office } from './browser'
 import type { Place, SheetPlace } from './contract'
 import { letteringsOf } from './document'
 import { exportFrom } from './editor'
+import { defineIsEmpty } from './empty-picture'
 import { findSubstitutes } from './fonts'
-import { putMarks, readCellsOnPages, readLetters, readVisualsShown } from './paper'
-import { failed, notOpened, pagesWhere, Refusal, type Printed } from './printed'
+import {
+  putMarks,
+  readCellsOnPages,
+  readLetters,
+  readPictures,
+  type PicturesOnPaper,
+} from './paper'
+import { failed, notOpened, pagesWhere, PICTURE_NOT_DRAWN, Refusal, type Printed } from './printed'
 import {
   completeScreen,
   drawMarks,
@@ -25,7 +32,7 @@ import {
   type PageOfSheet,
 } from './screen'
 import type { Letters } from './sheets'
-import { boundsOf, placeOf, readWorkbook, type WorkbookOfFile } from './workbook'
+import { boundsOf, placeOf, readWorkbook, type SheetOfFile, type WorkbookOfFile } from './workbook'
 
 const WAIT_FOR_THE_SCREEN_MS = 5000
 
@@ -118,10 +125,12 @@ export async function printWorkbook(
   const editor = await office.newPage()
   const paper = await office.newPage()
   await editor.addInitScript(watchWorkbook)
+  const hasMetafile = [...file.parts].some((part) => /\.[ew]mf$/i.test(part))
   const parts: Buffer[] = []
   const pages: PageOfSheet[] = []
   const letters: Letters[] = []
-  const visualsShown: string[] = []
+  const visualsShown: PicturesOnPaper['visuals'] = []
+  const picturesInHeaders: number[] = []
   const sparklinesShown = new Set<string>()
   const cellIn = (sheet: string, row: number, column: number) => `${row}:${column}:${sheet}`
   const report = await exportFrom(
@@ -152,7 +161,10 @@ export async function printWorkbook(
               sparklinesShown.add(cellIn(found[page]!.sheet, host.row, host.column))
           pages.push(...found)
           letters.push(...(await paper.evaluate(readLetters)))
-          visualsShown.push(...(await paper.evaluate(readVisualsShown)))
+          await paper.evaluate(defineIsEmpty)
+          const { visuals, loadedInHeaders } = await paper.evaluate(readPictures, hasMetafile)
+          visualsShown.push(...visuals)
+          picturesInHeaders.push(...loadedInHeaders)
           parts.push(await paper.pdf({ preferCSSPageSize: true, printBackground: true }))
           return { canceled: false, path: '/work/workbook.pdf' }
         },
@@ -168,7 +180,12 @@ export async function printWorkbook(
     const reason = (isOpen && status) || report.error || 'No PDF came.'
     throw new Refusal(failed(isOpen ? 'save' : 'open', reason))
   }
-  const leftOut = await editor.evaluate(readLeftOut, { pages, visualsShown, without })
+  const leftOut = await editor.evaluate(readLeftOut, {
+    pages,
+    visualsShown,
+    without,
+    pictureNotDrawn: PICTURE_NOT_DRAWN,
+  })
   const substitutedFonts = await findSubstitutes(
     paper,
     letters.flatMap((each) => letteringsOf(each, file.fonts)),
@@ -176,6 +193,17 @@ export async function printWorkbook(
   await office.close()
 
   const isShown = new Set(pages.map(({ sheet }) => sheet))
+  const lacksPictureInHeader = (
+    sheet: string,
+    { odd, even, first }: SheetOfFile['picturesInHeaders'],
+  ) =>
+    pages.some((page, index) => {
+      if (page.sheet !== sheet) return false
+      const isFirst = pages[index - 1]?.sheet !== sheet
+      const hasEvenNumber = index % 2 === 1
+      const count = (isFirst ? first : undefined) ?? (hasEvenNumber ? even : undefined) ?? odd
+      return picturesInHeaders[index]! < count
+    })
   return {
     pdf: parts.length > 1 ? await joinPdfs(parts) : parts[0]!,
     shows: pages.map(placesOn),
@@ -184,7 +212,7 @@ export async function printWorkbook(
       ...leftOut.map(({ sheet, range, what }) => ({ place: placeOf(sheet, range), what })),
       ...file.sheets
         .filter(({ name }) => isShown.has(name))
-        .flatMap(({ name, sparklines, newerBars, newerIconSets, linkedPictures }) => {
+        .flatMap(({ name, sparklines, newerBars, newerIconSets, ...pictures }) => {
           const leave = (ranges: readonly (RangeBounds | undefined)[], what: string) =>
             ranges.map((range) => ({ place: placeOf(name, range), what }))
           return [
@@ -197,7 +225,11 @@ export async function printWorkbook(
             ),
             ...leave(newerBars, 'data bar'),
             ...leave(newerIconSets, 'icon set'),
-            ...leave(linkedPictures, 'picture that is linked from another place'),
+            ...leave(pictures.picturesNotRead, PICTURE_NOT_DRAWN),
+            ...leave(
+              lacksPictureInHeader(name, pictures.picturesInHeaders) ? [undefined] : [],
+              'picture in the header or footer',
+            ),
           ]
         }),
     ],
