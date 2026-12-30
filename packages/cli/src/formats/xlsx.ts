@@ -2148,7 +2148,8 @@ export async function computedValues(
     const { cells } = await recalcRange(client, path, sheet, bounds)
     for (const cell of cells) {
       out.set(`${cell.row}|${cell.column}`, {
-        value: cell.number ?? (cell.formatted === '' ? null : cell.formatted),
+        // Modified by clara-office: TRUE was turned into a text.
+        value: cell.boolean ?? cell.number ?? (cell.formatted === '' ? null : cell.formatted),
         isError: cell.isError === true,
       })
     }

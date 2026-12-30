@@ -48,7 +48,7 @@ test('Excel: the ribbon and the headers follow a selection before any timer of s
   const first = await greenLabels(page)
   expect(Math.min(first.column, first.row)).toBeGreaterThan(0)
 
-  const bodyCell = { x: 145, y: 97 }
+  const bodyCell = { x: 130, y: 97 }
   await grid(page).click({ position: bodyCell })
   await expect.poll(() => ribbon(page)).toEqual({ font: 'Calibri', bold: false })
   await expect

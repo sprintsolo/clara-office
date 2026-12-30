@@ -1,5 +1,3 @@
-# The Excel engine as a WebAssembly reactor. It wraps the unmodified engine
-# crate through its public `protocol::Engine`; no engine source is patched.
 [package]
 name = "xlsx-engine-wasm"
 version = "0.1.0"

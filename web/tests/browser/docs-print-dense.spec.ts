@@ -1,9 +1,13 @@
 import { expect, test } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { steadyChrome } from './chrome'
 import { open, sample } from './editor'
 
-test.use({ launchOptions: { args: ['--force-device-scale-factor=2'] }, viewport: null })
+test.use({
+  launchOptions: { ...steadyChrome, args: ['--force-device-scale-factor=2'] },
+  viewport: null,
+})
 
 test('Word: a line of a long document is as high on the paper as on a screen of high density', async ({
   page,

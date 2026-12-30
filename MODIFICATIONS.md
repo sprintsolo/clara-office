@@ -45,6 +45,7 @@ that section 4(b) of the license asks for.
 - **Replaced.** The project documents and the GitHub configuration (`replaced` in
   `web/upstream.json`), because they describe this project.
 - **Removed.** GenOffice's translated READMEs and README artwork, and the `ee/` directory, which carries a different license (`removed` in `web/upstream.json`).
-- **Patched.** GenOffice source files that we changed are listed one by one with the reason under
-  `patched` in `web/upstream.json`. Each of them carries a `Modified by clara-office` comment. CI
-  fails when a changed GenOffice file is missing from that list.
+- **Patched.** GenOffice source files that we changed, and the few that we added beside them, are
+  listed one by one with the reason under `patched` in `web/upstream.json`. Each of them carries a
+  `Modified by clara-office` comment. CI fails when a changed GenOffice file is missing from that
+  list.

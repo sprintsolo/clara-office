@@ -15,8 +15,9 @@ const ON_WINDOWS = process.platform === 'win32'
 let workbook = ''
 const toHost = ON_WINDOWS ? (path: string) => toWindows(path, workbook) : (path: string) => path
 const IN_MEMORY_TMPDIR = '/clara-office-engine-memory'
-const module = new WebAssembly.Module(readFileSync(join(__dirname, 'xlsx-engine.wasm')))
-const requests = new EngineRequests(() => {
+let module: WebAssembly.Module | null = null
+function start(): EngineExports {
+  module ??= new WebAssembly.Module(readFileSync(join(__dirname, 'xlsx-engine.wasm')))
   // The protocol owns standard output; the engine's libraries print notes to theirs.
   const notes = () => ConsoleStdout.lineBuffered((line) => process.stderr.write(`${line}\n`))
   const temporary = new PreopenDirectory(IN_MEMORY_TMPDIR, new Directory(new Map()).contents)
@@ -25,7 +26,25 @@ const requests = new EngineRequests(() => {
   const instance = new WebAssembly.Instance(module, { wasi_snapshot_preview1: wasi.wasiImport })
   wasi.initialize(instance as Parameters<WASI['initialize']>[0])
   return instance.exports as unknown as EngineExports
-})
+}
+
+function startRequests(): Pick<EngineRequests, 'handle'> {
+  try {
+    return new EngineRequests(start)
+  } catch (error) {
+    const failure = {
+      code: 'engine_not_started',
+      message: `The workbook engine did not start: ${String(error)}`,
+    }
+    return {
+      handle: (line) => {
+        const { requestId } = JSON.parse(line) as { requestId: string }
+        return JSON.stringify({ version: 1, requestId, ok: false, error: failure })
+      },
+    }
+  }
+}
+const requests = startRequests()
 
 function handleOnWindows(line: string): string {
   const request = JSON.parse(line) as { command: string; path?: string; targetPath?: string }

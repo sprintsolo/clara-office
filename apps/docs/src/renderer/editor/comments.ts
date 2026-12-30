@@ -13,8 +13,9 @@ import { TRACK_IGNORE } from './revisions'
 import { nearestWordSegment, wordSegmentAt } from './word-range'
 
 /** smallest unused numeric comment id */
-export function nextCommentId(comments: CommentInfo[]): string {
-  const max = comments.reduce((acc, c) => Math.max(acc, parseInt(c.id, 10) || 0), 0)
+// Modified by clara-office: the number of a deleted comment came back while the file still had that comment, and the new one took its author
+export function nextCommentId(comments: CommentInfo[], inFile: CommentInfo[] = []): string {
+  const max = [...comments, ...inFile].reduce((acc, c) => Math.max(acc, parseInt(c.id, 10) || 0), 0)
   return String(max + 1)
 }
 

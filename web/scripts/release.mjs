@@ -1,11 +1,20 @@
 /**
- * Packages a build for a release: the editors, the npm package and the demo, their checksums, and the release notes.
+ * Packages a build for a release: the editors, the npm package, the demo and the packages for Node.js programs, their
+ * checksums, and the release notes.
  * `release.mjs v1.2.3` checks that the tag, web/package.json and CHANGELOG.md agree.
- * Without a tag it packages the unreleased state.
+ * Without a tag it packages the unreleased state, and leaves out the packages for Node.js programs when they are not built.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { basename, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { RUST_LIBRARY } from './copied.mjs'
 import { makeDemo } from './demo.mjs'
@@ -16,6 +25,10 @@ const NOTICES = ['LICENSE', 'NOTICE', 'MODIFICATIONS.md', 'THIRD-PARTY-NOTICES.t
 const REQUIRED = {
   'web/dist': [...NOTICES, 'docs.html', 'sheets.html', 'slides.html', 'embed.js', 'agent-tools.js'],
   'web/cli/dist': [...NOTICES, 'clara-office.cjs'],
+}
+const LIBRARY = {
+  'web/library/files/dist': 'clara-office-files',
+  'web/library/render/dist': 'clara-office-render',
 }
 
 /** The text under one `## [name]` heading of a changelog. */
@@ -35,7 +48,13 @@ export function releaseVersion(tag, packageVersion) {
   return { version, section: version }
 }
 
-export const notes = ({ changes, version, base, release }) => `${changes}
+const libraryRows = (
+  version,
+) => `| \`clara-office-files-${version}.tgz\` | For Node.js programs: reads, edits and joins Word, Excel and PowerPoint files |
+| \`clara-office-render-${version}.tgz\` | For Node.js programs: makes PDFs and pictures of them, with a Chromium on the server |
+`
+
+export const notes = ({ changes, version, base, release, hasLibrary }) => `${changes}
 
 ## About this release
 
@@ -48,7 +67,7 @@ This release is based on GenOffice ${release} at commit [\`${base.slice(0, 9)}\`
 | \`clara-office-${version}.tgz\` | The npm package: the editors, the function that embeds them, and the command line |
 | \`clara-office-editors-${version}.zip\` | The editors alone, as static files for any web server |
 | \`clara-office-demo-${version}.zip\` | The demo, as static files for any web server |
-
+${hasLibrary ? libraryRows(version) : ''}
 Check a download with \`sha256sum --ignore-missing -c SHA256SUMS.txt\`.
 `
 
@@ -76,11 +95,17 @@ async function main(tag) {
     for (const name of names)
       if (!existsSync(join(repo, folder, name)))
         throw new Error(`${folder} has no ${name}; run npm run build`)
+  const library = Object.entries(LIBRARY).map(([folder, name]) =>
+    join(repo, folder, `${name}-${version}.tgz`),
+  )
+  const hasLibrary = library.every((path) => existsSync(path))
+  if (tag && !hasLibrary) throw new Error('the library is not built; run npm run build:library')
 
   const out = join(repo, 'web/release')
   rmSync(out, { recursive: true, force: true })
   mkdirSync(out)
   const { filename, unpackedSize } = makePackage(out)
+  if (hasLibrary) for (const path of library) copyFileSync(path, join(out, basename(path)))
   const demo = join(repo, 'web/demo/dist')
   makeDemo(demo)
   await zipFolder(dist, `clara-office-editors-${version}`, out)
@@ -93,7 +118,7 @@ async function main(tag) {
   })
   console.log(`${filename} installed: ${megabytes(unpackedSize)}`)
   writeFileSync(join(out, 'SHA256SUMS.txt'), sums.join(''))
-  writeFileSync(join(out, 'notes.md'), notes({ changes, version, base, release }))
+  writeFileSync(join(out, 'notes.md'), notes({ changes, version, base, release, hasLibrary }))
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await main(process.argv[2])

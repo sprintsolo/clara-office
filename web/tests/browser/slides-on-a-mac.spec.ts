@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
+import { steadyChrome } from './chrome'
 import { open, pretendToBeOn, sample, save, sendSlidesCommand } from './editor'
 
 const picture = Object.entries(unzipSync(sample('plan.pptx'))).find(([path]) =>
@@ -10,7 +11,7 @@ const MICROPHONE_OF_CHROME = [
   '--use-fake-device-for-media-stream',
   '--use-fake-ui-for-media-stream',
 ]
-test.use({ launchOptions: { args: MICROPHONE_OF_CHROME } })
+test.use({ launchOptions: { ...steadyChrome, args: MICROPHONE_OF_CHROME } })
 
 async function openPlan(page: Page, platform: string) {
   await pretendToBeOn(page, platform)

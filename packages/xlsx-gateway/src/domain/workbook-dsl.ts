@@ -935,7 +935,8 @@ const moveSheetSchema = z.object({
 // (no leading =), as defined names are stored in the file.
 const addDefinedNameSchema = z.object({
   op: z.literal('add_defined_name'),
-  name: z.string().regex(/^[\p{L}_\\][\p{L}\p{N}_.\\]{0,254}$/u),
+  // Modified by clara-office: combining marks and `・`, as xlsx-defined-names.ts
+  name: z.string().regex(/^[\p{L}_\\][\p{L}\p{M}\p{N}_.・\\]{0,254}$/u),
   ref: z.string().min(1).max(8192),
 })
 

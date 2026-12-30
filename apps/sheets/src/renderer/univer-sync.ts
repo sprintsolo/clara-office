@@ -129,6 +129,8 @@ import {
 import { isPlainArithmeticFormula } from './formula-cached-fallback'
 import { degradeQuadraticFormulaCells } from './formula-cost'
 import { extractFunctionNames } from './formula-functions'
+import { shiftCellArea } from '@genoffice/xlsx-gateway/gateway/xlsx-structure' // Modified by clara-office
+import { isReadDifferently, namesToCalculate, type CalculatedNames } from './calculated-names'
 import { areasOnGrid } from '@genoffice/xlsx-gateway/shared/grid-bounds'
 import { DEFAULT_SHORT_DATE, setSystemShortDate } from '@genoffice/xlsx-gateway/shared/short-date'
 import { getWorkbookMdw, REORDER_JOURNAL_MAX_CELLS, setWorkbookMdw } from './app-constants'
@@ -1234,6 +1236,16 @@ export function applyDefinedNames(
   } finally {
     journalSuppression.active = false
   }
+  calculatedNames = namesToCalculate(
+    file.definedNames,
+    (defined) => !state.uninstalledDefinedNames.has(defined),
+    (definition, names) => {
+      calculatedNames = names
+      keepsCacheMemo.clear()
+      return formulaKeepsCache(definition)
+    },
+  )
+  keepsCacheMemo.clear()
 }
 
 /// An author-less comment carries no marker, so the marker is recognised by
@@ -3161,7 +3173,7 @@ async function runFormulaRecalc(
       candidates.push({
         key,
         cell: {
-          v: cell.number ?? cell.formatted,
+          v: cell.number ?? cell.boolean ?? cell.formatted,
           ...(cell.isError ? { isError: true } : {}),
         },
         cached,
@@ -5032,8 +5044,8 @@ export function usesLocaleDependentFunction(formula: string): boolean {
 }
 
 /// Whether a formula's cached <v> must be kept instead of recalculated:
-/// Google-only, locale-dependent or unsupported functions, defined names and
-/// table references. The verdict only applies when the cell has a cache — with
+/// Google-only, locale-dependent or unsupported functions, unresolved names
+/// and table references. The verdict only applies when the cell has a cache — with
 /// nothing to keep, the engine's attempt beats a blank cell (genoffice#2125).
 const keepsCacheMemo = new Map<string, boolean>()
 
@@ -5057,6 +5069,8 @@ export function setSupportedFunctionProbe(probe: SupportedFunctionProbe | null):
   keepsCacheMemo.clear()
 }
 
+let calculatedNames: CalculatedNames = new Map()
+
 /// True when the formula calls a function the engine lacks. Recalculating
 /// such a formula yields #NAME? — or, when the author wrapped the call in
 /// IFERROR/ISERROR/IFNA/IFS/CHOOSE, the fallback literal (0, "") in place of
@@ -5078,7 +5092,8 @@ export function formulaKeepsCache(formula: string, hasCachedValue = true): boole
     verdict =
       formula.includes('__xludf.') ||
       usesLocaleDependentFunction(formula) ||
-      containsUnresolvedNames(formula) ||
+      containsUnresolvedNames(formula, calculatedNames) ||
+      isReadDifferently(formula, calculatedNames) ||
       (probe !== null && registryReady && callsUnsupportedFunction(formula, probe))
     // A verdict taken before the builtins landed would pin "supported" on
     // every function for the rest of the session.
@@ -7347,7 +7362,12 @@ export function collectNoteStates(
     // file encoding ever writes the marker, so decide by the file comment.
     const fileSheet = state.file.sheets.find((sheet) => sheet.id === sheetId)
     const fromFile = new Map(
-      (fileSheet?.comments ?? []).map((comment) => [`${comment.row}:${comment.column}`, comment]),
+      (fileSheet?.comments ?? []).flatMap((comment) => {
+        const { row, column } = comment
+        const area = { startRow: row, endRow: row, startColumn: column, endColumn: column }
+        const moved = shiftCellArea(area, state.editJournal.structuralOps.get(sheetId) ?? [])
+        return moved ? [[`${moved.startRow}:${moved.startColumn}`, comment] as const] : []
+      }),
     )
     // the pictures put into this sheet's notes this session
     const pictures = notePicturesFor(state.editJournal, sheetId)

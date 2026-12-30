@@ -246,6 +246,11 @@ function workbookLinkedTo(target: string): Uint8Array {
     `</sheets><externalReferences><externalReference xmlns:r="${relationships}" r:id="link"/></externalReferences>`,
   )
   change(
+    'xl/workbook.xml',
+    '</definedNames>',
+    '<definedName name="세배">매출!$B$90</definedName></definedNames>',
+  )
+  change(
     'xl/_rels/workbook.xml.rels',
     '</Relationships>',
     `${one('externalLink', 'externalLinks/externalLink1.xml')}</Relationships>`,
@@ -258,7 +263,7 @@ function workbookLinkedTo(target: string): Uint8Array {
   change(
     'xl/worksheets/sheet1.xml',
     '</sheetData>',
-    '<row r="90"><c r="A90"><f>[1]Sheet1!A1*2</f><v>1</v></c></row></sheetData>',
+    '<row r="90"><c r="A90"><f>[1]Sheet1!A1*2</f><v>1</v></c><c r="B90"><v>3</v></c></row><row r="91"><c r="A91"><f>[1]Sheet1!A1*세배</f><v>1</v></c></row></sheetData>',
   )
   parts['xl/externalLinks/externalLink1.xml'] = strToU8(
     `<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${relationships}"><externalBook r:id="link"><sheetNames><sheetName val="Sheet1"/></sheetNames></externalBook></externalLink>`,
@@ -290,6 +295,6 @@ test.each([
   expect(link).toMatchObject({ reachable: true })
   expect(link.source).toBe(source)
   await ok(['sheet', 'links', book, '--update'])
-  const { rows } = (await ok(['sheet', 'read', book, '--range', 'A90:A90'])).detail
-  expect(rows).toEqual([[42]])
+  const { rows } = (await ok(['sheet', 'read', book, '--range', 'A90:A91'])).detail
+  expect(rows).toEqual([[42], [63]])
 })

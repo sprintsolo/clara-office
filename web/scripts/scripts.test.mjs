@@ -86,15 +86,16 @@ test('a release needs one version in the tag, the package and the changelog', ()
 })
 
 test('release notes name GenOffice, link it, and give its version', () => {
-  const text = notes({
-    changes: '- New.',
-    version: '1.2.0',
-    base: 'a'.repeat(40),
-    release: 'v9.9.9',
-  })
+  const about = { changes: '- New.', version: '1.2.0', base: 'a'.repeat(40), release: 'v9.9.9' }
+  const text = notes({ ...about, hasLibrary: true })
   assert.match(text, /^- New\./)
   assert.match(text, /\[GenOffice\]\(https:\/\/github\.com\/genspark-ai\/genoffice\)/)
   assert.match(text, /`clara-office-1\.2\.0\.tgz`/)
+  assert.match(
+    text,
+    /\n\| `clara-office-files-1\.2\.0\.tgz` .*\n\| `clara-office-render-1\.2\.0\.tgz` .*\n\n/,
+  )
+  assert.doesNotMatch(notes({ ...about, hasLibrary: false }), /clara-office-files/)
   assert.match(text, /GenOffice v9\.9\.9 at commit \[`aaaaaaaaa`\]/)
 })
 

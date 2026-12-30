@@ -9416,9 +9416,8 @@ function hfTextBoxOfAnchor(anchor: XNode): HfTextBox {
     const ln = findChild(spPr, 'a:ln')
     const lnW = parseInt(ln ? (attrsOf(ln)['w'] ?? '') : '', 10)
     if (Number.isFinite(lnW) && lnW > 0) box.borderWidthPx = emuToPx(lnW)
-    const stroke = attrsOf(findChild(findChild(ln ?? {}, 'a:solidFill') ?? {}, 'a:srgbClr') ?? {})[
-      'val'
-    ]
+    const solid = findChild(ln ?? {}, 'a:solidFill')
+    const stroke = solid && findChild(solid, 'a:srgbClr') ? colorNodeHex(solid) : undefined
     if (stroke) box.borderColor = stroke
   }
   for (const child of childrenOf(anchor)) {
@@ -10841,7 +10840,8 @@ async function extractDiagramDrawing(
       }
     } else {
       const solid = findChild(spPr, 'a:solidFill')
-      const srgb = solid ? attrsOf(findChild(solid, 'a:srgbClr') ?? {})['val'] : undefined
+      // Modified by clara-office: with the changes of the color (a:lumMod, a:shade …)
+      const srgb = solid && findChild(solid, 'a:srgbClr') ? colorNodeHex(solid) : undefined
       const scheme = solid ? attrsOf(findChild(solid, 'a:schemeClr') ?? {})['val'] : undefined
       if (srgb) shape.fillHex = srgb
       else if (scheme) shape.fillHex = colorNodeHex(solid, ctx.themeColors) ?? '9AB5E4'
@@ -10867,9 +10867,7 @@ async function extractDiagramDrawing(
             const sz = parseInt(attrsOf(rPr)['sz'] ?? '', 10)
             if (Number.isFinite(sz) && sz > 0) sizePt = Math.round(sz / 100)
             const fill = findChild(rPr, 'a:solidFill')
-            const c =
-              (fill ? attrsOf(findChild(fill, 'a:srgbClr') ?? {})['val'] : undefined) ??
-              colorNodeHex(fill, ctx.themeColors)
+            const c = colorNodeHex(fill, ctx.themeColors)
             if (c) color = c
             bold = attrsOf(rPr)['b'] === '1'
           }

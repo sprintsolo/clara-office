@@ -145,6 +145,24 @@ export function setSections(opened: OpenedPptx, sections: SectionInfo[]): void {
   archive.entries.set(PRES_PATH, Buffer.from(next, 'utf8'))
 }
 
+/** Modified by clara-office: the number of a deleted slide stayed, and the next new slide took both. */
+export function dropSlideFromSections(presXml: string, sldId: string, rId: string): string {
+  return presXml.replace(sectionEntry(`${sldId}|${rId}`), '')
+}
+
+const sectionEntry = (ids: string) =>
+  new RegExp(`<p14:sldId\\s[^>]*\\bid=["'](?:${ids})["'][^>]*?(?:/>|>[\\s\\S]*?</p14:sldId>)`, 'g')
+
+/** Modified by clara-office: a new slide joins the section of the slide that it was put after. */
+export function addSlideToSection(presXml: string, afterTag: string, newTag: string): string {
+  const [after, added] = [afterTag, newTag].map((tag) => /\sid=["'](\d+)["']/.exec(tag)?.[1])
+  const rId = /\br:id=["']([^"']+)["']/.exec(afterTag)?.[1]
+  return presXml.replace(
+    sectionEntry(`${after}|${rId}`),
+    (entry) => `${entry}<p14:sldId id="${added}"/>`,
+  )
+}
+
 /**
  * Positional normalization: each section's start = its minimum index (empty
  * sections take the next section's start), section i covers

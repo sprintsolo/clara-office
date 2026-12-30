@@ -1,9 +1,14 @@
 import { splitFormulaForRewrite } from '../domain/formula-shift'
 import {
+  BEFORE_NAME,
+  CHART_REFERENCE,
   FORMULA_REFERENCE_PATTERN,
   qualifierMatches,
   rewriteThresholds,
+  RULE_FORMULA,
+  SHEET_QUALIFIER,
   sheetNameFromQualifier,
+  TABLE_FORMULA,
 } from './xlsx-structure'
 import { ensureRelationshipNamespace } from './xlsx-namespace'
 
@@ -106,6 +111,12 @@ export function formatSheetQualifier(name: string): string {
   return needsQuoting ? `'${name.replaceAll("'", "''")}'` : name
 }
 
+function formatSheetQualifiers(names: readonly string[]): string {
+  return names.some((name) => formatSheetQualifier(name) !== name)
+    ? `'${names.join(':').replaceAll("'", "''")}'`
+    : names.join(':')
+}
+
 /// A single rename (also used for cloned charts), or all final names keyed by
 /// lowercase original name. Each reference is looked up exactly once.
 type RenameArgs = [oldName: string, newName: string] | [byOriginal: ReadonlyMap<string, string>]
@@ -115,22 +126,24 @@ function renameTarget(name: string, renames: RenameArgs): string | undefined {
   return name.toLowerCase() === renames[0].toLowerCase() ? renames[1] : undefined
 }
 
+const QUALIFIER_PATTERN = new RegExp(`(^|:|${BEFORE_NAME})${SHEET_QUALIFIER}`, 'gu')
+
 /// Rewrites qualified references inside one formula.
 /// String literals and table column headers are left untouched.
+/// Modified by clara-office: also renames in Sheet1:Sheet3!A1, before a name
+/// (Sheet1!Total) and at the second end of Sheet1!A1:Sheet1!B3.
 export function renameSheetInFormula(formula: string, ...renames: RenameArgs): string {
   return splitFormulaForRewrite(formula)
     .map((segment, index) =>
       index % 2 === 1
         ? segment
-        : segment.replace(
-            FORMULA_REFERENCE_PATTERN,
-            (full, lead: string, qualifier: string | undefined, token: string) => {
-              if (qualifier === undefined) return full
-              const newName = renameTarget(sheetNameFromQualifier(qualifier), renames)
-              if (newName === undefined) return full
-              return `${lead}${formatSheetQualifier(newName)}!${token}`
-            },
-          ),
+        : segment.replace(QUALIFIER_PATTERN, (full, lead: string, qualifier: string) => {
+            const names = sheetNameFromQualifier(qualifier)
+            if (names.includes('[')) return full
+            const renamed = names.split(':').map((name) => renameTarget(name, renames) ?? name)
+            if (renamed.join(':') === names) return full
+            return `${lead}${formatSheetQualifiers(renamed)}!`
+          }),
     )
     .join('')
 }
@@ -165,7 +178,7 @@ export function renameSheetReferencesInWorksheet(
       `<f${attributes ?? ''}>${escapeXmlText(renameSheetInFormula(decodeEntities(body), ...renames))}</f>`,
   )
   xml = xml.replace(
-    /<(formula[12]?)>([\s\S]*?)<\/\1>/g,
+    RULE_FORMULA,
     (_full, tag: string, body: string) =>
       `<${tag}>${escapeXmlText(renameSheetInFormula(decodeEntities(body), ...renames))}</${tag}>`,
   )
@@ -192,7 +205,15 @@ function renameHyperlinkLocation(location: string, renames: RenameArgs): string 
 /// whatever prefix the producer bound the chart namespace to.
 export function renameSheetReferencesInChart(chartXml: string, ...renames: RenameArgs): string {
   return chartXml.replace(
-    /(<((?:[A-Za-z_][\w.-]*:)?f)(?:\s[^>]*)?>)([\s\S]*?)(<\/\2>)/g,
+    CHART_REFERENCE,
+    (_full, open: string, _tag: string, body: string, close: string) =>
+      `${open}${escapeXmlText(renameSheetInFormula(decodeEntities(body), ...renames))}${close}`,
+  )
+}
+
+export function renameSheetReferencesInTable(tableXml: string, ...renames: RenameArgs): string {
+  return tableXml.replace(
+    TABLE_FORMULA,
     (_full, open: string, _tag: string, body: string, close: string) =>
       `${open}${escapeXmlText(renameSheetInFormula(decodeEntities(body), ...renames))}${close}`,
   )
@@ -215,6 +236,7 @@ export function worksheetReferencesSheet(worksheetXml: string, sheetName: string
     /<f\b(?:[^>]*[^/>])?>([\s\S]*?)<\/f>/g,
     /<(?:formula[12]?)>([\s\S]*?)<\/(?:formula[12]?)>/g,
     /<cfvo\b[^>]*?\sval="([^"]*)"/g,
+    /<xm:f>([^<]*)</g,
   ]) {
     for (const match of worksheetXml.matchAll(pattern)) {
       if (formulaReferencesSheet(decodeEntities(match[1] ?? ''), sheetName)) return true
@@ -224,8 +246,15 @@ export function worksheetReferencesSheet(worksheetXml: string, sheetName: string
 }
 
 export function chartReferencesSheet(chartXml: string, sheetName: string): boolean {
-  for (const match of chartXml.matchAll(/<c:f>([\s\S]*?)<\/c:f>/g)) {
-    if (formulaReferencesSheet(decodeEntities(match[1] ?? ''), sheetName)) return true
+  for (const match of chartXml.matchAll(CHART_REFERENCE)) {
+    if (formulaReferencesSheet(decodeEntities(match[3] ?? ''), sheetName)) return true
+  }
+  return false
+}
+
+export function tableReferencesSheet(tableXml: string, sheetName: string): boolean {
+  for (const match of tableXml.matchAll(TABLE_FORMULA)) {
+    if (formulaReferencesSheet(decodeEntities(match[3] ?? ''), sheetName)) return true
   }
   return false
 }

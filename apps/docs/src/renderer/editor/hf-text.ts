@@ -1,3 +1,4 @@
+// Modified by clara-office: a picture in a line that the new text has no line for stays.
 /**
  * Plain-text view of a header/footer part, shared by the on-canvas editing
  * surface and the AI set_header_footer tool: paragraphs edit as lines, the
@@ -149,7 +150,7 @@ const hasPageMark = (paras: readonly HfParagraph[]) =>
 /**
  * Map edited lines back onto hfTextLines, each keeping its paragraph's format,
  * first-run styling and place. The line of a drawing takes a blank line only
- * and is never dropped; lines left over follow the last paragraph that took
+ * and is never dropped, nor is a picture in a line of text; lines left over follow the last paragraph that took
  * one. So a text set twice, or again after save and reopen, changes nothing.
  */
 export function applyHfText(value: HeaderFooter | null, text: string): HeaderFooter {
@@ -200,7 +201,7 @@ export function applyHfText(value: HeaderFooter | null, text: string): HeaderFoo
       // a line set to the text it has is the part's own paragraph still
       edited.push(taken.get(p) === lineText(p) ? p : lineOf(p, taken.get(p)!))
       nextParas.push(edited[edited.length - 1])
-    }
+    } else if (p.runs.some((r) => r.image)) nextParas.push(lineOf(p, ''))
     if (p === anchor) nextParas.push(...added)
   }
   if (!anchor) nextParas.push(...added)

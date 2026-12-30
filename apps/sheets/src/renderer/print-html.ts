@@ -6,7 +6,7 @@
 /// preview, the system print and the PDF export, and a job may carry
 /// several sheets with different paper or orientation.
 
-import { BorderStyleTypes } from '@univerjs/core'
+import { BorderStyleTypes, CellValueType } from '@univerjs/core'
 import { htmlLang, type Lang } from '@genoffice/i18n'
 import { columnIndex, columnLabel } from '@genoffice/xlsx-gateway/domain/cell-address'
 
@@ -106,6 +106,7 @@ export interface PrintWorksheet {
     getRowVisible(row: number): boolean
     getColVisible(column: number): boolean
     getMaxColumns?(): number
+    getCell?(row: number, column: number): { readonly t?: unknown } | null | undefined
     /// The stored cells, to tell an empty cell without formatting it.
     getCellMatrix?(): {
       getRow(row: number): Record<number, StoredCell | null | undefined> | null | undefined
@@ -412,7 +413,15 @@ export function layoutSheetPrint(
       page.rowEnd - page.rowStart + 1,
       page.colEnd - page.colStart + 1,
     )
-    return { page, display: grid.getDisplayValues(), raw: grid.getValues() }
+    const display = grid.getDisplayValues()
+    const raw = grid
+      .getValues()
+      .map((cells, row) =>
+        cells.map((value, column) =>
+          typedValue(value, () => sheet?.getCell?.(page.rowStart + row, page.colStart + column)),
+        ),
+      )
+    return { page, display, raw }
   }
   const inPage = (values: PageValues, row: number, column: number): boolean =>
     row >= values.page.rowStart &&
@@ -426,7 +435,10 @@ export function layoutSheetPrint(
     column <= area.endColumn
   const displayAt = (values: PageValues, row: number, column: number): string =>
     inPage(values, row, column)
-      ? (values.display[row - values.page.rowStart]?.[column - values.page.colStart] ?? '')
+      ? shownText(
+          values.raw[row - values.page.rowStart]?.[column - values.page.colStart],
+          values.display[row - values.page.rowStart]?.[column - values.page.colStart],
+        )
       : cellDisplay(worksheet, row, column)
   /// raw values drive number alignment inside the print area, titles there included
   const rawAt = (
@@ -439,7 +451,7 @@ export function layoutSheetPrint(
       return values.raw[row - values.page.rowStart]?.[column - values.page.colStart]
     }
     if (!inArea(data.area, row, column)) return undefined
-    return worksheet.getRange(row, column, 1, 1).getValues()[0]?.[0]
+    return cellValue(worksheet, row, column)
   }
 
   const styleAt = (row: number, column: number): PrintCellStyle | null =>
@@ -1403,7 +1415,30 @@ export function mergeMaps(worksheet: PrintWorksheet, area: PrintArea) {
 }
 
 function cellDisplay(worksheet: PrintWorksheet, row: number, column: number): string {
-  return worksheet.getRange(row, column, 1, 1).getDisplayValues()[0]?.[0] ?? ''
+  return shownText(
+    cellValue(worksheet, row, column),
+    worksheet.getRange(row, column, 1, 1).getDisplayValues()[0]?.[0],
+  )
+}
+
+function cellValue(worksheet: PrintWorksheet, row: number, column: number): unknown {
+  const value = worksheet.getRange(row, column, 1, 1).getValues()[0]?.[0]
+  return typedValue(value, () => worksheet.getSheet?.().getCell?.(row, column))
+}
+
+/// Modified by clara-office: Univer stores TRUE and FALSE as 1 and 0; only the cell's type tells them
+/// from numbers, and the facade's values leave the type out.
+export function typedValue(
+  value: unknown,
+  cell: () => { readonly t?: unknown } | null | undefined,
+): unknown {
+  if (value !== 0 && value !== 1) return value
+  return cell()?.t === CellValueType.BOOLEAN ? value === 1 : value
+}
+
+export function shownText(value: unknown, display: string | undefined): string {
+  if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE'
+  return display ?? ''
 }
 
 /// Borders paint as inset shadows (no layout share, unlike CSS borders, so

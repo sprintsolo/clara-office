@@ -32,6 +32,8 @@ import {
   parseSheetElements,
   type SheetEditPlan,
 } from '@genoffice/xlsx-gateway/gateway/xlsx-sheets'
+// Modified by clara-office
+import { decodeXmlText as unescapeXml } from '@genoffice/xlsx-gateway/gateway/xlsx-escapes'
 import type { StructuralOp } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
 import type { DefinedNameEntry } from '@genoffice/xlsx-gateway/gateway/xlsx-defined-names'
 import type { SheetNote } from '@genoffice/xlsx-gateway/gateway/xlsx-notes'
@@ -962,15 +964,6 @@ function normalizePath(path: string): string {
     else if (seg !== '.' && seg !== '') parts.push(seg)
   }
   return parts.join('/')
-}
-
-function unescapeXml(text: string): string {
-  return text
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&apos;', "'")
-    .replaceAll('&amp;', '&')
 }
 
 /** Relationship targets come absolute ("/xl/…"), package-relative ("xl/…") or relative to xl/. */

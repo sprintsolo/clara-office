@@ -34,7 +34,6 @@ const EDITS = {
     [/; use get_document_context if needed/g, '; docs read lists the current ones'],
     [/call read_comments for the current ids/g, 'docs read with comments lists the current ids'],
     [/call read_notes for the current ids/g, 'docs read with notes lists the current ids'],
-    [' (the user can undo this)', ''],
     ['tags from read_blocks in', 'tags from docs read with html in'],
   ],
   'packages/cli/src/cli.ts': [

@@ -12,8 +12,9 @@ import { root } from './fs-tree'
 
 let module: WebAssembly.Module | null = null
 
+export const useEngine = (compiled: WebAssembly.Module): void => void (module = compiled)
 export async function loadEngine(url: string): Promise<void> {
-  module = await WebAssembly.compileStreaming(fetch(url))
+  useEngine(await WebAssembly.compileStreaming(fetch(url)))
 }
 
 /**

@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -28,10 +28,33 @@ const assetsAsPaths: Plugin = {
   },
 }
 
+const FONTS = 'apps/slides/src/main/fonts'
+const PRIVATE_FONTS = [
+  ['function officeFontDirs(): string[] {', 'return []'],
+  ['function appleFontAssetDirs(): string[] {', 'return []'],
+  ['function cloudFontBase(): string | undefined {', 'return undefined'],
+] as const
+
+/** Chromium does not find the fonts that Office and macOS keep for themselves, so a page can not measure them. */
+const withoutPrivateFonts: Plugin = {
+  name: 'without-private-fonts',
+  setup({ onLoad }) {
+    onLoad({ filter: new RegExp(`/${FONTS}\\.ts$`) }, ({ path }) => {
+      let contents = readFileSync(path, 'utf8')
+      for (const [start, answer] of PRIVATE_FONTS) {
+        if (contents.split(start).length !== 2)
+          throw new Error(`${FONTS}.ts no longer has this once: ${start}`)
+        contents = contents.replace(start, `${start} ${answer};`)
+      }
+      return { contents, loader: 'ts' }
+    })
+  },
+}
+
 const LAY_OUT = `
 import { openPptx } from '@genoffice/pptx-engine'
 import { buildRenderSlide, layoutText, makeViewport } from '@genoffice/pptx-render'
-import { createSystemFontMetrics } from './apps/slides/src/main/fonts'
+import { createSystemFontMetrics } from './${FONTS}'
 
 export async function layOut(bytes, fitWidthPx) {
   const { deck } = await openPptx(bytes)
@@ -56,7 +79,7 @@ export async function layOut(bytes, fitWidthPx) {
   })
 }`
 
-/** GenOffice's main process, with the fonts it finds on this computer, but without its window. */
+/** GenOffice's main process, with the fonts of this computer that a page can see too, but without its window. */
 export async function desktopLayout(): Promise<
   (deck: Uint8Array, fitWidthPx: number) => Promise<Box[][]>
 > {
@@ -69,7 +92,7 @@ export async function desktopLayout(): Promise<
     platform: 'node',
     outfile,
     logLevel: 'error',
-    plugins: [assetsAsPaths],
+    plugins: [assetsAsPaths, withoutPrivateFonts],
   })
   return createRequire(import.meta.url)(outfile).layOut
 }

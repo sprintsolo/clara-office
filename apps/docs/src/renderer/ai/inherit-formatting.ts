@@ -26,6 +26,8 @@ const hasDelMark = (node: ProseMirrorNode) => node.marks.some((m) => m.type.name
 const INHERITED_PARA_ATTRS = [
   'docxIndex',
   'docxEpoch',
+  // Modified by clara-office: section-end.ts asks for it
+  'endsSection',
   'styleId',
   'align',
   'lineSpacing',
@@ -118,7 +120,7 @@ export function inheritFrom(
 ): PmNode {
   const attrs: Record<string, unknown> = {}
   for (const key of INHERITED_PARA_ATTRS) {
-    if ((key === 'docxIndex' || key === 'docxEpoch') && !opts.anchor) continue
+    if (/^(?:docxIndex|docxEpoch|endsSection)$/.test(key) && !opts.anchor) continue
     if (key === 'pageBreakBefore' && !opts.first) continue
     // false is a real value here (snapToGrid / spacing auto / contextualSpacing
     // off override the style chain); only unset attrs are skipped

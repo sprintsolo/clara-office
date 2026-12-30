@@ -1,0 +1,503 @@
+# clara-office-files
+
+Reads and edits Office files from a Node.js program, with no screen and no office application. You pass the bytes of a file and a list of edits, and get new bytes or a reason why not. Nothing is written to the disk, and nothing is requested from another computer.
+
+This is a port of [GenOffice](https://github.com/genspark-ai/genoffice), the open-source office suite by Genspark (Mainfunc, Inc.). It changes files with the same code as the clara-office editors. It is an independent project and is not affiliated with or endorsed by Genspark.
+
+It reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind: a deck to a deck, a document to a document, and a workbook to a workbook.
+
+It needs Node.js 26 or later, on macOS or Linux, and refuses to load on an earlier version. Node.js 26 is the first long-term version that can keep a process off the network. Nobody has tried it on Windows, where memory would have to be measured in another way.
+
+[Office files from a Node.js program](https://github.com/sprintsolo/clara-office/blob/main/docs/library.md) shows how to install it, how to use it together with `clara-office-render`, which makes PDFs and pictures, and how to run both on a server.
+
+## Read a deck, then change it
+
+```js
+import { readFile, writeFile } from 'node:fs/promises'
+import { edit, read } from 'clara-office-files'
+
+const source = await readFile('deck.pptx')
+const deck = await read({ source })
+if (deck.status !== 'done') throw new Error(deck.reason)
+const { slides, layouts } = deck.content
+const [title] = slides[0].elements
+const layout = layouts.find(({ placeholders }) => placeholders.length > 0)
+
+const answer = await edit({
+  source,
+  edits: [
+    { op: 'addSlideWithLayout', target: { slide: 0 }, layout: layout.index, as: 'summary' },
+    {
+      op: 'setText',
+      target: { slide: { created: 'summary' }, el: 'e_2' },
+      paragraphs: [{ runs: [{ text: 'Summary' }] }],
+    },
+    {
+      op: 'setText',
+      target: title.place,
+      paragraphs: [{ runs: [{ text: 'Quarterly review' }] }],
+    },
+  ],
+})
+
+if (answer.status === 'done') await writeFile('deck-2.pptx', answer.bytes)
+else console.error(answer.status, answer.reason)
+```
+
+For a deck, `read` gives the slides, their elements, notes, comments and animations, and the sections and layouts of the deck. Every slide and element has its `place`: what an edit takes as `target`. For an element in a group, pass `place.group` as the `group` of the edit.
+
+## Read a document, then change it
+
+```js
+const source = await readFile('report.docx')
+const report = await read({ source })
+const { blocks, comments, notes } = report.content
+const summary = blocks.find(({ type, text }) => type === 'paragraph' && text.startsWith('In brief'))
+
+const answer = await edit({
+  source,
+  edits: [
+    {
+      op: 'insert_content',
+      html: '<h2>Scope</h2>',
+      afterBlockIndex: summary.place.block,
+      as: 'scope',
+    },
+    { op: 'insert_content', html: '<p>All four sites.</p>', afterBlockIndex: { created: 'scope' } },
+    { op: 'setFont', target: { blockIndexes: [summary.place.block] }, bold: true },
+  ],
+})
+```
+
+A document is a list of blocks: a paragraph, a heading, an item of a list, a table, or a picture or chart on a line of its own. `read` gives them with their text, their `html`, their tables and pictures, and the sections, comments, notes, tracked changes, fields, styles and properties of the document. An edit such as `insert_content` or `replace_blocks` takes the `html` of a block back.
+
+## Read a workbook, then change it
+
+```js
+const source = await readFile('budget.xlsx')
+const budget = await read({ source })
+const { activeSheet, sheets } = budget.content
+const { cells } = sheets.find(({ place }) => place.sheet === activeSheet)
+const total = cells.find(({ formula }) => formula?.startsWith('=SUM('))
+
+const answer = await edit({
+  source,
+  edits: [
+    { op: 'insert_rows', sheet: activeSheet, row: 3, count: 1, as: 'travel' },
+    {
+      op: 'set_range',
+      sheet: activeSheet,
+      range: { created: 'travel', range: 'A1:B1' },
+      values: [['Travel', 1200]],
+    },
+    {
+      op: 'set_formula',
+      sheet: activeSheet,
+      address: 'D1',
+      formula: `=${total.place.range}+travel!B1`,
+    },
+  ],
+})
+
+if (answer.status === 'done')
+  for (const { edit, after } of answer.changes)
+    if (edit === null) console.log('calculated again:', after.sheet, after.range)
+```
+
+`read` gives every sheet with its cells that hold something or have a format, each with its value, its formula and what its format has beyond the usual one. It also gives the merged cells, links, notes and comments, tables, pivot tables, charts, pictures, shapes, sparklines, filter, conditional formats, validations, hidden and resized rows and columns, and the names of the workbook. The value of a formula is the one that the file has. When it has none, GenOffice's engine calculates it.
+
+## Places
+
+A place in a deck is `{ slide, el, group, row, col }`, of which an edit takes what it needs.
+
+- `slide` counts from 0, or is the identifier of a slide, such as `s_3`.
+- `el` is the identifier of an element, such as `e_2`. `group` is the one of the group that holds it.
+- `row` and `col` count the rows and columns of a table from 0.
+
+In a document, a place is one of these. The edits of GenOffice take the numbers in fields of their own, such as `blockIndex`, `target.blockIndexes`, `row` or `id`. `capabilities` says which field takes what.
+
+| Place                                | What it is                                                                 | In an edit                                       |
+| ------------------------------------ | -------------------------------------------------------------------------- | ------------------------------------------------ |
+| `{ block }`                          | A block of the document's text, counted from 0. `read` counts the same way | `blockIndex: 3`, `target: { blockIndexes: [3] }` |
+| `{ block, row }`, `{ block, col }`   | A row or a column of a table, counted from 0                               | `target: { blockIndexes: [3] }, row: 1`          |
+| `{ section }`                        | A section, counted from 0: its paper, margins, headers and footers         | `section: 0`                                     |
+| `{ part: 'word/comments.xml', id }`  | A comment                                                                  | `id: '2'`, or `parentId` for a reply             |
+| `{ part: 'word/footnotes.xml', id }` | A footnote. Endnotes are in `word/endnotes.xml`                            | `kind: 'footnote', id: '1'`                      |
+| `{ part: 'word/header1.xml' }`       | A header or a footer. Only `changes` gives this place                      | `kind: 'header', view: 'first', section: 0`      |
+
+`-1` in `afterBlockIndex` is the start of the document.
+
+In a workbook, a place is `{ sheet, range }`: the name of a sheet, and cells such as `B2` or `B2:D9`. The edits of GenOffice take them as `sheet`, `address`, `range`, `row`, `column` and the like. An edit without `sheet` means the sheet that the file opens with, which `read` gives as `activeSheet`. A chart is `chartPath`, the `part` that `read` gives for it. [Places in a workbook](#places-in-a-workbook) says what a range and a formula mean after other edits.
+
+**Every place means the file as you passed it in**, whatever the edits before it moved. After an edit inserts a slide before slide 3, slide 3 is still the same slide, and the row below a deleted row keeps its number. GenOffice can give the identifier of a deleted slide to a new one. In a list of edits it still means the slide of your file.
+
+What an edit makes has no place in your file, so give it a name with `as` and use `{ created: 'the name' }` in the edits after it. In a deck that works for a slide, an element, a row or a column, an animation, a comment, a section and an item of a diagram, and for [another deck](#append-another-deck). In a document it works for a block, a row or a column, a section, a comment and a note, and for [another document](#append-another-document). In a workbook it works for rows, columns, a sheet and a chart, and for [another workbook](#append-another-workbook). Outside a workbook it works for one thing at a time: an edit that makes several, such as two rows, takes no name. The placeholders of a new slide are `e_2`, `e_3` and so on, in the order in which `layouts` lists those of its layout. The elements of a copied slide keep their identifiers.
+
+An edit to something that an earlier edit deleted is `failed`, and names both. So is an edit to an element that an earlier edit put into a group. Put it before the grouping, or name the group and pass the name as `group`.
+
+In a document, `replace_blocks` takes away the blocks that it replaces, also when it puts one paragraph in the place of one other. An edit to the old number is `failed` then, and names both edits. Give the new block a name and use that. A range, such as `startBlockIndex` and `endBlockIndex`, has to be the blocks that stand there in your file: when an edit moved one of them away or put another between, the range is `failed`. A name stands for one place, so it is given as both ends or as neither.
+
+In a deck, three things count what is there when the edit runs, not what was in the file: `srcPara`, `srcRun` and `paragraph`, which are positions in a text. `to` of `reorderElement` is a position among the elements as they are then.
+
+### Places in a workbook
+
+**A place is a position in the grid of your file.** When rows, columns or sheets come, go, move or get another name, it follows them. `move_range` and `sort_range` move what the cells hold and not the cells, so `A5` is still row 5 after them.
+
+**The references in a formula are places too.** `=SUM(B2:B9)` means these cells of your file, also when an earlier edit of the list inserted a row above them or gave the sheet another name. That holds for every formula that you write: in cells, in validations, in conditional formats, in names and in the ranges of a chart.
+
+**A range takes in what came between its ends.** That fits a format, a chart, a filter or a formula. An edit that writes, clears, sorts or deletes the cells of a range would do that to cells you did not mean. It is `failed` then and names the edit that broke up the range. Give an edit for each part.
+
+**A name for new rows or columns stands for all of them.** `{ created: 'travel' }` in `row` is the first. `{ created: 'travel', range: 'A1:B2' }` counts the rows from the first new one and takes the columns of your file. For new columns it is the other way round. In a formula, write `travel!B1`. A new sheet is reached by its name in `as` or by the name that it has, and a sheet of your file comes first when both have the same name.
+
+**An edit to a deleted cell is `failed`** and names both edits. So is a formula of yours that refers to one.
+
+**A reference to the same cells of several sheets**, such as `Jan:Mar!B2`, is `unsupported` when an edit would have to move it, or would change which sheets it means. GenOffice does not move such references.
+
+### Cells that are calculated again
+
+GenOffice's engine calculates every formula that depends on an edit. A cell whose value changed that way is in `changes` with `edit: null`.
+
+The engine cannot calculate everything. When a formula that depends on an edit is among that, the cell would show a wrong value or an error. The answer is `failed` with the step `recalculate`, and `places` lists the cells, in the file after the edits. If you can live with that, take the file and the list:
+
+```js
+const answer = await edit({ source, edits, allowStaleFormulas: true })
+if (answer.status === 'done') console.log(answer.staleFormulas ?? [])
+```
+
+The engine cannot calculate:
+
+- a function that it does not know
+- a reference to several sheets at once
+- a range with the sheet at both ends, such as `Sales!B2:Sales!B9`. Every edit of the workbook counts as one that it depends on. Write `Sales!B2:B9`
+- a name that belongs to one sheet, written as `Sales!Local`, and a name that stands for a number or a text and not for cells
+- a table whose name has letters that are not Latin, such as Korean ones
+- any formula of a workbook that counts its days from 1904. `convert_to_values` and `add_pivot` need results, so they are `unsupported` there
+- a formula that fills several cells, when more or other cells would have to change than the one that holds it
+
+Write `SUMPRODUCT(B2:B9*C2:C9)` and not `SUM(B2:B9*C2:C9)`. The engine calculates both, and Excel takes the second for a formula about one row, because GenOffice does not store it as an array formula.
+
+Every file that comes back also asks the program that opens it to calculate it again. Excel does that. A program that only reads the stored values does not.
+
+## The answers
+
+[The guide](https://github.com/sprintsolo/clara-office/blob/main/docs/library.md#what-each-answer-means) says what each status means and what to do about it.
+
+| `status`      | What it carries                                                                                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `done`        | `bytes`, `format`, and `changes`: each place that changed, with the number of its edit, `before` in your file and `after` in the new one. `read` carries `content` |
+| `unsupported` | `edit`: the number of the edit, or `null` for the file itself. `reason`                                                                                            |
+| `failed`      | `edit`, `step`, `reason`, `places`: the places in your file that were meant, and `earlierEdit`: the edit that is in the way, or `null`                             |
+| `tooLarge`    | `limit`: `size`, `time` or `memory`. `reason`                                                                                                                      |
+
+Only `done` carries bytes, and the types do not let you take them from another answer. Either every edit is in the file, or no file comes back. Edits are counted from 0.
+
+In `changes`, `before` is `null` for what is new, and `after` for what is gone. In a workbook, `edit` is `null` for a cell that was only calculated again, and `done` has `staleFormulas` when you allowed them. What is not on a slide, such as a chart's data or a theme, is given by its path in the file: `{ part: 'ppt/charts/chart1.xml' }`. In a document, that is a header, the styles or the properties. What an edit of a Word file needs beside its place, such as the definition of a list, is not named. `clara-office-render` takes each `after` as a place and gives you the pages.
+
+The steps are `open`, `address` (the place was left out, is not in the file, or is gone), `apply` (a field is wrong, or the edit changed nothing), `recalculate` (a formula that depends on an edit could not be calculated), `save`, `check` (the new file is not what the edits should have made of it) and `crash` (the process ended without an answer).
+
+Files with a password, `.doc`, `.xls` and `.ppt` files, and files of any other kind are `unsupported`, and so are archives in the ZIP64 format. `size` is reached by a file with more than 10,000 parts, a part of more than 512 MB, or more than 1.5 GB in all when it is unpacked.
+
+A call throws only for a wrong argument, or when the process cannot be started or measured.
+
+## The edits
+
+The names and fields are those of GenOffice. `clara-office guide slides`, `clara-office guide docs` and `clara-office guide sheet` describe them, and `capabilities` lists them:
+
+```js
+import { capabilities } from 'clara-office-files'
+
+const { docx, pptx, xlsx } = await capabilities()
+```
+
+Each entry has the `op` and says whether it is `supported`. A supported one has its `fields` as a JSON Schema, in which `place` marks what is a place and the type `bytes` a `Uint8Array`. A picture or a sound that is a string is base64, or a data URL where the schema says so. It also has GenOffice's line on its use, what `as` can name, and its limits. One that is not supported has the reason. An edit that a new version of GenOffice brings is not supported until its places are described.
+
+The fields are stricter than those of the command line. GenOffice skips a color that is not `#RRGGBB` or a field that it does not know without a word. Here such an edit is `failed`, and so is one with a field that has no effect beside the others, such as `underlineStyle` without `underline`. An edit fails as well when it changes nothing in the file, because GenOffice does not say whether that is so already or was skipped.
+
+### In a deck
+
+`flipElements` and `formatPicture` take several elements, and GenOffice skips those that it cannot change. Here the edit is `failed` unless it changed them all.
+
+Not supported are masters and layouts (`target.part`), whose places `read` does not give, and the edits that take what the editor has copied.
+
+Some edits are refused because of what the file holds:
+
+- **A chart with something GenOffice does not read**: a trend line, error bars, up and down bars, drawn shapes, a link to a pivot table, categories in several levels, or a data label with its own text. `setChart` writes the whole chart again and would leave it out. The same holds for a type of chart that GenOffice does not write, a workbook outside the file, and a workbook with more than one sheet, formulas or data beside the chart. The look of an axis and other formatting that GenOffice does not read is not kept, and that is not reported.
+- **An element that the file holds in two versions**, one for older programs. GenOffice changes the text of the older one only, which PowerPoint does not show.
+- **A slide that another slide links to**, when it is deleted. Take the link off first, with `setLink` or `setText`.
+- **A merge with the next cell when a new one stands between them.** `merge-right` and `merge-down` mean the next cell in your file. `merge-range` takes both ends.
+
+### In a document
+
+- **HTML is taken in whole or not at all.** GenOffice drops a tag, a style or a class that it does not know, and bold words in a cell. Here the edit is `failed` and says which. The fonts, colours and widths have edits of their own.
+- **`<img>` takes a picture of your file**, as `doc:3.0` for the first picture in the text of block 3. A new one goes in with `insert_picture`, as a data URL or as bytes. No picture is fetched from an address.
+- **Text in the place of a picture leaves the picture.** `replace_blocks` keeps the pictures and charts of the blocks beside the new text. `deleteBlocks` takes them away. Blocks with a note, a comment or a text box are not replaced at all, and neither is the last paragraph of a section by a table.
+- **`setFont` takes no font, size, colour, highlight or raised text for a table**, because GenOffice skips them there. `setMatchedFont` does.
+- **`setList` and `clearList` take no heading**, and `setImageProperties` needs both lengths for a picture whose size GenOffice does not know.
+- **`set_header_footer` with `section` counts the sections of your file.** It is `failed` after an edit of the same list that adds or takes away a section. Two sections can have the same header in one part of the file, as they have after `insert_section_break`. GenOffice then changes both, and the edit is `failed`.
+- **`findReplace` does not look into text boxes and tables of contents.** `changes` names the blocks in which it found the text.
+- **A deleted paragraph leaves the text of its notes and comments in the file.** `read` gives them without a block. `delete_note` and `delete_comment` take them away.
+- **Some edits do not go into one list.** `findReplace` in headers or comments does not follow another edit of them. Call `edit` again with the new file.
+- **A new list joins the numbering of the first list of its kind in the document.** A document without lists gets the definition.
+- **`remove_parts` is not supported.** It takes away what `read` does not show.
+
+### In a workbook
+
+- **A picture is taken as bytes or as base64**, in `path` of `add_image`. No path and no address is read.
+- **A text that starts with `=` is a formula**, as in GenOffice. `type: 'text'` in `set_cell` keeps it a text. A number has to be passed as a number.
+- **`set_filter_criteria` refuses a column with formulas.** GenOffice does not see what a formula gives, and would hide the wrong rows.
+- **What GenOffice refuses is `failed` with its reason**, such as a deletion that would leave a formula without its cells, or a sheet name that is taken.
+- **A sheet that a chart, a rule, a sparkline or a link still names** cannot be deleted. The answer is `failed`. Take a link away first, with `set_hyperlink` and the `target` `null`.
+- **Cells that one formula fills are edited together.** An edit of some of them, a copy, a sort, and a row or a column that would come between them are `unsupported`. Clear or write all of them first.
+- **Some references are not followed by GenOffice.** They are those of a text box or a control that shows a cell. An edit that would move the cell, or rename or delete its sheet, is `unsupported`.
+- **A workbook with a data table of a what-if analysis** can be read. Its edits are `unsupported`.
+- **A link to a cell that the file stores as an address outside of itself**, as some libraries write it, does not follow when rows or columns before the cell come or go. The answer is `failed`.
+- **A filter over cells of a table is the filter of that table.** A table has one, for all of its columns. `read` gives the filter of a sheet only, and `set_filter_criteria` works with that one only.
+- **A new heading in a table renames its column**, as in Excel, also in the formulas that name it. A number becomes a text, an empty heading becomes `Column1`, and one that another column has gets a number. A formula as a heading is `failed`.
+- **A rule for some of the cells of an older rule** is `failed`, because GenOffice takes the older rule away from all of its cells. Name all of them, and give the others their rule again.
+
+## Append another deck
+
+`append_document` puts the slides of a second PowerPoint file after the last one. It is an edit of the list like the others:
+
+```js
+const answer = await edit({
+  source,
+  edits: [
+    { op: 'append_document', bytes: await readFile('second.pptx'), as: 'second' },
+    { op: 'setNotes', target: { slide: { created: 'second', slide: 0 } }, text: 'New part' },
+  ],
+})
+```
+
+`{ created: 'second', slide }` is a slide of the second file, counted from 0 or by its identifier in that file, whatever was moved or deleted since. Its elements and comments keep the identifiers that `read` gives for that file. In `changes` each new slide has its place in the new file as `after`.
+
+The slides keep how they look: their layouts, masters, themes, table styles and fonts, and the size, color and alignment that the second file gives to text without a format. A master that the first file has already is not added again. With them come notes, comments with their authors and replies, sections, custom shows, links between slides, animations, pictures, media, charts with their workbooks, diagrams and embedded files.
+
+| What                                                                                                           | What becomes of it                                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Slides of another size                                                                                         | They are made larger or smaller evenly and centred, with everything on them. A 4:3 slide in a 16:9 deck has empty sides, through which its background runs. What hung over the edge of a slide can show there |
+| Sections, when only one file has them                                                                          | The slides of the other file are in the section "Default Section"                                                                                                                                             |
+| A custom show with a name that is taken                                                                        | It gets a number: "Short (2)"                                                                                                                                                                                 |
+| Slide numbers                                                                                                  | They go on from the first file. The number that `read` gives is the one that was written last, and programs count again when they show the slide                                                              |
+| A button to the first or the last slide                                                                        | It leads to the first or the last slide of the new file                                                                                                                                                       |
+| Settings of the show, the view and printing, the masters of notes and handouts, and the properties of the file | A file has them once, so those of the first file stay                                                                                                                                                         |
+
+The answer is `unsupported`, with the number of the edit and the cause, when the second file has macros, when it is not a PowerPoint file, when either file is saved as "Strict Open XML", or when both files carry the same font in different files and neither has all letters of both decks. A font file often holds only the letters that its deck uses, so the others would be drawn in another font. It is also `unsupported` when the first file has its list of comment authors or of table styles under a name that no office program uses, and the second one brings more of them. For the same reason GenOffice takes a font out of the file when an edit writes a letter that the font does not have.
+
+The library compares every appended slide with the second file as it is read alone. A difference is `failed` with the step `check`.
+
+The new files were opened in GenOffice and in LibreOffice, and compared there with their two sources. Nobody has opened one in PowerPoint. In LibreOffice, a chart that PowerPoint 2007 wrote can show more labels than before, when the first file is from a later version: LibreOffice reads missing settings of a chart by the version that the file names.
+
+## Append another document
+
+`append_document` puts a second Word file after the end of the first, on a new page. In the list it is an edit like the others:
+
+```js
+const answer = await edit({
+  source,
+  edits: [
+    { op: 'append_document', bytes: await readFile('annex.docx'), as: 'annex' },
+    { op: 'setHeadingLevel', target: { blockIndexes: [{ created: 'annex', block: 0 }] }, level: 1 },
+  ],
+})
+```
+
+`{ created: 'annex', block }` is a block of the second file, as `read` counts them there, whatever was moved or deleted since. `{ created: 'annex', section }` is a section of it, and `{ created: 'annex', id }` a comment, a note or a tracked change. In `changes` each new block, section, comment and note has its place in the new file as `after`.
+
+The second document keeps how it looks: its styles, the font, size and spacing that its file gives to text without a style, the fonts and colors of its theme, its lists, and the paper, margins, columns, line numbers, borders, headers and footers of its pages. With them come footnotes, endnotes, comments with their authors and replies, tracked changes that can still be accepted or rejected, pictures, shapes, text boxes, equations, charts with their workbooks, diagrams, embedded files, bookmarks, links, content controls, watermarks and embedded fonts.
+
+| What                                                                                                                               | What becomes of it                                                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A style with the name of another one of the first file that looks different                                                        | It gets a number: "Heading 1 (2)". A table of contents of the first document does not list such a heading when it is updated                                                                                            |
+| Fonts and colors of the theme                                                                                                      | They are written out, because a file has one theme. Another theme does not change them any more                                                                                                                         |
+| A list                                                                                                                             | It starts again as it did, also when both files have a list with the same number                                                                                                                                        |
+| Page numbers, and the numbers of notes                                                                                             | They go on from the first document, unless a section says where its page numbers start. Endnotes at the end of a document stand at the end of the whole new one                                                         |
+| Headers and footers                                                                                                                | Each document keeps its own. A second document without a header does not get that of the first                                                                                                                          |
+| A bookmark with a name that is taken                                                                                               | It gets a number, and the links and cross-references to it follow                                                                                                                                                       |
+| A table of contents, and numbered figures                                                                                          | When Word updates them, a table of the second document lists only that document, and its figures begin at 1. A table of the first document also lists what comes from the second, except headings with a numbered style |
+| A field that shows something about its file, such as the author or the file name, and a citation or a bibliography                 | It becomes the text that it showed. A content control lets go of the data of its file and keeps its text                                                                                                                |
+| The default distance of tab stops, the layout rules for older versions of Word, hyphenation, and how East Asian punctuation is set | A file has them once, so those of the first file stay. **They can move the page breaks of the second document** and the borders of its tables                                                                           |
+| Properties, protection, the data for a mail merge, AutoText, printer settings and custom XML                                       | Those of the first file stay                                                                                                                                                                                            |
+
+The answer is `unsupported`, with the number of the edit and the cause, when the second file has macros, when it takes in another document by reference (a sub-document), when its pages have another color or background than those of the first file, or when it is not a Word file. The same holds for a few settings that a file has once for all pages, when only one of the two files has them and they show on the pages of the second: mirrored margins, a gutter at the top, pages folded as a book or two on a sheet, how page borders meet the header, notes at another place, and another order of the theme colors. A field about its file inside another field is refused too, and so is a part of a web page with the number of another one in the first file. So is a first file that gives all its text something that the second one cannot switch off, such as a border or tab stops in its defaults. It is also `unsupported` when both files carry the same font in different files and neither has all letters of both documents, or the letters cannot be read.
+
+**Edit the end of the first document before you append another one.** Its last paragraph then holds the setup of its pages. An edit behind `append_document` that deletes or moves that paragraph, joins it with the next one, or puts something after it, is `failed` with the step `address`. So is a header or a footer for a section of the first document when the second has none, as its pages would get it too.
+
+**A style id in an edit behind `append_document` is one of the joined file.** `Heading1` is the style of the first document, also for a block of the second. Where the style of the second one got a number, its id is `Heading1_2`. `read` gives the ids of the new file.
+
+The library reads the joined file again and compares each block, section, header, comment and note with the two files as they are read alone. A difference is `failed` with the step `check`. The comparison is made with what GenOffice reads, so it does not see a difference in something that GenOffice does not show. A treemap, a sunburst, a waterfall, a map or a surface chart that takes its colors from the theme has those of the first file afterwards.
+
+The new files were opened in the editor of this project and in LibreOffice, and compared there with their two sources. Nobody has opened one in Word.
+
+## Append another workbook
+
+`append_document` puts the sheets of a second Excel file after the last one. In the list it is an edit like the others:
+
+```js
+const answer = await edit({
+  source,
+  edits: [
+    { op: 'append_document', bytes: await readFile('second.xlsx'), as: 'second' },
+    {
+      op: 'set_cell',
+      sheet: { created: 'second', sheet: 'Costs' },
+      address: 'B2',
+      value: 1200,
+    },
+  ],
+})
+```
+
+`{ created: 'second', sheet: 'Costs' }` is the sheet that is called "Costs" in the second file, whatever its name is in the new one. A place on it means the second file as you passed it in, whatever was moved since. A chart of it is `{ created: 'second', part }` in `chartPath`, with the `part` that `read` gives for the second file. In `changes` each new sheet has its place in the new file as `after`.
+
+**A name that is taken gets a number**, and everything in the second file that uses the name follows. A sheet "Data" becomes "Data (2)", also when the first file has it as "DATA", and is shortened where it would have more than 31 letters. A table or a name of the workbook `Rate` becomes `Rate_2`. A name that belongs to one sheet stays. Formulas, conditional formats, validations, sparklines, charts, pivot tables, links and names all lead to the sheets that they led to before. So the cells keep their values, and they get the same ones when Excel calculates them again. Only functions such as `NOW` and `RAND`, which change at every calculation, give others.
+
+**In a formula that you write**, name a sheet of the second file as it is called at that point of the list: `='Data (2)'!B2`, or by its new name after a `rename_sheet`. The reference means the second file as you passed it in. `=Data!B2` is the sheet of your own file when it has one of that name.
+
+The sheets keep how they look, with the font, the colors and the cell styles of their file. With them come merged cells, frozen rows and columns, filters, page setup, print areas, protection, hidden rows and sheets, tables, charts and chart sheets, pivot tables, conditional formats, validations, sparklines, notes, comments with their authors and answers, links, pictures, shapes, embedded files, links to other workbooks, and formulas that fill several cells.
+
+| What                                                                                                       | What becomes of it                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Fonts and colors of the theme                                                                              | They are written out, because a file has one theme. Another theme does not change them any more                                            |
+| A table with one of the usual styles                                                                       | It gets a copy of the style with plain colors, called "Medium2"                                                                            |
+| The usual font, which a file has once                                                                      | It is written on every cell and column of the second file, also on empty ones                                                              |
+| The width of columns, which is counted in digits of the usual font                                         | It is given in digits of the first file, so that a column stays as wide                                                                    |
+| A cell style with a name that is taken                                                                     | It gets a number, also when both look the same: "Normal 2"                                                                                 |
+| A pivot table with one of the usual styles                                                                 | **It takes the theme colors of the first file.** So does a treemap, a sunburst, a waterfall, a map or a surface chart that names no colors |
+| Text of a header or footer that names no font                                                              | It takes the usual font of the first file                                                                                                  |
+| The window, the properties of the file, XML that programs keep in it, and whether it is calculated by hand | A file has them once, so those of the first file stay                                                                                      |
+
+When both files have the same theme, or the same usual font, what depends on it stays as it is.
+
+The answer is `unsupported`, with the number of the edit and the cause, when the second file holds something that a workbook has only once or that GenOffice does not know:
+
+- macros
+- data from a query, a connection or a data model
+- slicers and timelines
+- pictures in cells, and data types such as stocks
+- form controls
+- cells that are mapped to XML
+- a data table of a what-if analysis
+- a formula with `SHEET` or `SHEETS`, one with a name that only the first file has, or one with a table of another workbook
+- colors or fonts of a theme that the file does not hold, as some programs write it
+
+It is also `unsupported` when the two files count dates from different years, or differ in how they calculate formulas that depend on themselves. So is a first file that is protected against new sheets.
+
+**A formula can find a place by a text**: `INDIRECT("Data!A1")`, `HYPERLINK("#Data!A1")` and `CELL("filename")`. No program can follow a name in a text. `FORMULATEXT` shows the names of another formula. A second file with such a formula is `unsupported` when one of its names had to change, and is taken when none had to. Such a formula in your own file stays as it is, and can find a new sheet that has the name it looks for. `INDIRECT` is calculated again when another edit of the list changes a cell, and else when Excel opens the file. Give the sheet another name first, or pass the two files the other way around.
+
+`capabilities` has this list as well, with the rarer cases.
+
+The library reads the new file again and compares each appended sheet with the second file as it is read alone: cells, formulas, looks, rules, tables, charts, pictures and names. It works out by itself where each reference in them has to lead. A difference is `failed` with the step `check`. The check does not look at the source of a pivot table, the cell whose text a shape shows and the sources of a consolidation. The colors of a chart, a shape and its text are only looked at when both files have the same theme. Otherwise the library makes sure that a chart takes no color from the theme of the first file, except for the kinds in the table above.
+
+The new files were calculated again with LibreOffice and compared with their two sources by a program that shares no code with the library. They were also opened in the editor of this project. Nobody has opened one in Excel.
+
+## The check
+
+After saving, the library opens the new file and compares it with what the edits left.
+
+For a deck:
+
+- Every slide has the order, the bytes and the content that the edits left, down to each run of text, and every other part of the file its bytes. No part is new or missing without an edit.
+- Every picture, chart, embedded file, sound, video, 3D model, note and comment of your file is still there, except where an edit deleted its place. Replacing something is not deleting it: a plain fill over a picture is `failed`. To take the picture away, pass `fill: 'none'` first. `setBackground` has the kind `reset` for that.
+- No reference leads to a part that is not there, unless it did before.
+
+For a document:
+
+- Every block has its order and its content: its words, the look of each run, its paragraph, its cells. A block that no edit names has the same XML as before.
+- The comments, notes, tracked changes, fields, styles, sections, headers, footers, watermark and properties are what the edits left. So are the definitions of styles and lists, one by one. Every other part has its bytes.
+- Every picture, chart, embedded file, note, comment and end of a section is still in the block that held it, except where an edit is there to delete it. A content control is still around its block.
+- The fields, form fields, equations, bookmarks and content controls in the text of a block are still there, unless other text took the place of the block. When a row or a column of a table was deleted, that holds for each cell that is left.
+- The workbook of an edited chart has the numbers that the chart shows, and still has its other sheets, formulas and data.
+- No reference leads to a part that is not there, unless it did before.
+
+For a workbook:
+
+- Every sheet has its order, its name and its cells, each with the value, the formula and the format that the edits left. A cell that only had to be calculated again has the value of the engine.
+- The merged cells, links, notes, comments with their answers, tables, pivot tables, filters, rules, sizes, names and settings of each sheet are what the edits left, at the places to which they moved.
+- The formulas are right, in cells, names, rules, tables, charts and sparklines, and so are the places of notes. For this the library reads the XML of both files itself, and works out from your file where each reference has to lead. It uses neither GenOffice's code for reading files nor the one that moves references, so a fault in those is found.
+- The headings of a table are the names of its columns, and a chart stores the values that its cells show. That holds for what an edit changed. What did not fit before is left as it was.
+- Every picture, chart, shape, sparkline, note and comment of your file is still there, except where an edit deleted its place. So is every other part of the file, and pictures and other parts that are not XML have the same bytes.
+- No reference leads to a part that is not there, unless it did before.
+
+If any of this is not so, the answer is `failed` with the step `check`, and no file comes back.
+
+The check does not see:
+
+- **How a slide looks.** Text that no longer fits its box, or an element over another one, is not found.
+- **What an edit lost of the rest of an element.** The text that `setText` replaces is meant to go. Formatting that GenOffice does not keep when it writes an element or a chart again goes without a report.
+- **Whether PowerPoint opens the file.** It is GenOffice that reads it again.
+- **Comments in the newer form with replies.** GenOffice does not read them, so `read` does not give them. The part that holds them stays as it is.
+- **What was wrong in your file before.**
+- **In a document, which of several new blocks are in the content control** of the paragraph that they take the place of. GenOffice leaves one of them in it.
+- **In a workbook, the values that a chart stores for a name, for a range that goes on to the end of the sheet, or for cells of another file.** Programs read them again when they open the file. The reference itself is compared.
+- **In a workbook, what a sort, `find_replace` or `convert_to_values` makes of a formula.** It is taken as GenOffice wrote it. The result is calculated again.
+- **In a workbook, a look, a size or a setting that GenOffice reads wrong in both files.** Only GenOffice reads those.
+- **In a workbook, whether a result is right.** The engine works it out, and no other program checks it.
+- **In a workbook, the content of a part that is none of these**, such as the theme or the properties of the file. It is only looked for.
+- **In a document, some of what an edited block loses.** GenOffice writes the block again. These go without a report: a bookmark in a paragraph that is replaced, a space of 0 before a paragraph where the style has another (`setParagraphFormat` with `spaceBefore: 0` is checked), a width that is less than a pixel off, the text that a merged cell hides under it after a row or a column came or went, the words that a bookmark covers, how the words of a cross-reference look, and settings for right-to-left scripts on words without such letters.
+- **How a paragraph with the number of a caption looks.** GenOffice reads such a paragraph as one piece. Its words and its field are compared, and the look of its runs is not.
+- **How large a watermark picture without `scale` is.** GenOffice fits it to the page when it saves.
+- **The empty paragraph behind a table that has become the last block.** The editor adds it, and Word needs it.
+
+After `accept_changes` or `reject_changes`, a table that lost rows or cells and a paragraph that was joined with another cannot be followed. An edit in the same list that points at one of them is `unsupported`, and so is `accept_changes` or `reject_changes` itself when an earlier edit named a row, a column or a cell of such a table, or changed a paragraph that is joined to the one before it. Make the later edit in the next call. The other blocks can be edited in the same list.
+
+Some correct edits are `failed` as well, and your file is untouched. Make the second edit in the next call:
+
+- `splitTableCell`, and then the deletion of the row or the column with what the cell held
+- `delete_comment`, `resolve_comment`, `delete_note` or `edit_note` for a comment or a note whose paragraph an earlier edit of the list deleted
+- the header or the footer of the last section together with the one of another section or of another `view`, in a document that had none
+- `accept_changes` or `reject_changes` that takes away a paragraph with a content control around it: delete the paragraph with `deleteBlocks`
+
+GenOffice still loses some things in rare documents. The answer is then `failed`, and your file is untouched:
+
+- a content control around a heading or an item of a list that a normal paragraph takes the place of, or around a paragraph that a table, or several headings or items of a list, take the place of
+- fields, form fields and content controls in the cells of a table, when anything in the table changes
+- a content control in a line of text, when its words are replaced or a field goes in beside it
+- a content control, when `accept_changes` or `reject_changes` joins its paragraph with another
+- a picture in a table whose tracked deletion is rejected: GenOffice leaves the deletion in the file
+- new words in a cell that holds another table, and the look of a table without borders inside a cell
+
+## The process
+
+Each call starts one process and ends it before the answer arrives, also after a crash. The process cannot write files, use the network, start threads or start other programs, and it can read only the folder of this package. It does not inherit your environment variables.
+
+```js
+await edit({ source, edits }, { timeMs: 30_000, memoryMb: 1_024 })
+```
+
+| Limit      | Default | What is measured                                                                                                                                              |
+| ---------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `timeMs`   | 120,000 | From the start of the process to its answer                                                                                                                   |
+| `memoryMb` | 4,096   | The resident memory of the process, including what is outside the JavaScript heap. Checked ten times a second, so a fast rise can pass the limit for a moment |
+
+The defaults are there to stop a file that would hold the server, not to keep it small. The largest file that was measured, a workbook of 10 MB, took 25 seconds and 2.6 GB, and a busy server is slower. Set lower limits when you know your files. Your own program keeps the limits, so they are late while it is busy with something else. It also holds the file and the answer in its own memory, which `memoryMb` does not count. An answer can be much larger than its file, though not larger than `memoryMb`.
+
+The call needs the package as installed. A bundler that puts it into one file with your program breaks it.
+
+### Inside a process that is locked down already
+
+A process that cannot start another one does the same work in place:
+
+```js
+import { edit } from 'clara-office-files/in-process'
+
+const answer = await edit({ source, edits })
+```
+
+`read` and `capabilities` are there as well. The answers are the same, except that **the limits on time and memory are yours to keep**: there is no second argument, and a crash ends your process. Start that process as `edit` does:
+
+```bash
+node --permission --allow-fs-read="$PWD/worker.js" \
+  --allow-fs-read="$(realpath node_modules/clara-office-files)/*" \
+  --max-old-space-size=4096 worker.js
+```
+
+`realpath` is for package managers that make the folder a link.
+
+**Word files change the names that your process has.** GenOffice edits a document in the page of a browser, which is made with [jsdom](https://github.com/jsdom/jsdom). The first `edit` or `read` of a Word file, and `capabilities`, puts close to 400 names on `globalThis`, and they stay there: `window`, `document`, `ResizeObserver`, `matchMedia`, `requestAnimationFrame`, `cancelAnimationFrame`, and every name of a browser window that Node.js does not have, such as `Node`, `Element`, `HTMLElement`, `DOMParser` and `getComputedStyle`. The `navigator` of Node.js is replaced. No other name that your process had is changed, and PowerPoint files change none. A library that asks for `window` to find out whether it runs in a browser then takes your program for one. Load such libraries first, or give the work a process of its own. Several files after one another work. The page loads nothing and runs no script.
+
+`--max-old-space-size` limits the JavaScript heap only. Measure the process from outside for the rest.
+
+## Licenses
+
+`LICENSE`, `NOTICE`, `MODIFICATIONS.md` and `THIRD-PARTY-NOTICES.txt` are in the package.

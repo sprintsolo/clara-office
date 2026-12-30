@@ -2,6 +2,7 @@
 /// External targets live as TargetMode="External" relationships referenced by
 /// r:id; internal anchors use the `location` attribute and need no rel.
 
+import { worksheetChildOffset } from './xlsx-root-tail' // Modified by clara-office
 import { escapeRegExp, nextFreeRelationshipId, RELATIONSHIP_ID } from './xlsx-sheets'
 
 export { ensureRelationshipNamespace } from './xlsx-namespace'
@@ -274,16 +275,7 @@ function insertHyperlinkElement(xml: string, element: string): string {
     return xml.replace('</hyperlinks>', () => `${element}</hyperlinks>`)
   }
   const section = `<hyperlinks>${element}</hyperlinks>`
-  // Schema order: hyperlinks follows dataValidations / conditionalFormatting /
-  // mergeCells / sheetData and precedes print-related elements and drawings.
-  const anchor =
-    /<printOptions\b|<pageMargins\b|<pageSetup\b|<headerFooter\b|<rowBreaks\b|<colBreaks\b|<drawing\b|<legacyDrawing\b|<picture\b|<oleObjects\b|<tableParts\b|<extLst\b/.exec(
-      xml,
-    )
-  if (anchor) {
-    return xml.slice(0, anchor.index) + section + xml.slice(anchor.index)
-  }
-  const end = xml.lastIndexOf('</worksheet>')
+  const end = worksheetChildOffset(xml, 'hyperlinks')
   if (end === -1) throw new HyperlinkEditError('Worksheet has no closing element.')
   return xml.slice(0, end) + section + xml.slice(end)
 }

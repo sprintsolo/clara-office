@@ -260,9 +260,11 @@ function gradStopRgb(gs: XNode, theme?: ThemeColors | null): number[] | null {
   const baseTrimmed = (base ?? '').trim()
   if (!baseTrimmed || !/^[0-9A-Fa-f]{6}$/.test(baseTrimmed)) return null
   let rgb = [0, 2, 4].map((i) => parseInt(baseTrimmed.slice(i, i + 2), 16))
-  if (scheme) {
+  // Modified by clara-office: a fixed color takes its changes too, not only one of the theme
+  const color = childrenOf(gs).find((c) => COLOR_NODE_NAMES.includes(nameOf(c) ?? ''))
+  if (color) {
     const pct = (name: string): number | null => {
-      const v = parseInt(attrsOf(findChild(scheme, name) ?? {})['val'] ?? '', 10)
+      const v = parseInt(attrsOf(findChild(color, name) ?? {})['val'] ?? '', 10)
       return Number.isFinite(v) ? Math.min(100000, Math.max(0, v)) / 100000 : null
     }
     const lumMod = pct('a:lumMod')
