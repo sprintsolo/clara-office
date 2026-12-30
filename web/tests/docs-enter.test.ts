@@ -30,13 +30,24 @@ const ITEM = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>'
 const paragraph = (words: string, pPr = '') =>
   `<w:p><w:pPr>${pPr}</w:pPr><w:r><w:t>${words}</w:t></w:r></w:p>`
 
-/** Each paragraph as `¶` and its text, with `§` behind the text when a section ends there. */
+const control = (id: number, content: string, kind = '') =>
+  `<w:sdt><w:sdtPr><w:tag w:val="t${id}"/><w:id w:val="${id}"/>${kind}</w:sdtPr>` +
+  `<w:sdtContent>${content}</w:sdtContent></w:sdt>`
+
+/**
+ * Each paragraph as `¶` and its text, with `|` for a line break and `§` behind the text when a
+ * section ends there. A content control is `[`, its id, what is in it, and `]`.
+ */
 function outline(xml: string): string {
   const body = xml.slice(xml.indexOf('<w:body>'))
-  return [...body.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)]
-    .map(([part]) => {
-      const text = [...part.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((each) => each[1])
-      return `¶${text.join('')}${part.includes('<w:sectPr>') ? '§' : ''}`
+  const parts = /<w:sdt>[\s\S]*?<w:id w:val="(\d+)"\/>|<\/w:sdt>|<w:p[ >][\s\S]*?<\/w:p>/g
+  return [...body.matchAll(parts)]
+    .map(([part, id]) => {
+      if (id) return `[${id}`
+      if (part === '</w:sdt>') return ']'
+      const text = [...part.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>|<w:br\/>/g)]
+      const words = text.map(([, each]) => each ?? '|').join('')
+      return `¶${words}${part.includes('<w:sectPr>') ? '§' : ''}`
     })
     .join(' ')
 }
@@ -171,9 +182,9 @@ describe('a section ends with the second half of its last paragraph after', () =
   })
 
   test.each([
-    ['heading', HEADING],
-    ['item of a list', ITEM],
-  ])('Enter in a %s', async (_kind, pPr) => {
+    ['a heading', HEADING],
+    ['an item of a list', ITEM],
+  ])('Enter in %s', async (_kind, pPr) => {
     for (const [offset, expected] of [
       [3, '¶First ¶One ¶Two§ ¶Next'],
       [6, '¶First ¶OneTwo ¶§ ¶Next'],
@@ -290,4 +301,199 @@ test('the bookmark and the comment of a paragraph that Enter splits stay, once e
     ])
       expect(xml.match(new RegExp(`<w:${mark} `, 'g'))).toHaveLength(1)
   }
+})
+
+describe('both halves of a paragraph stay in its content control after', () => {
+  const around = (content: string) => paragraph('First') + content + paragraph('Next')
+
+  test('Enter in it, and undo gives the file back', async () => {
+    const { editor, enter, place, save } = await open(around(control(7, paragraph('OneTwo'))))
+    const before = await save()
+    enter(place('OneTwo', 3))
+    const after = await save()
+    expect(outline(after)).toBe('¶First [7 ¶One ¶Two ] ¶Next')
+    for (const words of ['First', 'Next']) expect(after).toContain(paragraph(words))
+    expect(await save()).toBe(after)
+    editor.commands.undo()
+    expect(await save()).toBe(before)
+    editor.commands.redo()
+    expect(await save()).toBe(after)
+  })
+
+  test.each([
+    ['a paragraph', ''],
+    ['a heading', HEADING],
+    ['an item of a list', ITEM],
+  ])('Enter in %s', async (_kind, pPr) => {
+    for (const [offset, expected] of [
+      [3, '¶First [7 ¶One ¶Two ] ¶Next'],
+      [6, '¶First [7 ¶OneTwo ¶ ] ¶Next'],
+      [0, '¶First [7 ¶ ¶OneTwo ] ¶Next'],
+    ] as const) {
+      const { enter, place, save } = await open(around(control(7, paragraph('OneTwo', pPr))))
+      enter(place('OneTwo', offset))
+      expect(outline(await save())).toBe(expected)
+    }
+  })
+
+  test('Enter in it when it is empty, and in each half again', async () => {
+    const { enter, place, save } = await open(around(control(7, paragraph(''))))
+    enter(place('Next') - 2)
+    expect(outline(await save())).toBe('¶First [7 ¶ ¶ ] ¶Next')
+    const again = await open(around(control(7, paragraph('OneTwo'))))
+    again.enter(again.place('OneTwo', 3))
+    again.enter(again.place('Two', 1))
+    again.enter(again.place('One', 1))
+    expect(outline(await again.save())).toBe('¶First [7 ¶O ¶ne ¶T ¶wo ] ¶Next')
+  })
+
+  test('Enter twice at the end of a list', async () => {
+    const { editor, enter, place, save } = await open(around(control(7, paragraph('OneTwo', ITEM))))
+    enter(place('OneTwo', 6))
+    enter(editor.state.selection.from)
+    expect(outline(await save())).toBe('¶First [7 ¶OneTwo ¶ ] ¶Next')
+  })
+
+  test.each([
+    ['a paragraph', ''],
+    ['a heading', HEADING],
+    ['an item of a list', ITEM],
+  ])('Enter in the first, the middle and the last one of three, each %s', async (_kind, pPr) => {
+    for (const [words, expected] of [
+      ['Aaa', '¶First [7 ¶A ¶aa ¶Bbb ¶Ccc ] ¶Next'],
+      ['Bbb', '¶First [7 ¶Aaa ¶B ¶bb ¶Ccc ] ¶Next'],
+      ['Ccc', '¶First [7 ¶Aaa ¶Bbb ¶C ¶cc ] ¶Next'],
+    ] as const) {
+      const lines = ['Aaa', 'Bbb', 'Ccc'].map((line) => paragraph(line, pPr))
+      const { enter, place, save } = await open(around(control(7, lines.join(''))))
+      enter(place(words, 1))
+      expect(outline(await save())).toBe(expected)
+    }
+  })
+
+  test('Enter over a selection, and a paste', async () => {
+    const three = around(control(7, ['Aaa', 'Bbb', 'Ccc'].map((line) => paragraph(line)).join('')))
+    const selected = await open(three)
+    selected.enter(selected.place('Aaa', 1), selected.place('Ccc', 1))
+    expect(outline(await selected.save())).toBe('¶First [7 ¶A ¶cc ] ¶Next')
+    const several = await open(three)
+    several.paste(several.place('Ccc', 1), ['x', 'y', 'z'])
+    expect(outline(await several.save())).toBe('¶First [7 ¶Aaa ¶Bbb ¶Cx ¶y ¶zcc ] ¶Next')
+    const one = await open(around(control(7, paragraph('OneTwo'))))
+    one.paste(one.place('OneTwo', 3), ['x', 'y', 'z'])
+    expect(outline(await one.save())).toBe('¶First [7 ¶Onex ¶y ¶zTwo ] ¶Next')
+  })
+
+  test.each([
+    ['[7 [8 ¶OneTwo ] ]', control(7, control(8, paragraph('OneTwo')))],
+    ['[7 [8 ¶OneTwo ] ¶Aaa ]', control(7, control(8, paragraph('OneTwo')) + paragraph('Aaa'))],
+    ['[7 ¶Aaa [8 ¶OneTwo ] ]', control(7, paragraph('Aaa') + control(8, paragraph('OneTwo')))],
+    ['[7 ¶OneTwo [8 ¶Aaa ] ]', control(7, paragraph('OneTwo') + control(8, paragraph('Aaa')))],
+    ['[7 ¶OneTwo ] [8 ¶Aaa ]', control(7, paragraph('OneTwo')) + control(8, paragraph('Aaa'))],
+    ['[8 ¶Aaa ] [7 ¶OneTwo ]', control(8, paragraph('Aaa')) + control(7, paragraph('OneTwo'))],
+  ])('Enter, with other controls around, in %s', async (before, content) => {
+    for (const [offset, halves] of [
+      [3, '¶One ¶Two'],
+      [0, '¶ ¶OneTwo'],
+    ] as const) {
+      const { enter, place, save } = await open(around(content))
+      enter(place('OneTwo', offset))
+      expect(outline(await save())).toBe(`¶First ${before.replace('¶OneTwo', halves)} ¶Next`)
+    }
+  })
+
+  test('Enter at the end of a section, or while changes are tracked', async () => {
+    const both = await open(around(control(7, paragraph('OneTwo', END))))
+    both.enter(both.place('OneTwo', 3))
+    expect(outline(await both.save())).toBe('¶First [7 ¶One ¶Two§ ] ¶Next')
+    const tracked = await open(around(control(7, paragraph('OneTwo'))))
+    Object.assign(tracked.editor.storage.trackChanges, { enabled: true, author: 'A' })
+    tracked.enter(tracked.place('OneTwo', 3))
+    expect(outline(await tracked.save())).toBe('¶First [7 ¶One ¶Two ] ¶Next')
+    rejectAllRevisions(tracked.editor)
+    expect(outline(await tracked.save())).toBe('¶First [7 ¶OneTwo ] ¶Next')
+  })
+
+  test('Enter, when one half is deleted', async () => {
+    for (const [words, left] of [
+      ['One', 'Two'],
+      ['Two', 'One'],
+    ] as const) {
+      const { editor, enter, place, save } = await open(around(control(7, paragraph('OneTwo'))))
+      enter(place('OneTwo', 3))
+      const start = place(words) - 1
+      editor.commands.deleteRange({ from: start, to: start + 5 })
+      expect(outline(await save())).toBe(`¶First [7 ¶${left} ] ¶Next`)
+    }
+  })
+
+  test('Enter, a save, undo and redo, each with a save behind it', async () => {
+    const { editor, enter, place, saveOn } = await open(around(control(7, paragraph('OneTwo'))))
+    enter(place('OneTwo', 3))
+    expect(outline(await saveOn())).toBe('¶First [7 ¶One ¶Two ] ¶Next')
+    enter(place('Two', 1))
+    expect(outline(await saveOn())).toBe('¶First [7 ¶One ¶T ¶wo ] ¶Next')
+    editor.commands.undo()
+    expect(outline(await saveOn())).toBe('¶First [7 ¶One ¶Two ] ¶Next')
+    editor.commands.undo()
+    expect(outline(await saveOn())).toBe('¶First [7 ¶OneTwo ] ¶Next')
+    editor.commands.redo()
+    expect(outline(await saveOn())).toBe('¶First [7 ¶One ¶Two ] ¶Next')
+  })
+
+  test('Enter on the screen as well', async () => {
+    const { editor, enter, place } = await open(
+      around(control(7, paragraph('OneTwo')) + control(7, paragraph('Aaa'))),
+    )
+    enter(place('OneTwo', 3))
+    editor.view.dom.dispatchEvent(new FocusEvent('focus'))
+    const framed = [...editor.view.dom.querySelectorAll('.has-sdt')]
+    expect(framed.map((each) => each.textContent)).toEqual(['One', 'Two'])
+    expect(framed.map((each) => each.getAttribute('data-sdt-alias'))).toEqual(['t7', null])
+  })
+})
+
+describe('a content control that may have only one paragraph', () => {
+  const around = (kind: string, pPr = '') =>
+    paragraph('First') + control(7, paragraph('OneTwo', pPr), kind) + paragraph('Next')
+
+  test.each([
+    ['a paragraph', ''],
+    ['a heading', HEADING],
+    ['an item of a list', ITEM],
+  ])('gets a line break from Enter when it may have several lines, in %s', async (_kind, pPr) => {
+    const { editor, enter, place, save } = await open(around('<w:text w:multiLine="1"/>', pPr))
+    const before = await save()
+    enter(place('OneTwo', 3))
+    expect(outline(await save())).toBe('¶First [7 ¶One|Two ] ¶Next')
+    editor.commands.undo()
+    expect(await save()).toBe(before)
+    enter(place('OneTwo', 1), place('OneTwo', 5))
+    expect(outline(await save())).toBe('¶First [7 ¶O|o ] ¶Next')
+  })
+
+  test.each([
+    '<w:text/>',
+    '<w:text w:multiLine="0"/>',
+    '<w:date/>',
+    '<w:comboBox/>',
+    '<w:dropDownList/>',
+  ])('stays as it is when Enter is pressed: %s', async (kind) => {
+    for (const pPr of ['', HEADING, ITEM]) {
+      const { enter, place, save } = await open(around(kind, pPr))
+      const before = await save()
+      for (const offset of [0, 3, 6]) enter(place('OneTwo', offset))
+      enter(place('OneTwo', 1), place('OneTwo', 5))
+      expect(await save()).toBe(before)
+    }
+  })
+
+  test('keeps its one paragraph when more are pasted or a selection goes beyond it', async () => {
+    const pasted = await open(around('<w:text/>'))
+    pasted.paste(pasted.place('OneTwo', 3), ['x', 'y'])
+    expect(outline(await pasted.save())).toBe('¶First [7 ¶Onex ] ¶yTwo ¶Next')
+    const selected = await open(around('<w:text/>'))
+    selected.enter(selected.place('OneTwo', 3), selected.place('Next', 1))
+    expect(outline(await selected.save())).toBe('¶First [7 ¶One ] ¶ext')
+  })
 })
