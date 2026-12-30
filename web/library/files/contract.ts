@@ -71,9 +71,12 @@ export type EditRequest = {
 export type ReadRequest = { source: Uint8Array }
 
 export type Limits = {
-  /** From the start of the process to its answer. Default: 120,000. */
+  /** From the start of the process to its answer. Default: 60,000, and 120,000 to render. */
   timeMs?: number
-  /** Resident memory of the process, with all that is outside JavaScript's heap. Default: 4,096. */
+  /**
+   * Resident memory of the process, with all that is outside JavaScript's heap. Default: 2,048,
+   * and 4,096 to render.
+   */
   memoryMb?: number
 }
 

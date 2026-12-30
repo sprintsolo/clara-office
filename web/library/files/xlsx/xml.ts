@@ -18,16 +18,12 @@ export function elementOf(
   const top: Element = { name: '', attributes: {}, inside: [] }
   const open = [top]
   parser.on('opentag', ({ local, attributes }) => {
-    const element: Element = {
-      name: local,
-      attributes: Object.fromEntries(
-        Object.values(attributes).map(({ prefix, local, uri, value }) => [
-          RELATIONSHIPS.test(uri) ? `r:${local}` : prefix === 'xmlns' ? `xmlns:${local}` : local,
-          value,
-        ]),
-      ),
-      inside: [],
+    const own: Record<string, string> = {}
+    for (const { prefix, local, uri, value } of Object.values(attributes)) {
+      const kind = RELATIONSHIPS.test(uri) ? 'r:' : prefix === 'xmlns' ? 'xmlns:' : ''
+      own[kind + local] = value
     }
+    const element: Element = { name: local, attributes: own, inside: [] }
     if (!take[local]) open.at(-1)!.inside.push(element)
     open.push(element)
   })
@@ -44,10 +40,10 @@ export function elementOf(
 
 export const elementsIn = ({ inside }: Element): Element[] =>
   inside.filter((each) => typeof each !== 'string')
-export const childOf = (element: Element, name: string) =>
-  elementsIn(element).find((each) => each.name === name)
-export const childrenOf = (element: Element, name: string) =>
-  elementsIn(element).filter((each) => each.name === name)
+export const childOf = ({ inside }: Element, name: string) =>
+  inside.find((each): each is Element => typeof each !== 'string' && each.name === name)
+export const childrenOf = ({ inside }: Element, name: string) =>
+  inside.filter((each): each is Element => typeof each !== 'string' && each.name === name)
 export const allIn = (element: Element, names: ReadonlySet<string>): Element[] =>
   elementsIn(element).flatMap((each) => (names.has(each.name) ? each : allIn(each, names)))
 export const textOf = (element: Element | undefined): string =>

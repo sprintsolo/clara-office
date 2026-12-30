@@ -103,6 +103,7 @@ export async function calculate(
   isRedefined: (name: string) => boolean,
   lost: Parameters<Dependents['withWholeLinesThatShrank']>[0],
   erredBefore: () => Promise<(cell: Located) => boolean>,
+  allCells: () => Promise<Book>,
 ): Promise<Calculation> {
   const formulas = formulasIn(book)
   if (!formulas.length) return { calculated: [], stale: [] }
@@ -138,8 +139,9 @@ export async function calculate(
     if (NOT_CALCULATED.has(result.formatted)) return false
     return !(result.isError && answered!.differ.has(at(formula)) && erred(formula))
   }
+  const hasArrays = formulas.some(({ isArray }) => isArray)
   const inFile = new Map(
-    book.sheets.flatMap(({ name: sheet, cells }) =>
+    (hasArrays ? await allCells() : { sheets: [] }).sheets.flatMap(({ name: sheet, cells }) =>
       cells.map((cell) => [at({ sheet, row: cell.row, column: cell.column }), cell] as const),
     ),
   )
@@ -149,9 +151,7 @@ export async function calculate(
     ),
     ...(answered ? [...answered.results.values()].filter(({ formatted }) => formatted === '') : []),
   ]
-  const mayEndInBlank = formulas.some(({ isArray }) => isArray)
-    ? dependents.of(blanks, [])
-    : new Set<Formula>()
+  const mayEndInBlank = hasArrays ? dependents.of(blanks, []) : new Set<Formula>()
   const isSpillStale = (formula: Formula & { isArray: boolean }) => {
     if (!formula.isArray || !answered) return false
     const { sheet, row, column, area } = formula

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { randomFillSync } from 'node:crypto'
 import {
   chmodSync,
   mkdtempSync,
@@ -550,6 +551,76 @@ test('a file that unpacks to too much is too large', async ({ library }) => {
       limit: 'size',
     })
   }
+})
+
+/** The deck with a picture of colors by chance, which no compression makes smaller. */
+function withLargePicture(width: number, height: number): Uint8Array {
+  const parts = unzipSync(sample('plan.pptx'))
+  const name = Object.keys(parts).find((part) => part.endsWith('.png'))!
+  const picture = new PNG({ width, height })
+  randomFillSync(picture.data)
+  parts[name] = new Uint8Array(PNG.sync.write(picture, { colorType: 2, deflateLevel: 1 }))
+  return zipSync(parts, { level: 0 })
+}
+
+test('a deck prints pictures that are larger than Chromium takes with the page', async ({
+  library,
+}) => {
+  const source = withLargePicture(5000, 4200)
+  const as = { pictures: [{ part: 'ppt/media/image1.png' }] }
+  const { files } = await library.rendered({ source, as })
+  const { data } = PNG.sync.read(Buffer.from(files[0]!.bytes))
+  const colors = new Set(new Uint32Array(data.buffer, data.byteOffset, data.length / 4))
+  expect(colors.size).toBeGreaterThan(10_000)
+})
+
+test('a text on a slide that reads as the address of a picture is printed as it is', async ({
+  library,
+}) => {
+  const text = 'data:image/png;base64,iVBORw0KGgo='
+  const source = changed('plan.pptx', (parts) => {
+    const slide = 'ppt/slides/slide1.xml'
+    parts[slide] = parts[slide]!.replace(/(<a:t>)[^<]*/, `$1${text}`)
+  })
+  const { files } = await library.rendered({ source, as: 'pdf' })
+  const { texts } = await read(Buffer.from(files[0]!.bytes))
+  expect(withoutSpaces(texts.join(''))).toContain(text)
+})
+
+const notABrowser = ({ node }: Library) => ({ chromium: node })
+
+test('a file that the browser does not take is too large before anything starts', async ({
+  library,
+}) => {
+  const request = { source: withLargePicture(5300, 5000), as: 'pdf' } as const
+  expect(await library.answer(request, notABrowser(library))).toMatchObject({
+    status: 'tooLarge',
+    limit: 'size',
+  })
+})
+
+test('a large file of another kind is not taken for one that is too large', async ({ library }) => {
+  const source = zipSync({ 'movie.bin': new Uint8Array(75 * 2 ** 20) }, { level: 0 })
+  expect(await library.answer({ source, as: 'pdf' }, notABrowser(library))).toMatchObject({
+    status: 'unsupported',
+  })
+})
+
+test('a file is too large before anything starts only when its text can not fit', async ({
+  library,
+}) => {
+  const slide = { 'ppt/slides/slide99.xml': new Uint8Array(32 * 2 ** 20) }
+  const request = {
+    source: zipSync({ ...unzipSync(sample('plan.pptx')), ...slide }),
+    as: 'pdf',
+  } as const
+  const options = { ...notABrowser(library), memoryMb: 300 }
+  expect(await library.answer(request, options)).toMatchObject({
+    status: 'tooLarge',
+    limit: 'memory',
+  })
+  const { error } = await library.start(request, { ...options, memoryMb: 400 }).outcome
+  expect(error).toContain('did not start')
 })
 
 const isBrowser = ({ command }: { command: string }) =>

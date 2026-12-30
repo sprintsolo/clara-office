@@ -183,9 +183,20 @@ A call throws only when you passed a wrong argument, or when its process or the 
 | `done`        | The work is finished, and the new file was read again | Take `bytes` or `files`. `changes`, `staleFormulas`, `leftOut` and `substitutedFonts` say what a person should know about them                                                                                                                                                                                                                                                                                                |
 | `unsupported` | The library does not do this, whatever you try        | Do not try again. `reason` says what stands in the way, and `edit` which edit it was. For an appended file, the cause is nearly always in that file, for example its macros. Leave the edit out, or give the task to another program                                                                                                                                                                                          |
 | `failed`      | The library does this, and here it did not work       | Look at `step`. At `address` and `apply` the list of edits is wrong: `edit` and `places` say where, and `earlierEdit` which edit is in the way. At `open` the file is damaged. At `recalculate` a formula could not be calculated: show a person the cells in `places`, or pass `allowStaleFormulas`. At `check` the result was not what the edits ask for, so it was thrown away. Please report that, and `save` and `crash` |
-| `tooLarge`    | The file reached a limit                              | Raise `timeMs` or `memoryMb` when `limit` is `time` or `memory` and the server has more to give. Otherwise tell the person that the file is too large                                                                                                                                                                                                                                                                         |
+| `tooLarge`    | The file reached a limit                              | Raise `timeMs` or `memoryMb` when `limit` is `time` or `memory` and the server has more to give. Otherwise tell the person that the file is too large. [How large a file can be](#how-large-a-file-can-be) has the numbers                                                                                                                                                                                                    |
 
 Only `done` has a file. The same request on the same file gives the same status, except where time and memory run out, so trying again helps only when the server was busy.
+
+## How large a file can be
+
+A call has a limit on time and one on memory, and you can set both. A file that reaches one is `tooLarge`. Where the size of the file already tells it, you get that answer before the work begins.
+
+|                                   | Limits when you set none | An ordinary file                             | What it takes                |
+| --------------------------------- | ------------------------ | -------------------------------------------- | ---------------------------- |
+| `edit` of `clara-office-files`    | 60 s, 2,048 MB           | 50,000 cells, 3,000 paragraphs or 100 slides | Fits into 512 MB and 10 s    |
+| `render` of `clara-office-render` | 120 s, 4,096 MB          | 10,000 cells, 1,000 paragraphs or 100 slides | 10 to 19 s and 2.2 to 2.5 GB |
+
+A workbook of 10 MB with 1.5 million cells took 31 seconds and 1.8 GB for one edit, and more than the 2,048 MB for an inserted row. The numbers were measured on a computer with eight cores. [One package](../web/library/files/README.md#how-large-a-file-can-be) and [the other](../web/library/render/README.md#how-large-a-file-can-be) have a table each.
 
 ## Run it on a server
 

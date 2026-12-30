@@ -10,7 +10,7 @@ import type {
 import { documentEdits, editDocument, readDocumentFile } from './docx'
 import { deckEdits, editDeck, readDeckFile } from './pptx'
 import { recognise } from './recognise'
-import { assertSource, ownCopyOf } from './request'
+import { assertSource, ownCopyOf, viewForThisCall } from './request'
 import { editWorkbook, readWorkbookFile, workbookEdits } from './xlsx'
 
 export type * from './contract'
@@ -33,7 +33,8 @@ function formatOf(source: Uint8Array): (typeof FORMATS)[keyof typeof FORMATS] | 
  * The limits on time and memory are then the caller's own to keep.
  */
 export async function edit(request: EditRequest): Promise<EditAnswer> {
-  const { source, edits, allowStaleFormulas } = ownCopyOf(request)
+  const { edits, allowStaleFormulas } = ownCopyOf(request)
+  const source = viewForThisCall(request.source)
   const format = formatOf(source)
   return 'reason' in format ? format : format.edit(source, edits, allowStaleFormulas)
 }
@@ -41,8 +42,9 @@ export async function edit(request: EditRequest): Promise<EditAnswer> {
 /** Does the work of `read` in this process. */
 export async function read(request: ReadRequest): Promise<ReadAnswer> {
   assertSource(request)
-  const format = formatOf(request.source)
-  return 'reason' in format ? format : format.read(request.source)
+  const source = viewForThisCall(request.source)
+  const format = formatOf(source)
+  return 'reason' in format ? format : format.read(source)
 }
 
 /** Does the work of `capabilities` in this process. */

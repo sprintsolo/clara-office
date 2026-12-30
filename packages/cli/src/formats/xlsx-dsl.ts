@@ -983,6 +983,8 @@ function diffCells(
   for (const sheet of after.sheets) {
     const sheetName = namesById.get(sheet.id) ?? sheet.name
     const prior = previous.get(sheet.id)
+    // Modified by clara-office: no edit reached this sheet
+    if (prior?.cells === sheet.cells) continue
     const addresses = new Set([...Object.keys(sheet.cells), ...Object.keys(prior?.cells ?? {})])
     for (const address of addresses) {
       const a = sheet.cells[address]

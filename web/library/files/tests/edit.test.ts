@@ -114,6 +114,14 @@ describe('an edit that does not work', () => {
     })
   })
 
+  test('says the same of a large file to append as of a small one', async () => {
+    const appended = (length: number) =>
+      edits(deck, { op: 'append_document', bytes: new Uint8Array(length) })
+    const small = await appended(50)
+    expect(small).toMatchObject({ status: 'unsupported', edit: 0 })
+    expect(await appended(50 * 2 ** 20)).toEqual(small)
+  })
+
   test.each([
     ['a slide', setText('x', { slide: 9 }), { slide: 9, el: 'e_2' }],
     ['a slide by its identifier', setText('x', { slide: 's_9' }), { slide: 's_9', el: 'e_2' }],
@@ -224,6 +232,12 @@ test('a deck that can not be read is a failure of its own step', async () => {
   })
 })
 
+function withPartThatSaysItIsTooLarge(source: Uint8Array): Buffer {
+  const file = Buffer.from(zipSync(unzipSync(source), { level: 0 }))
+  file.writeUInt32LE(600 * 1024 * 1024, file.lastIndexOf(ENTRY) + 24)
+  return file
+}
+
 describe('a deck that GenOffice does not open for its size is too large', () => {
   test('with too many parts', async () => {
     const parts = Array.from({ length: 10_001 }, (_, index) => [`${index}.bin`, new Uint8Array()])
@@ -232,8 +246,7 @@ describe('a deck that GenOffice does not open for its size is too large', () => 
   })
 
   test('with a part that says it is too large', async () => {
-    const source = Buffer.from(zipSync(unzipSync(deck), { level: 0 }))
-    source.writeUInt32LE(600 * 1024 * 1024, source.lastIndexOf(ENTRY) + 24)
+    const source = withPartThatSaysItIsTooLarge(deck)
     expect(await edits(source, setText('x'))).toMatchObject({ status: 'tooLarge', limit: 'size' })
   })
 })
@@ -265,6 +278,23 @@ describe('inside a process that is locked down already', () => {
     expect(changedParts(bytesOf(apart), bytesOf(here)).filter((name) => name !== CORE)).toEqual([])
     expect(changedParts(source, bytesOf(here)).filter((name) => name !== CORE)).toEqual([main])
     expect(xmlOf(bytesOf(here), main)).toMatch(/<w:b\/>(?:(?!<w:t).)*<w:t[^>]*>상반기에는/)
+  })
+
+  test('a file in the bytes of the one before it is looked at as well', async () => {
+    const workbook = zipSync(unzipSync(sample('sales.xlsx')), { level: 0 })
+    const files = [workbook, withPartThatSaysItIsTooLarge(workbook)]
+    const call = `(async () => {
+      const same = Buffer.alloc(request.source.length)
+      const answers = []
+      for (const file of request.edits) {
+        same.set(file)
+        answers.push(await library.read({ source: same }))
+      }
+      return answers
+    })()`
+    const request = { source: workbook, edits: files as unknown as Edit[] }
+    const { answer } = await run({ request, entry: 'clara-office-files/in-process', call })
+    expect(answer).toMatchObject([{ status: 'done' }, { status: 'tooLarge', limit: 'size' }])
   })
 
   test('a Word file brings the names of a browser window, and a deck brings none', async () => {
@@ -306,8 +336,15 @@ test('an earlier version of Node.js is refused', async () => {
   }
 })
 
+const read = (name: string) => readFileSync(join(installed, name), 'utf8')
+
+test('the package unpacks and packs with the zlib of Node.js', () => {
+  const program = read('in-process.cjs')
+  expect(program).toContain('node_modules/jszip/lib/')
+  expect(program).not.toMatch(/node_modules\/jszip\/lib\/(?:flate|crc32)\.js/)
+})
+
 test('the package names its origin and brings the licences', () => {
-  const read = (name: string) => readFileSync(join(installed, name), 'utf8')
   expect(read('README.md')).toContain('https://github.com/genspark-ai/genoffice')
   expect(read('NOTICE')).toContain('GenOffice')
   expect(read('LICENSE')).toContain('Apache License')

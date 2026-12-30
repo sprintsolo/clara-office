@@ -41,13 +41,25 @@ export const workbooksInMemory = {
   },
 }
 
+/** JSZip and GenOffice's check of a zip do their work in JavaScript, and again for each reader. */
+const zipByNode = {
+  name: 'zip-by-node',
+  setup({ onResolve }) {
+    onResolve({ filter: /^\.{1,2}\/(?:flate|crc32|base64)$/ }, ({ path, importer }) => {
+      if (!/[\\/]jszip[\\/]lib[\\/]/.test(importer)) return
+      return { path: ours(`zip/${path.slice(path.lastIndexOf('/') + 1)}.cjs`) }
+    })
+    onResolve({ filter: /^@genoffice\/zip-gate$/ }, () => ({ path: ours('zip/gate.ts') }))
+  },
+}
+
 export async function buildFiles(out) {
   const entryPoints = {
     index: ours('index.ts'),
     'in-process': ours('in-process.ts'),
     jsdom: ours('../../cli/jsdom.ts'),
   }
-  const bundled = await bundle(entryPoints, out, { plugins: [workbooksInMemory] })
+  const bundled = await bundle(entryPoints, out, { plugins: [workbooksInMemory, zipByNode] })
   const notices = writeNotices(bundled, out)
   copyFileSync(ours('../../engine/dist/xlsx-engine.wasm'), join(out, 'xlsx-engine.wasm'))
   for (const name of ['contract', 'node-version', 'index', 'in-process'])

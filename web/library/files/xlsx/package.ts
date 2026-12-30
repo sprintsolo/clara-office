@@ -68,6 +68,36 @@ export function fixedReferencesIn(file: Package, sheet: string): string[] {
 export const hasDataTable = (file: Package, sheet: string) =>
   /<f\b[^>]*\bt="dataTable"/.test(textIn(file, sheet) ?? '')
 
+const PREFIX = '(?:[^\\s<>/:]+:)?'
+const COMMENT_OR_CDATA = /<[!?](?!xml\s)/
+const PLAIN_TEXT = `[^<>]*>\\s*<${PREFIX}t(?:\\s[^<>]*)?>(?!(?:\\s|&#\\w+;|_x[\\da-f]{4}_)*<)`
+const RICH_OR_EMPTY = new RegExp(`<${PREFIX}(?:r[\\s/>]|si\\b(?!${PLAIN_TEXT}))`, 'i')
+const ROW_OR_MORE = new RegExp(
+  `<${PREFIX}(?:(row)\\b(?:[^>]*?\\sr\\s*=\\s*["'](\\d+))?|f\\b)|\\st\\s*=\\s*["'](?:str|inlineStr|e)\\b`,
+  'g',
+)
+/**
+ * Whether a row between two can hold a cell with a formula, a text in several looks or an empty
+ * text. Large sheets are mostly numbers and plain texts.
+ */
+export function moreThanValuesIn(file: Package) {
+  const strings = linksOf(file, WORKBOOK).find(({ type }) => type.endsWith('/sharedStrings'))
+  const part = strings && partOf(WORKBOOK, strings)
+  const texts = (part && textIn(file, part)) ?? ''
+  const inAny = COMMENT_OR_CDATA.test(texts) || RICH_OR_EMPTY.test(texts)
+  return (sheet: string): ((startRow: number, endRow: number) => boolean) => {
+    const xml = inAny ? '' : (textIn(file, sheet) ?? '')
+    if (inAny || COMMENT_OR_CDATA.test(xml)) return () => true
+    const rows: number[] = []
+    let row: number | undefined
+    for (const [, isRow, number] of xml.matchAll(ROW_OR_MORE))
+      if (isRow) row = number === undefined ? undefined : Number(number) - 1
+      else if (row === undefined) return () => true
+      else if (rows.at(-1) !== row) rows.push(row)
+    return (startRow, endRow) => rows.some((each) => each >= startRow && each <= endRow)
+  }
+}
+
 const ENTITIES: Readonly<Record<string, string>> = {
   amp: '&',
   lt: '<',

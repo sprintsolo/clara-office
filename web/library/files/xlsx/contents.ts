@@ -163,6 +163,7 @@ class CellReader {
   private row = -1
   private readonly shared = new Map<string, Spot & { formula: string }>()
   private readonly sharing: [CellContents, group: string][] = []
+  private readonly columns = new Map<string, number>()
 
   constructor(private readonly strings: readonly string[]) {}
 
@@ -172,13 +173,19 @@ class CellReader {
     let column = -1
     for (const element of childrenOf(row, 'c')) {
       const { r: reference, s: look = '0' } = element.attributes
-      column = reference === undefined ? column + 1 : spotIn(reference).column
+      column = reference === undefined ? column + 1 : this.columnIn(reference)
       const at = { row: this.row, column }
       const cell = { ...at, value: valueIn(element, this.strings), look: Number(look) }
       this.cells.set(keyOf(at), cell)
       const formula = childOf(element, 'f')
       if (formula) this.takeFormula(cell, formula)
     }
+  }
+  private columnIn(reference: string): number {
+    const letters = reference.replace(/\d+$/, '')
+    const column = this.columns.get(letters) ?? spotIn(reference).column
+    this.columns.set(letters, column)
+    return column
   }
   private takeFormula(cell: CellContents, { attributes, inside }: Element): void {
     const { t: type, si: group = '', ref } = attributes

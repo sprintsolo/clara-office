@@ -30,6 +30,7 @@ function loadOnce(): void {
 
 export class Workspace {
   private readonly folder = `/work-${++folders}`
+  private readonly known = new Map<string, Buffer>()
   private files = 0
   constructor() {
     loadOnce()
@@ -41,7 +42,11 @@ export class Workspace {
     placeFile(path, bytes)
     return path
   }
-  read = (path: string) => readFromMemory(path) as Buffer
+  read(path: string): Buffer {
+    const bytes = this.known.get(path) ?? (readFromMemory(path) as Buffer)
+    this.known.set(path, bytes)
+    return bytes
+  }
   remove = () => rmSync(this.folder, { recursive: true, force: true })
 }
 

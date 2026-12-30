@@ -1,5 +1,5 @@
 import { withEngine } from './engine'
-import { hyperlinksIn, mergesIn, sheetPartsIn, type Package } from './package'
+import { hyperlinksIn, mergesIn, moreThanValuesIn, sheetPartsIn, type Package } from './package'
 
 export type Area = { startRow: number; endRow: number; startColumn: number; endColumn: number }
 export type Scalar = string | number | boolean | null
@@ -118,11 +118,19 @@ type Opened = Omit<Book, 'sheets'> & {
   visuals: Visual[]
 }
 
+const isMoreThanAValue = ({ value, formula, arrayRef, rich }: Cell) =>
+  value === '' || formula !== undefined || arrayRef !== undefined || rich !== undefined
+
 const MOST_CELLS_READ = 100_000
 const POLL_MS = 20
 
-export async function readBook(path: string, file: Package): Promise<Book> {
+export async function readBook(
+  path: string,
+  file: Package,
+  { isWhole = false } = {},
+): Promise<Book> {
   const parts = sheetPartsIn(file)
+  const moreIn = moreThanValuesIn(file)
   return withEngine(async (engine) => {
     const opened = (await engine.open(path, 'en')) as Opened
     const readRange = async (sheetId: string, range: Area): Promise<Range> => {
@@ -142,11 +150,13 @@ export async function readBook(path: string, file: Package): Promise<Book> {
       const [rows, columns] = [Math.max(info.rowCount, 1), Math.max(info.columnCount, 1)]
       const step = Math.max(1, Math.floor(MOST_CELLS_READ / columns))
       const all: Pick<Range, 'cells' | 'rows'> = { cells: [], rows: [] }
+      const hasMore = isWhole ? () => true : moreIn(part)
       let last!: Range
       for (let startRow = 0; startRow < rows; startRow += step) {
         const endRow = Math.min(rows, startRow + step) - 1
-        last = await readRange(id, { startRow, endRow, startColumn: 0, endColumn: columns - 1 })
-        for (const cell of last.cells) all.cells.push(cell)
+        const endColumn = hasMore(startRow, endRow) ? columns - 1 : 0
+        last = await readRange(id, { startRow, endRow, startColumn: 0, endColumn })
+        for (const cell of last.cells) if (isWhole || isMoreThanAValue(cell)) all.cells.push(cell)
         for (const row of last.rows) all.rows.push(row)
       }
       const { indexingComplete: _, ...wholeSheet } = last

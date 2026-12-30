@@ -550,8 +550,22 @@ export async function createBufferEntrySource(buffer: Buffer): Promise<EntrySour
 /// decompression limit — the sidecar streaming assembler is the large-file
 /// path.
 export async function assembleWithJsZip(source: Buffer, plan: MutationPlan): Promise<XlsxMutation> {
-  const zip = await loadSafeZip(source)
   const beforeEntries = await inventoryXlsx(source)
+  const buffer = await packWithJsZip(source, plan)
+  return {
+    buffer,
+    touchedEntries: plan.touchedEntries,
+    removedEntries: plan.removedEntries,
+    addedEntries: plan.addedEntries,
+    beforeEntries,
+    afterEntries: await inventoryXlsx(buffer),
+  }
+}
+
+/// Modified by clara-office: the file alone. The command line does not look at the inventories,
+/// and each of these unpacks a whole workbook.
+export async function packWithJsZip(source: Buffer, plan: MutationPlan): Promise<Buffer> {
+  const zip = await loadSafeZip(source)
   for (const path of plan.removedEntries) zip.remove(path)
   for (const [path, content] of plan.replaced) zip.file(path, content, { createFolders: false })
   for (const [path, content] of plan.added) zip.file(path, content, { createFolders: false })
@@ -561,14 +575,8 @@ export async function assembleWithJsZip(source: Buffer, plan: MutationPlan): Pro
     compression: 'DEFLATE',
     compressionOptions: { level: 6 },
   })
-  return {
-    buffer,
-    touchedEntries: plan.touchedEntries,
-    removedEntries: plan.removedEntries,
-    addedEntries: plan.addedEntries,
-    beforeEntries,
-    afterEntries: await inventoryXlsx(buffer),
-  }
+  await assertZipInflatesWithinLimits(buffer, XLSX_ZIP_LIMITS)
+  return buffer
 }
 
 export async function readBasicWorkbook(buffer: Buffer): Promise<ImportedXlsx> {

@@ -121,7 +121,26 @@ await render(request, { chromium, timeMs: 60_000, memoryMb: 3_072 })
 | `timeMs`   | 120,000 | From the start of the process to its answer                                                                                                                                                      |
 | `memoryMb` | 4,096   | The resident memory of every process that the call starts, added up. Memory that they share counts for each of them. Checked four times a second, so a fast rise can pass the limit for a moment |
 
-A short presentation took about 5 seconds and 1.2 GB, and a document of 120 pages 42 seconds and 2.1 GB, on a computer with eight cores that was also doing other work.
+A file that reaches a limit is `tooLarge`, and `limit` says which. A file of more than 74 MB (77.6 million bytes) is `tooLarge` with the limit `size`, because Chromium does not take it. So is a file whose text cannot fit into `memoryMb`, with the limit `memory`. Both are told before a process starts.
+
+### How large a file can be
+
+These are the middle values of three runs, measured on a Mac with an M1 Pro processor, at a load of 3 to 9 on its eight cores. A picture of one page of a document, or of one slide, takes as long as the PDF, because all pages are drawn first. Pictures of a workbook were not measured.
+
+| File                                        | PDF          |
+| ------------------------------------------- | ------------ |
+| Word, 100 paragraphs                        | 7 s, 2.1 GB  |
+| Word, 1,000 paragraphs                      | 19 s, 2.5 GB |
+| Word, 3,000 paragraphs                      | 78 s, 3.8 GB |
+| Word, 300 paragraphs and 20 pictures, 50 MB | 12 s, 2.9 GB |
+| PowerPoint, 10 slides                       | 6 s, 1.8 GB  |
+| PowerPoint, 100 slides                      | 10 s, 2.2 GB |
+| PowerPoint, 300 slides                      | 21 s, 2.7 GB |
+| Excel, 10,000 cells                         | 10 s, 2.3 GB |
+| Excel, 50,000 cells                         | 19 s, 3.4 GB |
+| Excel, 200,000 cells                        | 54 s, 4.7 GB |
+
+Most of this is the browser: the memory that its processes share counts for each of them. With the default limits all of them pass but the last one. A slower server needs more time.
 
 Chromium's sandbox stays on, and a page can not reach the network: every request that is not for a file of the package is refused, and Chromium is told that no host name exists.
 

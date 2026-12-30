@@ -42,6 +42,14 @@ export { workbookEdits } from './edits'
 type Second = Source & { path: string; book: Book; file: Appended }
 type Pending = { op: Op; edit: number; track?: Track; copyOf?: Track }
 
+const ofLast = <T>(make: (path: string) => Promise<T>) => {
+  let last: { path: string; made: Promise<T> } | undefined
+  return (path: string) => {
+    if (last?.path !== path) last = { path, made: make(path) }
+    return last.made
+  }
+}
+
 const OF_SHEETS = /^(?:add|duplicate|move|delete|rename)_sheet$/
 const MOVES_CELLS = /^(?:insert|delete)_(?:rows|cols)$/
 const READS_RESULTS = /^(?:convert_to_values|add_pivot)$/
@@ -72,6 +80,8 @@ class WorkbookEditing implements Editing {
   private tracks = new Map<string, Track>()
   private recalculated: Change[] = []
   private saved: Book | undefined
+  private readonly fileAt = ofLast((path) => packageOf(this.work.read(path)))
+  private readonly bookAt = ofLast(async (path) => readBook(path, await this.fileAt(path)))
   stale: SheetPlace[] = []
 
   constructor(
@@ -187,7 +197,7 @@ class WorkbookEditing implements Editing {
     }
     this.seconds.push({ path, before, book, contents, styles: book.styles, tracks, parts, file })
     this.path = this.work.add(joined.bytes)
-    this.charts = chartPartsIn(await packageOf(joined.bytes))
+    this.charts = chartPartsIn(await this.fileAt(this.path))
     this.nameTracks()
   }
 
@@ -197,8 +207,8 @@ class WorkbookEditing implements Editing {
       ({ isNew }) => isNew,
     )
     if (!hasNew) return
-    const now = await this.readNow()
-    const file = await packageOf(this.work.read(this.path))
+    const now = await this.bookAt(this.path)
+    const file = await this.fileAt(this.path)
     const contents = contentsOf(file)
     for (const [at, sheet] of now.sheets.entries()) {
       const { items } = this.expected.states.get(this.tracks.get(sheet.name)!)!
@@ -289,7 +299,7 @@ class WorkbookEditing implements Editing {
     { path, edits }: Awaited<ReturnType<typeof this.attempt>>,
   ): Promise<void> {
     this.path = path
-    const file = await packageOf(this.work.read(path))
+    const file = await this.fileAt(path)
     const sheetsNow = () => contentsOf(file).sheets
     for (const { op, track, copyOf } of pending) {
       if (copyOf)
@@ -315,10 +325,8 @@ class WorkbookEditing implements Editing {
     return this.work.read(this.path)
   }
 
-  private readNow = async () => readBook(this.path, await packageOf(this.work.read(this.path)))
-
   private async recalculate(): Promise<void> {
-    const now = await this.readNow()
+    const now = await this.bookAt(this.path)
     const stateOf = ({ sheet }: Located) => this.expected.states.get(this.tracks.get(sheet)!)!
     const cellAt = (at: Located) => stateOf(at).cells.get(keyOf(at))
     const edited = [
@@ -368,6 +376,7 @@ class WorkbookEditing implements Editing {
           return isErred({ sheet: was.sheet, row, column })
         }
       },
+      async () => readBook(this.path, await this.fileAt(this.path), { isWhole: true }),
     )
     this.stale = stale.map(({ sheet, ...at }) => ({ sheet, range: labelOf(areaAt(at)) }))
     if (stale.length && !this.allowStale) throw this.notCalculated(stale, whyNot, now)
@@ -412,8 +421,9 @@ class WorkbookEditing implements Editing {
   }
 
   async problemIn(bytes: Uint8Array) {
-    const file = await packageOf(bytes)
-    this.saved = await readBook(this.work.add(bytes), file)
+    const path = bytes === this.work.read(this.path) ? this.path : this.work.add(bytes)
+    const file = await this.fileAt(path)
+    this.saved = await this.bookAt(path)
     return problemIn(
       {
         places: this.places,
@@ -488,7 +498,7 @@ export async function editWorkbook(
       async open(bytes, nameOf) {
         const work = new Workspace()
         const path = work.add(bytes)
-        const file = await packageOf(bytes)
+        const file = await packageOf(work.read(path))
         const book = await readBook(path, file)
         const table = book.sheets.find(({ part }) => hasDataTable(file, part))
         if (table)
@@ -515,7 +525,7 @@ export async function readWorkbookFile(source: Uint8Array): Promise<ReadAnswer> 
   try {
     work = new Workspace()
     const path = work.add(source)
-    const book = await readBook(path, await packageOf(source))
+    const book = await readBook(path, await packageOf(source), { isWhole: true })
     const content = readWorkbook(await withValues(path, book))
     return { status: 'done', format: 'xlsx', content }
   } catch (error) {

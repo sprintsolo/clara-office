@@ -2,6 +2,7 @@ import type { Area, Book, Scalar, Sheet, Spot, Style, Thread, Visual } from './b
 import type { SheetContents } from './contents'
 import { areaIn, areasIn, keyOf, MOST_COLUMNS } from './move'
 
+/** A cell without a formula is the one of the contents itself, and an edit puts another in its place. */
 export type ExpectedCell = Spot & {
   value: Scalar
   formula?: string
@@ -11,9 +12,10 @@ export type ExpectedCell = Spot & {
   isEdited?: true
   rich?: unknown
   array?: Area
-  /** A cell that an edit made has the look of its row or column, or the usual one. */
+  look?: number
+  /** In place of the look. A cell that an edit made has neither: it looks as its row or column. */
   style?: Style
-  patch: Record<string, unknown>
+  patch?: Record<string, unknown>
 }
 export type Kind =
   | 'merged range'
@@ -38,12 +40,16 @@ export type Line = { size?: number; hidden?: boolean; style?: Style }
 export type Lines = Map<number, Line>
 export type State = {
   cells: Map<number, ExpectedCell>
+  looks: Book['styles']
   items: Item[]
   rows: Lines
   columns: Lines
   settings: Record<string, unknown>
 }
 
+export const NO_STYLE: Style = {}
+export const styleOf = ({ looks }: State, { style, look }: ExpectedCell): Style | undefined =>
+  style ?? (look === undefined ? undefined : (looks[look] ?? NO_STYLE))
 export const plainFormula = (formula: string) => formula.replace(/^=/, '')
 export const plainArea = (reference: string) => reference.replace(/^.*!/, '').replaceAll('$', '')
 
@@ -162,6 +168,20 @@ const OF_THE_VIEW = [
   'baseColumnWidth',
 ] as const
 
+function cellsOf(sheet: Sheet, contents: SheetContents): State['cells'] {
+  const cells = new Map<number, ExpectedCell>(contents.cells)
+  for (const [key, cell] of contents.cells) {
+    if (!cell.formula) continue
+    const formula = plainFormula(cell.formula)
+    cells.set(key, { ...cell, formula, firstFormula: formula })
+  }
+  for (const { rich, ...at } of sheet.cells) {
+    const cell = rich && cells.get(keyOf(at))
+    if (cell) cells.set(keyOf(at), { ...cell, rich })
+  }
+  return cells
+}
+
 export function stateOf(
   sheet: Sheet,
   contents: SheetContents,
@@ -178,21 +198,9 @@ export function stateOf(
   for (const { startColumn, endColumn, width, hidden, styleIndex } of sheet.columnWidths)
     for (let column = startColumn; column <= Math.min(endColumn, MOST_COLUMNS - 1); column++)
       columns.set(column, { size: width, ...(hidden && { hidden }), ...lookOf(styleIndex) })
-  const rich = new Map(sheet.cells.flatMap((cell) => (cell.rich ? [[keyOf(cell), cell.rich]] : [])))
-  const cells = new Map<number, ExpectedCell>()
-  for (const [key, { look, ...cell }] of contents.cells) {
-    const formula = cell.formula && plainFormula(cell.formula)
-    cells.set(key, {
-      ...cell,
-      formula,
-      firstFormula: formula,
-      rich: rich.get(key),
-      style: styles[look] ?? {},
-      patch: {},
-    })
-  }
   return {
-    cells,
+    cells: cellsOf(sheet, contents),
+    looks: styles,
     items: itemsOf(sheet, contents, contentOf),
     rows,
     columns,

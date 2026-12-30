@@ -195,7 +195,7 @@ In `changes`, `before` is `null` for what is new, and `after` for what is gone. 
 
 The steps are `open`, `address` (the place was left out, is not in the file, or is gone), `apply` (a field is wrong, or the edit changed nothing), `recalculate` (a formula that depends on an edit could not be calculated), `save`, `check` (the new file is not what the edits should have made of it) and `crash` (the process ended without an answer).
 
-Files with a password, `.doc`, `.xls` and `.ppt` files, and files of any other kind are `unsupported`, and so are archives in the ZIP64 format. `size` is reached by a file with more than 10,000 parts, a part of more than 512 MB, or more than 1.5 GB in all when it is unpacked.
+Files with a password, `.doc`, `.xls` and `.ppt` files, and files of any other kind are `unsupported`, and so are archives in the ZIP64 format. `size` is reached by a file with more than 10,000 parts, a part of more than 512 MB, or more than 1.5 GB in all when it is unpacked. [How large a file can be](#how-large-a-file-can-be) has the numbers for `time` and `memory`.
 
 A call throws only for a wrong argument, or when the process cannot be started or measured.
 
@@ -462,15 +462,42 @@ GenOffice still loses some things in rare documents. The answer is then `failed`
 Each call starts one process and ends it before the answer arrives, also after a crash. The process cannot write files, use the network, start threads or start other programs, and it can read only the folder of this package. It does not inherit your environment variables.
 
 ```js
-await edit({ source, edits }, { timeMs: 30_000, memoryMb: 1_024 })
+await edit({ source, edits }, { timeMs: 10_000, memoryMb: 512 })
 ```
 
 | Limit      | Default | What is measured                                                                                                                                              |
 | ---------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `timeMs`   | 120,000 | From the start of the process to its answer                                                                                                                   |
-| `memoryMb` | 4,096   | The resident memory of the process, including what is outside the JavaScript heap. Checked ten times a second, so a fast rise can pass the limit for a moment |
+| `timeMs`   | 60,000  | From the start of the process to its answer                                                                                                                   |
+| `memoryMb` | 2,048   | The resident memory of the process, including what is outside the JavaScript heap. Checked ten times a second, so a fast rise can pass the limit for a moment |
 
-The defaults are there to stop a file that would hold the server, not to keep it small. The largest file that was measured, a workbook of 10 MB, took 25 seconds and 2.6 GB, and a busy server is slower. Set lower limits when you know your files. Your own program keeps the limits, so they are late while it is busy with something else. It also holds the file and the answer in its own memory, which `memoryMb` does not count. An answer can be much larger than its file, though not larger than `memoryMb`.
+A file that reaches a limit is `tooLarge`, and `limit` says which. A file whose text cannot fit is `tooLarge` before a process starts. That is told from its list of parts: an edit needs at least ten bytes of memory for each byte in the XML of the sheets, shared texts, slides or the document, and reading needs four. Most files need far more, so one that passes can still reach the limit.
+
+Your own program keeps the limits, so they are late while it is busy with something else. It also holds the file and the answer in its own memory, which `memoryMb` does not count. An answer can be much larger than its file, though not larger than `memoryMb`.
+
+### How large a file can be
+
+What an edit takes depends on the number of cells, paragraphs and slides more than on the size of the file. These are the middle values of five runs, with the check of the new file, for one cell, paragraph or title that is changed. They were measured on a Mac with an M1 Pro processor, at a load of 4 to 10 on its eight cores.
+
+| File                                         | One thing changed       | Appended to itself      |
+| -------------------------------------------- | ----------------------- | ----------------------- |
+| Excel, 50,000 cells, 0.4 to 0.5 MB           | 2 to 3 s, 400 to 490 MB | 2 to 3 s, 400 to 460 MB |
+| Excel, 200,000 cells, 1.5 to 2.1 MB          | 5 to 7 s, 620 to 750 MB | 5 to 8 s, 750 to 850 MB |
+| Excel, 1,480,000 numbers, 10.9 MB            | 31 s, 1.8 GB            | 38 s, 2.8 GB            |
+| Word, 100 paragraphs                         | 0.7 s, 270 MB           | 0.8 s, 270 MB           |
+| Word, 3,000 paragraphs                       | 1.4 s, 370 MB           | 2.0 s, 480 MB           |
+| Word, 10,000 paragraphs                      | 3.1 s, 610 MB           | 5.7 s, 950 MB           |
+| Word, 300 paragraphs and 20 pictures, 50 MB  | 3.8 s, 790 MB           | 6.8 s, 1.6 GB           |
+| PowerPoint, 10 slides                        | 0.6 s, 220 MB           | 0.9 s, 220 MB           |
+| PowerPoint, 100 slides                       | 1.8 s, 230 MB           | 5.2 s, 280 MB           |
+| PowerPoint, 300 slides                       | 5.1 s, 280 MB           | 19 s, 390 MB            |
+| PowerPoint, 40 slides and 30 pictures, 76 MB | 1.8 s, 680 MB           | 4.1 s, 1.1 GB           |
+
+- **Workbooks of 50,000 cells, documents of 3,000 paragraphs and decks of 100 slides are edited with limits of 512 MB and 10 seconds.** With more to use, Node.js cleans up later, and an inserted row in 50,000 formulas takes 540 MB.
+- **Formulas take more than numbers, and an inserted row more than a changed cell.** In 200,000 formulas a row takes 10 seconds, and in 1,480,000 numbers 48 seconds and 3.2 GB.
+- **The default limits hold every edit of a workbook of 500,000 cells**, which takes at most 25 seconds and 1.5 GB here. Raise both for a larger workbook.
+- **Pictures add 6 to 13 times their size** to what the file takes without them, whatever the edit is. Those of both files count when one is appended.
+
+In a Linux container with two processors, the same edits took up to half as long again and 30 to 120 MB less. `web/scripts/measure-library.mjs` in the repository makes these files and measures them on your own server.
 
 The call needs the package as installed. A bundler that puts it into one file with your program breaks it.
 
@@ -489,14 +516,14 @@ const answer = await edit({ source, edits })
 ```bash
 node --permission --allow-fs-read="$PWD/worker.js" \
   --allow-fs-read="$(realpath node_modules/clara-office-files)/*" \
-  --max-old-space-size=4096 worker.js
+  --max-old-space-size=2048 --max-semi-space-size=8 worker.js
 ```
 
 `realpath` is for package managers that make the folder a link.
 
 **Word files change the names that your process has.** GenOffice edits a document in the page of a browser, which is made with [jsdom](https://github.com/jsdom/jsdom). The first `edit` or `read` of a Word file, and `capabilities`, puts close to 400 names on `globalThis`, and they stay there: `window`, `document`, `ResizeObserver`, `matchMedia`, `requestAnimationFrame`, `cancelAnimationFrame`, and every name of a browser window that Node.js does not have, such as `Node`, `Element`, `HTMLElement`, `DOMParser` and `getComputedStyle`. The `navigator` of Node.js is replaced. No other name that your process had is changed, and PowerPoint files change none. A library that asks for `window` to find out whether it runs in a browser then takes your program for one. Load such libraries first, or give the work a process of its own. Several files after one another work. The page loads nothing and runs no script.
 
-`--max-old-space-size` limits the JavaScript heap only. Measure the process from outside for the rest.
+`--max-old-space-size` limits the JavaScript heap only. Measure the process from outside for the rest. `--max-semi-space-size` saves about 50 MB.
 
 ## Licenses
 

@@ -3,6 +3,7 @@ import { existsSync, realpathSync, symlinkSync, mkdtempSync, renameSync } from '
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import { unzipSync, zipSync } from 'fflate'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import {
   answerTo,
@@ -16,6 +17,8 @@ import {
   copyOfPackageWith,
   xmlOf,
 } from './library'
+import type { EditRequest } from '../contract'
+import { leastMemoryMb } from '../size'
 import { calculatedIn, set, shop, workbookOf, type CellGiven } from './workbooks'
 
 const deck = sample('plan.pptx')
@@ -154,6 +157,63 @@ describe('a process that does not answer', () => {
   })
 })
 
+describe('the size of the text in a file', () => {
+  const MB = 2 ** 20
+  const zipWith = (parts: Record<string, Uint8Array>) => zipSync({ ...unzipSync(shop), ...parts })
+  const large = zipWith({ 'xl/worksheets/sheet9.xml': new Uint8Array(32 * MB) })
+  const least = leastMemoryMb([large], 'edit')
+  const EDIT = 'library.edit(request, limits)'
+  const READ = 'library.read({ source: request.source }, limits)'
+  const answered = async (request: EditRequest, memoryMb: number, call = EDIT) => {
+    const folder = copyOfPackageWith({ 'child.cjs': 'process.exit(4)' })
+    return answerTo({ request, folder, call, limits: { memoryMb } })
+  }
+  const STARTED = { status: 'failed', step: 'crash' }
+  const TOO_LARGE = { status: 'tooLarge', limit: 'memory' }
+
+  test('is enough to refuse it before a process starts', async () => {
+    const request = { source: large, edits: [] }
+    expect(await answered(request, least - 1)).toMatchObject(TOO_LARGE)
+    expect(await answered(request, least + 1)).toMatchObject(STARTED)
+  })
+
+  test('is enough to refuse to read it, which takes less', async () => {
+    const request = { source: large, edits: [] }
+    const least = leastMemoryMb([large], 'read')
+    expect(await answered(request, least - 1, READ)).toMatchObject(TOO_LARGE)
+    expect(await answered(request, least + 1, READ)).toMatchObject(STARTED)
+  })
+
+  test('counts that of a file to append as well', async () => {
+    const edits = [{ op: 'append_document', bytes: large }]
+    expect(await answered({ source: large, edits }, least + 1)).toMatchObject(TOO_LARGE)
+    expect(await answered({ source: large, edits }, 2 * least + 1)).toMatchObject(STARTED)
+  })
+
+  test('says nothing of a file that is refused for another reason', async () => {
+    const noOfficeFile = zipSync({ 'word/document.xml': new Uint8Array(32 * MB) })
+    const withPartOver512MB = Buffer.from(large)
+    const entry = withPartOver512MB.lastIndexOf(Buffer.from([0x50, 0x4b, 1, 2]))
+    withPartOver512MB.writeUInt32LE(600 * MB, entry + 24)
+    for (const source of [noOfficeFile, withPartOver512MB])
+      expect(await answered({ source, edits: [] }, least - 1)).toMatchObject(STARTED)
+  })
+
+  test.each([
+    ['a file of no Office format', new Uint8Array(1), null],
+    ['a file of another format', deck, 0],
+  ])('says nothing of a file to append to %s', async (_, source, edit) => {
+    const edits = [{ op: 'append_document', bytes: large }]
+    const answer = await answerTo({ request: { source, edits }, limits: { memoryMb: least - 1 } })
+    expect(answer).toMatchObject({ status: 'unsupported', edit })
+  })
+
+  test('leaves out pictures and other parts', async () => {
+    const source = zipWith({ 'xl/media/image9.png': new Uint8Array(64 * MB) })
+    expect(await answered({ source, edits: [] }, least)).toMatchObject(STARTED)
+  })
+})
+
 test('the limits end the work on a real deck', async () => {
   expect(await answerTo({ request, limits: { timeMs: 1 } })).toMatchObject({ limit: 'time' })
   for (const memoryMb of [1, 2, 40])
@@ -256,6 +316,14 @@ test('the process ends when its caller is gone', async () => {
   await vi.waitFor(() => expect(editingProcesses()).toEqual([working]), { timeout: 20_000 })
   caller.kill('SIGKILL')
   await vi.waitFor(() => expect(editingProcesses()).toEqual([]), { timeout: 20_000 })
+})
+
+test.each([null, undefined])('%s in the list of edits is unsupported', async (edit) => {
+  const edits = [edit] as unknown as EditRequest['edits']
+  expect(await answerTo({ request: { source: deck, edits } })).toMatchObject({
+    status: 'unsupported',
+    edit: 0,
+  })
 })
 
 test('an edit can hold bytes', async () => {

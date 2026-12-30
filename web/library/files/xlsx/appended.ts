@@ -7,7 +7,7 @@ import type { NameContents, SheetContents } from './contents'
 import { changedFormulas, isOfExcel } from './expected'
 import { appendedFormula, MOST_COLUMNS } from './move'
 import type { Track } from './places'
-import type { Item, Line, Lines, State } from './state'
+import { styleOf, type Item, type Line, type Lines, type State } from './state'
 
 /** A place of a link can have the name of its sheet without quotes, whatever is in it. */
 const withQuotes = (place: string) =>
@@ -65,10 +65,14 @@ export function appendedState(
       if (!columns.has(at)) columns.set(at, { style: look(usual) })
 
   return {
+    looks: [],
     cells: new Map(
       [...state.cells].map(([key, cell]) => {
         const own = cell.formula && formula(cell.formula)
-        return [key, { ...cell, formula: own, firstFormula: own, style: look(cell.style!) }]
+        return [
+          key,
+          { ...cell, formula: own, firstFormula: own, style: look(styleOf(state, cell)!) },
+        ]
       }),
     ),
     items: state.items.map((item) => itemNow(item, formula, joined)),

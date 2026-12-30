@@ -54,8 +54,9 @@ const typeOf = (value: unknown) =>
         ? 'bytes'
         : typeof value
 
+const withoutBytes = (_: string, value: unknown) => (value instanceof Uint8Array ? 'bytes' : value)
 const quoted = (value: unknown) => {
-  const written = value instanceof Uint8Array ? 'bytes' : JSON.stringify(value)
+  const written = value instanceof Uint8Array ? 'bytes' : JSON.stringify(value, withoutBytes)
   return written.length > 80 ? `${written.slice(0, 80)}…` : written
 }
 
@@ -84,29 +85,30 @@ const isPlaceOf = (kind: PlaceKind, value: unknown) =>
   (kind === 'item' && Array.isArray(value) && value.every(Number.isInteger))
 
 export function problemWith(shape: FieldShape, value: unknown, at: string): string | undefined {
-  const wrong = `"${at}" must be ${expected(shape)}, and is ${quoted(value)}.`
-  if (shape.place) return isPlaceOf(shape.place, value) ? undefined : wrong
+  const wrong = () => `"${at}" must be ${expected(shape)}, and is ${quoted(value)}.`
+  if (shape.place) return isPlaceOf(shape.place, value) ? undefined : wrong()
   if (shape.anyOf) {
     const problems = shape.anyOf.map((each) => problemWith(each, value, at))
     if (problems.includes(undefined)) return
     const sameType = shape.anyOf.findIndex(
       (each) => each.type === 'object' && each.type === typeOf(value) && fitsTag(each, value),
     )
-    return sameType < 0 ? wrong : problems[sameType]
+    return sameType < 0 ? wrong() : problems[sameType]
   }
-  if (shape.enum) return shape.enum.includes(value as string) ? undefined : wrong
+  if (shape.enum) return shape.enum.includes(value as string) ? undefined : wrong()
   const type = typeOf(value)
-  if (shape.type === 'integer' ? !Number.isInteger(value) : type !== shape.type) return wrong
+  if (shape.type === 'integer' ? !Number.isInteger(value) : type !== shape.type) return wrong()
   if (type === 'number') {
     const amount = value as number
-    if (!(Math.abs(amount) <= Number.MAX_SAFE_INTEGER)) return wrong
-    if (amount < (shape.minimum ?? -Infinity) || amount > (shape.maximum ?? Infinity)) return wrong
+    if (!(Math.abs(amount) <= Number.MAX_SAFE_INTEGER)) return wrong()
+    if (amount < (shape.minimum ?? -Infinity) || amount > (shape.maximum ?? Infinity))
+      return wrong()
   }
   if (type === 'string' && shape.pattern && !new RegExp(shape.pattern, 'u').test(value as string))
-    return wrong
+    return wrong()
   if (type === 'array') {
     const items = value as unknown[]
-    if (items.length < (shape.minItems ?? 0)) return wrong
+    if (items.length < (shape.minItems ?? 0)) return wrong()
     return firstProblem(items.map((item, index) => [shape.items!, item, `${at}[${index}]`]))
   }
   if (type === 'object') return problemWithFields(shape, value as Record<string, unknown>, at)

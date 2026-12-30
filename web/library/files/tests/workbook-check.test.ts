@@ -457,6 +457,22 @@ describe('a file that is not what the edits left is refused', () => {
     })
   })
 
+  test('when a text many rows below in a wide sheet has lost a part of its look', async () => {
+    const isBold = '<rPr><b/></rPr>'
+    const text = `<is><r>${isBold}<t>Bold</t></r><r><t> and not</t></r></is>`
+    const wide = `<c r="XFD1"><v>1</v></c></row><row r="80"><c r="A80" t="inlineStr">${text}</c></row>`
+    const source = withPart(shop, REPORT, (xml) =>
+      xml.replace('</row>', wide).replace(/(<row r="80">.*?<\/row>)(.*)(<\/sheetData>)/s, '$2$1$3'),
+    )
+    const edits = [set('Report', 'A1', 'Turnover')]
+    expect(await edit(source, edits)).toMatchObject({ status: 'done' })
+    expect(await edit(source, edits, without(REPORT, /<rPr><b\/><\/rPr>/))).toMatchObject({
+      status: 'failed',
+      step: 'check',
+      reason: 'Report!A80 has lost the look of a part of its text.',
+    })
+  })
+
   test.each([
     ['', (xml: string) => xml],
     [' that is written without a prefix', (xml: string) => xml.replaceAll(/<(\/?)c:f>/g, '<$1f>')],

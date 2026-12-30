@@ -10,7 +10,16 @@ import { isOfExcel, namesIn, type Expected } from './expected'
 import { keyOf, sheetsIn, spelled } from './move'
 import { contentIn, decoded, textIn, type Package } from './package'
 import { areaAt, isOneCell, labelOf, type Places, type Track } from './places'
-import { plainArea, stateOf, type ExpectedCell, type Item, type Line, type State } from './state'
+import {
+  NO_STYLE,
+  plainArea,
+  stateOf,
+  styleOf,
+  type ExpectedCell,
+  type Item,
+  type Line,
+  type State,
+} from './state'
 import { shownIn, staleIn } from './stored'
 
 const SHEET_PART = /^xl\/(?:work|chart|dialog)sheets\/[^/]+\.xml$/
@@ -135,7 +144,8 @@ const CHANGED_BY: Readonly<Record<string, RegExp>> = {
 }
 const USUAL_LOOK: Style = { numberFormat: 'General', locked: true }
 function styleProblem(
-  { style, patch }: Pick<ExpectedCell, 'style' | 'patch'>,
+  style: Style | undefined,
+  patch: NonNullable<ExpectedCell['patch']>,
   saved: Style,
 ): string | undefined {
   const changed = Object.keys(patch)
@@ -158,9 +168,20 @@ function styleProblem(
   })
 }
 
+function stylesCompared() {
+  const known = new Map<Style | undefined, Map<Style, string | undefined>>()
+  return (style: Style | undefined, saved: Style) => {
+    const found = known.get(style) ?? new Map<Style, string | undefined>()
+    known.set(style, found)
+    if (!found.has(saved)) found.set(saved, styleProblem(style, {}, saved))
+    return found.get(saved)
+  }
+}
+
 const isBlank = ({ value, formula }: ExpectedCell) => formula === undefined && (value ?? '') === ''
 
 function cellProblem(expected: State, saved: State): { at: Spot; reason: string } | undefined {
+  const compared = stylesCompared()
   for (const [key, cell] of expected.cells) {
     const has = saved.cells.get(key)
     const at = { row: cell.row, column: cell.column }
@@ -183,7 +204,8 @@ function cellProblem(expected: State, saved: State): { at: Spot; reason: string 
       }
     if (cell.rich && text(cell.rich) !== text(has.rich))
       return { at, reason: 'has lost the look of a part of its text' }
-    const style = styleProblem(cell, has.style ?? {})
+    const [meant, now] = [styleOf(expected, cell), styleOf(saved, has) ?? NO_STYLE]
+    const style = cell.patch ? styleProblem(meant, cell.patch, now) : compared(meant, now)
     if (style) return { at, reason: `has another look than it should (${style})` }
   }
   for (const [key, cell] of saved.cells)
@@ -326,8 +348,7 @@ function lineProblem(expected: Line, saved: Line, isFiltered: boolean): string |
     return hidden ? 'is not hidden, and should be' : 'is hidden, and should not be'
   if (size !== undefined && !(Math.abs((saved.size ?? 0) - size) <= COMPARED_LOOSELY))
     return `has the size ${saved.size}, and should have ${size}`
-  if (style && styleProblem({ style, patch: {} }, saved.style ?? {}))
-    return 'has another look than it should'
+  if (style && styleProblem(style, {}, saved.style ?? {})) return 'has another look than it should'
 }
 const plainTitles = (value: unknown) => String(value).split(',').map(plainArea).sort()
 

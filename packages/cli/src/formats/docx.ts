@@ -247,13 +247,20 @@ function sideStateOf(parsed: Parsed): SideState {
   }
 }
 
+/** Modified by clara-office: these only draw, and compare each paragraph with every other one. */
+const DRAWN = new Set(['lineFactorLive', 'scriptFonts'])
+
 export async function openDocument(bytes: Uint8Array): Promise<OpenDocument> {
   const mods = await docsModules()
   const parsed = await parseDocx(bytes)
+  // Modified by clara-office: an editor without an element draws nothing, which took most of the
+  // memory. It does not add its plugins either, and the app takes a plugin of the keymap away.
   const editor = new mods.Editor({
-    element: document.createElement('div'),
-    extensions: mods.extensions.editorExtensions,
+    element: null,
+    extensions: mods.extensions.editorExtensions.filter(({ name }) => !DRAWN.has(name)),
+    enableCoreExtensions: { keymap: false },
   })
+  editor.view.updateState(editor.state.reconfigure({ plugins: editor.extensionManager.plugins }))
   editor.commands.setContent(
     mods.convert.blocksToPmDoc(parsed.blocks, readSections(parsed)) as never,
   )

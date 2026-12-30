@@ -139,8 +139,9 @@ const EFFECTS: Readonly<Record<string, (state: State, op: Op) => void>> = {
   add_image: (state, op) => {
     if (op.placement !== 'inCell') return add(state, 'picture', from(op))
     const at = spotIn(op)
-    const { patch = {}, style } = state.cells.get(keyOf(at)) ?? {}
-    state.cells.set(keyOf(at), { ...at, value: PICTURE_IN_A_CELL, isEdited: true, patch, style })
+    const { patch, look, style }: Partial<ExpectedCell> = state.cells.get(keyOf(at)) ?? {}
+    const shown = { value: PICTURE_IN_A_CELL, isEdited: true } as const
+    state.cells.set(keyOf(at), { ...at, ...shown, patch, look, style })
     add(state, 'picture in a cell', { ...at })
   },
   add_shape: (state, op) => add(state, 'shape', from(op)),
@@ -227,15 +228,14 @@ const formulaIn = (value: unknown) =>
   typeof value === 'string' && /^=./s.test(value) ? plainFormula(value) : null
 function give(state: State, at: Spot, given: string | null): void {
   const cell = state.cells.get(keyOf(at))
-  if (cell) cell.given = given
-  else if (given !== null) state.cells.set(keyOf(at), { ...at, value: null, given, patch: {} })
+  if (cell || given !== null) state.cells.set(keyOf(at), { ...at, value: null, ...cell, given })
 }
 const cellsIn = ({ cells }: State, area: Area) =>
   isOneCell(area)
     ? [cells.get(keyOf({ row: area.startRow, column: area.startColumn })) ?? []].flat()
     : [...cells.values()].filter((cell) => meets(areaAt(cell), area))
 function clear(state: State, area: Area): void {
-  for (const cell of cellsIn(state, area)) cell.given = null
+  for (const cell of cellsIn(state, area)) state.cells.set(keyOf(cell), { ...cell, given: null })
 }
 function forget(state: State, area: Area): void {
   for (const cell of cellsIn(state, area)) delete cell.given
@@ -499,7 +499,7 @@ export class Expected {
     const written = new Set<number>()
     for (const { row, column, writeValue, cell, style } of edits) {
       const at = { row, column }
-      const old = cells.get(keyOf(at)) ?? { ...at, value: null, patch: {} }
+      const old: ExpectedCell = cells.get(keyOf(at)) ?? { ...at, value: null }
       const content = writeValue && {
         value: cell.value,
         formula: cell.formula && plainFormula(cell.formula),
@@ -545,7 +545,7 @@ export class Expected {
       for (const [at, name] of table.columns.entries()) {
         if (name !== undefined) continue
         const [heading, spot] = [saved.columns[at]!, { row, column: startColumn + at }]
-        const cell = state.cells.get(keyOf(spot)) ?? { ...spot, value: null, patch: {} }
+        const cell: ExpectedCell = state.cells.get(keyOf(spot)) ?? { ...spot, value: null }
         if (cell.formula || !isHeadingFor(cell.value, heading, saved.columns)) continue
         const isOther = typeof cell.value !== 'string' || cell.value !== heading
         state.cells.set(keyOf(spot), {
@@ -590,13 +590,16 @@ export class Expected {
       const moving = { move, isOwn: each === track, name }
       const cells = new Map<number, ExpectedCell>()
       for (const cell of state.cells.values()) {
-        const next = { ...cell }
-        if (moving.isOwn) {
-          const here = areaAfter(areaAt(cell), move)
-          if (!here) continue
-          Object.assign(next, { row: here.startRow, column: here.startColumn })
-          if (cell.array) next.array = areaAfter(cell.array, move)
+        const here = moving.isOwn ? areaAfter(areaAt(cell), move) : areaAt(cell)
+        if (!here) continue
+        const { startRow: row, startColumn: column } = here
+        const isPlain = !cell.formula && !cell.given && !cell.array
+        if (isPlain && row === cell.row && column === cell.column) {
+          cells.set(keyOf(cell), cell)
+          continue
         }
+        const next = { ...cell, row, column }
+        if (moving.isOwn && cell.array) next.array = areaAfter(cell.array, move)
         for (const key of ['formula', 'given'] as const)
           if (next[key]) next[key] = formulaAfter(next[key], move, moving.isOwn, name).formula
         cells.set(keyOf(next), next)
@@ -672,6 +675,7 @@ const WRITES_NAMES = /^(?:set_page_setup|(?:set|clear)_filter)/
 export const isOfExcel = (name: string) => name.startsWith('_xlnm.')
 const emptyState = (): State => ({
   cells: new Map(),
+  looks: [],
   items: [],
   rows: new Map(),
   columns: new Map(),

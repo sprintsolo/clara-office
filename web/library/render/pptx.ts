@@ -181,10 +181,23 @@ function withLatinFonts(letterings: Lettering[], slides: readonly Slide[]): Lett
   })
 }
 
+/** Chromium ends when it is given more than 100 MB at once, and pages have many pictures. */
+function servePictures(office: Office, html: string): string {
+  const served = new Map<string, string>()
+  const PICTURE =
+    /(<(?:image|img) (?:href|src)=")data:image\/(?:png|jpeg|gif|webp|bmp);base64,([\w+/=]+)/g
+  return html.replace(PICTURE, (_, element, base64) => {
+    const address =
+      served.get(base64) ?? office.serve(`pictures/${served.size}`, Buffer.from(base64, 'base64'))
+    served.set(base64, address)
+    return element + address
+  })
+}
+
 async function print(office: Office, page: Page, op: ExportPdfOp): Promise<Buffer> {
   const width = exportPageWidthIn(op.widthPx, op.heightPx)
   const html = buildPdfExportHtml(op.pages, width, PDF_EXPORT_HEIGHT_IN, op.links, op.fontCss)
-  await office.showContent(page, html)
+  await office.showContent(page, servePictures(office, html))
   await page.evaluate(PRINT_READY_SCRIPT)
   return page.pdf({
     width: `${width}in`,

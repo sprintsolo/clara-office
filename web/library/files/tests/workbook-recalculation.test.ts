@@ -157,6 +157,51 @@ describe('what depends on an edit is calculated and named', () => {
   })
 })
 
+test.each(['x-1', '표'])(
+  'a formula keeps no old value in a sheet that GenOffice does not write, with the prefix %s',
+  async (prefix) => {
+    const report = { B1: { formula: 'Sales!A1*2', value: 2 } }
+    const sheets = [
+      { name: 'Sales', cells: { A1: 1 } },
+      { name: 'Report', cells: report },
+    ]
+    const source = withPart(workbookOf({ sheets }), 'xl/worksheets/sheet2.xml', (xml) =>
+      xml.replace(/<(\/?)(?=\w)/g, `<$1${prefix}:`).replace(' xmlns=', ` xmlns:${prefix}=`),
+    )
+    expect(await edit(source, [set('Sales', 'A1', 5)])).toMatchObject({
+      status: 'failed',
+      step: 'save',
+      reason: expect.stringContaining('Report'),
+    })
+  },
+)
+
+test.each(['<!-- <row r="99"> -->', '<?note <row r="99"> ?>'])(
+  'a formula is calculated behind %s, which is no row',
+  async (note) => {
+    const book = oneSheet({ A1: 1, B1: { formula: 'A1*2', value: 2 } })
+    const source = withPart(book, 'xl/worksheets/sheet1.xml', (xml) =>
+      xml.replace('<c r="B1"', `${note}$&`),
+    )
+    const answer = await edit(source, [set('Sales', 'A1', 5)])
+    expect(await valuesOf(answer)).toMatchObject({ 'Sales!B1': 10 })
+  },
+)
+
+test('a formula many rows below in a wide sheet is calculated as well', async () => {
+  const cells = {
+    A1: 2,
+    XFD1: 1,
+    A40: { formula: 'A1*2', value: 4 },
+    A80: { formula: 'A40+XFD1', value: 5 },
+    A90: 'below',
+  }
+  const answer = await edit(oneSheet(cells), [set('Sales', 'A1', 10)])
+  const now = { 'Sales!A1': 10, 'Sales!A40': 20, 'Sales!A80': 21, 'Sales!A90': 'below' }
+  expect(await valuesOf(answer)).toEqual({ ...now, 'Sales!XFD1': 1 })
+  expect(calculatedIn(answer).sort()).toEqual(['Sales!A40', 'Sales!A80'])
+})
+
 test('a sum takes in as many cells as it looks at, whatever its last range says', async () => {
   const sum = (range: string, value: number) =>
     oneSheet({
@@ -262,6 +307,42 @@ describe('a formula that can not be calculated', () => {
     const more = on('set_range', 'Sales', { range: 'E3:E4', values: [[1], [1]] })
     expect(await edit(file, [more])).toMatchObject({ status: 'failed', step: 'recalculate' })
   })
+
+  test.each(['<phoneticPr fontId="0"/>', '<rPh sb="0" eb="1"><t>ka</t></rPh>', '<r/>'])(
+    'is one that may fill more cells behind the text %s, which is empty',
+    async (text) => {
+      const sales = { A1: 1, B1: 7, A2: 1, B2: 'shared' }
+      const report = { A1: { formula: 'X', value: 7 }, C1: 2 }
+      const link =
+        '<Relationship Id="rIdTexts" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>'
+      const filter = '_xlfn._xlws.FILTER(Sales!B1:B2,Sales!A1:A2=C1)'
+      const changes: Record<string, (xml: string) => string> = {
+        'xl/_rels/workbook.xml.rels': (xml) =>
+          xml.replace('</Relationships>', `${link}</Relationships>`),
+        'xl/worksheets/sheet1.xml': (xml) =>
+          xml.replace(/ t="inlineStr"><is>.*?<\/is>/, ' t="s"><v>0</v>'),
+        'xl/worksheets/sheet2.xml': (xml) =>
+          xml.replace('<f>X</f>', `<f t="array" ref="A1">${filter}</f>`),
+      }
+      const texts = `<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si>${text}</si></sst>`
+      const book = workbookOf({
+        sheets: [
+          { name: 'Sales', cells: sales },
+          { name: 'Report', cells: report },
+        ],
+        parts: { 'xl/sharedStrings.xml': texts },
+      })
+      const source = Object.entries(changes).reduce(
+        (file, [part, change]) => withPart(file, part, change),
+        book,
+      )
+      expect(await edit(source, [set('Report', 'C1', 1)])).toMatchObject({
+        status: 'failed',
+        step: 'recalculate',
+      })
+    },
+  )
+
   const withRate: Edit[] = [set('Report', 'B8', 20), set('Report', 'C1', '=B7+1')]
 
   test('is refused, with the cells and the formulas', async () => {

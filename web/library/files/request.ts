@@ -5,6 +5,9 @@ export function assertSource({ source }: ReadRequest): void {
   if (!isUint8Array(source)) throw new TypeError('"source" must be a Uint8Array')
 }
 
+export const viewForThisCall = ({ buffer, byteOffset, byteLength }: Uint8Array) =>
+  new Uint8Array(buffer, byteOffset, byteLength)
+
 export function ownCopyOf({ source, edits, allowStaleFormulas }: EditRequest): EditRequest {
   assertSource({ source })
   if (!Array.isArray(edits)) throw new TypeError('"edits" must be an array')
