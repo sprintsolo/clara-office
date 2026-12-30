@@ -129,7 +129,7 @@ describe('the formula of a conditional format after lines moved in the editor', 
   })
 
   it('moves with its first cell for other callers', () => {
-    const { rulesTakeIn: _, ...ofFile } = remove(2) as Extract<StructuralOp, { count: number }>
+    const ofFile: StructuralOp = { kind: 'remove-rows', index: 2, count: 1 }
     expect(formula('B2:B11', 'B2=B4', ofFile)).toBe('B2:B10: B2=B3')
   })
 
