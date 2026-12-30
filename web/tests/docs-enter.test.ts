@@ -241,6 +241,22 @@ describe('a section ends with the second half of its last paragraph after', () =
     expect(outline(await saveOn())).toBe('¶First ¶One ¶Two§ ¶Next')
   })
 
+  test('Enter at its end and a save, and the new line can still be typed into', async () => {
+    for (const pPr of ['', HEADING, ITEM]) {
+      const { editor, enter, place, saveOn } = await open(inSection(pPr + END))
+      enter(place('OneTwo', 6))
+      expect(outline(await saveOn())).toBe('¶First ¶OneTwo ¶§ ¶Next')
+      editor.commands.insertContent('More')
+      const typed = await saveOn()
+      expect(outline(typed)).toBe('¶First ¶OneTwo ¶More§ ¶Next')
+      expect(typed).toContain(END)
+      editor.commands.undo()
+      expect(outline(await saveOn())).toBe('¶First ¶OneTwo ¶§ ¶Next')
+      editor.commands.undo()
+      expect(outline(await saveOn())).toBe('¶First ¶OneTwo§ ¶Next')
+    }
+  })
+
   test('Enter twice, when the last part comes back after a save without it', async () => {
     const { editor, enter, place, saveOn } = await open(inSection(END))
     enter(place('OneTwo', 3))
