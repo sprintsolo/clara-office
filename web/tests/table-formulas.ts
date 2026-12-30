@@ -4,29 +4,32 @@ import { workbookOf } from '../library/files/tests/workbooks'
 type Given = { formula: string; value: string | number }
 const formula = (formula: string, value: string | number): Given => ({ formula, value })
 
-/** What the editor calculates, by its cell in `Report`, with the result that the file has. */
 export const CALCULATED = {
   A1: formula('SUM(Stock[Count])', 6),
   A2: formula('SUM(Stock[[#Data],[Count]])', 6),
   A3: formula('SUM(Stock[[Count]:[Price]])', 66),
   A4: formula('SUM(Stock[#Data])', 206),
-  A5: formula('COUNTA(Stock[#Headers])', 4),
   A6: formula('VLOOKUP("Nut",Stock,2,FALSE)', 2),
   A7: formula('SUM(재고[수량])', 15),
   A8: formula('SUM(Stock[Amount])', 140),
   A9: formula('SUMIFS(Stock[Price],Stock[Count],">1")', 50),
   A10: formula('INDEX(Data!C3:C5,MATCH("Nut",Stock[Item],0))', 2),
+  A11: formula('SUM(Prices_2026[Net])', 9),
 }
-/** What it doesn't. */
-export const KEPT = {
+export const KEEPS_RESULT = {
   B1: formula('Stock[[#Totals],[Count]]', 6),
   B2: formula('SUM(Stock[#All])', 212),
   B3: formula('INDEX(Stock[Count],MATCH("Nut",Stock[Item],0))', 2),
   B4: formula('Stock[Count]*2', 4),
-  B5: formula('SUM(Prices_2026[Net])', 9),
+  B5: formula('COUNTA(Stock[#Headers])', 4),
   B6: formula("SUM(Prices_2026['#])", 4),
   B7: formula('SUM(OFFSET(Stock[Count],0,1))', 60),
   B8: formula('SUM(재고[Price ($)])', 11),
+}
+export const SAME_BY_ADDRESS = {
+  C1: formula('SUM(Data!C3:C5)', 6),
+  C3: formula('SUM(Data!C3:D5)', 66),
+  C7: formula('SUM(Data!I3:I4)', 15),
 }
 
 const row = (row: number, item: string, count: number, price: number) => ({
@@ -37,21 +40,20 @@ const row = (row: number, item: string, count: number, price: number) => ({
 })
 const table = (id: number, name: string, ref: string, columns: string[], totals = '') =>
   `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="${id}" name="${name}" displayName="${name}" ref="${ref}" ${totals || 'totalsRowShown="0"'}><tableColumns count="${columns.length}">${columns.map((column, at) => `<tableColumn id="${at + 1}" name="${column}"/>`).join('')}</tableColumns><tableStyleInfo name="TableStyleMedium2" showRowStripes="1"/></table>`
-const beside = Object.fromEntries(
+const aroundStock = Object.fromEntries(
   Array.from({ length: 12 }, (_, at) => [
     [`A${at + 1}`, 1000],
     [`F${at + 1}`, 1000],
   ]).flat() as [string, number][],
 )
 
-/** `Data` has the tables, with 1000 in every cell on their left and their right. */
 export const tablesAndFormulas = Buffer.from(
   workbookOf({
     sheets: [
       {
         name: 'Data',
         cells: {
-          ...beside,
+          ...aroundStock,
           B2: 'Item',
           C2: 'Count',
           D2: 'Price',
@@ -84,7 +86,7 @@ export const tablesAndFormulas = Buffer.from(
           rId3: ['table', '../tables/table3.xml'],
         },
       },
-      { name: 'Report', cells: { ...CALCULATED, ...KEPT } },
+      { name: 'Report', cells: { ...CALCULATED, ...KEEPS_RESULT, ...SAME_BY_ADDRESS } },
     ],
     parts: {
       'xl/tables/table1.xml': table(
@@ -107,7 +109,6 @@ const plain = (xml: string) =>
     .replaceAll('&quot;', '"')
     .replaceAll('&amp;', '&')
 
-/** The formulas of a saved sheet with their results, by cell. */
 export function formulasIn(workbook: Uint8Array, sheet: number): Record<string, Given> {
   const xml = strFromU8(unzipSync(workbook)[`xl/worksheets/sheet${sheet}.xml`]!)
   return Object.fromEntries(

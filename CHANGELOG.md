@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- A formula of the file that names a table, such as `=SUM(Stock[Count])`, shows and saves the new result after an edit. GenOffice keeps the old one. The editor still keeps the old result for the forms that Univer does not read as Excel does, such as `Stock[#Totals]`, `Stock[#Headers]`, `Stock[#All]`, `=Stock[Count]*2` and `INDEX(Stock[Count],2)`. The [README](README.md#not-working-yet) lists them all. A formula with a table also finds the right cells after columns were added or deleted on the left of the table, after its last rows were deleted together with those below, and after the table got another size. And it can name a table with `_` or `.`, such as `Sales_2026[Count]`. In GenOffice that is `#NAME?` when you type it.
+
 ## [0.2.0] - 2026-12-30
 
 Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.

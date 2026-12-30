@@ -4,6 +4,8 @@
  * that came with the file (banding baked at load time, journal tableEdits).
  */
 import { parseRange } from '@genoffice/xlsx-gateway/domain/cell-address'
+import { ICommandService } from '@univerjs/core'
+import { DeleteSheetTableMutation } from '@univerjs/sheets-table'
 
 import type { WorkbookFile, WorkbookTableAdd, WorkbookTableEdit } from '../shared/desktop-api'
 import {
@@ -98,6 +100,18 @@ interface TableFacade {
 
 function tableApi(worksheet: UniverWorksheet): TableFacade {
   return worksheet as unknown as TableFacade
+}
+
+/// Modified by clara-office: the command that removes a table writes #REF! into every formula with it.
+function unregisterFileTable({ runtime, sheetId }: ActiveTarget, index: number): void {
+  void runtime.univer
+    .__getInjector()
+    .get(ICommandService)
+    .executeCommand(DeleteSheetTableMutation.id, {
+      unitId: runtime.univerAPI.getActiveWorkbook()?.getId(),
+      subUnitId: sheetId,
+      tableId: fileTableId(sheetId, index),
+    })
 }
 
 function sessionTableId(runtime: UniverRuntime, name: string): string | null {
@@ -650,10 +664,7 @@ function toggleHeaderRow(
   const headerCells = worksheet.getRange(area.startRow, area.startColumn, 1, width)
   const liveNames = uniqueColumnNames(headerCells.getValues()[0] ?? [])
   headerCells.clearContent()
-  const id =
-    ref.kind === 'session'
-      ? sessionTableId(runtime, ref.add.name)
-      : fileTableId(ref.sheetId, ref.index)
+  const id = ref.kind === 'session' ? sessionTableId(runtime, ref.add.name) : null
   if (id)
     void tableApi(worksheet)
       .removeTable(id)
@@ -664,6 +675,7 @@ function toggleHeaderRow(
     { ...area, startRow: area.startRow + 1 },
     { headerRow: false, columnNames: liveNames },
   )
+  if (ref.kind === 'file') unregisterFileTable(selected, ref.index)
 }
 
 /// Univer's table range: the data block plus header, never the totals band
@@ -888,11 +900,7 @@ function convertToRange(ctx: TableDesignContext): string | void {
     showColumnStripes: false,
   })
   commitFileTable(state, ref)
-  if (hadHeader) {
-    void tableApi(worksheet)
-      .removeTable(fileTableId(ref.sheetId, ref.index))
-      .catch(() => undefined)
-  }
+  if (hadHeader) unregisterFileTable(selected, ref.index)
   repaintSheet(ctx, selected)
   return t('appTableConverted')
 }
