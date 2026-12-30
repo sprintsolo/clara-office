@@ -279,7 +279,7 @@ test.describe('only the page around the editor, and only from a listed site', ()
 
   for (const [title, sites] of [
     ['a site that is not on the list', { sites: ['https://example.com'] }],
-    ['a list with a mistake in it', { sites: ['*'] }],
+    ['a site that only a wildcard would cover', { sites: ['*'] }],
     ['a list without sites', {}],
   ] as const)
     test(`${title} is refused`, async ({ page, baseURL }) => {
@@ -310,6 +310,33 @@ test.describe('only the page around the editor, and only from a listed site', ()
     await embed(page, baseURL!, 'excel', { name, bytes: file })
     expect(await outcome(page)).toBe('opened')
     expect(named).toEqual(mistakes.map(notAnOrigin))
+  })
+
+  test('a page without an origin is refused, whatever the list says', async ({ page, baseURL }) => {
+    await visit(page, { sites: ['null', 'my-app://app', '*'] })
+    const answer = await page.evaluate(
+      (from) =>
+        new Promise((resolve) => {
+          const stranger = document.createElement('iframe')
+          stranger.src = `data:text/html,${encodeURIComponent(`
+            <iframe src="${from}/sheets.html?embed=1"></iframe>
+            <script>
+              onmessage = ({ data, source }) => {
+                if (data.type !== 'clara-office:hello') return parent.postMessage(data, '*')
+                const connect = { type: 'clara-office:connect', version: 1, document: 'new' }
+                source.postMessage(connect, '*', [new MessageChannel().port2])
+              }
+            </script>`)}`
+          window.addEventListener('message', ({ data, origin }) => resolve({ ...data, origin }))
+          document.body.append(stranger)
+        }),
+      baseURL!,
+    )
+    expect(answer).toMatchObject({
+      type: 'clara-office:refused',
+      code: 'site-not-allowed',
+      origin: 'null',
+    })
   })
 
   test('another frame of the same page is not heard', async ({ page, baseURL }) => {
