@@ -125,6 +125,7 @@ import {
   mergeLocales,
   RANGE_TYPE,
   ThemeService,
+  RedoCommand,
   UndoCommand,
   UniverInstanceType,
   type ICellData,
@@ -3244,6 +3245,20 @@ export function App({
     })
     /// The rows or columns that an undo has just put back.
     let linesBack: { readonly sheetId: string; readonly op: RowColumnJournalOp } | null = null
+    /// The command that has just moved rows or columns, if the rules it changes only follow
+    /// them. The save moves the file's own rules in the same way, so that is no edit of them.
+    let rulesFollow: { readonly sheetId: string; readonly command: string } | null = null
+    /// Whether a step changes rules in no other way, unlike a paste that adds rows. An undo or
+    /// a redo has yet to put its own name on the mutations.
+    const onlyMovesRules = (command: string): boolean =>
+      (command === UndoCommand.id
+        ? undoRedoService.pitchTopUndoElement()
+        : undoRedoService.pitchTopRedoElement()
+      )?.redoMutations.every(
+        ({ id, params }) =>
+          !CF_MUTATIONS.has(id) ||
+          STRUCTURAL_EDIT_COMMAND_PATTERN.test((params as { trigger?: string }).trigger ?? ''),
+      ) === true
     const journalDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.CommandExecuted,
       (event) => {
@@ -3269,6 +3284,10 @@ export function App({
         // later, unrelated insert-sheet.
         if (event.id === COPY_SHEET_COMMAND) {
           pendingCopySource = undefined
+          return
+        }
+        if (event.id === UndoCommand.id || event.id === RedoCommand.id) {
+          rulesFollow = null
           return
         }
         const rowColumn = ROW_COLUMN_MUTATIONS[event.id]
@@ -3595,6 +3614,9 @@ export function App({
           return
         }
         if (CF_MUTATIONS.has(event.id)) {
+          if (rulesFollow?.sheetId === params.subUnitId && rulesFollow.command === params.trigger) {
+            return
+          }
           recordCfChange(state.editJournal, params.subUnitId)
           setPendingEdits(journalSize(state.editJournal))
           return
@@ -3897,6 +3919,15 @@ export function App({
             }
           }
           if (undone) restoreRemoved(undone)
+          const command = params.trigger
+          const isStep = command === UndoCommand.id || command === RedoCommand.id
+          // Rules that a deletion cut short are as they were only in a file that still has them.
+          const follow = !isStep
+            ? STRUCTURAL_EDIT_COMMAND_PATTERN.test(command ?? '')
+            : command === UndoCommand.id && structuralOp.kind.startsWith('insert')
+              ? inFile
+              : undone !== null || onlyMovesRules(command)
+          rulesFollow = command && follow ? { sheetId: structuralSheetId, command } : null
           linesBack =
             inFile && 'index' in structuralOp
               ? { sheetId: structuralSheetId, op: structuralOp }

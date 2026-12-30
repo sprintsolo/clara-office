@@ -1,3 +1,4 @@
+import type {} from '@univerjs/sheets-conditional-formatting/facade'
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
 import { changeParts } from '../moving-cells'
@@ -58,4 +59,151 @@ test('Excel: a new filter leaves a row hidden that was hidden by hand', async ({
     expect.stringContaining('<row r="5"'),
   ])
   expect(problemsSince()).toEqual([])
+})
+
+const RULES = /<((?:x14:)?conditionalFormatting)\b[^>]*>[\s\S]*?<\/\1>/g
+const allRules = (sheet: string) => sheet.match(RULES)!
+type Move = (letter: string, row: number) => string
+const rulesOfMarks = (move: Move) =>
+  allRules(marks).map((rule) =>
+    rule.replace(
+      /(sqref="|<xm:sqref>)([^"<]*)/,
+      (_, before, places: string) =>
+        before + places.replace(/([A-Z])(\d+)/g, (_, letter, row) => move(letter, Number(row))),
+    ),
+  )
+const nextColumn = (letter: string, by = 1) => String.fromCharCode(letter.charCodeAt(0) + by)
+type Change =
+  'insertRowsBefore' | 'deleteRows' | 'insertColumnsBefore' | 'deleteColumns' | 'undo' | 'redo'
+const change = (page: Page, how: Change, index = 0) =>
+  page.evaluate(
+    async ([how, index]) => {
+      const { univerAPI } = window.__genofficeDebug!
+      const sheet = () => univerAPI.getActiveWorkbook()!.getActiveSheet()
+      const size = () => [sheet().getMaxRows(), sheet().getMaxColumns()].join()
+      const before = size()
+      if (how === 'undo' || how === 'redo') await univerAPI[how]()
+      else sheet()[how](index, 1)
+      if (size() === before) throw new Error(`The sheet is as large as before "${how}"`)
+    },
+    [how, index] as const,
+  )
+const addRule = (page: Page) =>
+  page.evaluate(() => {
+    const sheet = window.__genofficeDebug!.univerAPI.getActiveWorkbook()!.getActiveSheet()
+    const rule = sheet.newConditionalFormattingRule().whenTextContains('a')
+    const places = [sheet.getRange('A2:A5').getRange()]
+    sheet.addConditionalFormattingRule(rule.setBackground('#ff0000').setRanges(places).build())
+  })
+
+test.describe('Excel: rules', () => {
+  for (const [what, how, index, move] of [
+    [
+      'a row in them',
+      'insertRowsBefore',
+      2,
+      (letter, row) => `${letter}${row > 2 ? row + 1 : row}`,
+    ],
+    ['a row above them', 'insertRowsBefore', 1, (letter, row) => `${letter}${row + 1}`],
+    ['a row less', 'deleteRows', 9, (letter, row) => `${letter}${row > 2 ? row - 1 : row}`],
+    ['a column less', 'deleteColumns', 0, (letter, row) => `${nextColumn(letter, -1)}${row}`],
+    [
+      'a column before them',
+      'insertColumnsBefore',
+      0,
+      (letter, row) => `${nextColumn(letter)}${row}`,
+    ],
+    [
+      'a column at their own',
+      'insertColumnsBefore',
+      1,
+      (letter, row) => `${nextColumn(letter)}${row}`,
+    ],
+  ] satisfies [string, Change, number, Move][])
+    test(`move whole with their cells after ${what}`, async ({ page }) => {
+      const problemsSince = await openWorkbook(page, 'marks.xlsx')
+      await change(page, how, index)
+      expect(allRules(await savedSheet(page))).toEqual(rulesOfMarks(move))
+      expect(problemsSince()).toEqual([])
+    })
+
+  test('stay in the file that the grid shows otherwise or not at all', async ({ page }) => {
+    const rule = (row: number, limit: number) =>
+      `<conditionalFormatting sqref="A2:A${row}"><cfRule type="timePeriod" priority="900" timePeriod="lastWeek"><formula>A2&lt;TODAY()-7</formula></cfRule><cfRule type="expression" priority="901"><formula>A2=$I$${limit}</formula></cfRule><cfRule type="colorScale" priority="902"><colorScale><cfvo type="min"/><cfvo type="formula" val="$I$${limit}*2"/><color rgb="FFFFFFFF"/><color rgb="FF63BE7B"/></colorScale></cfRule></conditionalFormatting>`
+    const workbook = changeParts(sample('marks.xlsx'), (xml, part) =>
+      part === SHEET ? xml.replace('<conditionalFormatting', `${rule(40, 9)}$&`) : xml,
+    )
+    await openWorkbook(page, 'marks.xlsx', workbook)
+    await change(page, 'insertRowsBefore', 2)
+    expect(allRules(await savedSheet(page))).toContain(rule(41, 10))
+  })
+
+  for (const [what, how, index] of [
+    ['a new row', 'insertRowsBefore', 1],
+    ['the deletion of a row', 'deleteRows', 9],
+    ['the deletion of their last row', 'deleteRows', 39],
+    ['the deletion of all cells of one', 'deleteColumns', 4],
+  ] satisfies [string, Change, number][])
+    test(`are as before once ${what} was undone`, async ({ page }) => {
+      const problemsSince = await openWorkbook(page, 'marks.xlsx')
+      await change(page, how, index)
+      const [bar] = allRules(marks)
+      await change(page, 'undo')
+      await change(page, 'redo')
+      await change(page, 'undo')
+      await (await range(page, 'A2')).evaluate((cell) => void cell.setValue('new'))
+      expect(allRules(await savedSheet(page))).toEqual(allRules(marks))
+      await change(page, 'insertRowsBefore', 2)
+      expect(allRules(await savedSheet(page))[0]).toBe(bar!.replace('B2:B40', 'B2:B41'))
+      expect(problemsSince()).toEqual([])
+    })
+
+  test('are as before when a new row is undone after a save, and move when it is redone', async ({
+    page,
+  }) => {
+    const problemsSince = await openWorkbook(page, 'marks.xlsx')
+    await change(page, 'insertRowsBefore', 2)
+    const moved = allRules(await savedSheet(page))
+    await everythingLoaded(page)
+    await change(page, 'undo')
+    expect(allRules(await savedSheet(page))).toEqual(allRules(marks))
+    await everythingLoaded(page)
+    await change(page, 'redo')
+    expect(allRules(await savedSheet(page))).toEqual(moved)
+    expect(problemsSince()).toEqual([])
+  })
+
+  test('are saved when one is added between new rows', async ({ page }) => {
+    const problemsSince = await openWorkbook(page, 'sales.xlsx')
+    await change(page, 'insertRowsBefore', 1)
+    await addRule(page)
+    await change(page, 'insertRowsBefore', 3)
+    expect(allRules(await savedSheet(page)).join()).toMatch(
+      / sqref="A2:A6"><cfRule type="containsText"/,
+    )
+    expect(problemsSince()).toEqual([])
+  })
+
+  test('move with a formula rule beside them, also undone and redone', async ({ page }) => {
+    const rule = (last: number, limit: number) =>
+      `<conditionalFormatting sqref="A2:A${last}"><cfRule type="expression" priority="9"><formula>$C2&gt;$C$${limit}</formula></cfRule></conditionalFormatting>`
+    const workbook = changeParts(sample('marks.xlsx'), (xml, part) =>
+      part === SHEET ? xml.replace('<conditionalFormatting', `${rule(40, 20)}$&`) : xml,
+    )
+    const problemsSince = await openWorkbook(page, 'marks.xlsx', workbook)
+    await change(page, 'insertRowsBefore', 5)
+    await change(page, 'undo')
+    await change(page, 'redo')
+    expect(allRules(await savedSheet(page))[0]).toBe(rule(41, 21))
+    await everythingLoaded(page)
+    await change(page, 'insertRowsBefore', 5)
+    expect(allRules(await savedSheet(page))[0]).toBe(rule(42, 22))
+    await everythingLoaded(page)
+    await change(page, 'undo')
+    expect(allRules(await savedSheet(page))).toEqual([
+      rule(41, 21),
+      ...rulesOfMarks((letter, row) => `${letter}${row > 2 ? row + 1 : row}`),
+    ])
+    expect(problemsSince()).toEqual([])
+  })
 })

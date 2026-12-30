@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Excel editor: a sheet with the data bars that Excel makes by default is saved after rows or columns were inserted or deleted, and after that was undone. GenOffice refuses to save it. A row or a column that comes or goes also leaves the other rules of the sheet as they are in the file. Before, it deleted a rule for dates, and the formula of a rule could point at the wrong cell. Editing the rules of a sheet with such data bars is still refused when you save, and the editor says so.
+
 ## [0.2.0] - 2026-12-30
 
 Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.
