@@ -2570,6 +2570,19 @@ export function pmDocToSavePlan(
   const saveBlocks: SaveBlock[] = []
   // Modified by clara-office
   const inControls: InControl[] = []
+  const inControl = (node: PmNode): InControl => {
+    const own = sdtShellOf(node)
+    const docxIndex = validDocxIndex(node.attrs, expectedEpoch)
+    const hasPlaceOf = validDocxIndex(own?.tookPlaceOf, expectedEpoch) ?? docxIndex
+    const isPart = docxIndex !== null && saveBlockIndexByDocx.get(docxIndex) !== saveBlocks.length
+    const written = originalByIndex.get(hasPlaceOf ?? -1)?.sdtShell
+    const isBroughtBack =
+      own && !own.tookPlaceOf && !written && (docxIndex === null || own.group !== undefined)
+    if (isBroughtBack) return { shell: undefined, isNew: false, hasPlaceOf, returned: own }
+    const isOutside = isPart && !own
+    const shell = isOutside ? undefined : (written ?? (docxIndex === null ? undefined : own))
+    return { shell, isNew: isPart || (hasPlaceOf ?? -1) !== docxIndex, hasPlaceOf }
+  }
   const chartPatches: ChartPartEdit[] = []
   const saveBlockIndexByDocx = new Map<number, number>()
   let changedCount = 0
@@ -2705,14 +2718,9 @@ export function pmDocToSavePlan(
     } | null
     const pushBlock = (block: SaveBlock) => {
       recordSdtEmit(node, block, saveBlocks.length)
-      const at = saveBlocks.length
       const idx = validDocxIndex(node.attrs, expectedEpoch)
       const original = originalByIndex.get(idx ?? -1)
-      const written = block.kind === 'generated' ? block.block.sdtShell : undefined
-      const shell = written ?? (original ? original.sdtShell : sdtShellOf(node))
-      const partOf = original && saveBlockIndexByDocx.get(idx!) !== at ? idx! : undefined
-      const isNew = !original || partOf !== undefined
-      inControls.push({ shell: shell && { ...shell }, isNew, partOf })
+      inControls.push(inControl(node))
       noteGroupedDrawings(node, saveBlocks.length)
       saveBlocks.push(revision ? { ...block, revision } : block)
       docxIndexAt.push(idx)
@@ -3265,7 +3273,8 @@ export function pmDocToSavePlan(
     const idx = validDocxIndex(node.attrs, expectedEpoch)
     const original = idx !== null ? originalByIndex.get(idx) : undefined
     // Modified by clara-office: a heading or a list item that is new in the file left the control
-    if (node.attrs?.sdtShell) generated.sdtShell = refreshedShell(sdtShellOf(node), original)
+    const own = sdtShellOf(node)
+    if (own && !own.tookPlaceOf) generated.sdtShell = refreshedShell(own, original)
     const hasOwnShell = !!node.attrs?.endsSection && isOtherControl(generated, original)
     const isPutBefore = !!node.attrs?.isPutBefore && keptIndexes.has(idx)
     if (
@@ -3320,9 +3329,8 @@ export function pmDocToSavePlan(
         delete generated.sectPrChange
         delete generated.bookmarks
         delete generated.hiddenBookmarks
-        // A grouped shell (partial open/close of a multi-block sdt) must be
-        // emitted exactly once, by the anchor.
-        if (generated.sdtShell?.group !== undefined || isPutBefore) delete generated.sdtShell
+        // Modified by clara-office: the shell is emitted exactly once, by the anchor
+        delete generated.sdtShell
       }
       // Twins of one paragraph all carry its comment ranges: the first written keeps them.
       // A range made on a twin after the split (a comment on the new empty line) is its own.
@@ -4751,7 +4759,8 @@ export function pmNodeToGeneratedBlock(node: PmNode): GeneratedBlock {
       runs: [{ text: '• ' }, ...runs],
     }
   }
-  const sdtShell = sdtShellOf(node)
+  const shell = sdtShellOf(node)
+  const sdtShell = shell?.tookPlaceOf ? undefined : shell
   // pPrChange: propagate to GeneratedBlock so applyRawPPr can strip it when accepted
   const pPrChange = node.attrs?.pPrChange as string | null | undefined
   const blockRevision = node.attrs?.blockRevision as GeneratedBlock['blockRevision']

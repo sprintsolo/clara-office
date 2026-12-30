@@ -5,6 +5,8 @@ import {
   type OpenDocument,
 } from '../../../../packages/cli/src/formats/docx'
 import { listSections } from '../../../../packages/cli/src/formats/docx-sections'
+import { sdtMeta, sdtRanges } from '../../../../packages/docx-engine/src/parse-sdt'
+import type { SdtShell } from '../../../../packages/docx-engine/src/types'
 import { runPictureAltOf } from '../../../../packages/docx-engine/src/run-picture'
 import {
   isPictureParagraph,
@@ -209,9 +211,25 @@ const sideOf = (doc: OpenDocument) =>
   JSON.stringify({ ...doc.side, properties: propertiesOf(doc) }, (_key, value: unknown) =>
     value instanceof Map ? [...value] : value instanceof Set ? [...value] : value,
   )
+/** GenOffice tells nothing of a control that holds one table and no more. */
+function aroundOnlyTable(docxIndex: number, xml: string): SdtShell[] {
+  if (!xml.startsWith('<w:sdt>')) return []
+  const table = xml.search(/<w:tbl[ >]/)
+  return sdtRanges(xml)
+    .filter(({ openStart }) => openStart < table)
+    .map(({ openStart, openEnd, closeStart, closeEnd }) => ({
+      ...sdtMeta(xml.slice(openStart, closeEnd)),
+      openXml: xml.slice(openStart, openEnd),
+      closeXml: xml.slice(closeStart, closeEnd),
+      openBlock: docxIndex,
+      openOffset: openStart,
+    }))
+}
+
 export function controlsAround({ parsed }: OpenDocument, node: Node | undefined) {
-  const { sdtShells, sdtShell } = parsed.blocks[node?.attrs.docxIndex as number] ?? {}
-  return sdtShells ?? (sdtShell ? [sdtShell] : [])
+  const docxIndex = node?.attrs.docxIndex as number
+  const { sdtShells, sdtShell, originalXml } = parsed.blocks[docxIndex] ?? {}
+  return sdtShells ?? (sdtShell ? [sdtShell] : aroundOnlyTable(docxIndex, originalXml ?? ''))
 }
 
 export class Places {

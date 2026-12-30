@@ -321,9 +321,9 @@ test('the bookmark and the comment of a paragraph that Enter splits stay, once e
   }
 })
 
-describe('both halves of a paragraph stay in its content control after', () => {
-  const around = (content: string) => paragraph('First') + content + paragraph('Next')
+const around = (content: string) => paragraph('First') + content + paragraph('Next')
 
+describe('both halves of a paragraph stay in its content control after', () => {
   test('Enter in it, and undo gives the file back', async () => {
     const { editor, enter, place, save } = await open(around(control(7, paragraph('OneTwo'))))
     const before = await save()
@@ -534,6 +534,67 @@ describe('both halves of a paragraph stay in its content control after', () => {
     const framed = [...editor.view.dom.querySelectorAll('.has-sdt')]
     expect(framed.map((each) => each.textContent)).toEqual(['One', 'Two'])
     expect(framed.map((each) => each.getAttribute('data-sdt-alias'))).toEqual(['t7', null])
+  })
+})
+
+describe('a save after each of an edit, its undo and its redo writes what one save writes', () => {
+  const [aaa, both, bbb] = ['Aaa', 'OneTwo', 'Bbb'].map((words) => paragraph(words)) as string[]
+  const alike = (content: string) => control(7, content).replace('<w:id w:val="7"/>', '<w:rPr/>')
+  type Opened = Awaited<ReturnType<typeof open>>
+  const backspace = ({ editor }: Opened, at: number) => {
+    editor.commands.setTextSelection(at)
+    const event = new KeyboardEvent('keydown', { key: 'Backspace' })
+    editor.view.someProp('handleKeyDown', (handle) => handle(editor.view, event))
+  }
+  const edits: ((opened: Opened) => unknown)[] = [
+    ({ enter, place }) => enter(place('OneTwo', 3)),
+    ({ enter, place }) => enter(place('OneTwo', 0)),
+    ({ enter, place }) => enter(place('OneTwo', 3), place('Bbb', 1)),
+    ({ paste, place }) => paste(place('OneTwo', 3), ['p', 'q']),
+    ({ editor, place }) => editor.commands.insertContentAt(place('OneTwo', 3), 'x'),
+    (opened) => backspace(opened, opened.place('OneTwo')),
+    (opened) => backspace(opened, opened.place('Bbb')),
+    ({ editor, place }) =>
+      editor.commands.deleteRange({ from: place('First', 2), to: place('OneTwo', 3) }),
+  ]
+  const deletion: (typeof edits)[number] = ({ editor, place }) =>
+    editor.commands.deleteRange({ from: place('OneTwo') - 1, to: place('OneTwo') + 7 })
+  test.each([
+    ['one control', control(7, aaa + both + bbb)],
+    ['three of one id', control(7, aaa) + control(7, both) + control(7, bbb)],
+    ['three without an id', alike(aaa) + alike(both) + alike(bbb)],
+    ['two of one id', control(7, aaa + both) + control(7, bbb + paragraph('Ccc'))],
+    ['one in another', control(1, aaa + control(7, both) + bbb)],
+    ['two in another', control(1, control(7, aaa) + control(8, both) + bbb)],
+    ['the end of a section behind it', control(7, aaa + both) + paragraph('Bbb', END)],
+    ['the end of a section in it', control(7, paragraph('OneTwo', END)) + bbb],
+  ])('with %s', async (where, content) => {
+    const outlineOf = (xml: string) => outline(xml.replaceAll('<w:rPr/>', '<w:id w:val="7"/>'))
+    const controls = (text: string) => text.match(/\[\d/g)?.sort() ?? []
+    const isEndDeleted = content.includes(`${END}</w:pPr><w:r><w:t>OneTwo`)
+    const possible = isEndDeleted ? edits : [...edits, deletion]
+    for (const [at, edit] of possible.entries()) {
+      const before = outlineOf(await (await open(around(content))).saveOn())
+      const once = await open(around(content))
+      edit(once)
+      const after = outlineOf(await once.saveOn())
+      expect(controls(before), `${where}, edit ${at}`).toEqual(
+        expect.arrayContaining(controls(after)),
+      )
+      expect(controls(after).length).toBeLessThanOrEqual(controls(before).length)
+      const opened = await open(around(content))
+      const { editor, saveOn } = opened
+      edit(opened)
+      expect(outlineOf(await saveOn()), `${where}, edit ${at}`).toBe(after)
+      for (const [step, expected] of [
+        [() => editor.commands.undo(), before],
+        [() => editor.commands.redo(), after],
+        [() => editor.commands.undo(), before],
+      ] as const) {
+        step()
+        expect(outlineOf(await saveOn()), `${where}, edit ${at}`).toBe(expected)
+      }
+    }
   })
 })
 

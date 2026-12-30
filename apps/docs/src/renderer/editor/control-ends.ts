@@ -1,8 +1,16 @@
 import type { Block, SaveBlock, SdtShell } from '@genoffice/docx-engine'
 
 /** Modified by clara-office: a new file. */
-/** `partOf`: the docxIndex of the paragraph that was split, when another part takes its place */
-export type InControl = { shell: SdtShell | undefined; isNew: boolean; partOf?: number }
+/** `returned`: the control of a block that undo brought back after a save without it */
+export type InControl = {
+  shell: SdtShell | undefined
+  isNew: boolean
+  hasPlaceOf: number | null
+  returned?: SdtShell
+}
+type Anchor = { docxIndex: number; docxEpoch: number | null }
+type NodeShell = SdtShell & { tookPlaceOf?: Anchor }
+type Attrs = { attrs?: Record<string, unknown> }
 type Ends = Pick<SdtShell, 'openXml' | 'closeXml'>
 
 const NONE: Ends = { openXml: '', closeXml: '' }
@@ -11,7 +19,7 @@ const CONTENT = /<w:(?:p|tbl)(?=[\s/>])[\s\S]*(?:<\/w:(?:p|tbl)>|<w:p(?:\s[^>]*)
 export const HOLDS_ONE_PARAGRAPH =
   /<w:(?:text|date|dropDownList|comboBox|picture)(?=[\s/>])|<w14:checkbox(?=[\s/>])/
 
-export function sdtShellOf({ attrs }: { attrs?: Record<string, unknown> }): SdtShell | undefined {
+export function sdtShellOf({ attrs }: Attrs): NodeShell | undefined {
   if (!attrs?.sdtShell) return undefined
   try {
     const parsed = JSON.parse(String(attrs.sdtShell))
@@ -26,28 +34,82 @@ export const isSameControl = (one: SdtShell, other: SdtShell) =>
     ? one.id === other.id
     : one.group === other.group && one.tag === other.tag && one.alias === other.alias
 
+const isAlike = (one: SdtShell, other: SdtShell) =>
+  isSameControl({ ...one, group: other.group }, other)
+
 /** undo gives a block the ends back that it had before a save, and the file may have others now */
-export function refreshedShell(
-  shell: SdtShell | undefined,
-  original: Block | undefined,
-): SdtShell | undefined {
+export function refreshedShell(shell: NodeShell | undefined, original: Block | undefined) {
   const now = original?.sdtShell
-  return shell && now && isSameControl({ ...shell, group: now.group }, now) ? { ...now } : shell
+  return shell && now && isAlike(shell, now) ? { ...now } : shell
 }
 
+export const anchorOf = ({ attrs }: Attrs): Anchor | undefined =>
+  typeof attrs?.docxIndex === 'number'
+    ? { docxIndex: attrs.docxIndex, docxEpoch: (attrs.docxEpoch as number | null) ?? null }
+    : sdtShellOf({ attrs })?.tookPlaceOf
+
+export function areInOneControl(nodes: readonly Attrs[]): boolean {
+  const controls = nodes.map((node) => {
+    const shell = sdtShellOf(node)
+    return shell && (shell.group ?? JSON.stringify(anchorOf(node)))
+  })
+  return controls[0] !== undefined && controls.every((control) => control === controls[0])
+}
+
+const CONTENT_START = '<w:sdtContent>'
 const CLOSE = '</w:sdtContent></w:sdt>'
-/** the ends for blocks that undo brings back when the file has nothing of their control */
-function endsOfReturned(shells: readonly (SdtShell | undefined)[]): Ends {
-  const openXml = shells.find((shell) => shell?.openXml)?.openXml
-  if (!openXml) return NONE
-  return { openXml, closeXml: CLOSE.repeat(openXml.split('<w:sdt>').length - 1) }
+const xmlOf = (shells: readonly SdtShell[]) =>
+  shells.map(({ openXml, closeXml }) => openXml + closeXml).join('')
+const areBalanced = (shells: readonly SdtShell[]) =>
+  xmlOf(shells).split('<w:sdt>').length === xmlOf(shells).split('</w:sdt>').length
+
+type Returned = { from: number; to: number; host: number; shells: SdtShell[] }
+
+/** Undo can bring back some paragraphs of a control, and the file closes it before or after them */
+function withReturned(
+  saveBlocks: SaveBlock[],
+  inControls: readonly InControl[],
+  originals: ReadonlyMap<number, Block>,
+) {
+  const all = [...inControls]
+  const joined: Returned[] = []
+  for (let from = 0, to = 0; from < all.length; from = ++to) {
+    const first = all[from]!.returned
+    if (!first) continue
+    const isRest = ({ returned }: InControl) =>
+      returned && !returned.openXml && isAlike(returned, first)
+    while (to + 1 < all.length && isRest(all[to + 1]!)) to++
+    const shells = all.slice(from, to + 1).map(({ returned }) => returned!)
+    const last = shells.at(-1)!
+    const beside = [first.openXml ? -1 : from - 1, to + 1]
+    const host = beside.find((at) => all[at]?.shell && isAlike(all[at].shell, first))
+    const written = originals.get(all[host ?? -1]?.hasPlaceOf ?? -1)?.originalXml
+    const isInside =
+      host !== undefined && (!first.openXml || !last.closeXml || written?.startsWith(xmlOf(shells)))
+    if (isInside) {
+      all.fill({ ...all[host!]!, isNew: true }, from, to + 1)
+      joined.push({ from, to, host: host!, shells })
+    } else if (!first.openXml || !last.closeXml || !areBalanced(shells))
+      for (let at = from; at <= to; at++) {
+        const block = saveBlocks[at]!
+        if (block.kind !== 'generated') continue
+        const closeXml = CLOSE.repeat(first.openXml.split('<w:sdt>').length - 1)
+        block.block.sdtShell = {
+          ...first,
+          openXml: at === from ? first.openXml : '',
+          closeXml: at === to ? closeXml : '',
+        }
+      }
+  }
+  return { blocks: all, joined }
 }
 
 export function wrapControlsAroundNewBlocks(
   saveBlocks: SaveBlock[],
-  blocks: readonly InControl[],
+  inControls: readonly InControl[],
   originals: ReadonlyMap<number, Block>,
 ): void {
+  const { blocks, joined } = withReturned(saveBlocks, inControls, originals)
   const takeEnds = (at: number): Ends => {
     const block = saveBlocks[at]!
     if (block.kind === 'generated') {
@@ -79,33 +141,27 @@ export function wrapControlsAroundNewBlocks(
     else if (block.kind === 'xml') block.xml = openXml + block.xml + closeXml
   }
 
-  const membersOf = new Map<number, number[]>()
-  for (const { docxIndex, sdtShell } of originals.values())
-    if (sdtShell?.group !== undefined && docxIndex !== null)
-      membersOf.set(sdtShell.group, [...(membersOf.get(sdtShell.group) ?? []), docxIndex])
-  const indexOf = (at: number) => {
-    const block = saveBlocks[at]!
-    return 'docxIndex' in block ? block.docxIndex : undefined
-  }
-  const isAtEdge = (at: number, side: 0 | -1) => {
-    const members = membersOf.get(blocks[at]!.shell?.group ?? -1)
-    return !members || members.at(side) === indexOf(at)
+  const isWritten = ({ shell, hasPlaceOf }: InControl) =>
+    blocks.some((block) => !block.isNew && block.hasPlaceOf === hasPlaceOf) ||
+    saveBlocks.some(
+      (block) => block.kind === 'generated' && block.block.sdtShell?.openXml === shell!.openXml,
+    )
+
+  const isEndBetween = (one: number, other: number) => {
+    for (let at = Math.min(one, other); at < Math.max(one, other); at++)
+      if (originals.get(at)?.sdtShell?.closeXml) return true
+    return false
   }
 
   let run: number[] = []
   let fromFile: number | undefined
   const finish = () => {
     const [first, last] = [run[0], run.at(-1)]
-    if (first !== undefined && (fromFile === undefined || run.length > 1)) {
+    const isWhole =
+      first !== undefined && blocks[first]!.shell!.group === undefined && !isWritten(blocks[first]!)
+    if (first !== undefined && (fromFile === undefined ? isWhole : run.length > 1)) {
       const shell = blocks[fromFile ?? first]!.shell!
-      const ends =
-        fromFile !== undefined
-          ? takeEnds(fromFile)
-          : blocks[first]!.partOf !== undefined
-            ? NONE
-            : shell.group === undefined
-              ? shell
-              : endsOfReturned(run.map((at) => blocks[at]!.shell))
+      const ends = fromFile === undefined ? shell : takeEnds(fromFile)
       const holder = HOLDS_ONE_PARAGRAPH.test(ends.openXml) ? (fromFile ?? first) : undefined
       for (const at of run)
         putEnds(at, shell, {
@@ -116,25 +172,44 @@ export function wrapControlsAroundNewBlocks(
     run = []
     fromFile = undefined
   }
-  for (const [at, { shell, isNew, partOf }] of blocks.entries()) {
+  for (const [at, { shell, isNew, hasPlaceOf }] of blocks.entries()) {
     if (!shell && isNew) continue
-    const first = blocks[run[0] ?? at]!.shell
-    const old = fromFile === undefined ? undefined : blocks[fromFile]!.shell
-    const isRestOfReturned = isNew && !!shell && shell.group !== undefined && !shell.openXml
+    const previous = blocks[run.at(-1) ?? at]!
+    const old = fromFile === undefined ? undefined : blocks[fromFile]!
     const isInSame =
-      shell &&
-      first &&
-      isSameControl(isRestOfReturned ? { ...shell, group: first.group } : shell, first)
-    const hasEnded =
-      isNew && !!old?.closeXml && old.closeXml !== shell?.closeXml && !isAtEdge(fromFile!, -1)
-    const isOther = !!shell?.openXml && shell.openXml !== first?.openXml && !isAtEdge(at, 0)
-    const startsAnew = !isNew && (!!old || isOther)
-    const isPartOfOther =
-      partOf !== undefined && fromFile !== undefined && indexOf(fromFile) !== partOf
-    if (!isInSame || hasEnded || startsAnew || isPartOfOther) finish()
+      hasPlaceOf === previous.hasPlaceOf ||
+      (shell?.group !== undefined &&
+        shell.group === previous.shell?.group &&
+        !isEndBetween(hasPlaceOf!, previous.hasPlaceOf!))
+    const hasEnded = isNew && !!old?.shell?.closeXml && old.hasPlaceOf !== hasPlaceOf
+    const startsAnew = !isNew && (!!old || (!!shell?.openXml && previous.hasPlaceOf !== hasPlaceOf))
+    if (!isInSame || hasEnded || startsAnew) finish()
     if (!shell) continue
     run.push(at)
     if (!isNew) fromFile = at
   }
   finish()
+
+  // A save gives the ends that a deleted paragraph had to the one beside it. They go back here.
+  for (const { from, to, host, shells } of joined) {
+    const [xml, isBehind] = [xmlOf(shells), host < from]
+    const edge = isBehind ? to : from
+    const ends = takeEnds(edge)
+    const given = isBehind ? ends.closeXml : ends.openXml
+    const isTheirs = xml
+      ? isBehind
+        ? given.endsWith(xml)
+        : given.startsWith(xml)
+      : isBehind && given.endsWith(CONTENT_START)
+    if (!isTheirs) {
+      putEnds(edge, shells[0]!, ends)
+      continue
+    }
+    shells.forEach((shell, at) => putEnds(from + at, shell, shell))
+    const { openXml, closeXml } = takeEnds(host)
+    putEnds(host, shells[0]!, {
+      openXml: isBehind ? openXml : given.slice(xml.length) + openXml,
+      closeXml: isBehind ? closeXml + given.slice(0, given.length - xml.length) : closeXml,
+    })
+  }
 }

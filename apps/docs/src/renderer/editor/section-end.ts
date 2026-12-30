@@ -5,6 +5,7 @@ import { isHistoryTransaction } from '@tiptap/pm/history'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { activeTracking, TRACK_IGNORE } from './revisions'
 import type { PmNode as JsonNode } from './convert'
+import { anchorOf, sdtShellOf } from './control-ends'
 
 /**
  * Modified by clara-office: a new file.
@@ -15,7 +16,8 @@ import type { PmNode as JsonNode } from './convert'
  * `docxIndex`, which the joined paragraph takes from the second one here.
  */
 type Attrs = PmNode['attrs']
-type Part = { pos: number; end: Attrs; isFirst?: boolean }
+/** `joinedTo`: the paragraph in front of one that undo takes out of it */
+type Part = { pos: number; end: Attrs; isFirst?: boolean; joinedTo?: number }
 
 function partsOfParagraphs(
   transactions: readonly Transaction[],
@@ -28,7 +30,15 @@ function partsOfParagraphs(
     tr.steps.forEach((step, at) => {
       const before = found
       const map = tr.mapping.maps[at]!
-      found = before.map((part) => ({ ...part, pos: map.map(part.pos) }))
+      const isGone = ({ pos }: Part) =>
+        step instanceof ReplaceStep && map.mapResult(pos).deletedAfter
+      found = before
+        .filter((part) => !isGone(part))
+        .map(({ joinedTo, ...part }) => ({
+          ...part,
+          pos: map.map(part.pos),
+          joinedTo: joinedTo === undefined ? undefined : map.map(joinedTo),
+        }))
       if (!(step instanceof ReplaceStep)) return
       const { content, openEnd } = step.slice
       if (content.firstChild?.isBlock && !openEnd) return
@@ -50,8 +60,9 @@ function partsOfParagraphs(
       if (end.docxIndex == null || !hasPlacedParts(end) || $last.depth !== 1) return
       const parts: Part[] = [{ pos: $last.before(), end }]
       if ($from.index(0) === $to.index(0)) {
-        if (isHistory || $first.sameParent($last)) return
-        parts.push({ pos: $first.before(), end, isFirst: true })
+        if ($first.sameParent($last)) return
+        if (isHistory) parts[0]!.joinedTo = $first.before()
+        else parts.push({ pos: $first.before(), end, isFirst: true })
       } else if (isJoinReverted || !end.endsSection) return
       found = [...found.filter((each) => parts.every(({ pos }) => pos !== each.pos)), ...parts]
     })
@@ -65,26 +76,51 @@ const hasPlacedParts = (attrs: Attrs) =>
   attrs.sdtShell ||
   ['bookmarks', 'hiddenBookmarks', 'commentStarts', 'commentEnds'].some((key) => attrs[key]?.length)
 
-const isInGroup = (shell: unknown) =>
-  typeof shell === 'string' && JSON.parse(shell).group !== undefined
+/** the start and the end of a control with several paragraphs stay with the place in the file */
+function shellInPlace(attrs: Attrs): string | null {
+  const shell = sdtShellOf({ attrs })
+  return shell?.group === undefined
+    ? attrs.sdtShell
+    : JSON.stringify({ ...shell, tookPlaceOf: anchorOf({ attrs }) })
+}
 
 export function keepSectionEnds(
   transactions: readonly Transaction[],
   state: EditorState,
 ): Transaction | null {
   const { tr } = state
-  for (const { pos, end, isFirst } of partsOfParagraphs(transactions, !!activeTracking(state))) {
-    const node = tr.doc.nodeAt(pos)
-    if (!node?.isTextblock || node.attrs.docxIndex === end.docxIndex) continue
-    if (node.attrs.docxIndex != null && !end.endsSection) continue
+  const give = (pos: number, end: Attrs, isPutBefore?: boolean) => {
+    const { attrs } = tr.doc.nodeAt(pos)!
     const { docxIndex, docxEpoch, endsSection, sectPrChange } = end
-    const own = isInGroup(node.attrs.sdtShell) ? null : node.attrs.sdtShell
-    const sdtShell = end.sdtShell ?? own
     tr.setNodeMarkup(pos, undefined, {
-      ...node.attrs,
-      ...{ docxIndex, docxEpoch, endsSection, sectPrChange, sdtShell },
-      ...(isFirst && { isPutBefore: true }),
+      ...attrs,
+      ...{
+        docxIndex,
+        docxEpoch,
+        endsSection,
+        sectPrChange,
+        sdtShell: end.sdtShell ?? shellInPlace(attrs),
+      },
+      ...(isPutBefore && { isPutBefore }),
     })
+  }
+  const parts = partsOfParagraphs(transactions, !!activeTracking(state))
+  const endsAgain = ({ pos, joinedTo }: Part) =>
+    joinedTo !== undefined && tr.doc.nodeAt(pos)?.attrs.endsSection
+  const isBeforeEnd = new Set(parts.filter(endsAgain).map(({ joinedTo }) => joinedTo))
+  for (const { pos, end, isFirst, joinedTo } of parts) {
+    if (isBeforeEnd.has(pos)) continue
+    const node = tr.doc.nodeAt(pos)
+    if (!node?.isTextblock) continue
+    if (joinedTo !== undefined) {
+      if (!end.sdtShell || node.attrs.sdtShell || !node.attrs.endsSection) continue
+      give(joinedTo, end)
+      give(pos, { ...end, sdtShell: null })
+      continue
+    }
+    if (node.attrs.docxIndex === end.docxIndex) continue
+    if (node.attrs.docxIndex != null && !end.endsSection) continue
+    give(pos, end, isFirst)
   }
   return tr.docChanged ? tr.setMeta(TRACK_IGNORE, true) : null
 }

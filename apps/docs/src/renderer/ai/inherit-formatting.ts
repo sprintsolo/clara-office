@@ -29,7 +29,6 @@ const INHERITED_PARA_ATTRS = [
   // Modified by clara-office: section-end.ts asks for it
   'endsSection',
   // Modified by clara-office
-  'sdtShell',
   'enterInControl',
   'styleId',
   'align',
