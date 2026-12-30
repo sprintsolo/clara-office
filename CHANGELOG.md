@@ -14,6 +14,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Embedding: a `.ppt`, `.odp` or `.otp` file that opens with `mode: 'viewing'` opens without the question about converting it.
 - Embedding: a `.ppt`, `.odp` or `.otp` file counts as unsaved from its first edit on, and no longer as soon as it is open. `onUnsavedChange`, the question before the page closes and AutoSave go by that. A save by the person before an edit still hands over the `.pptx` file.
 
+### Fixed
+
+- A presentation counts as unsaved when the person takes back an edit that was stored already, also while the application is still storing it. It counted as stored, so AutoSave and the question before the page closes left the older file behind.
+- Embedding: Word starts no AutoSave after a slow one when the application switched AutoSave off meanwhile.
+
 ## [0.2.0] - 2026-12-30
 
 Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.

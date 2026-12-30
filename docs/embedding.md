@@ -130,7 +130,7 @@ A command that makes several files hands them over in one call, with `files` in 
 
 ### AutoSave
 
-With the setting `autoSave` the editor saves by itself, and calls `onSave` with the document as after a save by the person. The person can switch it at the top of the editor. To rule out saves that nobody asked for, set `showAutoSave` to `false`: the switch is then gone and AutoSave is off, whatever `autoSave` says and whatever the person chose before.
+With the setting `autoSave` the editor saves by itself, and calls `onSave` with the document as after a save by the person. The person can switch it at the top of the editor. To rule out saves that nobody asked for, set `showAutoSave` to `false`: the switch is then gone and AutoSave is off, whatever `autoSave` says and whatever the person chose before. One save in Word is no AutoSave and stays: GenOffice saves a document that has a name when the person inserts a section break, because the new section takes effect with the save.
 
 AutoSave works as in GenOffice:
 
@@ -144,7 +144,7 @@ AutoSave works as in GenOffice:
 
 `onUnsavedChange(true)` comes shortly after an edit, and `onUnsavedChange(false)` after your application stored the document. It is only called when the answer changes, and the first call is with `true`. Opening a file is no edit, also when the editor converts it, as it does with a `.ppt`, `.odp` or `.otp` file. Your application still has the file that it gave. The person can save the new form without an edit, and `onSave` gets it.
 
-Taking an edit back does not always take the `true` back. The editors decide this as in GenOffice. In PowerPoint it can also be missing: when the person takes back the last edit that was stored, the presentation counts as stored until the next edit, although your file still has it.
+Taking an edit back does not always take the `true` back. The editors decide this as in GenOffice. Taking back an edit that is stored already is an edit too, because your file still has it.
 
 ## Settings
 
