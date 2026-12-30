@@ -75,6 +75,7 @@ for (const editor of NAMES)
     await edit('second')
     await settle(page)
     expect(await count(page)).toBe(1)
+    await page.locator('iframe').focus()
     await press(page, 's')
     await expect.poll(() => count(page)).toBe(2)
   })
@@ -91,7 +92,7 @@ const MENU_OF_A_PLACE = {
     const grid = EDITORS.excel.ready(frame)
     await grid.click({ position })
     await grid.click({ position, button: 'right' })
-    await expect(frame.getByText('행 삽입').first()).toBeVisible()
+    await expect(frame.getByText('노트 추가')).toBeVisible()
   },
   async powerpoint(page: Page, frame: FrameLocator) {
     const slide = frame.locator('.stage-wrap canvas').last()
@@ -196,7 +197,7 @@ for (const [name, content, words] of [
     await settle(page)
     expect(await count(page)).toBe(0)
 
-    const save = frame.locator('.qa-btn').first()
+    const save = frame.getByRole('button', { name: /^Save ?\(/ })
     await expect(save).toBeEnabled()
     await save.click()
     await expect.poll(() => count(page)).toBe(1)
@@ -217,7 +218,9 @@ for (const [name, content, words] of [
 async function addSlide(frame: FrameLocator) {
   const thumbs = frame.locator('.thumb')
   const before = await thumbs.count()
-  await thumbs.last().click()
-  await thumbs.last().press('Enter')
+  await frame
+    .getByRole('button', { name: /New Slide/ })
+    .first()
+    .click()
   await expect(thumbs).toHaveCount(before + 1)
 }
