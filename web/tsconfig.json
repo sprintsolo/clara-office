@@ -50,7 +50,6 @@
     "runtime/stub/sheets-save-actions.ts",
     "runtime/stub/sheets-visual-arrange-actions.ts",
     "runtime/stub/sheets-workbook-readers.ts",
-    "runtime/stub/slides-context-menu-items.ts",
     "runtime/stub/slides-control.ts",
     "runtime/stub/slides-engine.ts",
     "runtime/stub/slides-file-actions.ts",

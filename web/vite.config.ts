@@ -76,9 +76,9 @@ const REPLACED_MODULES = [
     stub: 'stub/sheets-redact-menu.ts',
   },
   {
-    id: './context-menu-items',
+    id: './components/ContextMenu',
     importer: 'apps/slides/src/renderer/App.tsx',
-    stub: 'stub/slides-context-menu-items.ts',
+    stub: 'stub/slides-context-menu.tsx',
   },
   {
     id: './font-store',
