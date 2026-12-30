@@ -132,6 +132,10 @@ jobs:
         with:
           name: web-built
           path: web
+      # Two workers that build the library at once would both install it.
+      - run: rustup toolchain install --profile minimal "$(node -p "require('./web/scripts/engine-target.mjs').TOOLCHAIN")"
+      # The library starts Chromium with its sandbox, and Ubuntu keeps the user namespaces for it from programs without a profile.
+      - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
       - run: |
           npx playwright install --with-deps chromium
           npm run test:browser -- --workers=2 --retries=1 --reporter=list ${{ matrix.tests }}
