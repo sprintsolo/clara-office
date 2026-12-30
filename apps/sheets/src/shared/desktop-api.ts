@@ -1502,6 +1502,8 @@ export const workbookStructuralOpSchema = z.union([
       kind: z.enum(['insert-rows', 'remove-rows', 'insert-cols', 'remove-cols']),
       index: z.number().int().nonnegative().max(1_048_575),
       count: z.number().int().positive().max(1_048_576),
+      /// Modified by clara-office: see RulesTakeIn in xlsx-structure.ts.
+      rulesTakeIn: z.enum(['first', 'last']).optional(),
     })
     .strict(),
   z
@@ -1605,6 +1607,8 @@ export const workbookCfStateSchema = z
             ranges: z.array(cellAreaSchema).min(1).max(100),
             stopIfTrue: z.boolean(),
             rule: z.record(z.string(), z.unknown()),
+            /// Modified by clara-office: see CfWireRule in xlsx-cf.ts.
+            fromFile: z.boolean().optional(),
           })
           .strict(),
       )

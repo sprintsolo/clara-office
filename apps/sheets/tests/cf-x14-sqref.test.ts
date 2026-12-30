@@ -39,4 +39,20 @@ describe('cf x14 sqref normalize', () => {
     )
     expect(xml).toContain(DOLLAR_BAR)
   })
+
+  // Modified by clara-office
+  const bar = (endRow: number, fromFile: boolean) => ({
+    ranges: [{ startRow: 0, endRow, startColumn: 2, endColumn: 2 }],
+    stopIfTrue: false,
+    fromFile,
+    rule: {
+      type: 'dataBar',
+      config: { min: { type: 'min' }, max: { type: 'max' }, positiveColor: '#638EC6' },
+    },
+  })
+
+  it('refuses a rule of the file that got other cells, and not a new one in its place', () => {
+    expect(() => applyCfRules(SHEET, [bar(7, true)], new FakeDxfs())).toThrow(/data-bar extension/)
+    expect(applyCfRules(SHEET, [bar(7, false)], new FakeDxfs())).toContain('sqref="C1:C8"')
+  })
 })

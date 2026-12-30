@@ -130,6 +130,7 @@ import { isPlainArithmeticFormula } from './formula-cached-fallback'
 import { degradeQuadraticFormulaCells } from './formula-cost'
 import { extractFunctionNames } from './formula-functions'
 import { shiftCellArea } from '@genoffice/xlsx-gateway/gateway/xlsx-structure' // Modified by clara-office
+import { isRuleFromFile, noteRuleFromFile } from './rules-follow' // Modified by clara-office
 import { isReadDifferently, namesToCalculate, type CalculatedNames } from './calculated-names'
 import { areasOnGrid } from '@genoffice/xlsx-gateway/shared/grid-bounds'
 import { DEFAULT_SHORT_DATE, setSystemShortDate } from '@genoffice/xlsx-gateway/shared/short-date'
@@ -7219,6 +7220,7 @@ export function collectCfStates(
     const rules = (
       worksheet as unknown as {
         getConditionalFormattingRules(): {
+          cfId?: string
           ranges: IRange[]
           stopIfTrue?: boolean
           rule: Record<string, unknown>
@@ -7239,6 +7241,7 @@ export function collectCfStates(
           ),
           stopIfTrue: rule.stopIfTrue === true,
           rule: rule.rule,
+          ...(isRuleFromFile(rule.cfId) && { fromFile: true }), // Modified by clara-office
         }))
         .filter((rule) => rule.ranges.length > 0),
     })
@@ -7922,7 +7925,10 @@ async function applyConditionalRules(
     for (const rule of prepared) {
       try {
         const built = buildConditionalRule(worksheet, state.file.dxfStyles, rule)
-        if (built) worksheet.addConditionalFormattingRule(built)
+        if (built) {
+          noteRuleFromFile(built.cfId) // Modified by clara-office
+          worksheet.addConditionalFormattingRule(built)
+        }
       } catch {
         // An unsupported rule must not break the rest of the sheet.
       }

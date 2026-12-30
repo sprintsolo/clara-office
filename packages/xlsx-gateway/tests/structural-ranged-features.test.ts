@@ -35,6 +35,81 @@ function replay(trailing: string, ops: readonly StructuralOp[]): string {
 const INSERT_COLUMN: StructuralOp[] = [{ kind: 'insert-cols', index: 0, count: 1 }]
 const REMOVE_COLUMN: StructuralOp[] = [{ kind: 'remove-cols', index: 0, count: 1 }]
 
+// Modified by clara-office
+describe('conditional formats beside new lines that the grid gave them', () => {
+  const RULES =
+    '<conditionalFormatting sqref="B2:B5 D3"><cfRule type="expression" priority="1">' +
+    '<formula>AND(B2&gt;$C$5,B1&lt;B$3,$B$2:B2&gt;0)</formula></cfRule></conditionalFormatting>' +
+    '<dataValidations count="1"><dataValidation type="list" sqref="B2:B5"/></dataValidations>' +
+    '<extLst><ext><x14:conditionalFormattings><x14:conditionalFormatting>' +
+    '<xm:sqref>B2:B5</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst>'
+  const places = (xml: string) =>
+    [...xml.matchAll(/ sqref="([^"]*)"|<xm:sqref>([^<]*)/g)].map(([, place, x14]) => place ?? x14)
+  const insert = (
+    kind: 'insert-rows' | 'insert-cols',
+    index: number,
+    rulesTakeIn?: 'first' | 'last',
+  ) => replay(RULES, [{ kind, index, count: 2, ...(rulesTakeIn && { rulesTakeIn }) }])
+  const formula = (xml: string) => /<formula>([^<]*)/.exec(xml)![1]
+
+  it('begin with the lines put before their first', () => {
+    const xml = insert('insert-rows', 1, 'first')
+    expect(places(xml)).toEqual(['B2:B7 D5', 'B4:B7', 'B2:B7'])
+    expect(formula(xml)).toBe('AND(B2&gt;$C$7,B1&lt;B$5,$B$4:B2&gt;0)')
+    expect(places(insert('insert-cols', 1, 'first'))).toEqual(['B2:D5 F3', 'D2:D5', 'B2:D5'])
+  })
+
+  it('end with the lines put behind their last', () => {
+    const xml = insert('insert-rows', 5, 'last')
+    expect(places(xml)).toEqual(['B2:B7 D3', 'B2:B5', 'B2:B7'])
+    expect(formula(xml)).toBe('AND(B2&gt;$C$5,B1&lt;B$3,$B$2:B2&gt;0)')
+  })
+
+  it('move or grow as ever with lines elsewhere, and when the grid gave them nothing', () => {
+    const above = ['B4:B7 D5', 'B4:B7', 'B4:B7']
+    expect(places(insert('insert-rows', 0, 'first'))).toEqual(above)
+    expect(places(insert('insert-rows', 1, 'last'))).toEqual(above)
+    expect(places(insert('insert-rows', 1))).toEqual(above)
+    expect(places(insert('insert-rows', 5, 'first'))).toEqual(['B2:B5 D3', 'B2:B5', 'B2:B5'])
+    expect(places(insert('insert-rows', 3, 'last'))).toEqual(['B2:B7 D3:D5', 'B2:B7', 'B2:B7'])
+  })
+})
+
+describe('the formula of a conditional format after lines moved in the editor', () => {
+  const formula = (cells: string, body: string, ...ops: StructuralOp[]) => {
+    const rule = `<conditionalFormatting sqref="${cells}"><cfRule type="expression" priority="1"><formula>${body}</formula></cfRule></conditionalFormatting>`
+    const [, places, moved] = / sqref="([^"]*)".*<formula>([^<]*)/.exec(replay(rule, ops))!
+    return `${places}: ${moved}`
+  }
+  const insert = (index: number): StructuralOp => ({
+    kind: 'insert-rows',
+    index,
+    count: 1,
+    rulesTakeIn: 'last',
+  })
+  const remove = (index: number): StructuralOp => ({ kind: 'remove-rows', index, count: 1 })
+
+  it('still compares each cell with the one above or below it', () => {
+    expect(formula('B4:B8', 'B4=B3', insert(3))).toBe('B5:B9: B5=B4')
+    expect(formula('B4:B8', 'B4=B3', insert(5))).toBe('B4:B9: B4=B3')
+    expect(formula('B4:B8', 'B4=B5', insert(4))).toBe('B4:B9: B4=B5')
+    expect(formula('B4:B8', 'B4=B5', insert(8))).toBe('B4:B9: B4=B5')
+    expect(formula('B4:B8', 'B4=B3', remove(3))).toBe('B4:B7: B4=B3')
+    expect(formula('B1:B8', 'B1=B1048576', insert(0))).toBe('B2:B9: B2=B1')
+    expect(
+      formula('D2:H2', 'D2=C2', { kind: 'insert-cols', index: 3, count: 1, rulesTakeIn: 'last' }),
+    ).toBe('E2:I2: E2=D2')
+  })
+
+  it('follows what all cells refer to', () => {
+    expect(formula('B4:B8', 'B4=B24', insert(12))).toBe('B4:B8: B4=B25')
+    expect(formula('B14:B18', 'B14=B4', insert(9))).toBe('B15:B19: B15=B4')
+    expect(formula('B4:B8', 'B4=B$3', insert(3))).toBe('B5:B9: B5=B$3')
+    expect(formula('B4:B8', 'COUNTIF(B$4:B4,B4)', insert(3))).toBe('B5:B9: COUNTIF(B$5:B5,B5)')
+    expect(formula('B4', 'B4=B3', insert(3))).toBe('B5: B5=B3')
+  })
+})
+
 describe('ranged feature replay with adjacent self-closing and paired elements', () => {
   it('shifts both data validations when a column is inserted', () => {
     const xml = replay(PAIRED_DV, INSERT_COLUMN)

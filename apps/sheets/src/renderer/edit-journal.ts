@@ -18,6 +18,7 @@ import type {
   WorkbookCellImageAdd,
   WorkbookCellImageRemoval,
 } from '../shared/desktop-api'
+import type { RulesTakeIn } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
 import { columnLabel, parseRange } from '@genoffice/xlsx-gateway/domain/cell-address'
 import { fillDisplayColor, resolveStyleColor } from '@genoffice/xlsx-gateway/domain/style-color'
 import { splitSheetRef } from '@genoffice/xlsx-gateway/domain/chart-visual'
@@ -74,6 +75,8 @@ export type StructuralJournalOp =
       readonly kind: 'insert-rows' | 'remove-rows' | 'insert-cols' | 'remove-cols'
       readonly index: number
       readonly count: number
+      /// Modified by clara-office: known when the command that inserts is done.
+      rulesTakeIn?: RulesTakeIn
     }
   /// Whole-row move: rows [index, index+count) relocate before the pre-move
   /// row `before` — a bijection over the row axis (never deletes anything).

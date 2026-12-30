@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- Excel editor: a sheet with the data bars that Excel makes by default is saved after rows or columns were inserted or deleted, and after that was undone. GenOffice refuses to save it. A row or a column that comes or goes also leaves the other rules of the sheet as they are in the file. Before, it deleted a rule for dates, and the formula of a rule could point at the wrong cell. Editing the rules of a sheet with such data bars is still refused when you save, and the editor says so.
+- Excel editor: a sheet with the data bars that Excel makes by default is saved after rows or columns were inserted or deleted, and after that was undone. GenOffice refuses to save it. A row or a column that comes or goes also leaves the other rules of the sheet as they are in the file. Before, it deleted a rule for dates, and the formula of a rule could point at the wrong cell. Editing the rules of a sheet with such data bars is still refused when you save, and the editor says so. That now holds for other cells of a data bar, too. Before, the bar was saved without the half that newer versions of Excel read.
 
 ## [0.2.0] - 2026-12-30
 

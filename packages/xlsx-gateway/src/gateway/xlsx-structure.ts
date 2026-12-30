@@ -15,11 +15,17 @@ import {
 } from '../shared/grid-bounds'
 import { decodeXmlText } from './xlsx-escapes'
 
+/// Modified by clara-office: an insert that the editor's grid gives to the conditional
+/// formats beside it: those that begin with the line it was made at, or those that end
+/// with the line before.
+export type RulesTakeIn = 'first' | 'last'
+
 export type StructuralOp =
   | {
       readonly kind: 'insert-rows' | 'remove-rows' | 'insert-cols' | 'remove-cols'
       readonly index: number
       readonly count: number
+      readonly rulesTakeIn?: RulesTakeIn | undefined
     }
   /// Whole-row move: rows [index, index+count) relocate to sit before the
   /// pre-move row `before`. A bijection (nothing is deleted), so row
@@ -1235,6 +1241,7 @@ interface LinearShift {
   readonly delta: number
   /// inclusive deleted index range in the pre-op space, or null for inserts
   readonly deleted: { start: number; end: number } | null
+  readonly rulesTakeIn?: RulesTakeIn | undefined
 }
 
 /// A whole-row move expressed as two adjacent index blocks swapping places —
@@ -1268,7 +1275,7 @@ function mergeRowBlocks(ops: readonly StructuralOp[]): (StructuralOp | RowBlocks
     run = []
   }
   for (const op of ops) {
-    if (op.kind !== 'remove-rows' && op.kind !== 'insert-rows') {
+    if ((op.kind !== 'remove-rows' && op.kind !== 'insert-rows') || op.rulesTakeIn) {
       endRun()
       merged.push(op)
       continue
@@ -1346,7 +1353,7 @@ function toShift(op: RowColumnOp): OpShift {
         }
   }
   if (op.kind === 'insert-rows' || op.kind === 'insert-cols') {
-    return { boundary: op.index, delta: op.count, deleted: null }
+    return { boundary: op.index, delta: op.count, deleted: null, rulesTakeIn: op.rulesTakeIn }
   }
   return {
     boundary: op.index,
@@ -1951,19 +1958,128 @@ function shiftRuleFormulas(
   sheetName: string,
   shift: Shift,
   axis: Axis,
+  formatTo?: readonly string[],
 ): string {
-  // either end: a range may be written from the bottom up (A9:A2)
-  const first = Math.min(
-    ...refs.flatMap((ref) => ref.split(':')).map((cell) => parseA1(cell)?.[axis] ?? Infinity),
-  )
+  const first = firstLine(refs, axis)
   const firstCell = Number.isFinite(first) ? first : STAYS
+  const relativeLine = formatTo && moveRelativeLine(refs, formatTo, shift, axis)
   return rule.replace(
     RULE_FORMULA,
     (_full, tag: string, body: string) =>
       `<${tag}>${escapeXmlText(
-        shiftFormulaText(decodeXmlText(body), sheetName, shift, axis, false, firstCell),
+        shiftFormulaText(
+          decodeXmlText(body),
+          sheetName,
+          shift,
+          axis,
+          false,
+          firstCell,
+          relativeLine,
+        ),
       )}</${tag}>`,
   )
+}
+
+function firstLine(refs: readonly string[], axis: Axis): number {
+  // either end: a range may be written from the bottom up (A9:A2)
+  return Math.min(
+    ...refs.flatMap((ref) => ref.split(':')).map((cell) => parseA1(cell)?.[axis] ?? Infinity),
+  )
+}
+
+type MoveLine = (line: number) => number | null
+
+/// Modified by clara-office: where a relative row or column in the formula of a conditional
+/// format goes. Each cell of the format counts it from itself, and a line that comes between a
+/// cell and what it refers to changes the distance. The grid of the editor then makes two
+/// rules of one. The file keeps one, with the distance of most cells. GenOffice takes that of
+/// the first cell, which stays the way of all other callers.
+function moveRelativeLine(
+  refs: readonly string[],
+  movedRefs: readonly string[],
+  shift: Shift,
+  axis: Axis,
+): MoveLine | undefined {
+  const [first, movedFirst] = [firstLine(refs, axis), firstLine(movedRefs, axis)]
+  if (shift.swap || shift.blocks || !Number.isFinite(first) || !Number.isFinite(movedFirst)) {
+    return undefined
+  }
+  const size = lastIndex(axis) + 1
+  const edges = shift.deleted ? [shift.deleted.start, shift.deleted.end + 1] : [shift.boundary]
+  return (line) => {
+    const ahead = line - first
+    // around the end of the sheet: for A1, A1048576 is the cell above
+    const distance = ahead > size / 2 ? ahead - size : ahead
+    const cells = new Map<number, number>()
+    for (const ref of refs) {
+      const lines = ref.split(':').map((cell) => parseA1(cell)?.[axis] ?? first)
+      const [start, end] = [Math.min(...lines), Math.max(...lines) + 1]
+      const parts = [start, ...edges, ...edges.map((edge) => edge - distance)]
+        .filter((edge) => edge >= start && edge < end)
+        .sort((a, b) => a - b)
+      parts.forEach((part, at) => {
+        const cell = movePosition(part, shift)
+        const target = movePosition(part + distance, shift)
+        if (cell === null || target === null) return
+        const moved = target - cell
+        cells.set(moved, (cells.get(moved) ?? 0) + (parts[at + 1] ?? end) - part)
+      })
+    }
+    const [most] = [...cells].sort(([, a], [, b]) => b - a)
+    return most ? (((movedFirst + most[0]) % size) + size) % size : null
+  }
+}
+
+/// A conditional format with its cells and formulas, or null when no cell is left.
+function moveFormat(rule: string, sheetName: string, shift: Shift, axis: Axis): string | null {
+  const cells = /(\bsqref="|<xm:sqref>)([^"<]+)/
+  const refs = cells.exec(rule)?.[2]?.trim().split(/\s+/)
+  if (!refs) return rule
+  const moved = refs.flatMap((ref) => moveFormatRange(ref, shift, axis) ?? [])
+  if (moved.length === 0) return null
+  return shiftRuleFormulas(rule, refs, sheetName, shift, axis, moved).replace(
+    cells,
+    (_, before: string) => before + moved.join(' '),
+  )
+}
+
+/// moveArea for a conditional format, see RulesTakeIn.
+function moveFormatArea(area: CellArea, shift: Shift, axis: Axis): CellArea | null {
+  if (shift.swap || shift.blocks || !shift.rulesTakeIn) return moveArea(area, shift, axis)
+  const lines = axis === 'row' ? [area.startRow, area.endRow] : [area.startColumn, area.endColumn]
+  const [first, last] = [Math.min(...lines), Math.max(...lines)]
+  if (shift.boundary !== (shift.rulesTakeIn === 'first' ? first : last + 1)) {
+    return moveArea(area, shift, axis)
+  }
+  const end = Math.min(last + shift.delta, lastIndex(axis))
+  return axis === 'row'
+    ? { ...area, startRow: first, endRow: end }
+    : { ...area, startColumn: first, endColumn: end }
+}
+
+export function shiftFormatArea(area: CellArea, op: StructuralOp): CellArea | null {
+  return rowColumnOps([op]).reduce<CellArea | null>(
+    (current, step) => current && moveFormatArea(current, toShift(step), axisOf(step)),
+    area,
+  )
+}
+
+function moveFormatRange(ref: string, shift: Shift, axis: Axis): string | null {
+  const [start, end = start] = ref.split(':').map(parseA1)
+  if (!start || !end || shift.swap || shift.blocks || !shift.rulesTakeIn) {
+    return moveRefRange(ref, shift, axis)
+  }
+  const moved = moveFormatArea(
+    { startRow: start.row, endRow: end.row, startColumn: start.column, endColumn: end.column },
+    shift,
+    axis,
+  )
+  if (moved === null) return null
+  const ends = [
+    `${columnToLetters(moved.startColumn)}${moved.startRow + 1}`,
+    `${columnToLetters(moved.endColumn)}${moved.endRow + 1}`,
+  ]
+  return [...new Set(ends)].join(':')
 }
 
 /// Shifts merges and range-scoped feature elements, with the formulas of rules.
@@ -1997,7 +2113,11 @@ function transformRangedFeatures(xml: string, sheetName: string, shift: Shift, a
     /<autoFilter\b[^>]*\/>|<autoFilter\b[^>]*>[\s\S]*?<\/autoFilter>/g,
     (element) => shiftAutoFilterCriteria(element, shift, axis),
   )
-  for (const tag of ['hyperlink', 'dataValidation', 'conditionalFormatting']) {
+  result = result.replace(
+    /<conditionalFormatting\b[^>]*\/>|<conditionalFormatting\b[^>]*>[\s\S]*?<\/conditionalFormatting>/g,
+    (format) => moveFormat(format, sheetName, shift, axis) ?? '',
+  )
+  for (const tag of ['hyperlink', 'dataValidation']) {
     const attribute = tag === 'hyperlink' ? 'ref' : 'sqref'
     result = result.replace(
       new RegExp(`<${tag}\\b[^>]*/>|<${tag}\\b[^>]*>[\\s\\S]*?</${tag}>`, 'g'),
@@ -2066,7 +2186,12 @@ function transformExtensionFeatures(
   let list = xml.slice(start)
   list = list.replace(
     /<(x14:(?:conditionalFormatting|dataValidation|sparkline))(?:\s[^>]*[^/>])?>[\s\S]*?<\/\1>/g,
-    (element) => {
+    (element, tag: string) => {
+      if (tag === 'x14:conditionalFormatting') {
+        const format = moveFormat(element, sheetName, shift, axis)
+        removed ||= format === null
+        return format ?? ''
+      }
       const refs = /<xm:sqref>([^<]+)</.exec(element)?.[1]?.trim().split(/\s+/)
       if (!refs) return element
       const moved = refs.flatMap((ref) => moveRefRange(ref, shift, axis) ?? [])
@@ -2293,7 +2418,7 @@ const REFERENCE_OR_QUOTED_NAME = new RegExp(
 /// reference fully inside a deleted range aborts (Excel would emit #REF!).
 /// With qualifiedOnly, only references explicitly qualified with sheetName
 /// shift — the mode for rewriting OTHER sheets' formulas. firstCell is for
-/// rules and names, see wrapReference.
+/// rules and names, see wrapReference, and relativeLine for conditional formats.
 export function shiftFormulaText(
   formula: string,
   sheetName: string,
@@ -2301,12 +2426,21 @@ export function shiftFormulaText(
   axis: Axis,
   qualifiedOnly = false,
   firstCell?: number,
+  relativeLine?: MoveLine,
 ): string {
   return splitFormulaForRewrite(formula)
     .map((segment, index) =>
       index % 2 === 1
         ? segment
-        : shiftFormulaSegment(segment, sheetName, shift, axis, qualifiedOnly, firstCell),
+        : shiftFormulaSegment(
+            segment,
+            sheetName,
+            shift,
+            axis,
+            qualifiedOnly,
+            firstCell,
+            relativeLine,
+          ),
     )
     .join('')
 }
@@ -2318,16 +2452,22 @@ function shiftFormulaSegment(
   axis: Axis,
   qualifiedOnly: boolean,
   firstCell: number | undefined,
+  relativeLine: MoveLine | undefined,
 ): string {
+  const byMostCells = !shift.swap && !shift.blocks && shift.rulesTakeIn !== undefined
   return segment.replace(
     REFERENCE_OR_QUOTED_NAME,
     (full, lead: string, qualifier: string | undefined, token: string | undefined) => {
       if (token === undefined) return full
       if (qualifier === undefined && qualifiedOnly) return full
       if (qualifier !== undefined && !qualifierMatches(qualifier, sheetName)) return full
+      const inFormat = (): string | null =>
+        relativeLine ? shiftFormatReference(token, shift, axis, relativeLine) : null
       const shifted =
+        (byMostCells ? inFormat() : null) ??
         shiftReferenceToken(token, shift, axis) ??
-        (firstCell === undefined ? null : wrapReference(token, shift, axis, firstCell))
+        (firstCell === undefined ? null : wrapReference(token, shift, axis, firstCell)) ??
+        inFormat()
       if (shifted === null) {
         throw new StructuralShiftError(
           pushesOff(shift, axis)
@@ -2338,6 +2478,31 @@ function shiftFormulaSegment(
       return `${lead}${qualifier === undefined ? '' : `${qualifier}!`}${shifted}`
     },
   )
+}
+
+/// Null when it has no relative row or column, or one that `move` finds no place for.
+function shiftFormatReference(
+  token: string,
+  shift: Shift,
+  axis: Axis,
+  move: MoveLine,
+): string | null {
+  const pattern = axis === 'row' ? /\$?[0-9]+/g : /\$?[A-Z]+/g
+  const lines = token.match(pattern) ?? []
+  const isAbsolute = (line: string): boolean => line.startsWith('$')
+  if (lines.every(isAbsolute)) return null
+  const absolute = lines.some(isAbsolute) ? shiftReferenceToken(token, shift, axis) : token
+  if (absolute === null) return null
+  const moved = lines.map((line) =>
+    isAbsolute(line) ? null : move(axis === 'row' ? Number(line) - 1 : lettersToColumn(line)),
+  )
+  if (lines.some((line, at) => !isAbsolute(line) && moved[at] === null)) return null
+  let at = 0
+  return absolute.replace(pattern, (line) => {
+    const to = moved[at++]
+    if (to === null || to === undefined) return line
+    return axis === 'row' ? String(to + 1) : columnToLetters(to)
+  })
 }
 
 /// The first cell of a name, or of a rule on another sheet: no insert moves it.

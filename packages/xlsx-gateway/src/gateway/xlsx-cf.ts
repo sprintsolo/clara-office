@@ -22,6 +22,8 @@ export interface CfWireRule {
   readonly ranges: readonly CfCellArea[]
   readonly stopIfTrue: boolean
   readonly rule: Record<string, unknown>
+  /// Modified by clara-office: the rule came from the file and may be edited since.
+  readonly fromFile?: boolean | undefined
 }
 
 export interface DxfSink {
@@ -103,11 +105,15 @@ export function applyCfRules(
   // x14 part in the worksheet extLst is left alone except when a whole
   // block is deleted (see removeX14CfTwins).
   const preserved: PreservedBlock[] = []
+  const plain = new Set<string>()
   let xml = worksheetXml.replace(
     /<conditionalFormatting\b[^>]*>[\s\S]*?<\/conditionalFormatting>|<conditionalFormatting\b[^>]*\/>/g,
     (block) => {
-      if (!/<extLst\b/.test(block)) return ''
       const sqref = /\bsqref="([^"]*)"/.exec(block)?.[1]
+      if (!/<extLst\b/.test(block)) {
+        plain.add(normalizeSqref(sqref ?? ''))
+        return ''
+      }
       if (sqref === undefined) throw new CfEditError(linkedMessage(block))
       preserved.push({ sqref, text: block, matched: false })
       return block
@@ -127,6 +133,7 @@ export function applyCfRules(
   }
 
   const sections: string[] = []
+  const moved: string[] = []
   for (const rule of rules) {
     const sqref = rule.ranges.map(toRef).join(' ')
     const linked = preserved.find(
@@ -152,7 +159,9 @@ export function applyCfRules(
       linked.matched = true
       continue
     }
-    sections.push(serializeRule(rule, nextPriority(), dxfs))
+    const section = serializeRule(rule, nextPriority(), dxfs)
+    sections.push(section)
+    if (rule.fromFile && !plain.has(normalizeSqref(sqref))) moved.push(ruleType(section))
   }
   // A preserved block the snapshot no longer carries was deleted in the UI
   // (or the sheet's CF was cleared): drop both halves — the base block here
@@ -161,6 +170,10 @@ export function applyCfRules(
   // carry an x14 bar (issue #2510). Edits to a surviving block still fail
   // closed above so the extension's refinements are never silently lost.
   const deleted = preserved.filter((block) => !block.matched)
+  // Modified by clara-office: a rule of the file at a place where the file has none got other
+  // cells, so the linked block that is missing may be that one, and is not deleted.
+  const resized = deleted.find((block) => moved.includes(ruleType(block.text)))
+  if (resized) throw new CfEditError(linkedMessage(resized.text))
   if (deleted.length > 0) {
     for (const block of deleted) {
       const at = xml.indexOf(block.text)
@@ -205,6 +218,10 @@ function insertBeforeTail(xml: string, body: string): string {
   const end = worksheetChildOffset(xml, 'conditionalFormatting')
   if (end === -1) throw new CfEditError('Worksheet has no closing element.')
   return xml.slice(0, end) + body + xml.slice(end)
+}
+
+function ruleType(section: string): string {
+  return /<cfRule\b[^>]*?\stype="(\w+)"/.exec(section)?.[1] ?? ''
 }
 
 function linkedMessage(block: string): string {

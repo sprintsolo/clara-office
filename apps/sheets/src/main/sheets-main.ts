@@ -5177,7 +5177,9 @@ async function writeWorkbookTo(
     } else if ('before' in op) {
       sheetOps.push({ kind: op.kind, index: op.index, count: op.count, before: op.before })
     } else {
-      sheetOps.push({ kind: op.kind, index: op.index, count: op.count })
+      // Modified by clara-office: with rulesTakeIn
+      const { sheetId: _, ...lines } = op
+      sheetOps.push(lines)
     }
     opsBySheet.set(sheetName, sheetOps)
   }

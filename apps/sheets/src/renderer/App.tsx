@@ -123,6 +123,7 @@ import {
   LocaleService,
   LocaleType,
   mergeLocales,
+  Direction,
   RANGE_TYPE,
   ThemeService,
   RedoCommand,
@@ -289,6 +290,8 @@ import type {
   WorkbookVisualObject,
 } from '../shared/desktop-api'
 import type { RowColumnJournalOp, StructuralJournalOp } from './edit-journal'
+import type { RulesTakeIn } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
+import { changesOfRules, howToGrowBack, markFollowing, onlyMovesRules } from './rules-follow'
 import {
   AUTO_FILL_COMMAND,
   AUTO_FULL_LOAD_DELAY_MS,
@@ -3245,20 +3248,15 @@ export function App({
     })
     /// The rows or columns that an undo has just put back.
     let linesBack: { readonly sheetId: string; readonly op: RowColumnJournalOp } | null = null
-    /// The command that has just moved rows or columns, if the rules it changes only follow
-    /// them. The save moves the file's own rules in the same way, so that is no edit of them.
-    let rulesFollow: { readonly sheetId: string; readonly command: string } | null = null
-    /// Whether a step changes rules in no other way, unlike a paste that adds rows. An undo or
-    /// a redo has yet to put its own name on the mutations.
-    const onlyMovesRules = (command: string): boolean =>
-      (command === UndoCommand.id
-        ? undoRedoService.pitchTopUndoElement()
-        : undoRedoService.pitchTopRedoElement()
-      )?.redoMutations.every(
-        ({ id, params }) =>
-          !CF_MUTATIONS.has(id) ||
-          STRUCTURAL_EDIT_COMMAND_PATTERN.test((params as { trigger?: string }).trigger ?? ''),
-      ) === true
+    /// What is moving rows or columns, if the rules it changes only follow them: a command, or
+    /// an undo or a redo with these changes of rules. That is no edit of them, see rules-follow.
+    let rulesFollow: {
+      readonly sheetId: string
+      readonly by: string | ReadonlySet<object>
+      readonly op: StructuralJournalOp
+      readonly step: { rulesTakeIn?: RulesTakeIn }
+      rulesMoved: boolean
+    } | null = null
     const journalDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.CommandExecuted,
       (event) => {
@@ -3286,8 +3284,14 @@ export function App({
           pendingCopySource = undefined
           return
         }
-        if (event.id === UndoCommand.id || event.id === RedoCommand.id) {
+        if (event.id === rulesFollow?.by) {
+          const { op, step, rulesMoved } = rulesFollow
+          const direction = (event.params as { direction?: Direction } | undefined)?.direction
           rulesFollow = null
+          if (direction !== undefined && rulesMoved && 'index' in op && !('before' in op)) {
+            const before = direction === Direction.UP || direction === Direction.LEFT
+            step.rulesTakeIn = op.rulesTakeIn = before ? 'first' : 'last'
+          }
           return
         }
         const rowColumn = ROW_COLUMN_MUTATIONS[event.id]
@@ -3343,6 +3347,7 @@ export function App({
               order?: Record<number, number>
               name?: string
               sheet?: { id?: string; name?: string }
+              rulesTakeIn?: RulesTakeIn
             }
           | undefined
         if (params?.unitId !== `file-${state.file.sha256}`) return
@@ -3614,7 +3619,13 @@ export function App({
           return
         }
         if (CF_MUTATIONS.has(event.id)) {
-          if (rulesFollow?.sheetId === params.subUnitId && rulesFollow.command === params.trigger) {
+          const by = rulesFollow?.sheetId === params.subUnitId ? rulesFollow.by : undefined
+          if (
+            by !== undefined &&
+            (typeof by === 'string' ? by === params.trigger : by.has(params))
+          ) {
+            markFollowing(params)
+            rulesFollow!.rulesMoved = true
             return
           }
           recordCfChange(state.editJournal, params.subUnitId)
@@ -3771,7 +3782,13 @@ export function App({
                 ? range.endRow - range.startRow + 1
                 : range.endColumn - range.startColumn + 1
             if (count <= 0) return
-            structuralOp = { kind: rowColumn.kind, index, count }
+            const { rulesTakeIn } = params
+            structuralOp = {
+              kind: rowColumn.kind,
+              index,
+              count,
+              ...(rulesTakeIn && { rulesTakeIn }),
+            }
           } else {
             const move = event.params as { sourceRange?: IRange; targetRange?: IRange } | undefined
             if (!move?.sourceRange || !move.targetRange) return
@@ -3919,15 +3936,37 @@ export function App({
             }
           }
           if (undone) restoreRemoved(undone)
-          const command = params.trigger
-          const isStep = command === UndoCommand.id || command === RedoCommand.id
-          // Rules that a deletion cut short are as they were only in a file that still has them.
-          const follow = !isStep
-            ? STRUCTURAL_EDIT_COMMAND_PATTERN.test(command ?? '')
-            : command === UndoCommand.id && structuralOp.kind.startsWith('insert')
-              ? inFile
-              : undone !== null || onlyMovesRules(command)
-          rulesFollow = command && follow ? { sheetId: structuralSheetId, command } : null
+          const undoing = params.trigger === UndoCommand.id
+          const step = undoing
+            ? undoRedoService.pitchTopUndoElement()
+            : params.trigger === RedoCommand.id
+              ? undoRedoService.pitchTopRedoElement()
+              : null
+          let follows = STRUCTURAL_EDIT_COMMAND_PATTERN.test(params.trigger ?? '')
+          if (
+            step &&
+            undoing &&
+            'index' in structuralOp &&
+            structuralOp.kind.startsWith('insert')
+          ) {
+            // Rules that a deletion cut short are as they were only in a file that still has them.
+            const back = inFile ? {} : howToGrowBack(step, structuralOp)
+            Object.assign(structuralOp, back)
+            follows = back !== null
+          } else if (step) {
+            follows = undone !== null || onlyMovesRules(step)
+          }
+          rulesFollow = follows
+            ? {
+                sheetId: structuralSheetId,
+                by: step
+                  ? changesOfRules(undoing ? step.undoMutations : step.redoMutations)
+                  : params.trigger!,
+                op: structuralOp,
+                step: params,
+                rulesMoved: false,
+              }
+            : null
           linesBack =
             inFile && 'index' in structuralOp
               ? { sheetId: structuralSheetId, op: structuralOp }
