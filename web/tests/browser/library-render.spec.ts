@@ -568,7 +568,7 @@ test('a deck prints pictures that are larger than Chromium takes with the page',
 }) => {
   const source = withLargePicture(5000, 4200)
   const as = { pictures: [{ part: 'ppt/media/image1.png' }] }
-  const { files } = await library.rendered({ source, as })
+  const { files } = await library.rendered({ source, as }, { memoryMb: 8_192 })
   const { data } = PNG.sync.read(Buffer.from(files[0]!.bytes))
   const colors = new Set(new Uint32Array(data.buffer, data.byteOffset, data.length / 4))
   expect(colors.size).toBeGreaterThan(10_000)

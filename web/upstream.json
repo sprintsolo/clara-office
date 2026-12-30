@@ -93,6 +93,9 @@
     "packages/docx-engine/src/parse-styles.ts": "Reads `w:jc`, `w:autoSpaceDE` and `w:autoSpaceDN` in the defaults of a document.",
     "packages/docx-engine/src/resolve-props.ts": "Latin text got the East Asian font of a style that names no other font. The font of a run is found here, and so are the alignment and spacing that come from the defaults of the document.",
     "packages/cli/src/formats/docx-sections.ts": "A section break behind a paragraph that already ends a section changed the section before it. A break in the same list as the first header of the section left the part before the break without it. The sections of the command line are here. An edit of the page setup also finds the end of a section in a paragraph that is made anew.",
-    "packages/pptx-engine/src/layout.ts": "A new slide was in no section of a deck that has sections. An empty slide is made here, and now joins the section of the slide that it is put after."
+    "packages/pptx-engine/src/layout.ts": "A new slide was in no section of a deck that has sections. An empty slide is made here, and now joins the section of the slide that it is put after.",
+    "apps/slides/src/renderer/image-loader.ts": "A deck that is exported without a window, by GenOffice's command line or by clara-office-render, could lose a picture. The export began when every picture was loaded, and React had not rendered the last one yet, so an empty box was printed in its place. It happened on a slow computer with a large picture, 5 times in 84. The export now waits until the pictures are rendered.",
+    "apps/slides/src/renderer/App.tsx": "See image-loader.ts: the export without a window passes the pictures that React has rendered.",
+    "apps/slides/tests/image-loader.test.ts": "Tests the change of image-loader.ts."
   }
 }

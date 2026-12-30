@@ -150,6 +150,8 @@ Most of this is the browser: the memory that its processes share counts for each
 
 From 100,000 cells on, a picture reaches the default limit on memory in some runs and is `tooLarge` then. Raise `memoryMb` for such a workbook.
 
+One very large picture does the same: a deck with a picture of 21 megapixels and 60 MB took 4 to 4.8 GB.
+
 Chromium's sandbox stays on, and a page can not reach the network: every request that is not for a file of the package is refused, and Chromium is told that no host name exists.
 
 ### In a container
