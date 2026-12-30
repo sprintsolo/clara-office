@@ -43,10 +43,11 @@ const sentences = inChosenLanguage(SENTENCES)
 function originsIn(list: unknown): string[] {
   const { sites } = (list ?? {}) as { sites?: unknown }
   if (!Array.isArray(sites)) throw new Error(`${LIST_OF_SITES} has no list of "sites"`)
-  return sites.map((site) => {
-    if (typeof site !== 'string' || !URL.canParse(site) || new URL(site).origin !== site)
-      throw new Error(`${LIST_OF_SITES}: ${JSON.stringify(site)} is not like https://example.com`)
-    return site
+  return sites.filter((site) => {
+    const isOrigin = typeof site === 'string' && URL.canParse(site) && new URL(site).origin === site
+    if (!isOrigin)
+      console.error(`${LIST_OF_SITES}: ${JSON.stringify(site)} is not like https://example.com`)
+    return isOrigin
   })
 }
 async function sitesThatMayEmbed(): Promise<string[]> {

@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
+Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.
+
 ### Added
 
 - Decks that GenOffice reads or saves wrongly: a deck with a group without properties opens, an edit in a table row with an empty cell goes into the right cell, a style for a whole table reaches every cell, and a link in a table cell or a run that is turned into a field, such as a slide number, is saved.
@@ -19,6 +23,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A formula that uses a defined name is calculated again after an edit. In GenOffice the editor keeps the old result, and the command line keeps it when the name begins with a letter that is not ASCII, like a Korean one. The editor still keeps it where Univer does not read the name as Excel does: a name that Univer refuses, like `Rate`, which is also a function, or `İndirim`; a name that has a definition for one sheet and another elsewhere; one that depends on the cell of the formula; and a range or an expression used as one value, as in `=Cost*Units`.
 - TRUE and FALSE are printed as the grid shows them, on paper, in PDFs and in pictures, and are exported to CSV that way. GenOffice writes 1 and 0. A formula with such a result in a large workbook no longer stops the calculation of the other formulas after an edit.
 - Two packages for Node.js programs, `clara-office-files` and `clara-office-render`. The first reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind, which keeps its look. The formulas of an appended workbook follow its sheets when they get other names. In a workbook it calculates every formula that depends on an edit again, and names the ones that it cannot calculate. It hands a workbook out only when its formulas, names, charts, tables and notes are what a calculation of its own expects. The second makes PDFs of PowerPoint, Word and Excel files, and pictures of their pages, with the data bars, icons and sparklines of a workbook. It calculates formulas that were saved without a result, also where the editor shows `#NAME?` for a name like `Rate`, and names the cells that it cannot calculate. Workbooks of 50,000 cells, documents of 3,000 paragraphs and decks of 100 slides are edited within 512 MB and 10 seconds, and a file that is too large is answered as that. [The guide](docs/library.md) shows how to use them.
+
+### Fixed
+
+- Embedding: an entry of `embed-sites.json` that the browser cannot read no longer shuts out the other sites on the list. A web page and an Electron application with a scheme of its own, such as `my-app://app`, can use the same editors.
 
 ## [0.1.0] - 2026-12-29
 

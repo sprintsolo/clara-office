@@ -13,7 +13,15 @@ This describes version 1 of the contract. The editors are GenOffice's, ported to
    { "sites": ["https://app.example.com"] }
    ```
 
-   Pages of the editors' own site may always embed them. There are no wildcards, and a default port such as `:443` is left out. A list with a mistake in it allows no other site, and the console of the browser says what is wrong. A new build brings an empty list, so keep yours.
+   Pages of the editors' own site may always embed them. There are no wildcards, and a default port such as `:443` is left out. An entry that the browser cannot read as an origin allows nothing, and the console of the browser names it. The other entries still count. A new build brings an empty list, so keep yours.
+
+   A desktop application made with Electron can share the editors with your web page. When its pages have a scheme of their own, register the scheme as `standard` and list its origin too:
+
+   ```json
+   { "sites": ["https://app.example.com", "my-app://app"] }
+   ```
+
+   Only the application knows this scheme. A browser names the entry in its console and leaves it out.
 
 3. **Import `embedEditor`.** With the npm package and a bundler, import it from `clara-office`, and the tools for agents from `clara-office/agent-tools`. Without a bundler, import `embed.js` and `agent-tools.js` from the folder of the editors, or copy them into your application. They have no dependencies. The editors and these files have to come from the same version.
 
