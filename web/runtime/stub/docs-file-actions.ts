@@ -184,6 +184,18 @@ const makeSaveContextGuard = (gen: number, isByAgent: boolean) => {
   return { guard, saveEnded: () => endWrite('failed') }
 }
 
+/**
+ * GenOffice puts an AutoSave behind a save that is running. An application can take long, and AutoSave can be off when
+ * its turn comes. GenOffice then asks for the present context, and saves nothing when that has no document.
+ */
+const unlessSwitchedOff = (context: Context): Context => ({
+  ...context,
+  async settleFontSettings() {
+    const present = await context.settleFontSettings!()
+    return isAutoSaveOn() ? present : { ...present, doc: null }
+  },
+})
+
 export const save: typeof original.save = (...args) => {
   const [ctx, saveAs, auto, newDocName, agentTarget, transform] = args
   if (agentTarget && ctx.editor && wouldInterruptTheUser(ctx.editor)) {
@@ -207,8 +219,11 @@ export const save: typeof original.save = (...args) => {
   pendingWrites.push(finishWrite)
   writing = waitAfter(writing, writeFinished)
   const isAutoSave = agentTarget ? isAutoSaveOn() : auto
+  const guarded = guard(ctx)
+  const endsWithAutoSave = auto && !agentTarget && isAutoSaveOn()
+  const context = endsWithAutoSave ? unlessSwitchedOff(guarded) : guarded
   const saved = waitPassword
-    .then(() => original.save(guard(ctx), saveAs, isAutoSave, newDocName, agentTarget, transform))
+    .then(() => original.save(context, saveAs, isAutoSave, newDocName, agentTarget, transform))
     .finally(() => {
       saveEnded()
       finishWrite()
