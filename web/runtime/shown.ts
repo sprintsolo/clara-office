@@ -2,7 +2,6 @@ import type { EditorSettings } from '../embed/embed'
 
 type Switch = 'showAutoSave' | 'showHideFromAi'
 
-/** What the application leaves to the person. That is everything until it says otherwise. */
 const shown: Record<Switch, boolean> = { showAutoSave: true, showHideFromAi: true }
 const listeners = new Set<() => void>()
 export const isShown = (name: Switch): boolean => shown[name]

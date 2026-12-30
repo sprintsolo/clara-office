@@ -31,6 +31,8 @@ const keepingOpenEdit =
     }
   }
 
+const isEdited = async () => isTextUnfinished() || (await ipcRenderer.invoke(IS_EDITED)) === true
+
 let running = 0
 async function saving<T>(
   getCtx: GetContext,
@@ -49,10 +51,10 @@ async function saving<T>(
 /**
  * GenOffice puts an AutoSave behind a save that is running, and counts the deck as saved after each. On the desktop a
  * save takes milliseconds. An application can take long. The AutoSave would then store the same deck twice and end the
- * typing in a text box that was opened meanwhile. A converted deck is not stored, but waits for an edit.
+ * typing in a text box that was opened meanwhile.
  */
 export const save: typeof original.save = async (getCtx, quiet) => {
-  if (quiet && !isTextUnfinished() && !(await ipcRenderer.invoke(IS_EDITED))) return false
+  if (quiet && !(await isEdited())) return false
   if (quiet && running > 0) return false
   return saving(getCtx, (ctx) => original.save(ctx, quiet))
 }

@@ -1,14 +1,13 @@
-import { useSyncExternalStore } from 'react'
 import * as original from '@genoffice/ui'
 import { isEmbedded } from '../embedded'
 import { switchAutoSave } from '../auto-save'
-import { isShown, onShownChange } from '../shown'
+import { useShown } from '../use-shown'
 
 export * from '@genoffice/ui'
 
 const useAutoSaveOfApplication: typeof original.useAutoSavePref = (...args) => {
   const [isChosen, choose] = original.useAutoSavePref(...args)
-  const isOn = useSyncExternalStore(onShownChange, () => isShown('showAutoSave')) && isChosen
+  const isOn = useShown('showAutoSave') && isChosen
   switchAutoSave(isOn)
   return [isOn, choose]
 }

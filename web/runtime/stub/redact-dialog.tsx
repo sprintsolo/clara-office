@@ -1,12 +1,11 @@
-import { useEffect, useSyncExternalStore, type ComponentProps } from 'react'
+import { useEffect, type ComponentProps } from 'react'
 import * as original from '@genoffice/ui'
-import { isShown, onShownChange } from '../shown'
+import { useShown } from '../use-shown'
 
 export * from '@genoffice/ui'
 
-/** The application can take the entry away while its menu or its dialog is open. */
 export function RedactDialog(props: ComponentProps<typeof original.RedactDialog>) {
-  const mayHide = useSyncExternalStore(onShownChange, () => isShown('showHideFromAi'))
+  const mayHide = useShown('showHideFromAi')
   const { onCancel } = props
   useEffect(() => {
     if (!mayHide) onCancel()

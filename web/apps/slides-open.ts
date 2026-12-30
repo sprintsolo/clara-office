@@ -81,24 +81,21 @@ async function readOrSayWhyNot(path: string, open: () => Opened): Opened {
   }
 }
 
-/**
- * The application still has the file that it gave, so a converted copy is no unsaved edit there. The Save button, which
- * asks the same question of GenOffice as AutoSave, is ready all the same.
- */
-let isCopyNotStored = () => false
+let applicationGaveOldFormat = false
 function countCopyAsUnsaved({ sender }: OpenEvent, path: string, { path: copy }: OpenResult): void {
   if (copy === path) return
-  if (isEmbedded()) isCopyNotStored = () => !wasDocumentHandedOver()
+  if (isEmbedded()) applicationGaveOldFormat = true
   else markMetaDirty(sessions.get(sender.id)!)
   sender.send('slides:renamed', copy)
 }
+/** The Save button asks the same question of GenOffice as AutoSave. */
 function tellEditsFromCopyNotStored(): void {
   ipcMain.handle(IS_EDITED, (event) => slidesIsDirty((event as OpenEvent).sender.id))
   wrapHandler(
     'slides:is-dirty',
     (isDirty) =>
       (...args) =>
-        isCopyNotStored() || isDirty(...args),
+        (applicationGaveOldFormat && !wasDocumentHandedOver()) || isDirty(...args),
   )
 }
 
