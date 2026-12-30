@@ -83,6 +83,13 @@ export interface EditorSettings {
   autoSave: boolean
   /** Whether `runAgentCommand` does anything. Until this is `true` every command is refused. */
   agents: boolean
+  /** Whether the person has the AutoSave switch. While this is `false`, AutoSave is off, whatever `autoSave` says. */
+  showAutoSave: boolean
+  /**
+   * Whether the person can hide a part of the document from AI. While this is `false`, the menu entry is gone. What a
+   * file marks as hidden stays marked.
+   */
+  showHideFromAi: boolean
 }
 
 /** Text or bytes. Text may be given back as its bytes in UTF-8. */

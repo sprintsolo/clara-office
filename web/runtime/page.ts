@@ -63,6 +63,7 @@ import {
   renameUndeliveredFile,
 } from './saved-files'
 import { untilSavesEndInPage } from './saves-in-page'
+import { hideWhatIsTakenAway, showWhatIsGivenBack } from './shown'
 import { extractVideoPoster, type VideoPosterRequest } from './video-poster'
 import { lockDocument, unlockDocument } from './viewing'
 
@@ -186,7 +187,9 @@ async function applySettings(
   const { language, mode } = settings
   if (language) await changeLanguage(language)
   if (mode === 'viewing') await isViewing(true)
+  hideWhatIsTakenAway(settings)
   await ipcRenderer.invoke(SET, settings)
+  showWhatIsGivenBack(settings)
   if (mode === 'editing') await isViewing(false)
 }
 

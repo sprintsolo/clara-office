@@ -1,5 +1,8 @@
 import { hasOpenEdit } from '../../../apps/slides/src/renderer/active-edit'
 import * as original from '../../../apps/slides/src/renderer/file-actions'
+import { IS_EDITED } from '../../apps/slides-page-channels'
+import { isTextUnfinished } from '../../apps/slides-typing'
+import { ipcRenderer } from '../electron-renderer'
 
 export * from '../../../apps/slides/src/renderer/file-actions'
 
@@ -46,10 +49,13 @@ async function saving<T>(
 /**
  * GenOffice puts an AutoSave behind a save that is running, and counts the deck as saved after each. On the desktop a
  * save takes milliseconds. An application can take long. The AutoSave would then store the same deck twice and end the
- * typing in a text box that was opened meanwhile.
+ * typing in a text box that was opened meanwhile. A converted deck is not stored, but waits for an edit.
  */
-export const save: typeof original.save = async (getCtx, quiet) =>
-  quiet && running > 0 ? false : saving(getCtx, (ctx) => original.save(ctx, quiet))
+export const save: typeof original.save = async (getCtx, quiet) => {
+  if (quiet && !isTextUnfinished() && !(await ipcRenderer.invoke(IS_EDITED))) return false
+  if (quiet && running > 0) return false
+  return saving(getCtx, (ctx) => original.save(ctx, quiet))
+}
 export const saveAs: typeof original.saveAs = (getCtx) => saving(getCtx, original.saveAs)
 
 /** The browser's print dialog asks for the name of the file, and does not say whether one was written. */

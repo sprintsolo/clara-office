@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Embedding: with the setting `showAutoSave: false` an application takes the AutoSave switch away. AutoSave is then off, whatever `autoSave` says and whatever the person chose before.
+- Embedding: with the setting `showHideFromAi: false` an application takes the menu entry that hides the selection from AI away. The marks that a file has stay in it. An application whose agent reads the file in its own way does not keep to these marks.
+
+### Changed
+
+- Embedding: a `.ppt`, `.odp` or `.otp` file that opens with `mode: 'viewing'` opens without the question about converting it.
+- Embedding: a `.ppt`, `.odp` or `.otp` file counts as unsaved from its first edit on, and no longer as soon as it is open. `onUnsavedChange`, the question before the page closes and AutoSave go by that. A save by the person before an edit still hands over the `.pptx` file.
+
 ## [0.2.0] - 2026-12-30
 
 Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.

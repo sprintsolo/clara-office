@@ -56,6 +56,30 @@ const REPLACED_MODULES = [
     importer: `apps/${editor}/src/renderer/App.tsx`,
     stub: 'stub/auto-save.ts',
   })),
+  ...[
+    'docs/src/renderer/editor',
+    'sheets/src/renderer/components',
+    'slides/src/renderer/components',
+  ].map((folder) => ({
+    id: '@genoffice/ui',
+    importer: `apps/${folder}/RedactDialog.tsx`,
+    stub: 'stub/redact-dialog.tsx',
+  })),
+  {
+    id: './components/ContextMenu',
+    importer: 'apps/docs/src/renderer/App.tsx',
+    stub: 'stub/docs-context-menu.tsx',
+  },
+  {
+    id: './redact-menu',
+    importer: 'apps/sheets/src/renderer/App.tsx',
+    stub: 'stub/sheets-redact-menu.ts',
+  },
+  {
+    id: './context-menu-items',
+    importer: 'apps/slides/src/renderer/App.tsx',
+    stub: 'stub/slides-context-menu-items.ts',
+  },
   {
     id: './font-store',
     importer: 'apps/slides/src/main/slides-main.ts',

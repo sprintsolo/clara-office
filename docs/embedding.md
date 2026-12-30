@@ -130,17 +130,19 @@ A command that makes several files hands them over in one call, with `files` in 
 
 ### AutoSave
 
-With the setting `autoSave` the editor saves by itself, and calls `onSave` with the document as after a save by the person. It does so as in GenOffice:
+With the setting `autoSave` the editor saves by itself, and calls `onSave` with the document as after a save by the person. The person can switch it at the top of the editor. To rule out saves that nobody asked for, set `showAutoSave` to `false`: the switch is then gone and AutoSave is off, whatever `autoSave` says and whatever the person chose before.
+
+AutoSave works as in GenOffice:
 
 - **When.** Every 30 seconds, and when the person leaves the editor, for example for a button of your page. Nothing comes when everything is stored, or while text is being typed into a cell, a table or a text box. PowerPoint counts the 30 seconds anew when the person begins or ends typing in a text box.
 - **One at a time.** The editor does not save the document again before you have answered. What the person changes meanwhile comes with the next save.
 - **Not stored.** The editor says so, in the status bar or in a message. The document stays unsaved, and the next AutoSave tries again.
 - **A new document.** Word hands it over after the first 30 seconds with edits, and Excel like any other, under a name that the editor chose. Excel then does not ask the person for one any more. PowerPoint waits until the presentation has a name: from the first save by the person, or from `rename`.
-- **Files that are converted.** A workbook in another format than `.xlsx` or `.xlsm` waits for the first save by the person, and a `.csv` file is never saved by itself, because it would lose what the format cannot hold. A `.ppt`, `.odp` or `.otp` file counts as unsaved from the start, so its new form comes with the first AutoSave, also without an edit.
+- **Files that are converted.** A workbook in another format than `.xlsx` or `.xlsm` waits for the first save by the person, and a `.csv` file is never saved by itself, because it would lose what the format cannot hold. A `.ppt`, `.odp` or `.otp` file waits for the first edit, and its new form comes with the AutoSave after it.
 
 ## Unsaved edits
 
-`onUnsavedChange(true)` comes shortly after an edit, and `onUnsavedChange(false)` after your application stored the document. It is only called when the answer changes, and the first call is with `true`. For a `.ppt`, `.odp` or `.otp` file that call comes without an edit, because no file of yours holds its new form.
+`onUnsavedChange(true)` comes shortly after an edit, and `onUnsavedChange(false)` after your application stored the document. It is only called when the answer changes, and the first call is with `true`. Opening a file is no edit, also when the editor converts it, as it does with a `.ppt`, `.odp` or `.otp` file. Your application still has the file that it gave. The person can save the new form without an edit, and `onSave` gets it.
 
 Taking an edit back does not always take the `true` back. The editors decide this as in GenOffice. In PowerPoint it can also be missing: when the person takes back the last edit that was stored, the presentation counts as stored until the next edit, although your file still has it.
 
@@ -156,6 +158,8 @@ Give settings with the option `settings`, or later with `editor.set(settings)`. 
 | `theme`           | `'light'`, `'dark'` or `'system'`                                                                                                     | `'system'`                                                          |
 | `autoSave`        | Whether the editor saves by itself: `true` or `false`. See [AutoSave](#autosave)                                                      | `false`, or what the person chose in an editor without this setting |
 | `agents`          | Whether agents may work on the document: `true` or `false`. See [Agents](#agents)                                                     | `false`                                                             |
+| `showAutoSave`    | Whether the person has the AutoSave switch: `true` or `false`. While it is `false`, AutoSave is off. See [AutoSave](#autosave)        | `true`                                                              |
+| `showHideFromAi`  | Whether the menus offer to hide the selection from AI: `true` or `false`. See [Hiding from AI](#hiding-from-ai)                       | `true`                                                              |
 | `measurementUnit` | The unit of rulers and lengths: `'in'`, `'cm'`, `'mm'`, `'pt'` or `'pi'`                                                              | Inches in English, and centimeters in other languages               |
 
 ```js
@@ -164,7 +168,13 @@ await editor.set({ mode: 'viewing', theme: 'dark' })
 
 `set` returns a promise. It resolves when the change is in effect, and rejects when the editor does not know a setting or its value, or cannot fetch the text of a language. Nothing has changed then. An unknown setting at the start ends the opening with the error `failed`, so an editor never goes on without something that you asked for. A call before the document is open waits for it.
 
-The person can still choose another unit in the preferences of the Word editor, and switch AutoSave at the top of each editor. Your next change of the setting counts for more. Nothing else in the table is offered to them. Both choices are kept as [what a person sets up](#what-a-person-sets-up), and a setting that your application gives at the start goes before them.
+The person can still choose another unit in the preferences of the Word editor, and switch AutoSave at the top of each editor unless `showAutoSave` is `false`. Your next change of the setting counts for more. Nothing else in the table is offered to them. Both choices are kept as [what a person sets up](#what-a-person-sets-up), and a setting that your application gives at the start goes before them.
+
+### Hiding from AI
+
+The right-click menus let the person hide a part of the document from AI. The mark is kept in the file, and [agents](#agents) that work through `runAgentCommand` see a placeholder. An agent that reads the file in another way does not keep to the mark unless you make it. If yours does not, set `showHideFromAi` to `false`, so that nobody relies on it.
+
+The entry is then gone from every menu. The marks that a file has stay in it, and `runAgentCommand` still keeps to them. In Word the person can still take a mark off, with an entry of its own. In Excel and PowerPoint the same entry does both, so the marks stay until you show it again.
 
 ### Viewing
 
@@ -173,6 +183,8 @@ While `mode` is `'viewing'`, no command, shortcut, paste or drop changes the doc
 - **Word** shows its Read Mode, without the button that leaves it. The ribbon is hidden, and its application menu stays, for saving, printing and exporting.
 - **PowerPoint** is in its read-only state, without its Edit Anyway button. The commands stay on the screen, and the editor says that the presentation is read-only when one of them would change it.
 - **Excel** has no such state in GenOffice, so this is an addition. The ribbon is hidden here too, except for the application menu. Selecting, scrolling, finding, zooming, copying and changing between sheets work.
+
+A `.ppt`, `.odp` or `.otp` file that opens in this state opens at once. For editing, the editor first asks whether to convert it.
 
 Edits that were made before stay in the document. The person can still save them, print, and export. Text that is being typed when the state begins is put into the document first, and an open dialog waits, out of sight, until editing is allowed again.
 
@@ -312,7 +324,8 @@ After an error the editor shows the reason and nothing else. An empty document i
 
 - New, Open, New from Template and New Window are not there, Open Recent shows only what your application supplies, and a document dropped on the window is not opened. Your application decides which document the editor shows.
 - Comparing two documents in Word opens the result in a browser tab of its own. That tab is a stand-alone editor: what is saved there is downloaded, and what the person sets up there stays in the browser.
-- AutoSave is offered. The stand-alone page has none, because every save would be another download.
+- AutoSave is offered, unless `showAutoSave` is `false`. The stand-alone page has none, because every save would be another download.
+- A `.ppt`, `.odp` or `.otp` file counts as unsaved from its first edit on. In the stand-alone page it does so at once, because its new form is nowhere else.
 - Everything else is as in the stand-alone page.
 
 ## What your page needs
