@@ -7,6 +7,7 @@
  *  - insertBlankSlideWithLayout: insert a blank slide after a given position, with
  *    rels pointing at the chosen layout
  */
+import { addSlideToSection } from './sections'
 import { nextSlideId } from './slide-ids'
 import type { PackageArchive } from './zip'
 import { resolveTarget, relsPathFor } from './zip'
@@ -279,7 +280,8 @@ export function prepareInsertSlideWithLayout(
     ? new RegExp(`<p:sldId\\s[^>]*r:id="${srcRid}"[^>]*/>`).exec(pres)?.[0]
     : undefined
   const nextPres = srcTag
-    ? pres.replace(srcTag, () => `${srcTag}${newSldTag}`)
+    ? // Modified by clara-office: and in the section of that slide
+      addSlideToSection(pres, srcTag, newSldTag).replace(srcTag, () => `${srcTag}${newSldTag}`)
     : pres.replace('</p:sldIdLst>', () => `${newSldTag}</p:sldIdLst>`)
   archive.entries.set(presPath, Buffer.from(nextPres, 'utf8'))
 

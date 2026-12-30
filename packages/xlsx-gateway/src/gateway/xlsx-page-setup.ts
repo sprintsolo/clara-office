@@ -5,6 +5,7 @@
 
 import { columnIndex, parseRange } from '../domain/cell-address'
 import { MAX_PAGE_MARGIN_INCHES, type PageMarginsSetting } from '../shared/edit-schemas'
+import { worksheetChildOffset, type WorksheetChild } from './xlsx-root-tail' // Modified by clara-office
 import { parseSheetElements } from './xlsx-sheets'
 import { formulaOnGrid } from './xlsx-structure'
 
@@ -57,27 +58,8 @@ const MARGIN_PRESETS = {
   narrow: { left: 0.25, right: 0.25, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 },
 } as const
 
-/// CT_Worksheet order: elements that may follow printOptions/pageMargins/
-/// pageSetup — inserting before the first of these keeps the schema valid.
-const AFTER_PAGE_SETUP =
-  /<headerFooter\b|<rowBreaks\b|<colBreaks\b|<customProperties\b|<cellWatches\b|<ignoredErrors\b|<smartTags\b|<drawing\b|<legacyDrawing\b|<legacyDrawingHF\b|<picture\b|<oleObjects\b|<controls\b|<webPublishItems\b|<tableParts\b|<extLst\b/
-
-/// CT_Worksheet order: elements that may follow headerFooter.
-const AFTER_HEADER_FOOTER =
-  /<rowBreaks\b|<colBreaks\b|<customProperties\b|<cellWatches\b|<ignoredErrors\b|<smartTags\b|<drawing\b|<legacyDrawing\b|<legacyDrawingHF\b|<picture\b|<oleObjects\b|<controls\b|<webPublishItems\b|<tableParts\b|<extLst\b/
-
-/// CT_Worksheet order: elements that may follow rowBreaks.
-const AFTER_ROW_BREAKS =
-  /<colBreaks\b|<customProperties\b|<cellWatches\b|<ignoredErrors\b|<smartTags\b|<drawing\b|<legacyDrawing\b|<legacyDrawingHF\b|<picture\b|<oleObjects\b|<controls\b|<webPublishItems\b|<tableParts\b|<extLst\b/
-
-/// CT_Worksheet order: elements that may follow colBreaks.
-const AFTER_COL_BREAKS =
-  /<customProperties\b|<cellWatches\b|<ignoredErrors\b|<smartTags\b|<drawing\b|<legacyDrawing\b|<legacyDrawingHF\b|<picture\b|<oleObjects\b|<controls\b|<webPublishItems\b|<tableParts\b|<extLst\b/
-
-function insertWorksheetElement(xml: string, element: string, anchor: RegExp): string {
-  const found = anchor.exec(xml)
-  if (found) return xml.slice(0, found.index) + element + xml.slice(found.index)
-  const end = xml.lastIndexOf('</worksheet>')
+function insertWorksheetElement(xml: string, element: string, name: WorksheetChild): string {
+  const end = worksheetChildOffset(xml, name)
   if (end === -1) throw new PageSetupError('Worksheet has no closing element.')
   return xml.slice(0, end) + element + xml.slice(end)
 }
@@ -86,9 +68,8 @@ function insertWorksheetElement(xml: string, element: string, anchor: RegExp): s
 /// the element when absent and any attribute is set.
 function mergeElementAttrs(
   xml: string,
-  tag: string,
+  tag: WorksheetChild,
   attrs: Record<string, string | null>,
-  insertAnchor: RegExp,
 ): string {
   const entries = Object.entries(attrs)
   // A sheet may repeat the element; one pass leaves no match half-updated.
@@ -101,7 +82,7 @@ function mergeElementAttrs(
   const kept = entries.filter(([, value]) => value !== null)
   if (kept.length === 0) return xml
   const body = kept.map(([name, value]) => ` ${name}="${value}"`).join('')
-  return insertWorksheetElement(xml, `<${tag}${body}/>`, insertAnchor)
+  return insertWorksheetElement(xml, `<${tag}${body}/>`, tag)
 }
 
 function mergeAttrs(
@@ -323,7 +304,7 @@ function setHeaderFooter(
     return xml.slice(0, existing.index) + element + xml.slice(existing.index + existing[0].length)
   }
   if (element === '') return xml
-  return insertWorksheetElement(xml, element, AFTER_HEADER_FOOTER)
+  return insertWorksheetElement(xml, element, 'headerFooter')
 }
 
 /// Replaces the sheet's manual break set: the whole <rowBreaks>/<colBreaks>
@@ -333,7 +314,6 @@ function setPageBreaks(
   xml: string,
   tag: 'rowBreaks' | 'colBreaks',
   breaks: readonly number[],
-  anchor: RegExp,
 ): string {
   const existing = new RegExp(`<${tag}\\b[^>]*(?:/>|>[\\s\\S]*?</${tag}>)`).exec(xml)
   const result = existing
@@ -346,7 +326,7 @@ function setPageBreaks(
   const body = ids.map((id) => `<brk id="${id}" max="${max}" man="1"/>`).join('')
   const element =
     `<${tag} count="${ids.length}" manualBreakCount="${ids.length}">` + body + `</${tag}>`
-  return insertWorksheetElement(result, element, anchor)
+  return insertWorksheetElement(result, element, tag)
 }
 
 export function applyPageSetupState(worksheetXml: string, state: SheetPageSetupState): string {
@@ -391,12 +371,7 @@ export function applyPageSetupState(worksheetXml: string, state: SheetPageSetupS
     printOptions.headings = state.printHeadings ? '1' : null
   }
   if (Object.keys(printOptions).length > 0) {
-    xml = mergeElementAttrs(
-      xml,
-      'printOptions',
-      printOptions,
-      /<pageMargins\b|<pageSetup\b|<headerFooter\b|<rowBreaks\b|<colBreaks\b|<drawing\b|<legacyDrawing\b|<picture\b|<oleObjects\b|<tableParts\b|<extLst\b/,
-    )
+    xml = mergeElementAttrs(xml, 'printOptions', printOptions)
   }
 
   if (state.margins !== undefined) {
@@ -409,19 +384,14 @@ export function applyPageSetupState(worksheetXml: string, state: SheetPageSetupS
       }
       return String(value)
     }
-    xml = mergeElementAttrs(
-      xml,
-      'pageMargins',
-      {
-        left: inches('left'),
-        right: inches('right'),
-        top: inches('top'),
-        bottom: inches('bottom'),
-        header: inches('header'),
-        footer: inches('footer'),
-      },
-      /<pageSetup\b|<headerFooter\b|<rowBreaks\b|<colBreaks\b|<drawing\b|<legacyDrawing\b|<picture\b|<oleObjects\b|<tableParts\b|<extLst\b/,
-    )
+    xml = mergeElementAttrs(xml, 'pageMargins', {
+      left: inches('left'),
+      right: inches('right'),
+      top: inches('top'),
+      bottom: inches('bottom'),
+      header: inches('header'),
+      footer: inches('footer'),
+    })
   }
 
   const pageSetup: Record<string, string | null> = {}
@@ -437,7 +407,7 @@ export function applyPageSetupState(worksheetXml: string, state: SheetPageSetupS
     pageSetup.fitToHeight = state.fitToHeight === 1 ? null : String(state.fitToHeight)
   }
   if (Object.keys(pageSetup).length > 0) {
-    xml = mergeElementAttrs(xml, 'pageSetup', pageSetup, AFTER_PAGE_SETUP)
+    xml = mergeElementAttrs(xml, 'pageSetup', pageSetup)
   }
   if (state.fitToPage !== undefined) {
     xml = setFitToPage(xml, state.fitToPage)
@@ -446,10 +416,10 @@ export function applyPageSetupState(worksheetXml: string, state: SheetPageSetupS
     xml = setHeaderFooter(xml, state.header, state.footer)
   }
   if (state.rowBreaks !== undefined) {
-    xml = setPageBreaks(xml, 'rowBreaks', state.rowBreaks, AFTER_ROW_BREAKS)
+    xml = setPageBreaks(xml, 'rowBreaks', state.rowBreaks)
   }
   if (state.colBreaks !== undefined) {
-    xml = setPageBreaks(xml, 'colBreaks', state.colBreaks, AFTER_COL_BREAKS)
+    xml = setPageBreaks(xml, 'colBreaks', state.colBreaks)
   }
   return xml
 }

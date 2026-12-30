@@ -267,7 +267,8 @@ export function startNewComment(ctx: ReviewContext): void {
 export function submitNewComment(ctx: ReviewContext, text: string, image?: CommentImage): void {
   if (!ctx.editor) return
   setPendingCommentRange(ctx, null)
-  const id = nextCommentId(ctx.comments)
+  // Modified by clara-office: here and below, the comments of the file count too
+  const id = nextCommentId(ctx.comments, ctx.doc?.parsed.comments)
   if (!addCommentToSelection(ctx.editor, id)) {
     ctx.setStatus(t('appCommentSelectionLost'))
     ctx.setCommentComposing(false)
@@ -293,7 +294,7 @@ export function addCommentAt(
   initials?: string,
 ): string | null {
   if (!ctx.editor) return null
-  const id = nextCommentId(ctx.comments)
+  const id = nextCommentId(ctx.comments, ctx.doc?.parsed.comments)
   if (!addCommentToRange(ctx.editor, range.from, range.to, id)) return null
   const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
   ctx.setComments((prev) => [
@@ -314,7 +315,7 @@ export function replyToComment(
   author = authorName(),
 ): boolean {
   if (!ctx.editor) return false
-  const id = nextCommentId(ctx.comments)
+  const id = nextCommentId(ctx.comments, ctx.doc?.parsed.comments)
   if (!addReplyToCommentRange(ctx.editor, parentId, id)) {
     ctx.setStatus(t('appCommentAnchorGone'))
     return false

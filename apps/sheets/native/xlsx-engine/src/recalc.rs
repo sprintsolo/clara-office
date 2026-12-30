@@ -357,21 +357,22 @@ fn run(
             continue;
         }
         let sheet = sheet_index(&entry.model, &edit.sheet)?;
-        entry
-            .model
-            .set_user_input(
-                sheet,
-                edit.row as i32 + 1,
-                edit.column as i32 + 1,
-                edit.input.clone(),
-            )
-            .map_err(|error| {
-                SidecarError::Workbook(format!("Formula engine rejected an edit: {error}"))
-            })?;
+        // Modified by clara-office
+        crate::name_aliases::set_input(
+            &mut entry.model,
+            sheet,
+            edit.row as i32 + 1,
+            edit.column as i32 + 1,
+            &edit.input,
+        )
+        .map_err(|error| {
+            SidecarError::Workbook(format!("Formula engine rejected an edit: {error}"))
+        })?;
         entry.applied.insert(key, edit.input.clone());
         dirty = true;
     }
     if dirty || entry.last_used == 0 {
+        crate::name_aliases::take_aliases_back(&mut entry.model);
         entry.model.evaluate();
     }
 

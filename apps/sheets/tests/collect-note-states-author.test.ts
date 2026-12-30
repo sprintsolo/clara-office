@@ -33,6 +33,7 @@ function harness(comments: Comment[], live: { row: number; col: number; note: st
     editJournal: {
       noteDirty: new Set(['sheet1']),
       notePictures: [],
+      structuralOps: new Map(), // Modified by clara-office
       sheets: { removed: new Set<string>() },
     },
     file: { sheets: [{ id: 'sheet1', comments }] },

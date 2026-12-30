@@ -181,7 +181,7 @@ for (const editor of NAMES) {
         .poll(() => ask(page, select))
         .toMatchObject({ blocks: [1, 1], collapsed: false, text: /^새들녘유통 물류기획팀/ })
     } else if (editor === 'excel') {
-      await EDITORS.excel.ready(frame).click({ position: { x: 145, y: 97 } })
+      await EDITORS.excel.ready(frame).click({ position: { x: 130, y: 97 } })
       await expect
         .poll(async () => JSON.stringify(await ask(page, select)))
         .toMatch(/"range":"[AB]\d","values":\[\["/)
@@ -475,7 +475,7 @@ test('word: a text box inside of what the person hides does not reach an agent',
 test('excel: what the person hides reaches an agent by no command', async ({ page, baseURL }) => {
   const frame = await open(page, baseURL!, 'excel', KOREAN)
   const grid = EDITORS.excel.ready(frame)
-  const position = { x: 145, y: 97 }
+  const position = { x: 130, y: 97 }
   await grid.click({ position })
   const selection = async () =>
     (await ask(page, 'get_sheet_selection')) as unknown as { range: string; values: unknown[][] }
@@ -566,15 +566,17 @@ test('excel: a formula of the person does not show an agent what is hidden', asy
 const workbookWithStoredResults = () => {
   const parts = unzipSync(workbookThatHides())
   const cells: Record<number, string> = {
-    4: '<c r="J4"><f t="array" ref="J4:J6">C4:C6</f><v>7001</v></c><c r="K4"><f t="array" ref="k4:k6">C7:C9</f><v>8001</v></c>',
-    5: '<c r="J5"><v>7002</v></c><c r="K5"><v>8002</v></c><c r="L5"><f>Hidden_total*1</f><v>7003</v></c>',
+    4: '<c r="J4"><f t="array" ref="J4:J6">C4:C6</f><v>7001</v></c><c r="K4"><f t="array" ref="k4:k6">C7:C9</f><v>8001</v></c><c r="M4"><f>Hidden_total*1</f><v>7006</v></c>',
+    5: '<c r="J5"><v>7002</v></c><c r="K5"><v>8002</v></c><c r="L5"><f>Hidden_by_text*1</f><v>7003</v></c>',
     6: '<c r="J6"><v>7004</v></c><c r="K6"><v>8003</v></c><c r="L6"><f>J5+1</f><v>7005</v></c>',
   }
   let sheet = strFromU8(parts['xl/worksheets/sheet1.xml']!)
   for (const [row, added] of Object.entries(cells))
     sheet = sheet.replace(new RegExp(`(<row r="${row}"[^>]*>.*?)</row>`, 's'), `$1${added}</row>`)
   parts['xl/worksheets/sheet1.xml'] = strToU8(sheet)
-  const name = '<definedName name="Hidden_total">매출!$C$5</definedName>'
+  const name =
+    '<definedName name="Hidden_by_text">INDIRECT("매출!C5")</definedName>' +
+    '<definedName name="Hidden_total">매출!$C$5</definedName>'
   const workbook = strFromU8(parts['xl/workbook.xml']!)
   parts['xl/workbook.xml'] = strToU8(
     workbook.includes('<definedNames>')
@@ -589,13 +591,13 @@ test('excel: a stored result without its formula does not show an agent what is 
   baseURL,
 }) => {
   const frame = await open(page, baseURL!, 'excel', {}, workbookWithStoredResults())
-  const addresses = ['J4', 'J5', 'J6', 'L5', 'L6', 'K4', 'K5', 'K6']
+  const addresses = ['J4', 'J5', 'J6', 'L5', 'L6', 'M4', 'K4', 'K5', 'K6']
   const results = async () => {
     const { cells } = JSON.parse(await read(page, 'read_sheet', { sheet: '매출', addresses }))
     return addresses.map((address) => cells[address].value)
   }
   const withheld = '{{a result of what the user hides}}'
-  await expect.poll(results).toEqual([...Array(5).fill(withheld), 8001, 8002, 8003])
+  await expect.poll(results).toEqual([...Array(6).fill(withheld), 8001, 8002, 8003])
   await ask(page, 'go_to_range', { range: 'J4:L6' })
   expect(await read(page, 'get_sheet_selection')).not.toMatch(/700\d/)
   const copy = { op: 'copy_range', sheet: '매출', source: 'J4:J6', target: 'N4' }
@@ -616,9 +618,9 @@ test('excel: a stored result without its formula does not show an agent what is 
   await page.keyboard.type('12')
   await page.keyboard.press('Enter')
   await expect.poll(() => read(page, 'get_sheet_selection')).toContain('"range":"J5"')
-  expect(await results()).toEqual([...Array(5).fill(withheld), 8001, 8002, 8003])
+  expect(await results()).toEqual([...Array(6).fill(withheld), 8001, 8002, 8003])
   await press(page, 'z')
-  await expect.poll(results).toEqual([...Array(5).fill(withheld), 8001, 8002, 8003])
+  await expect.poll(results).toEqual([...Array(6).fill(withheld), 8001, 8002, 8003])
 
   await ask(page, 'go_to_range', { range: 'A2' })
   await EDITORS.excel.ready(frame).click({ position: { x: 15, y: 52 }, button: 'right' })
@@ -670,7 +672,7 @@ test('excel: no result of a workbook too large to load whole reaches an agent wh
 
 test('excel: an agent waits while the person names what to hide', async ({ page, baseURL }) => {
   const frame = await open(page, baseURL!, 'excel', KOREAN)
-  const position = { x: 145, y: 97 }
+  const position = { x: 130, y: 97 }
   await EDITORS.excel.ready(frame).click({ position })
   await EDITORS.excel.ready(frame).click({ position, button: 'right' })
   await frame.getByText(HIDE_FROM_AI, { exact: true }).click()

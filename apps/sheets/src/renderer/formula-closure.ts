@@ -123,7 +123,11 @@ const ERROR_LITERAL_PATTERN =
 
 /// True when the formula uses an identifier that is not a function call —
 /// a defined name or an external reference the closure cannot resolve.
-export function containsUnresolvedNames(formula: string): boolean {
+/// Modified by clara-office
+export function containsUnresolvedNames(
+  formula: string,
+  resolved: { has(name: string): boolean } = new Set(),
+): boolean {
   const segments = formula.split('"')
   for (let index = 0; index < segments.length; index += 2) {
     // [n]Sheet!ref / '[n]Sheet name'!ref / 'C:\dir\[Book.xlsx]Sheet'!ref is
@@ -136,11 +140,11 @@ export function containsUnresolvedNames(formula: string): boolean {
     const stripped = (segments[index] ?? '')
       .replace(ERROR_LITERAL_PATTERN, ' ')
       .replace(FORMULA_REFERENCE_PATTERN, (_full, lead: string) => `${lead} `)
-    for (const match of stripped.matchAll(/[\p{L}_][\p{L}\p{N}_.]*/gu)) {
+    for (const match of stripped.matchAll(/[\p{L}_\\][\p{L}\p{M}\p{N}_.\\?・]*/gu)) {
       const before = match.index === 0 ? '' : (stripped[match.index - 1] ?? '')
-      if (/[\p{L}\p{N}_.$'!]/u.test(before)) continue
+      if (/[\p{L}\p{M}\p{N}_.・$'!]/u.test(before)) continue
       const name = match[0]
-      if (name === 'TRUE' || name === 'FALSE') continue
+      if (name === 'TRUE' || name === 'FALSE' || resolved.has(name.toLowerCase())) continue
       // Names that begin like a cell (YTD2024, FY24.Budget) are left to the engine.
       if (/^[A-Z]{1,3}[0-9]+(?:\.|$)/i.test(name)) continue
       const rest = stripped.slice(match.index + name.length)

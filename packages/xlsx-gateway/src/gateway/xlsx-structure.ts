@@ -245,9 +245,8 @@ export function shiftOleObjectAnchors(worksheetXml: string, ops: readonly Struct
 /// Legacy VML shapes carry an `<x:Anchor>` of eight comma-separated values:
 /// col, colOff(px), row, rowOff(px), col2, colOff2, row2, rowOff2. Only the
 /// OLE object shapes (`ObjectType="Pict"`) shift here — the renderer places
-/// the object by that anchor when the x14 `objectPr` has none. Note shapes
-/// stay untouched: their owning cell (`x:Row`/`x:Column`, comments part) is
-/// not shifted by the structural pass either.
+/// the object by that anchor when the x14 `objectPr` has none.
+/// Modified by clara-office
 export function shiftVmlObjectAnchors(vmlXml: string, ops: readonly StructuralOp[]): string {
   const shifting = rowColumnOps(ops)
   if (shifting.length === 0 || !vmlXml.includes('ObjectType="Pict"')) return vmlXml
@@ -682,7 +681,7 @@ export function shiftCrossSheetFormulas(
     }
     const rewrite = (body: string, firstCell?: number): string =>
       escapeXmlText(
-        shiftFormulaText(decodeEntities(body), editedSheetName, shift, axis, true, firstCell),
+        shiftFormulaText(decodeXmlText(body), editedSheetName, shift, axis, true, firstCell),
       )
     // The attribute part must not end with '/': a self-closing shared
     // formula (`<f t="shared" si="0"/>`) is not an opening tag, and matching
@@ -693,7 +692,7 @@ export function shiftCrossSheetFormulas(
         `<f${attributes ?? ''}>${rewrite(body)}</f>`,
     )
     xml = xml.replace(
-      /<(formula[12]?)>([\s\S]*?)<\/\1>/g,
+      RULE_FORMULA,
       (_full, tag: string, body: string) => `<${tag}>${rewrite(body, STAYS)}</${tag}>`,
     )
     // Attribute value: `"` must stay `&quot;` (a quoted sheet name may carry one).
@@ -701,7 +700,7 @@ export function shiftCrossSheetFormulas(
       /(<hyperlink\b[^>]*?\blocation=")([^"]+)(")/g,
       (_full, prefix: string, location: string, suffix: string) =>
         `${prefix}${escapeXmlAttribute(
-          shiftFormulaText(decodeEntities(location), editedSheetName, shift, axis, true, STAYS),
+          shiftFormulaText(decodeXmlText(location), editedSheetName, shift, axis, true, STAYS),
         )}${suffix}`,
     )
   }
@@ -720,14 +719,18 @@ export function shiftDefinedNames(
       /(<definedName\b[^>]*>)([\s\S]*?)(<\/definedName>)/g,
       (_full, open: string, body: string, close: string) =>
         `${open}${escapeXmlText(
-          shiftFormulaText(decodeEntities(body), editedSheetName, shift, axis, true, STAYS),
+          shiftFormulaText(decodeXmlText(body), editedSheetName, shift, axis, true, STAYS),
         )}${close}`,
     )
   }
   return xml
 }
 
-/// Rewrites chart series references (`<c:f>` elements) to the edited sheet.
+/// Modified by clara-office: the references of a chart, whatever the prefix. A series
+/// that the chart's own filter hides has them in `<c15:sqref>`.
+export const CHART_REFERENCE = /(<((?:[A-Za-z_][\w.-]*:)?(?:f|sqref))(?:\s[^>]*)?>)([^<]*)(<\/\2>)/g
+
+/// Rewrites chart series references to the edited sheet.
 export function shiftChartReferences(
   chartXml: string,
   editedSheetName: string,
@@ -736,10 +739,10 @@ export function shiftChartReferences(
   let xml = chartXml
   for (const { shift, axis } of rowColumnShifts(ops)) {
     xml = xml.replace(
-      /(<c:f>)([\s\S]*?)(<\/c:f>)/g,
-      (_full, open: string, body: string, close: string) =>
+      CHART_REFERENCE,
+      (_full, open: string, _tag: string, body: string, close: string) =>
         `${open}${escapeXmlText(
-          shiftFormulaText(decodeEntities(body), editedSheetName, shift, axis, true),
+          shiftFormulaText(decodeXmlText(body), editedSheetName, shift, axis, true),
         )}${close}`,
     )
   }
@@ -907,6 +910,51 @@ export function shiftTablePart(
   return xml
 }
 
+export const TABLE_FORMULA =
+  /(<(calculatedColumnFormula|totalsRowFormula)(?:\s(?:[^>]*[^>/])?)?>)([^<]*)(<\/\2>)/g
+
+/// Modified by clara-office: the references in the formulas that a table keeps for its
+/// columns. `isOnEditedSheet` is for a table on the sheet whose cells move. The formula
+/// of a calculated column is the one of the first data row, whichever row that is.
+export function shiftTableFormulas(
+  tableXml: string,
+  editedSheetName: string,
+  ops: readonly StructuralOp[],
+  isOnEditedSheet: boolean,
+): string {
+  if (tableXml.search(TABLE_FORMULA) === -1) return tableXml
+  let xml = tableXml
+  const table = parseTablePart(tableXml)
+  let area: CellArea = table
+  for (const { shift, axis } of rowColumnShifts(ops)) {
+    let [toKeptRow, toFirstRow] = [0, 0]
+    if (isOnEditedSheet) {
+      const next = moveArea(area, shift, axis)
+      if (next === null) return tableXml
+      if (axis === 'row') {
+        const first = area.startRow + table.headerRows
+        let kept = first
+        while (kept < area.endRow && movePosition(kept, shift) === null) kept += 1
+        toKeptRow = kept - first
+        toFirstRow = next.startRow + table.headerRows - (movePosition(kept, shift) ?? kept)
+      }
+      area = next
+    }
+    xml = xml.replace(
+      TABLE_FORMULA,
+      (_full, open: string, tag: string, body: string, close: string) => {
+        const isOfColumn = tag === 'calculatedColumnFormula'
+        const formula = decodeXmlText(body)
+        const kept = isOfColumn ? offsetFormulaRefs(formula, toKeptRow, 0) : formula
+        const shifted = shiftOrRefError(kept, editedSheetName, shift, axis, !isOnEditedSheet)
+        const moved = isOfColumn ? offsetFormulaRefs(shifted, toFirstRow, 0) : shifted
+        return `${open}${escapeXmlText(moved)}${close}`
+      },
+    )
+  }
+  return xml
+}
+
 /// Earlier insertions recorded post-op coordinates; later ops in the same
 /// batch move them along.
 function remapInsertionRecords(records: TableColumnInsertion[], shift: Shift, axis: Axis): void {
@@ -923,14 +971,14 @@ function remapInsertionRecords(records: TableColumnInsertion[], shift: Shift, ax
   }
 }
 
-interface TableColumnElement {
+export interface TableColumnElement {
   readonly start: number
   readonly end: number
   readonly id: number
   readonly name: string
 }
 
-function listTableColumns(tableXml: string): TableColumnElement[] {
+export function listTableColumns(tableXml: string): TableColumnElement[] {
   const elements: TableColumnElement[] = []
   const pattern = /<tableColumn\b[^>]*?(?:\/>|>[\s\S]*?<\/tableColumn>)/g
   let match: RegExpExecArray | null
@@ -940,7 +988,7 @@ function listTableColumns(tableXml: string): TableColumnElement[] {
       start: match.index,
       end: match.index + match[0].length,
       id: Number(/\bid="([0-9]+)"/.exec(open)?.[1] ?? '0'),
-      name: decodeEntities(/\bname="([^"]*)"/.exec(open)?.[1] ?? ''),
+      name: decodeXmlText(/\bname="([^"]*)"/.exec(open)?.[1] ?? ''),
     })
   }
   return elements
@@ -1075,13 +1123,14 @@ function setTableColumnsCount(tableXml: string, count: number): string {
   )
 }
 
-interface TablePartArea extends CellArea {
+// Modified by clara-office: exported, and so are the two functions that read a table part.
+export interface TablePartArea extends CellArea {
   readonly name: string
   readonly headerRows: number
   readonly totalsRows: number
 }
 
-function parseTablePart(tableXml: string): TablePartArea {
+export function parseTablePart(tableXml: string): TablePartArea {
   const open = /<table\b[^>]*>/.exec(tableXml)?.[0]
   const ref = open === undefined ? undefined : /\bref="([^"]+)"/.exec(open)?.[1]
   const [startRef, endRef] = (ref ?? '').split(':')
@@ -1867,9 +1916,7 @@ function transformFormulas(xml: string, sheetName: string, shift: Shift, axis: A
     /<f\b([^>]*[^/>])?>([\s\S]*?)<\/f>/g,
     (_full, rawAttributes: string | undefined, body: string) => {
       const attributes = rawAttributes ?? ''
-      const rewritten = escapeXmlText(
-        shiftFormulaText(decodeEntities(body), sheetName, shift, axis),
-      )
+      const rewritten = escapeXmlText(shiftFormulaText(decodeXmlText(body), sheetName, shift, axis))
       const newAttributes = attributes.replace(
         /(\bref=")([^"]*)(")/,
         (_m, prefix: string, ref: string, suffix: string) => {
@@ -1891,6 +1938,11 @@ function transformFormulas(xml: string, sheetName: string, shift: Shift, axis: A
   )
 }
 
+/// Modified by clara-office: `<xm:f>` holds the formulas of the rules, data
+/// validations and sparklines in the worksheet's extension list. Those of an
+/// `<x14:cfvo>` are thresholds, see rewriteThresholds.
+export const RULE_FORMULA = /<(formula[12]?|xm:f)>(?<!<x14:cfvo\b[^>]*>\s*<xm:f>)([\s\S]*?)<\/\1>/g
+
 /// The `<formula>`/`<formula1>`/`<formula2>` bodies of a conditional formatting
 /// or data validation rule. `refs` are its cells before the shift.
 function shiftRuleFormulas(
@@ -1906,10 +1958,10 @@ function shiftRuleFormulas(
   )
   const firstCell = Number.isFinite(first) ? first : STAYS
   return rule.replace(
-    /<(formula[12]?)>([\s\S]*?)<\/\1>/g,
+    RULE_FORMULA,
     (_full, tag: string, body: string) =>
       `<${tag}>${escapeXmlText(
-        shiftFormulaText(decodeEntities(body), sheetName, shift, axis, false, firstCell),
+        shiftFormulaText(decodeXmlText(body), sheetName, shift, axis, false, firstCell),
       )}</${tag}>`,
   )
 }
@@ -1971,19 +2023,99 @@ function transformRangedFeatures(xml: string, sheetName: string, shift: Shift, a
     },
   )
   // a section that lost its last entry goes with it: Excel repairs a file with an empty one
-  return result
+  result = result
     .replace(/<hyperlinks\b[^>]*>\s*<\/hyperlinks>/g, '')
     .replace(/<dataValidations\b[^>]*>\s*<\/dataValidations>/g, '')
+  return transformExtensionFeatures(shiftPageBreaks(result, shift, axis), sheetName, shift, axis)
+}
+
+/// Modified by clara-office: the `id` of a break is the zero-based line behind it.
+function shiftPageBreaks(xml: string, shift: Shift, axis: Axis): string {
+  const tag = axis === 'row' ? 'rowBreaks' : 'colBreaks'
+  return xml.replace(
+    new RegExp(`(<${tag}\\b[^>]*(?<!/)>)([\\s\\S]*?)</${tag}>`, 'g'),
+    (_full, open: string, body: string) => {
+      const breaks = [...body.matchAll(/<brk\b[^>]*>/g)].flatMap(([brk]) => {
+        const moved = positionOnSheet(Number(readTagAttribute(brk, 'id') ?? 0), shift, axis)
+        return moved === null || moved === 0
+          ? []
+          : setTagAttribute(brk.replace(/\s*\/?>$/, '/>'), 'id', String(moved))
+      })
+      if (breaks.length === 0) return ''
+      const manual = breaks.filter((brk) => /^(?:1|true)$/.test(readTagAttribute(brk, 'man') ?? ''))
+      const counted = setTagAttribute(open, 'count', String(breaks.length))
+      return (
+        setTagAttribute(counted, 'manualBreakCount', String(manual.length)) +
+        `${breaks.join('')}</${tag}>`
+      )
+    },
+  )
+}
+
+/// Modified by clara-office: the same for the rules, data validations and
+/// sparklines in the extension list. Their cells are in `<xm:sqref>`.
+function transformExtensionFeatures(
+  xml: string,
+  sheetName: string,
+  shift: Shift,
+  axis: Axis,
+): string {
+  const start = Math.max(xml.lastIndexOf('</sheetData>'), 0)
+  if (!xml.includes('<x14:', start)) return xml
+  let removed = false
+  let list = xml.slice(start)
+  list = list.replace(
+    /<(x14:(?:conditionalFormatting|dataValidation|sparkline))(?:\s[^>]*[^/>])?>[\s\S]*?<\/\1>/g,
+    (element) => {
+      const refs = /<xm:sqref>([^<]+)</.exec(element)?.[1]?.trim().split(/\s+/)
+      if (!refs) return element
+      const moved = refs.flatMap((ref) => moveRefRange(ref, shift, axis) ?? [])
+      if (moved.length === 0) {
+        removed = true
+        return ''
+      }
+      return shiftRuleFormulas(element, refs, sheetName, shift, axis).replace(
+        /<xm:sqref>[^<]+/,
+        () => `<xm:sqref>${moved.join(' ')}`,
+      )
+    },
+  )
+  // the dates of a sparkline group belong to the group
+  list = list.replace(
+    /(<x14:(?:sparklineGroup|color[A-Z]\w*)\b[^>]*>\s*<xm:f>)([^<]*)/g,
+    (_full, open: string, body: string) =>
+      open + escapeXmlText(shiftFormulaText(decodeXmlText(body), sheetName, shift, axis)),
+  )
+  return xml.slice(0, start) + (removed ? withoutEmptyExtensions(list) : list)
+}
+
+function withoutEmptyExtensions(list: string): string {
+  return ['x14:(?:conditionalFormattings|dataValidations|sparklineGroups)', 'ext', 'extLst'].reduce(
+    (left, tag) => left.replace(new RegExp(`<(${tag})\\b[^>]*>\\s*</\\1>`, 'g'), ''),
+    list
+      .replace(/<x14:sparklineGroup\b[\s\S]*?<\/x14:sparklineGroup>/g, (group) =>
+        /<x14:sparkline[\s>]/.test(group) ? group : '',
+      )
+      .replace(
+        /(<x14:dataValidations\b[^>]*\bcount=")[0-9]+("[^>]*>)([\s\S]*?<\/x14:dataValidations>)/g,
+        (_full, open: string, mid: string, inner: string) =>
+          `${open}${(inner.match(/<x14:dataValidation\b/g) ?? []).length}${mid}${inner}`,
+      ),
+  )
 }
 
 /// The thresholds of color scales, data bars and icon sets can be formulas, too:
 /// `<cfvo type="formula" val="$H$1"/>`.
+/// Modified by clara-office: or `<x14:cfvo type="formula"><xm:f>$H$1</xm:f></x14:cfvo>`.
 export function rewriteThresholds(xml: string, rewrite: (formula: string) => string): string {
-  return xml.replace(/(<cfvo\b[^>]*?\sval=")([^"]*)/g, (full, open: string, value: string) => {
+  const threshold = (full: string, open: string, value: string): string => {
     const formula = decodeXmlText(value)
     const rewritten = rewrite(formula)
     return rewritten === formula ? full : `${open}${escapeXmlAttribute(rewritten)}`
-  })
+  }
+  return xml
+    .replace(/(<cfvo\b[^>]*?\sval=")([^"]*)/g, threshold)
+    .replace(/(<x14:cfvo\b[^>]*>\s*<xm:f>)([^<]*)/g, threshold)
 }
 
 /// A threshold is the same for all cells of its rule, so it only follows the cells
@@ -2000,16 +2132,29 @@ function shiftThresholds(
   const start = Math.max(worksheetXml.lastIndexOf('</sheetData>'), 0)
   const rules = worksheetXml.slice(start)
   const shifted = rewriteThresholds(rules, (threshold) =>
-    shifts.reduce((formula, { shift, axis }) => {
-      try {
-        return shiftFormulaText(formula, sheetName, shift, axis, qualifiedOnly, STAYS)
-      } catch (error) {
-        if (!(error instanceof StructuralShiftError)) throw error
-        return shift.swap ? formula : '#REF!'
-      }
-    }, threshold),
+    shifts.reduce(
+      (formula, { shift, axis }) =>
+        shiftOrRefError(formula, sheetName, shift, axis, qualifiedOnly, STAYS),
+      threshold,
+    ),
   )
   return shifted === rules ? worksheetXml : worksheetXml.slice(0, start) + shifted
+}
+
+function shiftOrRefError(
+  formula: string,
+  sheetName: string,
+  shift: Shift,
+  axis: Axis,
+  qualifiedOnly: boolean,
+  firstCell?: number,
+): string {
+  try {
+    return shiftFormulaText(formula, sheetName, shift, axis, qualifiedOnly, firstCell)
+  } catch (error) {
+    if (!(error instanceof StructuralShiftError)) throw error
+    return shift.swap ? formula : '#REF!'
+  }
 }
 
 function shiftAutoFilterCriteria(element: string, shift: Shift, axis: Axis): string {
@@ -2120,18 +2265,28 @@ export function shiftCellArea(area: CellArea, ops: readonly StructuralOp[]): Cel
 // every consumer (the formula closure then never loaded their precedents). It
 // can also be [1]Data, a sheet of another workbook, or JAN:DEC, all sheets from
 // JAN to DEC. Neither is the name of a sheet, so qualifierMatches says no.
-const SHEET_NAME = '[\\p{L}_][\\p{L}\\p{N}_.]*'
+// Modified by clara-office: combining marks (बिक्री) and `・` belong to a name, and
+// the second end of Sheet1!A1:Sheet1!B3 is a reference too. `#VALUE!` names no sheet.
+const NAME_CHARACTERS = '\\p{L}\\p{M}\\p{N}_.・'
+const SHEET_NAME = `[\\p{L}_][${NAME_CHARACTERS}]*`
+export const SHEET_QUALIFIER = `('(?:[^']|'')+'|(?:\\[[^[\\]]+\\])?${SHEET_NAME}(?::${SHEET_NAME})?)!`
+export const BEFORE_NAME = `[^${NAME_CHARACTERS}\\\\$'!:#]`
 const referencePattern = (column: string, row: string): RegExp =>
   new RegExp(
-    "(^|[^\\p{L}\\p{N}_.\\\\$'!:])" +
-      `(?:('(?:[^']|'')+'|(?:\\[[^[\\]]+\\])?${SHEET_NAME}(?::${SHEET_NAME})?)!)?` +
+    `(^|${BEFORE_NAME}|:(?=${SHEET_QUALIFIER.replace('(', '(?:')}))` +
+      `(?:${SHEET_QUALIFIER})?` +
       `(\\$?${column}\\$?${row}(?::\\$?${column}\\$?${row})?` +
       `|\\$?${column}:\\$?${column}` +
       `|\\$?${row}:\\$?${row})` +
-      '(?![\\p{L}\\p{N}_.\\\\(!])',
+      `(?![${NAME_CHARACTERS}\\\\(!])`,
     'gu',
   )
 export const FORMULA_REFERENCE_PATTERN = referencePattern(GRID_COLUMN, GRID_ROW)
+// Modified by clara-office: 'Sales Q1 2'!Total has no reference, though its sheet name looks so.
+const REFERENCE_OR_QUOTED_NAME = new RegExp(
+  `${FORMULA_REFERENCE_PATTERN.source}|'(?:[^']|'')+'!`,
+  'gu',
+)
 
 /// Shifts A1 references in a formula, preserving `$` markers and other
 /// sheets' qualified references. String literals are left untouched. A
@@ -2165,8 +2320,9 @@ function shiftFormulaSegment(
   firstCell: number | undefined,
 ): string {
   return segment.replace(
-    FORMULA_REFERENCE_PATTERN,
-    (full, lead: string, qualifier: string | undefined, token: string) => {
+    REFERENCE_OR_QUOTED_NAME,
+    (full, lead: string, qualifier: string | undefined, token: string | undefined) => {
+      if (token === undefined) return full
       if (qualifier === undefined && qualifiedOnly) return full
       if (qualifier !== undefined && !qualifierMatches(qualifier, sheetName)) return full
       const shifted =
@@ -2347,15 +2503,6 @@ function columnToLetters(column: number): string {
     remaining = Math.floor(remaining / 26)
   }
   return letters
-}
-
-function decodeEntities(input: string): string {
-  return input
-    .replaceAll('&quot;', '"')
-    .replaceAll('&apos;', "'")
-    .replaceAll('&gt;', '>')
-    .replaceAll('&lt;', '<')
-    .replaceAll('&amp;', '&')
 }
 
 function escapeXmlText(input: string): string {

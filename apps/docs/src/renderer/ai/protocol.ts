@@ -29,6 +29,7 @@ import {
   redactTextBetween,
   type RedactableNode,
 } from './redact-view'
+import { REDACT_MARK } from './redact'
 import { opSignatures } from './ops'
 import { pageSetupContextLines, type AiSectionState } from './page-setup'
 import { listRevisionEntries } from './revision-ops'
@@ -113,7 +114,7 @@ export const HTML_RULES = [
   '- Do not include <html>/<body>, markdown code fences, or explanatory text',
   '- Layout CSS is not read (style / class attributes, <div> wrappers, flex, grid, float, columns): text flowing in columns comes from set_page_setup columns, and a table is the only way to put items side by side',
   "- <sel>…</sel> appears only in the context to mark the user's selection; it is not a tag you may write",
-  '- <img src="doc:B.I"> in read_blocks output is picture I of block B. To keep a picture when you replace its block, copy that exact tag into the new HTML where the picture should sit; a replaced range whose pictures you leave out loses them (the tool result says so). Any other <img> is ignored — new pictures go through insert_picture',
+  '- <img src="doc:B.I"> in read_blocks output is picture I of block B. To choose where a picture sits when you replace its block, copy that exact tag into the new HTML; a picture you leave out stays beside the new text (the tool result says so). Any other <img> is ignored — new pictures go through insert_picture',
   '- <span style="color:#RRGGBB;font-size:Npt"> appears only in read_blocks output, on runs whose color or size differs from the rest of the block (color:auto / font-size:default = back to the block\'s normal style); it is read-only — writing <span> has no effect, change colors and sizes with the apply_ops formatting commands',
   '- Organize long content into sections with h2/h3 (unless the user only wants a single paragraph)',
   '- Keep the same language as the original document / user instruction, unless translation is requested',
@@ -1311,7 +1312,7 @@ function inlineImagesOf(block: ProseMirrorNode): ProseMirrorNode[] {
 /**
  * Swap `<img src="doc:B.I">` placeholders for the pictures they name in the
  * current document (before the edit lands). Unknown refs are dropped.
- * Returns the blocks that were referenced, so replace_blocks can tell which
+ * Returns the blocks that were referenced, so a caller can tell which
  * pictures of the replaced range survive.
  */
 export function resolveImageRefs(
@@ -1340,14 +1341,57 @@ export function resolveImageRefs(
   return { nodes: visit(nodes), kept, unresolved }
 }
 
-/** pictures (non-rule inline images) inside top-level blocks [start, end] */
-export function countInlineImages(editor: Editor, start: number, end: number): number {
-  let n = 0
-  for (let i = start; i <= end && i < editor.state.doc.childCount; i++) {
+// Modified by clara-office: a rewrite deleted these pictures, and this only counted them. Now it keeps them.
+export function keepPictures(
+  editor: Editor,
+  start: number,
+  end: number,
+  nodes: PmNode[],
+): { nodes: PmNode[]; count: number } {
+  const placed: Array<PmNode['attrs']> = []
+  const visit = (list: PmNode[]): void =>
+    list.forEach((n) =>
+      n.type === 'docInlineImage' ? placed.push(n.attrs) : visit(n.content ?? []),
+    )
+  visit(nodes)
+  const before: PmNode[] = []
+  const after: PmNode[] = []
+  const inline: PmNode[] = []
+  let count = 0
+  let pastText = false
+  for (let i = start; i <= end; i++) {
     const block = editor.state.doc.child(i)
-    if (!isTrackedDeleted(block)) n += inlineImagesOf(block).length
+    if (isTrackedDeleted(block)) continue
+    const { blockType, chartDisplay } = block.attrs
+    if (block.type.name === 'docProtected' && (blockType === 'image' || chartDisplay)) {
+      ;(pastText ? after : before).push(block.toJSON() as PmNode)
+      count++
+      continue
+    }
+    pastText = true
+    block.descendants((node) => {
+      if (node.type.name !== 'docInlineImage' || node.attrs.rule) return
+      if (node.marks.some((m) => m.type.name === 'del')) return
+      const picture = node.toJSON() as PmNode
+      const at = placed.indexOf(node.attrs)
+      if (at !== -1) {
+        placed.splice(at, 1)
+        return
+      }
+      inline.push(picture)
+      if (!node.marks.some((m) => m.type.name === REDACT_MARK)) count++
+    })
   }
-  return n
+  if (!pastText) after.push(...before.splice(0))
+  let text = nodes
+  if (inline.length > 0) {
+    const last = nodes[nodes.length - 1]
+    text =
+      TRACKABLE_TYPES.has(last.type) && !isCodeParagraph(last)
+        ? [...nodes.slice(0, -1), { ...last, content: [...(last.content ?? []), ...inline] }]
+        : [...nodes, blockNode('docParagraph', {}, inline)]
+  }
+  return { nodes: [...before, ...text, ...after], count }
 }
 
 const CONTAINER_TAGS = new Set(['div', 'section', 'article', 'main', 'header', 'footer', 'aside'])
@@ -1551,6 +1595,23 @@ export function inheritBlockFormatting(
   })
 }
 
+// Modified by clara-office: a heading or a list item in the place of a paragraph lost its content control and the end of its section. With fewer paragraphs the section was lost as well, and with more of them the others went into the next one
+function withEndOf(old: ProseMirrorNode, nodes: PmNode[]): PmNode[] {
+  if (!TRACKABLE_TYPES.has(old.type.name) || isTrackedDeleted(old)) return nodes
+  const { docxIndex, docxEpoch, endsSection, sectPrChange, sdtShell } = old.attrs
+  const last = nodes[nodes.length - 1]
+  const isControlLost = sdtShell && nodes.length === 1 && last.attrs?.docxIndex == null
+  const isWanted = docxIndex != null && (endsSection || isControlLost)
+  if (!isWanted || !TRACKABLE_TYPES.has(last.type)) return nodes
+  const end = { docxIndex, docxEpoch, endsSection, sectPrChange }
+  const none = { docxIndex: null, docxEpoch: null, endsSection: false }
+  return nodes.map((node) => {
+    if (node === last) return { ...node, attrs: { ...node.attrs, ...end } }
+    if (node.attrs?.docxIndex !== docxIndex) return node
+    return { ...node, attrs: { ...node.attrs, ...none } }
+  })
+}
+
 /**
  * Replace the top-level block range with the parsed nodes (marked aiChanged).
  * The new blocks inherit the replaced blocks' formatting (see
@@ -1564,11 +1625,13 @@ export function replaceBlockRange(
   endIndex: number,
   parsed: PmNode[],
   track?: AiTrack,
+  finish: (nodes: PmNode[]) => PmNode[] = (nodes) => nodes,
 ): boolean {
   if (parsed.length === 0) return false
   // a tracked rewrite keeps the old blocks (struck through) next to the new
   // ones, so the anchors stay with the old blocks until the user accepts
-  const nodes = inheritBlockFormatting(editor, startIndex, endIndex, parsed, !track)
+  const inherited = finish(inheritBlockFormatting(editor, startIndex, endIndex, parsed, !track))
+  const nodes = track ? inherited : withEndOf(editor.state.doc.child(endIndex), inherited)
   const { from, to } = blockRangePositions(editor, startIndex, endIndex)
   const pmNodes = nodes.map((n) => editor.schema.nodeFromJSON(n))
 

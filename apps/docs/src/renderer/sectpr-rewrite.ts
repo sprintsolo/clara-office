@@ -43,6 +43,10 @@ export function applySectPrRewrites(
     if (fb.kind === 'generated' && fb.block.rawPPr?.includes(rw.from)) {
       return { ...fb, block: { ...fb.block, rawPPr: fb.block.rawPPr.replace(rw.from, rw.to) } }
     }
+    // Modified by clara-office: a rebuilt paragraph carries the end of its section beside rawPPr
+    if (fb.kind === 'generated' && fb.block.sectPr?.includes(rw.from)) {
+      return { ...fb, block: { ...fb.block, sectPr: fb.block.sectPr.replace(rw.from, rw.to) } }
+    }
     if (fb.kind === 'xml' && fb.xml.includes(rw.from)) {
       return { ...fb, xml: fb.xml.replace(rw.from, rw.to) }
     }

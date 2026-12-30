@@ -124,6 +124,7 @@ export {
 export {
   pairRangeBookmarks,
   retargetImageBlip,
+  newHfToken, // Modified by clara-office: for the command line, as is injectIntoSectPr below
   saveDocx,
   findChartWorkbookPath,
   missingHeadingLevels,
@@ -359,6 +360,7 @@ export {
   applyPageNumType,
   applySectionStartType,
   applyTitlePg,
+  injectIntoSectPr,
   sectionFromSectPr,
   readPageColor,
   readSections,

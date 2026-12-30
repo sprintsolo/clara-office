@@ -64,7 +64,7 @@ function chartAddition(
         {
           name: 'Users',
           categories: ['US', 'KR', 'BR'],
-          values: [8, 6, 3],
+          values: [8, 5, 3], // Modified by clara-office: as the cells have them
           valuesRef: `'${sheetName}'!$B$2:$B$4`,
           categoriesRef: `'${sheetName}'!$A$2:$A$4`,
         },
@@ -284,7 +284,7 @@ describe('PivotChart read-back through the sidecar', () => {
       sessionId = opened.sessionId
       const chart = opened.visuals.find((visual) => visual.kind === 'chart')
       expect(chart?.chart?.chartTypes).toEqual(['barChart'])
-      expect(chart?.chart?.series[0]?.values).toEqual([8, 6, 3])
+      expect(chart?.chart?.series[0]?.values).toEqual([8, 5, 3])
       // A pivot-bound chart is not mistaken for anything exotic on read; the
       // pivotSource block is simply not part of the wire metadata.
       expect(chart?.chart?.title).toBe('Users by Region')

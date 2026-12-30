@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from '@playwright/test'
+import { steadyChrome } from './chrome'
 
 const web = fileURLToPath(new URL('../..', import.meta.url))
 const portOfThisCheckout =
@@ -18,6 +19,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
     // Set BROWSER_CHANNEL=chrome to use the installed Chrome instead of Playwright's Chromium.
     ...(process.env.BROWSER_CHANNEL ? { channel: process.env.BROWSER_CHANNEL } : {}),
+    launchOptions: steadyChrome,
   },
   webServer: {
     command: `npx vite preview --port ${portOfThisCheckout} --strictPort`,

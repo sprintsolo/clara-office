@@ -32,6 +32,8 @@ import {
   parseSheetElements,
   type SheetEditPlan,
 } from '@genoffice/xlsx-gateway/gateway/xlsx-sheets'
+// Modified by clara-office
+import { decodeXmlText as unescapeXml } from '@genoffice/xlsx-gateway/gateway/xlsx-escapes'
 import type { StructuralOp } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
 import type { DefinedNameEntry } from '@genoffice/xlsx-gateway/gateway/xlsx-defined-names'
 import type { SheetNote } from '@genoffice/xlsx-gateway/gateway/xlsx-notes'
@@ -964,15 +966,6 @@ function normalizePath(path: string): string {
   return parts.join('/')
 }
 
-function unescapeXml(text: string): string {
-  return text
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&apos;', "'")
-    .replaceAll('&amp;', '&')
-}
-
 /** Relationship targets come absolute ("/xl/…"), package-relative ("xl/…") or relative to xl/. */
 function partPath(target: string): string {
   const t = target.replace(/^\.\//, '')
@@ -990,6 +983,8 @@ function diffCells(
   for (const sheet of after.sheets) {
     const sheetName = namesById.get(sheet.id) ?? sheet.name
     const prior = previous.get(sheet.id)
+    // Modified by clara-office: no edit reached this sheet
+    if (prior?.cells === sheet.cells) continue
     const addresses = new Set([...Object.keys(sheet.cells), ...Object.keys(prior?.cells ?? {})])
     for (const address of addresses) {
       const a = sheet.cells[address]

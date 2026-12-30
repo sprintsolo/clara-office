@@ -503,6 +503,14 @@ function rehomeLostPermMarkers(
   })
 }
 
+// Modified by clara-office: a section that is broken in the same save as it gets its first header left the part before the break without it
+/** stands for the r:id of a header or footer part that this save creates, in the w:sectPr of a new section break */
+export const newHfToken = (
+  section: number | 'last',
+  kind: 'header' | 'footer',
+  variant: 'default' | 'first' | 'even',
+): string => `aidocs-new-hf-${section}-${kind}-${variant}`
+
 /** Body content in final editor order (hidden trailing elements are appended automatically). */
 export type SaveBlock = (
   | { kind: 'original'; docxIndex: number }
@@ -1723,6 +1731,11 @@ export async function saveDocx(
     if (base && (hf.pictureOnly || hf.keepContent)) return base
     return headerFooterPartXml(kind, hf, undefined, base, options.pageCount, basis)
   }
+  const newHfIds = new Map<string, string>()
+  const resolveNewHfRefs = (xml: string): string =>
+    xml.replace(/<w:(?:header|footer)Reference\b[^>]*"(aidocs-new-hf-[^"]*)"\/>/g, (tag, token) =>
+      newHfIds.has(token) ? tag.replace(token, newHfIds.get(token)!) : '',
+    )
   const planHeaderFooter = async (
     kind: 'header' | 'footer',
     hf: HeaderFooter | undefined,
@@ -1770,6 +1783,7 @@ export async function saveDocx(
       const newRId = `rId${nextRelNum++}`
       newRels.push({ rId: newRId, type: HF_REL_TYPE[kind], target: filename, external: false })
       hfParts.push({ path: `word/${filename}`, xml: partXml })
+      newHfIds.set(newHfToken('last', kind, hfType), newRId)
       hfRefTags.push(`<w:${kind}Reference w:type="${hfType}" r:id="${newRId}"/>`)
       hfOverrides.push(
         `<Override PartName="/word/${filename}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml"/>`,
@@ -1848,6 +1862,7 @@ export async function saveDocx(
         `<Override PartName="/word/${filename}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${edit.kind}+xml"/>`,
       )
       const tags = sectionRefTags.get(edit.lastBlockIndex) ?? []
+      newHfIds.set(newHfToken(edit.lastBlockIndex, edit.kind, variant), newRId)
       tags.push(`<w:${edit.kind}Reference w:type="${variant}" r:id="${newRId}"/>`)
       sectionRefTags.set(edit.lastBlockIndex, tags)
     }
@@ -2465,7 +2480,7 @@ export async function saveDocx(
       if (fb.image.hyperlink) xml = setPictureHyperlink(xml, fb.image.hyperlink)
     }
     xml = resolvePictureLinkTokens(resolveNewPictures(xml), linkImageFile)
-    xml = resolvePictureHyperlinkTokens(xml, relatePictureHyperlink)
+    xml = resolveNewHfRefs(resolvePictureHyperlinkTokens(xml, relatePictureHyperlink))
     // Inject newly created per-section header/footer references into the section's sectPr
     // (the reference must be the first sectPr child)
     const refTags = fbDocxIndex !== undefined ? sectionRefTags.get(fbDocxIndex) : undefined

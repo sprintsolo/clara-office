@@ -92,6 +92,27 @@ test('changes one word of a Word file', async () => {
   ])
 })
 
+test.each(['accept_changes', 'reject_changes'])(
+  'edits a Word file further after %s in the same list',
+  async (settle) => {
+    const replace = (find: string, text: string) => ({ op: 'findReplace', find, replace: text })
+    const list = [replace('계약서', '약정서'), { op: settle, all: true }, replace('약정서', '계약')]
+    const out = at(`${settle}.docx`)
+    await ok([
+      'docs',
+      'apply',
+      sample('reviewed.docx'),
+      '--ops',
+      json('s.json', list),
+      '--out',
+      out,
+    ])
+    const { out: text } = await ok(['docs', 'read', out])
+    expect(text).toContain('창고 이용 계약')
+    expect(text).not.toMatch(/계약서|약정서/)
+  },
+)
+
 test('reads and checks a Word file', async () => {
   expect((await ok(['docs', 'read', at('b.docx')])).out).toContain('First version of the text.')
   expect((await ok(['docs', 'check', at('b.docx')])).answer.detail).toBeDefined()
@@ -179,13 +200,13 @@ test('reads and exports a sheet of many rows and leaves nothing behind', async (
   expect(readdirSync(temporary)).toEqual([])
 })
 
-/** A style list without names: IronCalc panics on it. */
+/** Its cells have a font that is not there: IronCalc panics on it. */
 function workbookThatStopsTheEngine(): string {
   const parts = unzipSync(readFileSync(sample('sales.xlsx')))
   parts['xl/styles.xml'] = strToU8(
     '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
       '<fonts count="1"><font/></fonts><cellStyleXfs count="1"><xf/></cellStyleXfs>' +
-      '<cellXfs count="5"><xf/><xf/><xf/><xf/><xf/></cellXfs></styleSheet>',
+      '<cellXfs count="5"><xf fontId="1"/><xf fontId="1"/><xf fontId="1"/><xf fontId="1"/><xf fontId="1"/></cellXfs></styleSheet>',
   )
   writeFileSync(at('odd.xlsx'), zipSync(parts))
   return at('odd.xlsx')
@@ -210,7 +231,7 @@ test('reports an engine that does not start', async () => {
   writeFileSync(join(broken, 'xlsx-engine.wasm'), 'not WebAssembly')
   const read = await run(['sheet', 'read', sample('sales.xlsx'), '--json'], { from: broken })
   expect(read.code).toBe(3)
-  expect(read.answer.message).toContain('CompileError')
+  expect(read.answer.message).toContain('The workbook engine did not start: CompileError')
 })
 
 const COMMANDS = [

@@ -54,7 +54,8 @@ export function inheritedAsciiFamily(
   storage: ListNumberingStorage | undefined,
 ): string | null {
   if (!storage) return null
-  const own = (d: StyleDisplay | undefined): string | null => d?.fontAscii ?? d?.font ?? null
+  // Modified by clara-office: without fontAscii, font is the East Asian font of the style
+  const own = (d: StyleDisplay | undefined): string | null => d?.fontAscii ?? null
   let id = typeof styleId === 'string' ? styleId : null
   for (let hops = 0; id && hops < 32; hops++) {
     const info = storage.styles?.get(id)

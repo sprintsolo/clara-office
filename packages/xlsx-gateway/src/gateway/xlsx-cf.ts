@@ -4,6 +4,7 @@
 /// Highlight styles intern as new dxf entries in the stylesheet.
 
 import { areaOnGrid } from '../shared/grid-bounds'
+import { worksheetChildOffset } from './xlsx-root-tail' // Modified by clara-office
 import { formulaOnGrid } from './xlsx-structure'
 
 export class CfEditError extends Error {}
@@ -201,12 +202,7 @@ function appendCfRules(xml: string, rules: readonly CfWireRule[], dxfs: DxfSink)
 }
 
 function insertBeforeTail(xml: string, body: string): string {
-  const anchor =
-    /<dataValidations\b|<hyperlinks\b|<printOptions\b|<pageMargins\b|<pageSetup\b|<headerFooter\b|<rowBreaks\b|<colBreaks\b|<drawing\b|<legacyDrawing\b|<picture\b|<oleObjects\b|<tableParts\b|<extLst\b/.exec(
-      xml,
-    )
-  if (anchor) return xml.slice(0, anchor.index) + body + xml.slice(anchor.index)
-  const end = xml.lastIndexOf('</worksheet>')
+  const end = worksheetChildOffset(xml, 'conditionalFormatting')
   if (end === -1) throw new CfEditError('Worksheet has no closing element.')
   return xml.slice(0, end) + body + xml.slice(end)
 }

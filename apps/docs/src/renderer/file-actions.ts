@@ -1366,6 +1366,7 @@ async function buildDoc(
               existingBase64,
               display.categories,
               namedSeries,
+              patchedXml, // Modified by clara-office: it names the sheet that the chart reads
             )
             if (updated) partBinary[wbPath] = updated
           }

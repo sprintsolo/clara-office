@@ -45,6 +45,8 @@ import type { ExternalLinkOps } from '../shared/desktop-api'
 import { formatAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
 import { isErrorResult, verifiedFormulaValues } from './formula-values'
 import { COORDINATE_SHIFTING_OPS } from './formula-cached-fallback'
+import type { StructuralOp } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
+import { fileToScreen } from './view-transform'
 import { t } from './i18n/locale'
 import { abortStagedEditsTransfer, stageEditsForSave, type StagedEdits } from './save-edits-staging'
 import { EXCEL_MAX_ROW_HEIGHT_PT } from './axis-size-limit'
@@ -258,14 +260,11 @@ function fittedRowHeightPt(
   return Math.min(Math.round(pixels * 0.75 * 100) / 100, EXCEL_MAX_ROW_HEIGHT_PT)
 }
 
-/**
- * True when the sheet saw a row/column renumbering op. The formula text is
- * then in file coordinates while the cached values and the live grid are in
- * screen coordinates, so the two cannot be paired up (see univer-sync.ts).
- */
-function hasCoordinateShift(state: LazyWorkbookState, sheetId: string): boolean {
-  const ops = state.editJournal.structuralOps.get(sheetId)
-  return ops !== undefined && ops.some((op) => COORDINATE_SHIFTING_OPS.has(op.kind))
+function placeOnScreen(ops: readonly StructuralOp[], key: string): string | null {
+  const at = locateKey(key)
+  const row = at && fileToScreen(ops, 'row', at.row)
+  const column = at && fileToScreen(ops, 'column', at.column)
+  return row === null || column === null ? null : `${row}:${column}`
 }
 
 /**
@@ -306,9 +305,8 @@ function formulaTextOf(
  * function the engine lacks, a blank or an error before any edit) never
  * replace Excel's own cached value.
  *
- * A sheet whose rows or columns moved is skipped whole: its formula text is
- * in file coordinates while its cache and its live grid are in screen
- * coordinates, so the comparison would pair up the wrong cells.
+ * Modified by clara-office: the formula text of a sheet whose rows or columns
+ * moved is in file coordinates while its live grid is in screen coordinates.
  */
 export function liveFormulaCacheValues(
   state: LazyWorkbookState,
@@ -319,7 +317,11 @@ export function liveFormulaCacheValues(
   // Once content changed anywhere, a computed blank or error over the file's
   // cache may be the true result of the new inputs: dependents live on other
   // sheets too, so the flag is workbook-wide like the recalc overlay's.
-  let hasEdits = false
+  let hasEdits = [...state.editJournal.structuralOps].some(
+    ([sheetId, ops]) =>
+      !isSheetRemoved(state.editJournal, sheetId) &&
+      ops.some(({ kind }) => COORDINATE_SHIFTING_OPS.has(kind)),
+  )
   for (const [sheetId, cells] of state.editJournal.cells) {
     if (isSheetRemoved(state.editJournal, sheetId)) continue
     let owned = journalCells.get(sheetId)
@@ -342,8 +344,12 @@ export function liveFormulaCacheValues(
   // the cell is a comparison cell (journal reads carry none: they always
   // contribute)
   const reads = new Map<string, PendingFormulaRead[]>()
-  const queue = (sheetId: string, key: string, cache?: string | number | boolean): void => {
-    const at = locateKey(key)
+  const queue = (
+    sheetId: string,
+    key: string,
+    cache?: string | number | boolean,
+    at = locateKey(key),
+  ): void => {
     if (at === null) return
     const pending: PendingFormulaRead = cache === undefined ? { key, ...at } : { key, ...at, cache }
     const list = reads.get(sheetId)
@@ -356,24 +362,22 @@ export function liveFormulaCacheValues(
   let compared = 0
   compare: for (const [sheetId, cells] of state.formulaText) {
     if (isSheetRemoved(state.editJournal, sheetId)) continue
-    // The formula text is in file coordinates after a row/column shift while
-    // the cache and the live grid are in screen coordinates: comparing them
-    // would read (and rewrite) the wrong cells.
-    if (hasCoordinateShift(state, sheetId)) continue
     const cached = state.cachedFormulaValues.get(sheetId)
     if (!cached) continue
     const owned = journalCells.get(sheetId)
     const overlay = state.recalc?.overlay.get(sheetId)
     const external = state.recalc?.externalOverlay.get(sheetId)
+    const ops = state.editJournal.structuralOps.get(sheetId) ?? []
     for (const key of cells.keys()) {
-      if (owned?.has(key)) continue
+      const shown = placeOnScreen(ops, key)
+      if (shown === null || owned?.has(shown)) continue
       // the overlays already contribute these cells to the save
-      if (overlay?.has(key) || external?.has(key)) continue
+      if (overlay?.has(shown) || external?.has(shown)) continue
       const cache = cached.get(key)
       if (cache === undefined) continue
       if (compared >= CACHE_COMPARE_MAX) break compare
       compared++
-      queue(sheetId, key, cache)
+      queue(sheetId, key, cache, locateKey(shown))
     }
   }
 

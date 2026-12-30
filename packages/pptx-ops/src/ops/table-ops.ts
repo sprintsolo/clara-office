@@ -9,6 +9,7 @@ import {
   editChartElement,
   editTableCellText,
   editTableStructure,
+  ensureRunLinkRels,
   ensureTableStylePart,
   findGroupMember,
   markChartEditable,
@@ -97,7 +98,7 @@ register({
     requireRunColorSchemes(op.paragraphs, 'setTableCell')
   },
   apply(op, ctx): OpRecord {
-    const { slide, el } = resolveElement(ctx, op, { types: ['table'] })
+    const { slide, index, el } = resolveElement(ctx, op, { types: ['table'] })
     const row = op.row as number
     const col = op.col as number
     // Callers (the cell editor, the AI tools, scripts) send EditParagraphs:
@@ -120,6 +121,8 @@ register({
       if (target.pPrExplicit) target.pPrExplicit = { ...target.pPrExplicit }
       applyParagraphFormat([target], patch)
     }
+    // Modified by clara-office: without its relationship a link of the cell is not written, as in setText
+    ensureRunLinkRels(ctx.opened, index, paragraphs)
     if (!editTableCellText(slide, el.id, row, col, paragraphs)) {
       throw new GuidedError(
         `op "setTableCell": cell (${op.row}, ${op.col}) does not exist on table "${el.id}".`,

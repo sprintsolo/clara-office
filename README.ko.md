@@ -292,6 +292,10 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 
 저장된 파일을 통째로 읽으므로, 열린 페이지의 에이전트에게는 `선택한 부분을 AI에서 숨기기` 로 가려지는 내용도 읽습니다.
 
+## Node.js 프로그램에서 쓰기
+
+직접 만든 프로그램에서 파일을 다루는 패키지가 둘 더 있습니다. `clara-office-files` 는 워드 · 엑셀 · PPT 파일을 읽고, 고치고, 한 파일 뒤에 다른 파일을 붙입니다. `clara-office-render` 는 파일을 PDF로 만들고 쪽을 그림으로 만듭니다. 사람이나 브라우저 창 없이 돌아갑니다. 설치와 사용법은 [가이드](docs/library.md)(영어)에 있습니다.
+
 ## 지원하는 브라우저
 
 컴퓨터의 Chrome과 Edge입니다. 시험은 macOS의 Chrome과 Linux의 Chromium에서 돌립니다. Edge는 엔진이 같지만 따로 시험하지는 않았습니다.

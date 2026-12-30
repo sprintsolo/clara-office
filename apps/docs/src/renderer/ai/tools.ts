@@ -80,7 +80,7 @@ import {
   isTrackedDeleted,
   parseHtmlFragment,
   resolveImageRefs,
-  countInlineImages,
+  keepPictures,
   parseInlineFragment,
   replaceBlockRange,
   replaceInlineRange,
@@ -1527,24 +1527,24 @@ function executeSyncTool(
       } catch (e) {
         return fail(t('aiSumReplaceContent'), e instanceof Error ? e.message : String(e))
       }
-      const resolved = resolveImageRefs(editor, nodes)
-      nodes = resolved.nodes
+      nodes = resolveImageRefs(editor, nodes).nodes
       if (nodes.length === 0)
         return fail(t('aiSumReplaceContent'), 'html did not parse into any content blocks')
-      const had = countInlineImages(editor, range.start, range.end)
-      const keptInRange = new Set(
-        resolved.kept
-          .filter((k) => k.block >= range.start && k.block <= range.end)
-          .map((k) => `${k.block}.${k.index}`),
-      ).size
-      const lost = had - keptInRange
-      replaceBlockRange(editor, range.start, range.end, nodes, track)
+      // Modified by clara-office: pictures and charts that are not in the new content are kept.
+      let left = 0
+      let made = nodes.length
+      replaceBlockRange(editor, range.start, range.end, nodes, track, (styled) => {
+        const whole = keepPictures(editor, range.start, range.end, styled)
+        left = whole.count
+        if (!track) made = whole.nodes.length
+        return track ? styled : whole.nodes
+      })
       const pictureNote =
-        lost > 0
-          ? ` ${lost} picture(s) that were in the replaced range are not in the new content and have been deleted${track ? ' (as a tracked change the user can reject)' : ' (the user can undo this)'}; tell the user if that was not intended. To keep pictures, include their <img src="doc:B.I"> tags from read_blocks in the new HTML.`
+        left > 0
+          ? ` ${left} picture(s) that were in the replaced range are not in the new content and have been ${track ? 'deleted (as a tracked change the user can reject); tell the user if that was not intended' : 'kept beside it; deleteBlocks removes a picture'}. To place pictures, include their <img src="doc:B.I"> tags from read_blocks in the new HTML.`
           : ''
       return {
-        output: `Replaced blocks ${range.start}-${range.end} with ${nodes.length} block(s); the new blocks kept the replaced blocks' formatting.${pictureNote} Block indexes have changed; use get_document_context if needed.${layoutNote(html, pageSetup, range.start)}`,
+        output: `Replaced blocks ${range.start}-${range.end} with ${made} block(s); the new blocks kept the replaced blocks' formatting.${pictureNote} Block indexes have changed; use get_document_context if needed.${layoutNote(html, pageSetup, range.start)}`,
         mutated: true,
         summary: t('aiSumReplacedBlocks', { start: range.start, end: range.end }),
       }
@@ -1675,7 +1675,8 @@ function executeSyncTool(
           t('aiSumEditChart'),
           `block ${idx} is not a chart (or the chart has no editable data cache)`,
         )
-      const isNative = display.partPath !== '' // native chart part from docx: data-point structure is immutable
+      // Modified by clara-office: a chart that GenOffice made is written anew, so its empty points take a number.
+      const isNative = display.partPath !== '' && !display.rebuildable // native chart part from docx: data-point structure is immutable
       const next: ChartDisplay = {
         ...display,
         categories: [...display.categories],

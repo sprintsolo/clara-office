@@ -76,6 +76,17 @@ describe('createImageLoader', () => {
     expect(flushed(apply)).toEqual([['a'], ['b', 'c']])
   })
 
+  // Modified by clara-office: this test
+  it('counts an image as pending until it is rendered, for a caller that says what is', () => {
+    const loader = createImageLoader(vi.fn(), 16, 100)
+    loader.load(['a', 'broken'])
+    img('broken').onerror!()
+    img('a').onload!()
+    expect(loader.pending()).toBe(0)
+    expect(loader.pending(new Map())).toBe(1)
+    expect(loader.pending(new Map([['a', new Image()]]))).toBe(0)
+  })
+
   it('stops applying after dispose', () => {
     const apply = vi.fn()
     const loader = createImageLoader(apply, 16, 100)

@@ -238,6 +238,7 @@ export function patchTableStyleXml(originalXml: string, edit: TableStyleEdit): s
     edit.borderPreset !== undefined ||
     edit.clearDirectFormatting
   ) {
+    xml = openEmptyCells(xml)
     xml = edit.cells ? patchCellsTcPr(xml, edit) : patchAllTcPr(xml, edit)
   }
 
@@ -343,11 +344,13 @@ function applyTcPrEdit(inner: string, edit: TableStyleEdit): string {
   if (edit.borderPreset !== undefined) {
     inner = inner.replace(/<a:(lnL|lnR|lnT|lnB)(?:\s[^>]*)?\/>/g, '')
     inner = inner.replace(/<a:(lnL|lnR|lnT|lnB)(?:\s[^>]*)?>.*?<\/a:\1>/gs, '')
-    if (edit.borderPreset === 'all' && edit.borderColor) {
-      const c = edit.borderColor.replace('#', '').toUpperCase()
+    if (edit.borderPreset === 'all') {
+      // Modified by clara-office: lines without a color have that of the text, and were taken away
+      const c = edit.borderColor
+        ? `<a:srgbClr val="${edit.borderColor.replace('#', '').toUpperCase()}"/>`
+        : '<a:schemeClr val="tx1"/>'
       const w = edit.borderWidthEmu ?? 12700
-      const lnXml = (tag: string) =>
-        `<${tag} w="${w}"><a:solidFill><a:srgbClr val="${c}"/></a:solidFill></${tag}>`
+      const lnXml = (tag: string) => `<${tag} w="${w}"><a:solidFill>${c}</a:solidFill></${tag}>`
       inner = insertLns(lnXml('a:lnL') + lnXml('a:lnR') + lnXml('a:lnT') + lnXml('a:lnB'))
     } else if (edit.borderPreset === 'none') {
       inner = insertLns(
@@ -360,6 +363,8 @@ function applyTcPrEdit(inner: string, edit: TableStyleEdit): string {
 
 /** Patch the fill/borders of every <a:tcPr> in the XML. */
 function patchAllTcPr(xml: string, edit: TableStyleEdit): string {
+  // Modified by clara-office: a cell may have no <a:tcPr>, and was passed over
+  xml = xml.replace(/<\/a:txBody>\s*<\/a:tc>/g, '</a:txBody><a:tcPr/></a:tc>')
   const out: string[] = []
   let cursor = 0
   // self-closing first: [^>]* in the paired form would also accept the '/' of <a:tcPr/> and run
@@ -400,6 +405,13 @@ function nthSpan(
   }
   return null
 }
+
+// Modified by clara-office: a cell may be written <a:tc/>, which a search for <a:tc>…</a:tc> passes over
+export const openEmptyCells = (xml: string): string =>
+  xml.replace(
+    /<a:tc(\s[^>]*)?\/>/g,
+    '<a:tc$1><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc>',
+  )
 
 /** Patch the fill/borders of the <a:tcPr> of just the cells in edit.cells (creating a tcPr when a cell has none). */
 function patchCellsTcPr(xml: string, edit: TableStyleEdit): string {

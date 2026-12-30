@@ -4,7 +4,7 @@
  * Everything is archive surgery on the part's bytes, so what is not modelled
  * here passes through untouched.
  */
-import { resolveTarget, type PackageArchive } from './zip'
+import { relsPathFor, resolveTarget, type PackageArchive } from './zip'
 import { addContentTypeOverride, appendRelationship } from './part-registry'
 import type { SlideSize } from './types'
 
@@ -230,10 +230,14 @@ function addThemeCopy(archive: PackageArchive, masterPath: string): void {
     if (rel) source = resolveTarget(path, rel.target)
     break
   }
-  const bytes = archive.readBytes(source ?? themes[0] ?? '')
+  source ??= themes[0] ?? ''
+  const bytes = archive.readBytes(source)
   if (!bytes) return
   const path = `ppt/theme/theme${Math.max(0, ...themes.map(partNum)) + 1}.xml`
   archive.entries.set(path, bytes.slice())
+  // Modified by clara-office: the pictures of its fills were not there for the copy
+  const links = archive.readBytes(relsPathFor(source))
+  if (links) archive.entries.set(relsPathFor(path), links.slice())
   addContentTypeOverride(archive, path, `${CT_BASE}.theme+xml`)
   appendRelationship(archive, masterPath, `${REL_BASE}/theme`, `../${path.slice(4)}`)
 }

@@ -6,6 +6,7 @@ import {
   everythingLoaded,
   focusGrid,
   letTestsReadCells,
+  range,
   savedCells,
   SHEET,
   typeInto,
@@ -22,6 +23,7 @@ const NUMBERS = [...'BCDEFGHIJKLMNOPQRS']
 const numberAt = (row: number, column: number) => (row * 7919 + column * 104_729) % 1_000_000
 const sumOf = (row: number) => NUMBERS.reduce((sum, _, column) => sum + numberAt(row, column), 0)
 const FREEZE = 5_000
+const BOOLEAN = 3
 
 function manyFormulasWithoutResults() {
   const rows = Array.from({ length: ROWS }, (_, index) => {
@@ -99,5 +101,44 @@ test('Excel: a value typed over a formula removes it, and undo brings it back', 
   await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(() => cell(page, 'E3')).toEqual(calculated)
   expect((await savedCells(page))('E3')).toContain('<f>C3-D3</f>')
+  expect(problems).toEqual([])
+})
+
+test('Excel: a formula of too many cells for the editor gets TRUE or FALSE from the engine', async ({
+  page,
+}) => {
+  const rows = Array.from(
+    { length: 12_000 },
+    (_, index) =>
+      `<row r="${index + 1}">${NUMBERS.map((name) => `<c r="${name}${index + 1}"><v>1</v></c>`).join('')}` +
+      `${index === 0 ? '<c r="T1" t="b"><f>SUM(B1:S12000)&gt;216000</f><v>0</v></c>' : ''}</row>`,
+  )
+  await letTestsReadCells(page)
+  const problems = await open(
+    page,
+    'sheets',
+    'large.xlsx',
+    Buffer.from(
+      zipSync({
+        ...unzipSync(sample('sales.xlsx')),
+        [SHEET]: strToU8(
+          `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows.join('')}</sheetData></worksheet>`,
+        ),
+      }),
+    ),
+  )
+  await page.waitForFunction(() => window.__genofficeDebug?.univerAPI.getActiveWorkbook())
+  const shown = async () =>
+    (await range(page, 'T1')).evaluate((cells) => {
+      const { v, t } = cells.getCellData() ?? {}
+      return { v, t }
+    })
+  await expect.poll(shown, { timeout: 30_000 }).toEqual({ v: 0, t: BOOLEAN })
+  await focusGrid(page)
+  await typeInto(page, 'B1', '2')
+  await expect.poll(shown, { timeout: 30_000 }).toEqual({ v: 1, t: BOOLEAN })
+  expect((await savedCells(page))('T1')).toMatch(
+    /^<c r="T1"[^>]* t="b"[^>]*><f>.*<\/f><v>1<\/v><\/c>$/,
+  )
   expect(problems).toEqual([])
 })

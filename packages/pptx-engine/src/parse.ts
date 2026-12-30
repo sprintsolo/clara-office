@@ -1066,7 +1066,8 @@ function parseGroup(
   depth = 0,
   budget: GroupParseBudget = { remaining: MAX_GROUP_DESCENDANTS },
 ): GroupElement {
-  const grpSpPr = node['p:grpSpPr'] ?? {}
+  // Modified by clara-office: an empty <p:grpSpPr/> is read as '', which "in" below does not take
+  const grpSpPr = node['p:grpSpPr'] || {}
   const xfrm = grpSpPr['a:xfrm']
   const transform = parseXfrm(xfrm)
   const name = node['p:nvGrpSpPr']?.['p:cNvPr']?.['@_name']
@@ -3906,6 +3907,29 @@ function nonPlainColorNode(container: any): string | undefined {
   return colorNodeXml(container)
 }
 
+/** Modified by clara-office: the effects and the fill of a run, for the rebuild path */
+function ownNodeXml<Key extends string>(
+  key: Key,
+  rPr: any,
+  tags: string[],
+): { [K in Key]?: string } {
+  const tag = tags.find((name) => rPr[name] != null)
+  return tag ? ({ [key]: nodeXml(tag, rPr[tag]) } as { [K in Key]?: string }) : {}
+}
+
+function nodeXml(tag: string, node: any): string {
+  const entries = Object.entries(node && typeof node === 'object' ? node : {})
+  const attrs = entries
+    .filter(([key]) => key.startsWith('@_'))
+    .map(([key, value]) => ` ${key.slice(2)}="${xmlAttrEsc(String(value))}"`)
+    .join('')
+  const children = entries
+    .filter(([key]) => key.includes(':') && !key.startsWith('@_'))
+    .flatMap(([key, value]) => (Array.isArray(value) ? value : [value]).map((v) => nodeXml(key, v)))
+    .join('')
+  return children ? `<${tag}${attrs}>${children}</${tag}>` : `<${tag}${attrs}/>`
+}
+
 function colorNodeXml(fillNode: any): string | undefined {
   for (const tag of COLOR_NODE_TAGS) {
     const n = fillNode?.[tag]
@@ -4620,6 +4644,8 @@ function parseRun(r: any, ctx: ParseContext, dflt?: LevelTextStyle): TextRun {
     ...(outline ? { outline } : {}),
     ...(outlineInherited ? { outlineInherited } : {}),
     ...(runShadow ? { shadow: runShadow } : {}),
+    ...ownNodeXml('effectsXml', rPr, ['a:effectLst', 'a:effectDag']),
+    ...ownNodeXml('fillXml', rPr, ['a:gradFill', 'a:pattFill', 'a:noFill']),
     ...(gradient ? { gradient } : {}),
     ...(runGlow ? { glow: runGlow } : {}),
     ...(reflection ? { reflection: true } : {}),

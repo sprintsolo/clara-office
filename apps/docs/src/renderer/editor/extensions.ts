@@ -51,6 +51,7 @@ import {
 import { encloseMarkClass, eqLayoutText, pastedEqFieldXml } from './eq-layout'
 import { StreamingTailGuardExtension } from './streaming-tail-guard'
 import { SectionEditGuardExtension } from './section-edit-guard'
+import { SectionEndExtension } from './section-end'
 import { PermRegionsExtension } from './perm-regions'
 import { AiScopeGuardExtension } from './ai-scope-guard'
 import { AnchorRebaseExtension, ANCHOR_REBASE_META } from './anchor-rebase'
@@ -566,6 +567,9 @@ const anchorAttrs = {
   textDirection: { default: null as string | null },
   /** SDT shell: JSON SdtShell (alias, tag, controlType, openXml, closeXml) */
   sdtShell: { default: null as string | null },
+  // Modified by clara-office: section-end.ts keeps the section when this paragraph is joined to another
+  /** the paragraph mark carries a w:sectPr */
+  endsSection: { default: false, rendered: false },
   /** move revision type: 'from' (content moved away) or 'to' (content moved here) */
   moveRevision: { default: null as string | null },
   /** JSON {author,date?,id?} when the paragraph has a pPrChange tracked format change */
@@ -1883,7 +1887,8 @@ function paragraphAttrsOfListItem(node: PmNode): Record<string, unknown> {
     indentFirstLine: _if,
     ...rest
   } = node.attrs
-  return { ...rest, docxIndex: null, docxEpoch: null }
+  // Modified by clara-office: the end of a section is found by docxIndex
+  return rest.endsSection ? rest : { ...rest, docxIndex: null, docxEpoch: null }
 }
 
 export const DocHeading = Node.create({
@@ -9669,6 +9674,7 @@ const declaredExtensions = [
   StreamingTailGuardExtension,
   PromptFocusExtension,
   SectionEditGuardExtension,
+  SectionEndExtension,
   PermRegionsExtension,
   AiScopeGuardExtension,
   ScriptFonts,

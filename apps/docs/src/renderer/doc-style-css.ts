@@ -524,6 +524,9 @@ export function docStyleCss(
     }
   }
   const dd = parsed.docDefaults
+  // Modified by clara-office: left and right are the other way round in a paragraph from right to left
+  const mirrored = dd?.bidi ? { left: 'right', right: 'left' }[dd.align as string] : undefined
+  const defaultAlign = mirrored ?? dd?.align
   // Word applies the w:default="1" paragraph style (Normal) to every paragraph
   // without a w:pStyle, so its display merges into the document baseline here
   // ([data-style] rules only reach explicitly styled paragraphs).
@@ -699,7 +702,10 @@ export function docStyleCss(
     if (normal?.italic ?? dd?.italic) decls.push('font-style:italic')
     // default style's w:jc reaches unstyled paragraphs (explicit w:jc and
     // [data-style] alignment both override this inherited baseline)
-    if (normal?.align && normal.align !== 'left') decls.push(`text-align:${normal.align}`)
+    // Modified by clara-office: and w:jc of the document defaults where that style has none
+    const docAlign = normal?.align ?? defaultAlign
+    if (docAlign && (docAlign !== 'left' || (mirrored && !normal?.align)))
+      decls.push(textAlignDecl(docAlign))
     const normalLh = cssLineHeight(normal?.lineRule, normal?.lineRawTwips, normal?.lineSpacing)
     const ddLh = cssLineHeight(dd?.lineRule, dd?.lineRawTwips, dd?.lineSpacing)
     const lh = normalLh ?? ddLh
@@ -1003,9 +1009,13 @@ export function docStyleCss(
       }
       if (decls.length > 0)
         put((d) => !!cssLineHeight(d.lineRule, d.lineRawTwips, d.lineSpacing), ...decls)
-      if (t.paraJc && t.paraJc !== 'left' && t.paraJc !== 'start' && normal?.align === undefined) {
-        const align =
-          t.paraJc === 'center'
+      // Modified by clara-office: left too, where the document defaults have another alignment
+      const isLeft = t.paraJc === 'left' || t.paraJc === 'start'
+      const isShown = isLeft ? defaultAlign && defaultAlign !== 'left' : t.paraJc
+      if (isShown && normal?.align === undefined) {
+        const align = isLeft
+          ? 'left'
+          : t.paraJc === 'center'
             ? 'center'
             : t.paraJc === 'right' || t.paraJc === 'end'
               ? 'right'

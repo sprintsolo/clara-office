@@ -12,7 +12,7 @@ const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(web, '..')
 const require = createRequire(join(repo, 'package.json'))
 const ours = (name) => join(web, 'cli', name)
-const ourPackage = () => JSON.parse(readFileSync(join(web, 'package.json'), 'utf8'))
+export const ourPackage = () => JSON.parse(readFileSync(join(web, 'package.json'), 'utf8'))
 const inRepo = (path) => relative(repo, path).replaceAll('\\', '/')
 
 const NETWORK =
@@ -110,36 +110,38 @@ const toolsOfOpenDocuments = {
   },
 }
 
-export async function bundleCli(out) {
+const settings = (out) => ({
+  outdir: out,
+  absWorkingDir: repo,
+  bundle: true,
+  outExtension: { '.js': '.cjs' },
+  platform: 'node',
+  target: 'node22',
+  format: 'cjs',
+  charset: 'utf8',
+  metafile: true,
+  logLevel: 'warning',
+})
+
+function filesIn({ outputs }, external = []) {
+  const written = Object.values(outputs)
+  for (const { path } of written.flatMap(({ imports }) => imports))
+    if (!isBuiltin(path) && !external.includes(path))
+      throw new Error(`the package needs "${path}" at run time`)
+  return written
+    .flatMap(({ inputs }) => Object.keys(inputs).filter((path) => inputs[path].bytesInOutput > 0))
+    .filter((path) => !/^(?:<|made-here:)/.test(path))
+    .map((path) => join(repo, path.replace(/\?.*$/, '')))
+}
+
+export async function bundle(entryPoints, out, { external = [], plugins = [] } = {}) {
   const { version } = ourPackage()
   rmSync(out, { recursive: true, force: true })
   mkdirSync(out, { recursive: true })
-  const shared = {
-    outdir: out,
-    absWorkingDir: repo,
-    bundle: true,
-    outExtension: { '.js': '.cjs' },
-    platform: 'node',
-    target: 'node22',
-    format: 'cjs',
-    charset: 'utf8',
-    metafile: true,
-    logLevel: 'warning',
-  }
-  const withNetwork = await build({
-    ...shared,
-    entryPoints: { connect: ours('connect.ts') },
-    define: { __GENOFFICE_VERSION__: JSON.stringify(version) },
-    alias: { bufferutil: ours('absent.cjs'), 'utf-8-validate': ours('absent.cjs') },
-    plugins: [toolsOfOpenDocuments],
-  })
-  const offlineOnly = await build({
-    ...shared,
-    entryPoints: {
-      'clara-office': ours('main.ts'),
-      engine: ours('engine.ts'),
-      jsdom: ours('jsdom.ts'),
-    },
+  const { metafile } = await build({
+    ...settings(out),
+    entryPoints,
+    external,
     logOverride: { 'import-is-undefined': 'error' },
     define: {
       __GENOFFICE_VERSION__: JSON.stringify(version),
@@ -153,27 +155,43 @@ export async function bundleCli(out) {
       js: "const bundleUrl = require('node:url').pathToFileURL(__filename).href;",
     },
     jsx: 'automatic',
-    loader: Object.fromEntries(
-      ['.css', '.ttf', '.woff', '.woff2', '.svg', '.png'].map((name) => [name, 'empty']),
-    ),
-    plugins: [offline],
+    loader: {
+      ...Object.fromEntries(
+        ['.css', '.ttf', '.woff', '.woff2', '.svg', '.png'].map((name) => [name, 'empty']),
+      ),
+      '.otf': 'dataurl',
+    },
+    plugins: [...plugins, offline],
   })
+  return filesIn(metafile, external)
+}
+
+async function bundleConnect(out) {
+  const { metafile } = await build({
+    ...settings(out),
+    entryPoints: { connect: ours('connect.ts') },
+    define: { __GENOFFICE_VERSION__: JSON.stringify(ourPackage().version) },
+    alias: { bufferutil: ours('absent.cjs'), 'utf-8-validate': ours('absent.cjs') },
+    plugins: [toolsOfOpenDocuments],
+  })
+  return filesIn(metafile)
+}
+
+export async function bundleCli(out) {
+  const offlineOnly = await bundle(
+    {
+      'clara-office': ours('main.ts'),
+      engine: ours('engine.ts'),
+      jsdom: ours('jsdom.ts'),
+    },
+    out,
+    { external: [CONNECT] },
+  )
+  const withNetwork = await bundleConnect(out)
   copyFileSync(join(web, 'engine/dist/xlsx-engine.wasm'), join(out, 'xlsx-engine.wasm'))
   const pdfium = require.resolve('@embedpdf/pdfium/pdfium.wasm')
   copyFileSync(pdfium, join(out, 'pdfium.wasm'))
-  const outputs = [withNetwork, offlineOnly].flatMap(({ metafile }) =>
-    Object.values(metafile.outputs),
-  )
-  const outside = outputs.flatMap(({ imports }) => imports)
-  for (const { path } of outside)
-    if (!isBuiltin(path) && path !== CONNECT)
-      throw new Error(`the command needs "${path}" at run time`)
-  const used = outputs.flatMap(({ inputs }) =>
-    Object.keys(inputs).filter(
-      (path) => inputs[path].bytesInOutput > 0 && !/^(?:<|made-here:)/.test(path),
-    ),
-  )
-  return [...used.map((path) => join(repo, path.replace(/\?.*$/, ''))), pdfium]
+  return [...withNetwork, ...offlineOnly, pdfium]
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

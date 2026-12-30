@@ -14,6 +14,7 @@ import {
 } from './xml-utils'
 import { autoColorOf, colorFrom, lineTwipsOf, onOffOf, stripHash } from './parse-xml-text'
 import {
+  JC_ALIGN,
   EA_LANG_DEFAULT_FONT,
   autoSpaceFlagsOf,
   cellMarginsOf,
@@ -142,6 +143,10 @@ function applyNormalTemplate(dd: DocDefaults): DocDefaults {
     indentFirstLineTwips: _if,
     widowControl: _w,
     suppressAutoHyphens: _h,
+    // Modified by clara-office
+    align: _a,
+    autoSpaceDE: _de,
+    autoSpaceDN: _dn,
     ...kept
   } = dd
   return { ...kept, ...NORMAL_TEMPLATE_DEFAULTS }
@@ -286,6 +291,14 @@ export async function parseStyles(
     if (pPr && onOffOf(pPr, 'w:suppressAutoHyphens')) dd.suppressAutoHyphens = true
     if (pPr && onOffOf(pPr, 'w:adjustRightInd') === false) dd.adjustRightInd = false
     if (pPr && onOffOf(pPr, 'w:bidi')) dd.bidi = true
+    if (pPr) {
+      // Modified by clara-office: w:jc, w:autoSpaceDE and w:autoSpaceDN of the defaults
+      const align = JC_ALIGN[attrsOf(findChild(pPr, 'w:jc') ?? {})['w:val'] ?? '']
+      if (align) dd.align = align
+      const { de, dn } = autoSpaceFlagsOf(pPr)
+      if (de !== undefined) dd.autoSpaceDE = de
+      if (dn !== undefined) dd.autoSpaceDN = dn
+    }
     if (pPr && onOffOf(pPr, 'w:widowControl') === false) dd.widowControl = false
     const ddBorders = pPr ? paraBorderSidesOf(pPr, theme) : undefined
     if (ddBorders) dd.borderSides = ddBorders

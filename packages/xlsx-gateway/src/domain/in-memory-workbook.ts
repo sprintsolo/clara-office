@@ -80,6 +80,16 @@ export interface AuditRecord {
   readonly structuralChangeCount: number
 }
 
+/// Modified by clara-office: every operation puts a new sheet in the place of the old one, so
+/// a copy needs only its own list of sheets. A copy of all cells took most of the memory.
+const copyOf = (snapshot: WorkbookSnapshot): WorkbookSnapshot => ({
+  ...snapshot,
+  sheets: [...snapshot.sheets],
+})
+
+/// Modified by clara-office: the cells that one plan or one commit has copied already.
+type OwnCells = Set<WorksheetState['cells']>
+
 export class InMemoryWorkbookAdapter implements WorkbookAdapter {
   private snapshot: WorkbookSnapshot
   private readonly history: WorkbookSnapshot[] = []
@@ -87,11 +97,11 @@ export class InMemoryWorkbookAdapter implements WorkbookAdapter {
   private readonly auditLog: AuditRecord[] = []
 
   constructor(snapshot: WorkbookSnapshot) {
-    this.snapshot = structuredClone(snapshot)
+    this.snapshot = copyOf(snapshot)
   }
 
   getSnapshot(): WorkbookSnapshot {
-    return structuredClone(this.snapshot)
+    return copyOf(this.snapshot)
   }
 
   getAuditLog(): readonly AuditRecord[] {
@@ -107,7 +117,8 @@ export class InMemoryWorkbookAdapter implements WorkbookAdapter {
       throw new WorkbookConflictError('This transaction was already committed.')
     }
 
-    const working = structuredClone(this.snapshot)
+    const working = copyOf(this.snapshot)
+    const own: OwnCells = new Set()
     const cellChanges: CellChange[] = []
     const sheetRenames: SheetRename[] = []
     const structuralChanges: StructuralChange[] = []
@@ -156,7 +167,7 @@ export class InMemoryWorkbookAdapter implements WorkbookAdapter {
             const address = formatAddress(row, column)
             const before = targetBefore.cells[address] ?? { value: null }
             cellChanges.push({ sheetId: targetBefore.id, address, before, after })
-            replaceCell(working, targetBefore.id, address, after)
+            replaceCell(working, own, targetBefore.id, address, after)
           }
         }
         continue
@@ -198,7 +209,7 @@ export class InMemoryWorkbookAdapter implements WorkbookAdapter {
             const address = formatAddress(target.startRow + targetOffset, column + columnDelta)
             const before = targetBefore.cells[address] ?? { value: null }
             cellChanges.push({ sheetId: targetBefore.id, address, before, after })
-            replaceCell(working, targetBefore.id, address, after)
+            replaceCell(working, own, targetBefore.id, address, after)
           }
         }
         continue
@@ -236,7 +247,7 @@ export class InMemoryWorkbookAdapter implements WorkbookAdapter {
           if (parsed.column < bounds.startColumn || parsed.column > bounds.endColumn) continue
           if (cell.value === null && cell.formula === undefined) continue
           cellChanges.push({ sheetId: sheet.id, address, before: cell, after: { value: null } })
-          replaceCell(working, sheet.id, address, { value: null })
+          replaceCell(working, own, sheet.id, address, { value: null })
         }
         continue
       }
@@ -300,7 +311,7 @@ export class InMemoryWorkbookAdapter implements WorkbookAdapter {
             ? { value: null, formula: operation.formula }
             : { value: null }
       cellChanges.push({ sheetId: sheet.id, address: operation.address, before, after })
-      replaceCell(working, sheet.id, operation.address, after)
+      replaceCell(working, own, sheet.id, operation.address, after)
     }
 
     return {
@@ -322,8 +333,9 @@ export class InMemoryWorkbookAdapter implements WorkbookAdapter {
       throw new WorkbookConflictError('This transaction was already committed.')
     }
 
-    const previous = structuredClone(this.snapshot)
-    const next = structuredClone(this.snapshot)
+    const previous = copyOf(this.snapshot)
+    const next = copyOf(this.snapshot)
+    const own: OwnCells = new Set()
     for (const rename of plan.sheetRenames) {
       const sheet = findSheet(next, rename.sheetId)
       replaceSheet(next, { ...sheet, name: rename.after })
@@ -335,7 +347,7 @@ export class InMemoryWorkbookAdapter implements WorkbookAdapter {
       // entries — plan() expands them into ordinary cellChanges above.
     }
     for (const change of plan.cellChanges) {
-      replaceCell(next, change.sheetId, change.address, change.after)
+      replaceCell(next, own, change.sheetId, change.address, change.after)
     }
     for (const change of plan.formatChanges) {
       applyFormatRange(next, {
@@ -418,7 +430,7 @@ export class InMemoryWorkbookAdapter implements WorkbookAdapter {
       throw new WorkbookConflictError('There is no transaction to undo.')
     }
     const currentRevision = this.snapshot.revision
-    this.snapshot = { ...structuredClone(previous), revision: currentRevision + 1 }
+    this.snapshot = { ...copyOf(previous), revision: currentRevision + 1 }
     const receipt = {
       transactionId: `undo-${currentRevision}`,
       previousRevision: currentRevision,
@@ -848,10 +860,17 @@ function replaceSheet(snapshot: WorkbookSnapshot, replacement: WorksheetState): 
 
 function replaceCell(
   snapshot: WorkbookSnapshot,
+  own: OwnCells,
   sheetId: string,
   address: string,
   cell: CellState,
 ): void {
   const sheet = findSheet(snapshot, sheetId)
-  replaceSheet(snapshot, { ...sheet, cells: { ...sheet.cells, [address]: cell } })
+  if (own.has(sheet.cells)) {
+    ;(sheet.cells as Record<string, CellState>)[address] = cell
+    return
+  }
+  const cells = { ...sheet.cells, [address]: cell }
+  own.add(cells)
+  replaceSheet(snapshot, { ...sheet, cells })
 }

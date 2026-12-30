@@ -212,6 +212,10 @@ function docDefaultsPLayer(d: DocDefaults | undefined): PLayer {
   const out: PLayer = {}
   if (d.widowControl !== undefined) out.widowControl = d.widowControl
   if (d.bidi !== undefined) out.bidi = d.bidi
+  // Modified by clara-office: align, autoSpaceDE and autoSpaceDN
+  if (d.align) out.align = d.align
+  if (d.autoSpaceDE !== undefined) out.autoSpaceDE = d.autoSpaceDE
+  if (d.autoSpaceDN !== undefined) out.autoSpaceDN = d.autoSpaceDN
   if (d.indentLeftTwips !== undefined) out.indentLeft = d.indentLeftTwips
   if (d.indentRightTwips !== undefined) out.indentRight = d.indentRightTwips
   if (d.indentFirstLineTwips !== undefined) out.indentFirstLine = d.indentFirstLineTwips
@@ -636,7 +640,8 @@ function styleRLayer(d: StyleDisplay | undefined, cs: boolean): RLayer {
   if (f.italic !== undefined) out.italic = f.italic
   if (f.sizeHalfPoints !== undefined) out.sizeHalfPoints = f.sizeHalfPoints
   if (d.rtl !== undefined) out.rtl = d.rtl
-  if (d.fontAscii ?? d.font) out.ascii = d.fontAscii ?? d.font
+  // Modified by clara-office: without fontAscii, font is the East Asian font of the style
+  if (d.fontAscii) out.ascii = d.fontAscii
   if (d.eastAsiaFont) out.eastAsia = d.eastAsiaFont
   if (d.eaSlotEmpty !== undefined) out.eaSlotEmpty = d.eaSlotEmpty
   if (d.csFont) out.cs = d.csFont

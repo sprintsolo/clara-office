@@ -1,5 +1,8 @@
 import {
   applySectionStartType,
+  applyTitlePg,
+  injectIntoSectPr,
+  newHfToken,
   sectionFromSectPr,
   type SaveBlock,
   type SaveOptions,
@@ -105,6 +108,33 @@ function store(doc: OpenDocument, b: Boundary, xml: string): void {
   doc.side.sectPr.set(b.docxIndex!, xml)
 }
 
+// Modified by clara-office: the part before a break had none of the headers and footers that the same list gave the section
+function withNewHeaders(
+  { side }: OpenDocument,
+  { info, boundary }: ReturnType<typeof sections>[number],
+) {
+  const { kind: at, docxIndex, xml } = boundary
+  if (at === 'generated') return xml
+  const isLast = at === 'trailing'
+  const tags = (['header', 'footer'] as const).flatMap((kind) =>
+    (['default', 'first', 'even'] as const).flatMap((variant) => {
+      const slot =
+        `${kind}${({ default: '', first: 'First', even: 'Even' } as const)[variant]}` as const
+      const isNew = isLast
+        ? side.hfDirty.has(slot)
+        : [...side.hfSection.values()].some(
+            (edit) =>
+              edit.lastBlockIndex === docxIndex && edit.kind === kind && edit.variant === variant,
+          )
+      if (!isNew || info[`${kind}Refs`][variant] !== undefined) return []
+      const token = newHfToken(isLast ? 'last' : docxIndex!, kind, variant)
+      return `<w:${kind}Reference w:type="${variant}" r:id="${token}"/>`
+    }),
+  )
+  const titled = isLast && side.titlePgDirty ? applyTitlePg(xml, side.titlePg) : xml
+  return injectIntoSectPr(titled, tags.join(''))
+}
+
 export function pageSetupAccess(doc: OpenDocument): AiPageSetupAccess {
   const { pageSetup } = doc.mods
   return {
@@ -127,6 +157,10 @@ export function pageSetupAccess(doc: OpenDocument): AiPageSetupAccess {
       const owner =
         all.find((s) => Math.max(afterBlockIndex, 0) <= s.info.lastBlockIndex) ??
         all[all.length - 1]!
+      // Modified by clara-office: behind the end of a section it is the new one that starts in the way asked for
+      const isBehindEnd =
+        owner.boundary.kind !== 'trailing' && owner.info.lastBlockIndex === afterBlockIndex
+      const start = (xml: string) => applySectionStartType(xml, type)
       const pm = doc.editor.state.doc
       let pos = 0
       for (let i = 0; i <= afterBlockIndex && i < pm.childCount; i++) pos += pm.child(i).nodeSize
@@ -139,7 +173,9 @@ export function pageSetupAccess(doc: OpenDocument): AiPageSetupAccess {
             blockType: 'passthrough',
             label: 'Section break paragraph',
             previewText: '',
-            genXml: pageSetup.sectionBreakParagraphXml(owner.boundary.xml),
+            genXml: pageSetup.sectionBreakParagraphXml(
+              isBehindEnd ? start(withNewHeaders(doc, owner)) : withNewHeaders(doc, owner),
+            ),
           },
         })
         .run()
@@ -148,7 +184,7 @@ export function pageSetupAccess(doc: OpenDocument): AiPageSetupAccess {
         owner.boundary.kind === 'generated' && owner.boundary.pmIndex > afterBlockIndex
           ? { ...owner.boundary, pmIndex: owner.boundary.pmIndex + 1 }
           : owner.boundary
-      store(doc, shifted, applySectionStartType(owner.boundary.xml, type))
+      if (!isBehindEnd) store(doc, shifted, start(owner.boundary.xml))
       doc.mods.tools.markDocSeen(doc.editor)
       return null
     },
@@ -185,6 +221,9 @@ export function applySectionEdits(
         out[at!] = { ...fb, kind: 'xml', xml: block.originalXml.replace(SECT_PR, xml), docxIndex }
     } else if (fb.kind === 'generated' && fb.block.rawPPr && SECT_PR.test(fb.block.rawPPr)) {
       out[at!] = { ...fb, block: { ...fb.block, rawPPr: fb.block.rawPPr.replace(SECT_PR, xml) } }
+    } else if (fb.kind === 'generated' && fb.block.sectPr) {
+      // Modified by clara-office: a rebuilt paragraph carries the end of its section beside rawPPr
+      out[at!] = { ...fb, block: { ...fb.block, sectPr: fb.block.sectPr.replace(SECT_PR, xml) } }
     } else if (fb.kind === 'xml' && SECT_PR.test(fb.xml)) {
       out[at!] = { ...fb, xml: fb.xml.replace(SECT_PR, xml) }
     }

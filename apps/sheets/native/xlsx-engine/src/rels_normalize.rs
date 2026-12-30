@@ -74,6 +74,7 @@ fn load_model_in(path: &Path, time_zone: &str) -> Result<Model<'static>, Sidecar
         }
     };
     crate::valueless_cells::blank_valueless_cells(&mut model, path);
+    crate::name_aliases::take_aliases_back(&mut model); // Modified by clara-office
     Ok(model)
 }
 
@@ -108,14 +109,15 @@ fn normalized_package(path: &Path) -> Result<Option<Vec<u8>>, SidecarError> {
             break;
         }
     }
-    if !needs_normalization {
+    let mut rewrites = crate::name_aliases::parts_with_aliases(&mut archive)?;
+    rewrites.extend(styles_with_every_list(&mut archive));
+    if !needs_normalization && rewrites.is_empty() {
         return Ok(None);
     }
     // Every part is rewritten in one pass, not just the ones that carry an
     // absolute target: the copy is handed to the importer wholesale, so this
     // is the one place that can report a dangling relationship part by name.
-    let mut rewrites: HashMap<usize, String> = HashMap::new();
-    for part in &parts {
+    for part in parts.iter().filter(|_| needs_normalization) {
         let xml = read_part(&mut archive, part.index)?;
         if let Some(rewritten) = rewrite_part(&xml, part, &mut archive)? {
             rewrites.insert(part.index, rewritten);
@@ -127,6 +129,46 @@ fn normalized_package(path: &Path) -> Result<Option<Vec<u8>>, SidecarError> {
         return Ok(None);
     }
     write_package(&mut archive, &rewrites).map(Some)
+}
+
+/// Modified by clara-office: the lists of `xl/styles.xml` that the format lets a
+/// writer leave out, with the entry that a cell without a style has. IronCalc 0.9.1
+/// takes the first of each without a look whether there is one (`load_styles` in
+/// import/styles.rs), and panics.
+const STYLE_LISTS: [(&str, &str); 6] = [
+    ("fonts", "<fonts><font/></fonts>"),
+    ("fills", "<fills><fill/></fills>"),
+    ("borders", "<borders><border/></borders>"),
+    ("cellStyleXfs", "<cellStyleXfs><xf/></cellStyleXfs>"),
+    ("cellXfs", "<cellXfs><xf/></cellXfs>"),
+    (
+        "cellStyles",
+        r#"<cellStyles><cellStyle name="Normal" xfId="0"/></cellStyles>"#,
+    ),
+];
+
+fn styles_with_every_list(archive: &mut ZipArchive<File>) -> Option<(usize, String)> {
+    let index = archive.index_for_name("xl/styles.xml")?;
+    let xml = read_part(archive, index).ok()?;
+    Some((index, with_every_style_list(&xml)?))
+}
+
+fn with_every_style_list(xml: &str) -> Option<String> {
+    let document = Document::parse(xml).ok()?;
+    let root = document.root_element();
+    let is_there = |name: &str| root.children().any(|node| node.tag_name().name() == name);
+    let missing: String = STYLE_LISTS
+        .iter()
+        .filter_map(|(name, list)| (!is_there(name)).then_some(*list))
+        .collect();
+    if missing.is_empty() {
+        return None;
+    }
+    let Some(first) = root.first_child() else {
+        return Some(format!("<styleSheet>{missing}</styleSheet>"));
+    };
+    let (before, after) = xml.split_at(first.range().start);
+    Some(format!("{before}{missing}{after}"))
 }
 
 fn relationship_parts(
@@ -458,6 +500,68 @@ mod tests {
         }
         assert_eq!(known_time_zone(Some("Nowhere/Town".into())), "UTC");
         assert_eq!(known_time_zone(None), "UTC");
+    }
+
+    #[test]
+    fn styles_without_a_list_that_may_be_left_out_are_read() {
+        let every = "<fonts><font/><font><b/></font></fonts><fills><fill/></fills><borders><border/></borders><cellStyleXfs><xf/></cellStyleXfs><cellXfs><xf/><xf fontId=\"1\"/></cellXfs><cellStyles><cellStyle name=\"Normal\" xfId=\"0\"/></cellStyles>";
+        for (name, _) in STYLE_LISTS {
+            let (start, end) = (format!("<{name}>"), format!("</{name}>"));
+            let from = every.find(&start).unwrap();
+            let to = every.find(&end).unwrap() + end.len();
+            let without = format!("{}{}", &every[..from], &every[to..]);
+            assert_eq!(
+                calculated_with(&format!("<styleSheet>{without}</styleSheet>")),
+                3.0,
+                "{name}"
+            );
+        }
+        assert_eq!(calculated_with("<styleSheet/>"), 3.0);
+        assert_eq!(
+            calculated_with("<x:styleSheet xmlns:x=\"x\"><x:fonts/></x:styleSheet>"),
+            3.0
+        );
+        assert!(with_every_style_list(&format!("<styleSheet>{every}</styleSheet>")).is_none());
+    }
+
+    fn calculated_with(styles: &str) -> f64 {
+        const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        const PACKAGE: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+        let rels = |links: &[(&str, &str)]| {
+            let links: String = links
+                .iter()
+                .enumerate()
+                .map(|(at, (kind, target))| {
+                    format!(
+                        r#"<Relationship Id="rId{}" Type="{REL}/{kind}" Target="{target}"/>"#,
+                        at + 1
+                    )
+                })
+                .collect();
+            format!(r#"<Relationships xmlns="{PACKAGE}">{links}</Relationships>"#)
+        };
+        let workbook = format!(
+            r#"<workbook xmlns:r="{REL}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>"#
+        );
+        let (_dir, path) = crate::tests::open_fixture(&[
+            ("_rels/.rels", &rels(&[("officeDocument", "xl/workbook.xml")])),
+            (
+                "xl/_rels/workbook.xml.rels",
+                &rels(&[("worksheet", "worksheets/sheet1.xml"), ("styles", "styles.xml")]),
+            ),
+            ("xl/workbook.xml", &workbook),
+            ("xl/styles.xml", styles),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><f>A1+2</f></c></row></sheetData></worksheet>"#,
+            ),
+        ]);
+        let mut model = load_model(&path).unwrap();
+        model.evaluate();
+        match model.get_cell_value_by_index(0, 1, 2).unwrap() {
+            CellValue::Number(value) => value,
+            other => panic!("{other:?}"),
+        }
     }
 
     fn relative_only_package() -> (tempfile::TempDir, std::path::PathBuf) {

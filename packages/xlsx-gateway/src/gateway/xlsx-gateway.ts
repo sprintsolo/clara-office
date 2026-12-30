@@ -35,6 +35,7 @@ import {
   transformWorkbookForLinkBreak,
 } from './xlsx-external-links'
 import { applyChartEdit } from './xlsx-chart'
+import { numberLooks, refreshChartCaches, type WrittenSheet } from './xlsx-chart-cache'
 import { applyVisualEdits } from './xlsx-drawing-edit'
 import { applyCellImageAdditions, applyCellImageRemovals } from './xlsx-cell-image-add'
 import {
@@ -61,6 +62,7 @@ import {
   type LocatedTable,
   type TableEdit,
 } from './xlsx-table-edit'
+import { renameTableColumnsInPart, type TableColumnRenames } from './xlsx-table-columns'
 import type { PivotFilterDef } from '../domain/pivot-filters'
 import {
   applyPivotAdditions,
@@ -68,11 +70,12 @@ import {
   type PivotAddRowLine,
   type PivotValueSpec,
 } from './xlsx-pivot-add'
-import type { SheetFilterState } from './xlsx-filter'
+import type { FilteredRows, SheetFilterState } from './xlsx-filter'
 import {
   applyFilterState,
   applyRowVisibilityState,
   applyTableFilterState,
+  filteredRows,
   FilterEditError,
 } from './xlsx-filter'
 import { normalizeOoxmlPartPrefix } from './xlsx-namespace'
@@ -104,9 +107,11 @@ import {
   renameSheetInFormula,
   renameSheetInPivotCacheSource,
   renameSheetReferencesInChart,
+  renameSheetReferencesInTable,
   renameSheetReferencesInDefinedNames,
   renameSheetReferencesInWorksheet,
   sanitizeClonedWorksheetXml,
+  tableReferencesSheet,
   SheetEditError,
   stripPageSetupRelIds,
   validateSheetName,
@@ -130,7 +135,7 @@ import {
 } from './xlsx-protection'
 import { applyTabColor } from './xlsx-tab-color'
 import { applyThemeState, type WorkbookThemeState } from './xlsx-theme'
-import { applySheetNotes, type SheetNote } from './xlsx-notes'
+import { applySheetNotes, shiftSheetNotes, type SheetNote } from './xlsx-notes'
 import {
   applyRedactionNameMirror,
   applyRedactionPart,
@@ -161,12 +166,15 @@ import {
   formulaOnGrid,
   inferWorksheetAddresses,
   isShiftingOp,
+  listTableColumns,
   materializeSharedFormulaGroups,
+  parseTablePart,
   type SharedFormulaCell,
   shiftChartReferences,
   shiftCrossSheetFormulas,
   shiftDefinedNames,
   shiftDrawingAnchors,
+  shiftTableFormulas,
   shiftTablePart,
   shiftVmlObjectAnchors,
   StructuralShiftError,
@@ -369,6 +377,11 @@ class PackageEditor {
     if (!this.addedPaths.delete(path)) this.removed.add(path)
   }
 
+  // Modified by clara-office
+  isAdded(path: string): boolean {
+    return this.addedPaths.has(path)
+  }
+
   /// The entries dropped so far in this plan, for allocators that must not hand
   /// out a removed part's name again (paths() hides them by design).
   removedPaths(): readonly string[] {
@@ -537,8 +550,22 @@ export async function createBufferEntrySource(buffer: Buffer): Promise<EntrySour
 /// decompression limit — the sidecar streaming assembler is the large-file
 /// path.
 export async function assembleWithJsZip(source: Buffer, plan: MutationPlan): Promise<XlsxMutation> {
-  const zip = await loadSafeZip(source)
   const beforeEntries = await inventoryXlsx(source)
+  const buffer = await packWithJsZip(source, plan)
+  return {
+    buffer,
+    touchedEntries: plan.touchedEntries,
+    removedEntries: plan.removedEntries,
+    addedEntries: plan.addedEntries,
+    beforeEntries,
+    afterEntries: await inventoryXlsx(buffer),
+  }
+}
+
+/// Modified by clara-office: the file alone. The command line does not look at the inventories,
+/// and each of these unpacks a whole workbook.
+export async function packWithJsZip(source: Buffer, plan: MutationPlan): Promise<Buffer> {
+  const zip = await loadSafeZip(source)
   for (const path of plan.removedEntries) zip.remove(path)
   for (const [path, content] of plan.replaced) zip.file(path, content, { createFolders: false })
   for (const [path, content] of plan.added) zip.file(path, content, { createFolders: false })
@@ -548,14 +575,8 @@ export async function assembleWithJsZip(source: Buffer, plan: MutationPlan): Pro
     compression: 'DEFLATE',
     compressionOptions: { level: 6 },
   })
-  return {
-    buffer,
-    touchedEntries: plan.touchedEntries,
-    removedEntries: plan.removedEntries,
-    addedEntries: plan.addedEntries,
-    beforeEntries,
-    afterEntries: await inventoryXlsx(buffer),
-  }
+  await assertZipInflatesWithinLimits(buffer, XLSX_ZIP_LIMITS)
+  return buffer
 }
 
 export async function readBasicWorkbook(buffer: Buffer): Promise<ImportedXlsx> {
@@ -582,10 +603,17 @@ export async function readBasicWorkbook(buffer: Buffer): Promise<ImportedXlsx> {
       if (isMissingPartError(error)) continue
       throw error
     }
+    // Modified by clara-office: a cell that takes its formula from another one was read as a value.
+    const withFormulas = materializeSharedFormulaGroups(
+      inferWorksheetAddresses(worksheetXml),
+      () => true,
+      () => false,
+      'cached-value',
+    )
     sheets.push({
       id,
       name: decodedName,
-      cells: parseWorksheetCells(inferWorksheetAddresses(worksheetXml), sharedStrings),
+      cells: parseWorksheetCells(withFormulas, sharedStrings),
     })
     sheetNamesById[id] = decodedName
   }
@@ -1354,6 +1382,8 @@ export async function planCellEditsToXlsx(
     partPath: string
     insertions: TableColumnInsertion[]
   }> = []
+  // Modified by clara-office
+  const worksheetsLeftWithoutNotes = new Set<string>()
   // Only shifting ops desync a pivot cache's recorded source range; sizing,
   // visibility, and outline ops on the source sheet are safe to save.
   const pivotCacheDefinitionPaths = structuralOps.some(({ ops }) => ops.some(isShiftingOp))
@@ -1376,6 +1406,17 @@ export async function planCellEditsToXlsx(
       applyStructuralOps(worksheetXmls.get(sheetName) ?? '', ops, sheetName, resolveColStyle),
     )
     const editedPath = worksheetPaths.get(sheetName)
+    if (editedPath !== undefined && ops.some(isShiftingOp)) {
+      const ownTables = await sheetTableParts(pkg, editedPath)
+      for (const path of (await pkg.paths()).filter(isTablePath)) {
+        const xml = await pkg.readText(path)
+        const isOwn = ownTables.some((table) => table.path === path)
+        const shifted = shiftTableFormulas(xml, sheetName, ops, isOwn)
+        if (shifted === xml) continue
+        pkg.write(path, shifted)
+        touchedEntries.add(path)
+      }
+    }
     if (editedPath !== undefined) {
       const tableInsertions: Array<{ partPath: string; insertions: TableColumnInsertion[] }> = []
       await shiftAnchoredSheetParts(
@@ -1388,6 +1429,10 @@ export async function planCellEditsToXlsx(
       )
       for (const entry of tableInsertions) {
         pendingTableColumnSyncs.push({ sheetName, ...entry })
+      }
+      if (ops.some(isShiftingOp)) {
+        const { lastNoteIsGone } = await shiftSheetNotes(pkg, editedPath, ops, touchedEntries)
+        if (lastNoteIsGone) worksheetsLeftWithoutNotes.add(editedPath)
       }
     }
     const nameByPath = new Map([...worksheetPaths].map(([name, path]) => [path, name]))
@@ -1470,6 +1515,8 @@ export async function planCellEditsToXlsx(
   // Apply declarative fills and explicit edits in one worksheet pass. A
   // per-cell edit runs after the fill and remains authoritative, while a
   // 300MB sheet avoids allocating two successive full-size output strings.
+  // Modified by clara-office
+  const writtenCells = new Map<string, SheetCellItems<CellMutation>>()
   const cellMutationSheets = new Set([...fillsBySheet.keys(), ...editsBySheet.keys()])
   for (const sheetName of cellMutationSheets) {
     const worksheetXml = inferWorksheetAddresses(worksheetXmls.get(sheetName) ?? '')
@@ -1478,6 +1525,7 @@ export async function planCellEditsToXlsx(
       editsBySheet.get(sheetName) ?? [],
       originalByFinal,
     )
+    writtenCells.set(sheetName, cellMutations)
     const materialized = materializeEditedSharedFormulaGroups(worksheetXml, cellMutations)
     const dimensionPatch = worksheetDimensionPatcher(cellMutations, materialized)
     const columnStyle = columnDefaultStyles(materialized)
@@ -1696,6 +1744,8 @@ export async function planCellEditsToXlsx(
     await applyVisualEdits(pkg, visualEdits, touchedEntries)
   }
 
+  // Modified by clara-office: the charts of a copied sheet come with what they store already.
+  const copiedParts = new Set((await pkg.paths()).filter((path) => pkg.isAdded(path)))
   // New visuals run after the worksheet XML flush above so the drawing
   // element lands on the final sheet content.
   if (visualAdditions.length > 0) {
@@ -1765,6 +1815,10 @@ export async function planCellEditsToXlsx(
     const worksheetPath =
       additionPaths.get(state.sheetName) ?? (await resolveWorksheetPath(pkg, state.sheetName))
     await applySheetNotes(pkg, worksheetPath, state.notes, touchedEntries)
+    worksheetsLeftWithoutNotes.delete(worksheetPath)
+  }
+  for (const worksheetPath of worksheetsLeftWithoutNotes) {
+    await applySheetNotes(pkg, worksheetPath, [], touchedEntries)
   }
 
   // Recomputed pivots: their output cells were saved as ordinary edits above;
@@ -1773,6 +1827,16 @@ export async function planCellEditsToXlsx(
     const cacheXml = await pkg.readText(cachePath)
     pkg.write(cachePath, setPivotRefreshOnLoad(cacheXml))
     touchedEntries.add(cachePath)
+  }
+
+  const filteredBeforeTableEdits = new Map<string, FilteredTables>()
+  for (const { sheetName } of filterStates) {
+    const path = additionPaths.get(sheetName) ?? (await resolveWorksheetPath(pkg, sheetName))
+    const tables = await sheetTableParts(pkg, path)
+    filteredBeforeTableEdits.set(
+      sheetName,
+      new Map(tables.map(({ path, xml }) => [path, filteredRows(xml)])),
+    )
   }
 
   // File-table edits run first: a Convert to Range or rename must not
@@ -1818,7 +1882,13 @@ export async function planCellEditsToXlsx(
         additionPaths.get(state.sheetName) ??
         worksheetPaths.get(state.sheetName) ??
         (await resolveWorksheetPath(pkg, state.sheetName))
-      await applyRoutedFilterState(pkg, worksheetPath, state, touchedEntries)
+      await applyRoutedFilterState(
+        pkg,
+        worksheetPath,
+        state,
+        filteredBeforeTableEdits.get(state.sheetName) ?? new Map(),
+        touchedEntries,
+      )
     }
   }
 
@@ -1892,6 +1962,67 @@ export async function planCellEditsToXlsx(
   if (definedNamesState !== null) {
     workbookXml = applyDefinedNamesState(workbookXml, definedNamesState)
   }
+
+  // Modified by clara-office: the columns of a table and the values that a chart
+  // stores follow the cells, which have their final content here.
+  const pathOf = async (sheetName: string): Promise<string> =>
+    additionPaths.get(sheetName) ??
+    worksheetPaths.get(sheetName) ??
+    (await resolveWorksheetPath(pkg, sheetName))
+  const headings = new Map<string, ReadonlySet<string>>()
+  workbookXml = await alignTableColumns(
+    pkg,
+    await Promise.all(
+      [...new Set([...writtenCells.keys(), ...tableAdditions.map((table) => table.sheetName)])].map(
+        async (sheetName) => ({
+          path: await pathOf(sheetName),
+          cells: writtenCells.get(sheetName),
+          newTables: tableAdditions
+            .filter((table) => table.sheetName === sheetName)
+            .map((table) => table.name),
+        }),
+      ),
+    ),
+    workbookXml,
+    headings,
+    touchedEntries,
+  )
+  const chartSources = new Map<string, WrittenSheet>()
+  const formulaCells = new Map(
+    formulaValues.map(({ sheetName, cells }) => [
+      sheetName,
+      new Set(cells.map(({ row, column }) => toA1Address(row, column))),
+    ]),
+  )
+  const moves = new Map(
+    structuralOps.map(({ sheetName, ops }) => [
+      sheetName,
+      ops.filter((op) => 'index' in op || /^set-(?:rows|cols)-hidden$/.test(op.kind)),
+    ]),
+  )
+  const filtered = new Set(filterStates.map(({ sheetName }) => sheetName))
+  for (const sheetName of new Set([
+    ...worksheetPaths.keys(),
+    ...tableAdditions.map((table) => table.sheetName),
+  ])) {
+    const path = await pathOf(sheetName)
+    const [cells, results] = [writtenCells.get(sheetName), formulaCells.get(sheetName)]
+    const rewritten = headings.get(path)
+    const [move, ...more] = moves.get(sheetName) ?? []
+    const isFiltered = filtered.has(sheetName)
+    if (!cells && !results && !rewritten && !move && !isFiltered) continue
+    const isReordered =
+      isFiltered || more.length > 0 || !/^(?:insert|remove)-/.test(move?.kind ?? '')
+    chartSources.set(path, {
+      moved: !move && !isFiltered ? 'no' : isReordered ? 'reordered' : 'once',
+      isWritten: (row, column) =>
+        rewritesValue(cells?.get(row + 1)?.get(column), true) ||
+        results?.has(toA1Address(row, column)) === true ||
+        rewritten?.has(toA1Address(row, column)) === true,
+    })
+  }
+  const isNewChart = (path: string) => pkg.isAdded(path) && !copiedParts.has(path)
+  await followCellsInCharts(pkg, chartSources, isNewChart, workbookXml, touchedEntries)
 
   if (workbookProtectionState !== null) {
     workbookXml = applyWorkbookProtection(workbookXml, workbookProtectionState.lockStructure)
@@ -2046,6 +2177,8 @@ async function allocateAddedSheets(
   return allocations
 }
 
+const isTablePath = (path: string): boolean => /^xl\/tables\/[^/]+\.xml$/.test(path)
+
 async function applySheetPlanToPackage(
   pkg: PackageEditor,
   plan: SheetEditPlan,
@@ -2190,6 +2323,14 @@ async function applySheetPlanToPackage(
         )
       }
     }
+    for (const path of (await pkg.paths()).filter(isTablePath)) {
+      if (removedOwnedParts.has(path)) continue
+      if (tableReferencesSheet(await pkg.readText(path), removal)) {
+        throw new SheetEditError(
+          `Another sheet's formulas reference "${removal}" — deleting it is not allowed.`,
+        )
+      }
+    }
     if (definedNamesReferenceSheet(workbookXml, removal, removedLocalIds)) {
       throw new SheetEditError(
         `A workbook defined name references "${removal}" — deleting it is not allowed.`,
@@ -2277,6 +2418,15 @@ async function applySheetPlanToPackage(
       if (renamed !== xml) {
         pkg.write(chartPath, renamed)
         touchedEntries.add(chartPath)
+      }
+    }
+    for (const path of packagePaths.filter(isTablePath)) {
+      if (removedOwnedParts.has(path)) continue
+      const xml = await pkg.readText(path)
+      const renamed = renameSheetReferencesInTable(xml, renames)
+      if (renamed !== xml) {
+        pkg.write(path, renamed)
+        touchedEntries.add(path)
       }
     }
     // Pivot caches sourced from the renamed sheet keep working only if their
@@ -2564,6 +2714,9 @@ function isMissingPartError(error: unknown): boolean {
   return error instanceof Error && /was not found\.|Workbook is missing /.test(error.message)
 }
 
+/// By the path of the table part.
+type FilteredTables = ReadonlyMap<string, readonly FilteredRows[]>
+
 /// One declarative filter snapshot onto its final home. Excel keeps a
 /// ListObject's filter in the table part; the worksheet only ever carries
 /// row visibility for it (a worksheet autoFilter overlapping a table is
@@ -2577,11 +2730,13 @@ async function applyRoutedFilterState(
   pkg: PackageEditor,
   worksheetPath: string,
   state: SheetFilterState,
+  filteredBeforeTableEdits: FilteredTables,
   touchedEntries: Set<string>,
 ): Promise<void> {
   const match = state.filter?.range ?? state.visibilityRange
   let routed: { table: LocatedTable; area: TableArea } | undefined
-  for (const table of await sheetTableParts(pkg, worksheetPath)) {
+  const tables = await sheetTableParts(pkg, worksheetPath)
+  for (const table of tables) {
     const area = tablePartArea(table)
     if (area === null) continue
     const contains =
@@ -2602,7 +2757,11 @@ async function applyRoutedFilterState(
   }
   const worksheetXml = await pkg.readText(worksheetPath)
   if (routed === undefined) {
-    pkg.write(worksheetPath, applyFilterState(worksheetXml, state))
+    const left = new Set(tables.map(({ path }) => path))
+    const filteredInOldTables = [...filteredBeforeTableEdits].flatMap(([path, rows]) =>
+      left.has(path) ? [] : rows,
+    )
+    pkg.write(worksheetPath, applyFilterState(worksheetXml, state, filteredInOldTables))
     touchedEntries.add(worksheetPath)
     return
   }
@@ -2612,7 +2771,8 @@ async function applyRoutedFilterState(
     applyTableFilterState(table.xml, { area, ...tablePartCounts(table.xml) }, state.filter),
   )
   touchedEntries.add(table.path)
-  pkg.write(worksheetPath, applyRowVisibilityState(worksheetXml, state))
+  const filteredBefore = filteredBeforeTableEdits.get(table.path) ?? []
+  pkg.write(worksheetPath, applyRowVisibilityState(worksheetXml, state, filteredBefore))
   touchedEntries.add(worksheetPath)
 }
 
@@ -2766,9 +2926,10 @@ function writeHeaderCellText(worksheetXml: string, address: string, text: string
     rowNumber === undefined
       ? null
       : new RegExp(`<row\\b[^>]*\\br="${rowNumber}"[^>]*?(/>|>)`).exec(worksheetXml)
-  if (!rowMatch) return patchCell(worksheetXml, address, { value: text })
   const inherited = defaultCellStyle(worksheetXml, address)
   const cell = `<c r="${address}"${inherited === undefined ? '' : ` s="${inherited}"`} t="inlineStr">${body}</c>`
+  // Modified by clara-office: a new row comes in its place, where the next save looks for it.
+  if (!rowMatch) return insertRowInOrder(worksheetXml, Number(rowNumber), cell)
   const rowStart = rowMatch.index + rowMatch[0].length
   if (rowMatch[1] === '/>') {
     const opened = rowMatch[0].slice(0, -2) + '>'
@@ -2809,6 +2970,175 @@ function renameTableColumn(tableXml: string, id: number, name: string): string {
     new RegExp(`(<tableColumn\\b[^>]*?\\bid="${id}"[^>]*?\\bname=")[^"]*(")`),
     (_m, prefix: string, suffix: string) => `${prefix}${escapeXmlAttribute(name)}${suffix}`,
   )
+}
+
+// Modified by clara-office: the four functions down to followCellsInCharts are not in GenOffice.
+const rewritesValue = (mutation: CellMutation | undefined, orItsLook = false): boolean =>
+  mutation?.fill !== undefined ||
+  [mutation?.edits ?? []]
+    .flat()
+    .some(
+      (edit) =>
+        edit.writeValue ||
+        (orItsLook && (edit.styleReset || edit.style?.numberFormat !== undefined)),
+    )
+
+/// The name of a column as a table part stores it, where a line break is an escape too.
+const tableColumnNameXml = (name: string): string =>
+  escapeXmlAttribute(encodeXlsxEscapes(name)).replaceAll('\n', '_x000a_')
+
+/// Excel requires each header cell to spell the name of its column, as a text. A heading that
+/// this save wrote names its column, also in the formulas that refer to it. The columns of a new
+/// table have their names already, and name the other headings. `rewritten` takes the headings
+/// that this writes, by the path of their worksheet.
+async function alignTableColumns(
+  pkg: PackageEditor,
+  sheets: readonly {
+    readonly path: string
+    readonly cells: SheetCellItems<CellMutation> | undefined
+    readonly newTables: readonly string[]
+  }[],
+  workbookXml: string,
+  rewritten: Map<string, ReadonlySet<string>>,
+  touchedEntries: Set<string>,
+): Promise<string> {
+  const renames: TableColumnRenames[] = []
+  let sharedStrings: readonly string[] | undefined
+  for (const { path, cells, newTables } of sheets) {
+    if (!(await pkg.has(path))) continue
+    const written = new Set<string>()
+    for (const table of await sheetTableParts(pkg, path)) {
+      const { name, headerRows, startRow, startColumn } = parseTablePart(table.xml)
+      if (headerRows === 0) continue
+      const isNew = newTables.some((added) => escapeXmlAttribute(added) === name)
+      const headings = cells?.get(startRow + 1)
+      const columns = listTableColumns(table.xml).map((column, index) => ({
+        ...column,
+        name: decodeXlsxEscapes(column.name),
+        // An XML reader takes a line break in an attribute for a space.
+        isBroken: column.name.includes('\n'),
+        address: toA1Address(startRow, startColumn + index),
+        isMeant: rewritesValue(headings?.get(startColumn + index)),
+      }))
+      if (!isNew && !columns.some(({ isMeant }) => isMeant)) continue
+      sharedStrings ??= await readSharedStrings(pkg)
+      const taken = new Set(
+        columns.flatMap(({ name, isMeant }) => (isMeant ? [] : name.toLowerCase())),
+      )
+      const originalXml = await pkg.readText(path)
+      let worksheetXml = inferWorksheetAddresses(originalXml)
+      const write = (address: string, name: string) => {
+        worksheetXml = writeHeaderCellText(worksheetXml, address, name)
+        written.add(address)
+      }
+      const next = columns.map(({ name, address, isMeant }) => {
+        if (!isMeant && !isNew) return name
+        const header = readHeaderCellText(worksheetXml, address, sharedStrings!)
+        if (header.kind === 'opaque') return name
+        if (!isMeant) {
+          if (header.kind === 'blank' || !header.plain || header.text !== name) write(address, name)
+          return name
+        }
+        let blankName = 'Column1'
+        for (let count = 2; taken.has(blankName.toLowerCase()); count += 1)
+          blankName = `Column${count}`
+        const wanted = header.kind === 'blank' ? blankName : header.text
+        const unique = uniqueTableColumnName(wanted, taken, '')
+        taken.add(unique.toLowerCase())
+        if (header.kind === 'blank' || !header.plain || unique !== header.text)
+          write(address, unique)
+        return unique
+      })
+      if (written.size) {
+        pkg.write(path, worksheetXml)
+        touchedEntries.add(path)
+        rewritten.set(path, written)
+      }
+      if (columns.every(({ name, isBroken }, index) => !isBroken && name === next[index])) continue
+      let tableXml = table.xml
+      for (const [index, { start, end }] of [...columns.entries()].reverse()) {
+        const element = tableXml
+          .slice(start, end)
+          .replace(
+            /(\sname=")[^"]*/,
+            (_full, open: string) => open + tableColumnNameXml(next[index]!),
+          )
+        tableXml = tableXml.slice(0, start) + element + tableXml.slice(end)
+      }
+      pkg.write(table.path, tableXml)
+      touchedEntries.add(table.path)
+      renames.push({
+        table: tableDisplayName(table.xml) ?? decodeXmlText(name),
+        columns: new Map(
+          columns.flatMap(({ name }, index) =>
+            name === next[index] ? [] : [[name.toLowerCase(), next[index]!] as const],
+          ),
+        ),
+      })
+    }
+  }
+  if (renames.length === 0) return workbookXml
+  const renamed = (xml: string): string =>
+    renameTableColumnsInPart(xml, renames, decodeXmlText, escapeXmlText)
+  for (const path of await pkg.paths()) {
+    if (!/^xl\/(?:worksheets|charts|tables)\/[^/]+\.xml$/.test(path)) continue
+    if (!(await pkg.canPatch(path))) {
+      for (const { table } of renames)
+        if (await pkg.containsText(path, `${table}[`))
+          throw new Error(
+            `${path} refers to the table "${table}" but is too large to rewrite — ` +
+              'its headings cannot be changed.',
+          )
+      continue
+    }
+    const xml = await pkg.readText(path)
+    const next = renamed(xml)
+    if (next === xml) continue
+    pkg.write(path, next)
+    touchedEntries.add(path)
+  }
+  return renamed(workbookXml)
+}
+
+async function followCellsInCharts(
+  pkg: PackageEditor,
+  written: ReadonlyMap<string, WrittenSheet>,
+  isNew: (path: string) => boolean,
+  workbookXml: string,
+  touchedEntries: Set<string>,
+): Promise<void> {
+  const charts = new Map<string, string>()
+  for (const path of await pkg.paths())
+    if (/^xl\/charts\/chart[^/]*\.xml$/.test(path) && (await pkg.canPatch(path)))
+      charts.set(path, await pkg.readText(path))
+  const hasNewChart = [...charts.keys()].some(isNew)
+  if (charts.size === 0 || (written.size === 0 && !hasNewChart)) return
+  const relationships = parseRelationships(await pkg.readText('xl/_rels/workbook.xml.rels'))
+  const paths = new Map(
+    parseSheetElements(workbookXml).flatMap(({ name, relationshipId }) => {
+      const target = relationships.find(({ id }) => id === relationshipId)?.target
+      return target === undefined
+        ? []
+        : [[name.toLowerCase(), resolveRelTarget('xl/workbook.xml', target)] as const]
+    }),
+  )
+  const sharedStrings = await readSharedStrings(pkg)
+  const stylesXml = (await pkg.has('xl/styles.xml')) ? await pkg.readText('xl/styles.xml') : ''
+  const isFrom1904 = /<workbookPr\b[^>]*\bdate1904="(?:1|true)"/.test(workbookXml)
+  const changed = await refreshChartCaches(charts, isNew, {
+    read: async (sheet) => {
+      const path = paths.get(sheet)
+      const isReadable = path && (await pkg.has(path)) && (await pkg.canPatch(path))
+      return isReadable ? inferWorksheetAddresses(await pkg.readText(path)) : null
+    },
+    written: (sheet) => written.get(paths.get(sheet) ?? ''),
+    text: (body, type) => cellText(body, type, sharedStrings),
+    look: numberLooks(stylesXml, isDateFormatCode, isFrom1904),
+  })
+  for (const [path, xml] of changed) {
+    pkg.write(path, xml)
+    touchedEntries.add(path)
+  }
 }
 
 function readCellStyleIndex(worksheetXml: string, address: string): number | undefined {
@@ -3666,7 +3996,9 @@ async function readSharedStrings(source: EntrySource): Promise<readonly string[]
 }
 
 export function parseSharedStringsXml(xml: string): string[] {
-  return [...xml.matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map((itemMatch) =>
+  // Modified by clara-office: how to read a text aloud is no part of it.
+  const shown = xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '')
+  return [...shown.matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map((itemMatch) =>
     [...(itemMatch[1] ?? '').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)]
       .map((textMatch) => decodeCellText(textMatch[1] ?? ''))
       .join(''),

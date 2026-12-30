@@ -59,8 +59,10 @@
     "tests/sheets-hidden-cells.test.ts",
     "tests/sheets-journal-lock.test.ts",
     "tests/slides-copies.test.ts",
+    "tests/slides-empty-elements.test.ts",
     "tests/slides-hidden-elements.test.ts",
     "tests/slides-hidden-text.test.ts",
+    "tests/slides-saved-text.test.ts",
     "tests/slides-open.test.ts",
     "tests/without-ai-text.test.ts"
   ]

@@ -4,6 +4,7 @@
 /// [Content_Types].xml entries. Non-note VML shapes (checkboxes, buttons)
 /// survive a rewrite untouched.
 
+import { MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '../shared/grid-bounds'
 import { encodeXlsxEscapes } from './xlsx-escapes'
 import {
   allocatePartPath,
@@ -14,7 +15,10 @@ import {
   resolveRelTarget,
 } from './xlsx-drawing-add'
 import { ensureRelationshipNamespace } from './xlsx-namespace'
-import { nextFreeRelationshipId } from './xlsx-sheets'
+import { worksheetChildOffset } from './xlsx-root-tail'
+import { nextFreeRelationshipId, parseRelationships } from './xlsx-sheets'
+import { shiftCellArea, StructuralShiftError, type StructuralOp } from './xlsx-structure'
+import { parseRef } from './xlsx-table-add'
 import {
   parseLegacyComments,
   syncThreadedComments,
@@ -351,9 +355,19 @@ function noteShape(
 
 /// Drops every Note-typed shape, keeping other legacy objects verbatim.
 function stripNoteShapes(vmlXml: string): string {
-  return vmlXml.replace(/<v:shape\b(?![^>]*\/>)[\s\S]*?<\/v:shape>/g, (shape) =>
+  return vmlXml.replace(/<((?:\w+:)?shape)\b(?![^>]*\/>)[\s\S]*?<\/\1>/g, (shape) =>
     shape.includes('ObjectType="Note"') ? '' : shape,
   )
+}
+
+// Modified by clara-office
+function declareNoteNamespaces(vmlXml: string): string {
+  return vmlXml.replace(/<xml\b[^>]*/, (root) => {
+    const missing = VML_HEADER.match(/ xmlns:\w+="[^"]*"/g)!.filter(
+      (declaration) => !new RegExp(`\\s${declaration.trim().split('=')[0]}\\s*=`).test(root),
+    )
+    return root + missing.join('')
+  })
 }
 
 function ensureContentTypeOverride(contentTypes: string, partName: string): string {
@@ -407,21 +421,123 @@ const EMPTY_RELS =
   '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
   '</Relationships>'
 
-/// CT_Worksheet order: legacyDrawing follows drawing and precedes these.
-const AFTER_LEGACY_DRAWING =
-  /<legacyDrawingHF\b|<picture\b|<oleObjects\b|<controls\b|<webPublishItems\b|<tableParts\b|<extLst\b/
-
 function ensureLegacyDrawingElement(worksheetXml: string, rid: string): string {
   if (/<legacyDrawing\b/.test(worksheetXml)) return worksheetXml
   worksheetXml = ensureRelationshipNamespace(worksheetXml)
   const element = `<legacyDrawing r:id="${rid}"/>`
-  const anchor = AFTER_LEGACY_DRAWING.exec(worksheetXml)
-  if (anchor) {
-    return worksheetXml.slice(0, anchor.index) + element + worksheetXml.slice(anchor.index)
-  }
-  const end = worksheetXml.lastIndexOf('</worksheet>')
+  const end = worksheetChildOffset(worksheetXml, 'legacyDrawing')
   if (end === -1) throw new NoteEditError('Worksheet has no closing element.')
   return worksheetXml.slice(0, end) + element + worksheetXml.slice(end)
+}
+
+// Modified by clara-office
+interface NoteCell {
+  readonly row: number
+  readonly column: number
+}
+
+function shiftNoteCell(cell: NoteCell, ops: readonly StructuralOp[]): NoteCell | null {
+  let { row, column } = cell
+  for (const op of ops) {
+    const area = { startRow: row, endRow: row, startColumn: column, endColumn: column }
+    const moved = shiftCellArea(area, [op])
+    if (moved !== null) {
+      row = moved.startRow
+      column = moved.startColumn
+      continue
+    }
+    if (op.kind === 'insert-rows' || op.kind === 'insert-cols') {
+      throw new StructuralShiftError(
+        `The insert would push the note of ${columnName(column)}${row + 1} off the end of the sheet. Undo the insert to save.`,
+      )
+    }
+    return null
+  }
+  return { row, column }
+}
+
+function shiftNoteRefs(
+  xml: string,
+  element: 'comment' | 'threadedComment',
+  ops: readonly StructuralOp[],
+): string {
+  return xml.replace(
+    new RegExp(`<((?:\\w+:)?${element})\\b[^>]*?(?:/>|>[\\s\\S]*?</\\1>)`, 'g'),
+    (entry) => {
+      const ref = /^<[^>]*?\sref="([^"]*)"/.exec(entry)?.[1]
+      if (ref === undefined) return entry
+      const { startRow, startColumn } = parseRef(ref)
+      const moved = shiftNoteCell({ row: startRow, column: startColumn }, ops)
+      if (moved === null) return ''
+      return entry.replace(/\sref="[^"]*/, ` ref="${columnName(moved.column)}${moved.row + 1}`)
+    },
+  )
+}
+
+function shiftAnchorWithinSheet(
+  values: number[],
+  from: number,
+  distance: number,
+  count: number,
+): void {
+  const [start, end] = [values[from]!, values[from + 4]!]
+  const allowed = Math.max(-start, Math.min(distance, Math.max(0, count - 1 - end)))
+  values[from] = start + allowed
+  values[from + 4] = end + allowed
+}
+
+function shiftNoteShapes(vmlXml: string, ops: readonly StructuralOp[]): string {
+  return vmlXml.replace(/<((?:\w+:)?shape)\b(?![^>]*\/>)[\s\S]*?<\/\1>/g, (shape) => {
+    const row = /<(?:\w+:)?Row>\s*(\d+)\s*</.exec(shape)?.[1]
+    const column = /<(?:\w+:)?Column>\s*(\d+)\s*</.exec(shape)?.[1]
+    if (!shape.includes('ObjectType="Note"') || row === undefined || column === undefined) {
+      return shape
+    }
+    const cell = { row: Number(row), column: Number(column) }
+    const moved = shiftNoteCell(cell, ops)
+    if (moved === null) return ''
+    return shape
+      .replace(/(<(?:\w+:)?Row>)[^<]*/, `$1${moved.row}`)
+      .replace(/(<(?:\w+:)?Column>)[^<]*/, `$1${moved.column}`)
+      .replace(/(<(?:\w+:)?Anchor>)([^<]*)/, (anchor, open: string, inner: string) => {
+        const values = inner.split(',').map(Number)
+        if (values.length !== 8 || values.some((value) => !Number.isFinite(value))) return anchor
+        shiftAnchorWithinSheet(values, 0, moved.column - cell.column, MAX_GRID_COLUMNS)
+        shiftAnchorWithinSheet(values, 2, moved.row - cell.row, MAX_GRID_ROWS)
+        return `${open}${values.join(inner.includes(', ') ? ', ' : ',')}`
+      })
+  })
+}
+
+export async function shiftSheetNotes(
+  pkg: MutableNotePackage,
+  worksheetPath: string,
+  ops: readonly StructuralOp[],
+  touchedEntries: Set<string>,
+): Promise<{ lastNoteIsGone: boolean }> {
+  const relsPath = worksheetRelsPath(worksheetPath)
+  if (!(await pkg.has(relsPath))) return { lastNoteIsGone: false }
+  const relationships = parseRelationships(await pkg.readText(relsPath))
+  const shiftParts = async (type: string, shift: (xml: string) => string): Promise<string[]> => {
+    const parts: string[] = []
+    for (const relationship of relationships) {
+      if (relationship.type !== type) continue
+      const path = resolveRelTarget(worksheetPath, relationship.target)
+      if (!(await pkg.has(path))) continue
+      const xml = await pkg.readText(path)
+      const shifted = shift(xml)
+      parts.push(shifted)
+      if (shifted === xml) continue
+      pkg.write(path, shifted)
+      touchedEntries.add(path)
+    }
+    return parts
+  }
+  const comments = await shiftParts(COMMENTS_REL_TYPE, (xml) => shiftNoteRefs(xml, 'comment', ops))
+  await shiftParts(THREADED_COMMENTS_REL_TYPE, (xml) => shiftNoteRefs(xml, 'threadedComment', ops))
+  await shiftParts(VML_REL_TYPE, (xml) => shiftNoteShapes(xml, ops))
+  const noteIsLeft = comments.some((xml) => /<(?:\w+:)?comment\b/.test(xml))
+  return { lastNoteIsGone: comments.length > 0 && !noteIsLeft }
 }
 
 /// Replaces the worksheet's whole comment set (empty list removes it).
@@ -478,7 +594,7 @@ export async function applySheetNotes(
     await removeContentTypeOverride(pkg, existingCommentsPath, touchedEntries)
     if (existingVmlPath !== null && (await pkg.has(existingVmlPath))) {
       const remaining = stripNoteShapes(await pkg.readText(existingVmlPath))
-      if (/<v:shape\b/.test(remaining)) {
+      if (/<(?:\w+:)?shape\b/.test(remaining)) {
         pkg.write(existingVmlPath, remaining)
       } else {
         pkg.remove(existingVmlPath)
@@ -515,7 +631,7 @@ export async function applySheetNotes(
   if (existingVmlPath !== null && (await pkg.has(existingVmlPath))) {
     const original = await pkg.readText(existingVmlPath)
     const carried = noteShapePictures(original)
-    const vml = stripNoteShapes(original)
+    const vml = declareNoteNamespaces(stripNoteShapes(original))
     const end = vml.lastIndexOf('</xml>')
     if (end === -1) throw new NoteEditError(`${existingVmlPath} is not a VML drawing.`)
     const firstId = nextShapeId(vml)

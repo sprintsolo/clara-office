@@ -138,7 +138,12 @@ import type {
   GlowEffect,
   ReflectionEffect,
 } from './types'
-import { patchTableStyleXml, ensureTableStyleXml, type TableStyleEdit } from './table-edit'
+import {
+  openEmptyCells,
+  patchTableStyleXml,
+  ensureTableStyleXml,
+  type TableStyleEdit,
+} from './table-edit'
 import { splitTableCellsXml } from './table-split'
 import { clearTcText, tableStructureXml, type TableStructureOp } from './table-structure'
 import type { ChartBarShape } from './chart'
@@ -173,6 +178,7 @@ import {
   scatterSubKind,
 } from './chart-subkind'
 import { bubbleSizeHeaderRefs, workbookCellTexts } from './chart-workbook-read'
+import { cloneSlideComments } from './comments'
 import { buildChartexPartXml, CHARTEX_REL_TYPE } from './chartex-build'
 import { parseLayoutPlaceholders, placeholderSpXml, prepareInsertSlideWithLayout } from './layout'
 import {
@@ -186,7 +192,7 @@ import {
   type SlideBundle,
   type SlideBundleRel,
 } from './slide-transfer'
-import { moveSlide } from './sections'
+import { addSlideToSection, dropSlideFromSections, moveSlide } from './sections'
 import { MODEL3D_REL_TYPE, syncModel3dFrame } from './model3d'
 import { INK_REL_TYPE, syncInkFrame } from './ink'
 import {
@@ -1346,14 +1352,17 @@ const saveSnapshot = new WeakMap<OpenedPptx, Map<string, string>>()
  * committed while the stream was running stays dirty and lands in the next save.
  * Call only after a successful save; on failure keep the dirty state so the next
  * save retries the patches.
+ *
+ * Modified by clara-office: an edit of the parts bakes the unsaved edits as well (`andUnsaved`).
+ * After a recovery copy they were skipped as newer than the save, and lost when the deck was read again.
  */
-export function commitSaved(opened: OpenedPptx): void {
+export function commitSaved(opened: OpenedPptx, andUnsaved = false): void {
   const { deck, archive } = opened
   const snapshot = saveSnapshot.get(opened)
   for (const slide of deck.slides) {
     if (!slideIsDirty(slide)) continue
     const xml = patchSlideXml(slide)
-    if (snapshot && snapshot.get(slide.path) !== xml) continue
+    if (!andUnsaved && snapshot && snapshot.get(slide.path) !== xml) continue
     for (const el of slide.elements) {
       el.anchor.originalXml = patchedElementXml(el)
       delete el.dirty
@@ -1367,7 +1376,7 @@ export function commitSaved(opened: OpenedPptx): void {
     delete slide.structureDirty
     archive.entries.set(slide.path, Buffer.from(xml, 'utf8'))
   }
-  saveSnapshot.delete(opened)
+  if (!andUnsaved) saveSnapshot.delete(opened)
 }
 
 /**
@@ -3320,7 +3329,7 @@ function registerNewSlide(opened: OpenedPptx, sourceIndex: number, newPath: stri
     ? new RegExp(`<p:sldId\\s[^>]*r:id="${srcRid}"[^>]*/>`).exec(pres)?.[0]
     : undefined
   const nextPres = srcTag
-    ? pres.replace(srcTag, () => `${srcTag}${newSldId}`)
+    ? addSlideToSection(pres, srcTag, newSldId).replace(srcTag, () => `${srcTag}${newSldId}`)
     : pres.replace('</p:sldIdLst>', () => `${newSldId}</p:sldIdLst>`)
   archive.entries.set(presPath, Buffer.from(nextPres, 'utf8'))
 
@@ -3359,6 +3368,8 @@ export function duplicateSlide(
   cloneSlideDiagramParts(archive, newPath)
   // charts and their embedded workbooks are edited in place too
   cloneSlideChartParts(archive, newPath)
+  // Modified by clara-office: the copy shared the comments of the slide it was made of
+  cloneSlideComments(archive, newPath)
 
   const slide = registerNewSlide(opened, sourceIndex, newPath)
   if (!slide) return null
@@ -3742,7 +3753,12 @@ export function deleteSlide(opened: OpenedPptx, index: number): boolean {
 
   const sldTag = new RegExp(`<p:sldId\\s[^>]*r:id=["']${rid}["'][^>]*/>`).exec(pres)?.[0]
   if (!sldTag) return false
-  const nextPres = dropSlideFromCustomShows(pres.replace(sldTag, ''), rid)
+  const sldId = /\sid=["'](\d+)["']/.exec(sldTag)?.[1] ?? ''
+  const nextPres = dropSlideFromSections(
+    dropSlideFromCustomShows(pres.replace(sldTag, ''), rid),
+    sldId,
+    rid,
+  )
   archive.entries.set(presPath, Buffer.from(nextPres, 'utf8'))
   // the show Set Up Show names went with its last slide: the show plays all slides again
   const setup = readShowSetup(opened)
@@ -4249,7 +4265,8 @@ export function editTableCellText(
   const cell = table.rows[row]?.[col]
   if (!cell || cell.merged) return false
 
-  const xml = el.anchor.originalXml
+  // Modified by clara-office: here and in the edits below, a cell written <a:tc/> counts as a cell
+  const xml = openEmptyCells(el.anchor.originalXml)
   const tr = nthTagSpan(xml, 'a:tr', row)
   if (!tr) return false
   const trXml = xml.slice(tr.start, tr.end)
@@ -5746,7 +5763,7 @@ export function mergeTableCells(
   const el = slide.elements[elIndex]
   if (!el || el.type !== 'table') return null
 
-  let xml = patchedElementXml(el)
+  let xml = openEmptyCells(patchedElementXml(el))
   if (op.kind === 'merge-range') {
     const merged = mergeTableRangeXml(xml, op)
     if (!merged) return null
@@ -6110,7 +6127,7 @@ export function setTableCellAnchor(
   const cell = table.rows[row]?.[col]
   if (!cell || cell.merged) return false
 
-  let xml = patchedElementXml(el)
+  let xml = openEmptyCells(patchedElementXml(el))
   const tr = nthTagSpan(xml, 'a:tr', row)
   if (!tr) return false
   let trXml = xml.slice(tr.start, tr.end)
@@ -6165,7 +6182,7 @@ export function setTableCellMargins(
   if (cells.some((c) => !table.rows[c.row]?.[c.col])) return false
   const emu = (v: number) => Math.max(0, Math.round(v))
 
-  let xml = patchedElementXml(el)
+  let xml = openEmptyCells(patchedElementXml(el))
   const written: Array<typeof DEFAULT_CELL_MARGINS_EMU> = []
   for (const { row, col } of cells) {
     const tr = nthTagSpan(xml, 'a:tr', row)
@@ -6224,7 +6241,7 @@ export function setTableCellVert(
   if (cells.some((c) => !table.rows[c.row]?.[c.col])) return false
   const attr = vert === 'horz' ? '' : ` vert="${vert}"`
 
-  let xml = patchedElementXml(el)
+  let xml = openEmptyCells(patchedElementXml(el))
   for (const { row, col } of cells) {
     const tr = nthTagSpan(xml, 'a:tr', row)
     if (!tr) return false

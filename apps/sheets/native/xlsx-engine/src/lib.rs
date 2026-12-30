@@ -21,6 +21,7 @@ mod filter;
 pub mod find;
 mod formula_dependencies;
 mod index_scheduler;
+mod name_aliases; // Modified by clara-office
 pub mod odf;
 mod ods_layout;
 mod preload_ranges;
