@@ -349,7 +349,8 @@ const EDITS: Readonly<Record<string, EditRule>> = {
     { afterBlockIndex: after },
     inserts({
       parts: LISTS,
-      limits: 'With "as", the html makes one block.',
+      limits:
+        'With "as", the html makes one block. Behind the last block in a content control, the new ones are behind the control.',
     }),
   ),
   replace_blocks: rule(
@@ -360,7 +361,7 @@ const EDITS: Readonly<Record<string, EditRule>> = {
       creates: 'block',
       parts: LISTS,
       limits:
-        'Pictures and charts of the blocks stay beside the new text: deleteBlocks takes them away. Blocks that hold a note, a comment or a text box are not replaced, and no table takes the place of the last paragraph of a section.',
+        'Pictures and charts of the blocks stay beside the new text: deleteBlocks takes them away. Blocks that hold a note, a comment or a text box are not replaced, and no table takes the place of the last paragraph of a section. All new blocks are in the content control of the old ones. A control for plain text, a date, a picture, a check box or a choice from a list takes one paragraph.',
     },
   ),
   insert_image: rule(

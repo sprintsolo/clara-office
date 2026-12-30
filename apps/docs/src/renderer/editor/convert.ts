@@ -104,6 +104,7 @@ import { charScaleEm, textHasCjk, textHasComplexScript, wordKerns } from '../lin
 import { wordKernsFace } from '../text-layout/font-rules'
 import { blockFingerprint } from './carried-nodes'
 import { textEditedInPlace, type RunIdentity } from './text-in-place'
+import { wrapControlsAroundNewBlocks, sdtShellOf, type InControl } from './control-ends'
 import type { SeqRenumber } from './field-results'
 import { inferredBidi } from './direction'
 import { splitCellBoxGroup } from './protected-render'
@@ -2558,6 +2559,8 @@ export function pmDocToSavePlan(
   >()
 
   const saveBlocks: SaveBlock[] = []
+  // Modified by clara-office
+  const inControls: InControl[] = []
   const chartPatches: ChartPartEdit[] = []
   const saveBlockIndexByDocx = new Map<number, number>()
   let changedCount = 0
@@ -2675,6 +2678,9 @@ export function pmDocToSavePlan(
     } | null
     const pushBlock = (block: SaveBlock) => {
       recordSdtEmit(node, block, saveBlocks.length)
+      const original = originalByIndex.get(validDocxIndex(node.attrs, expectedEpoch) ?? -1)
+      const shell = original ? original.sdtShell : sdtShellOf(node)
+      inControls.push({ shell, isNew: !original })
       noteGroupedDrawings(node, saveBlocks.length)
       saveBlocks.push(revision ? { ...block, revision } : block)
     }
@@ -3376,6 +3382,8 @@ export function pmDocToSavePlan(
     if (shell.openXml && !emits.some((e) => e.open)) attachShell(emits[0], 'open')
     if (shell.closeXml && !emits.some((e) => e.close)) attachShell(emits[emits.length - 1], 'close')
   }
+  // Modified by clara-office
+  wrapControlsAroundNewBlocks(saveBlocks, inControls, originalByIndex)
 
   const deletedCount = [...originalByIndex.keys()].filter((i) => !usedIndexes.has(i)).length
   // the trailing sectPr's record rides on a paragraph (blocksToPmDoc); a verdict there resolves the hidden block
@@ -4702,17 +4710,7 @@ export function pmNodeToGeneratedBlock(node: PmNode): GeneratedBlock {
       runs: [{ text: '• ' }, ...runs],
     }
   }
-  // Extract sdtShell from node attrs (serialized as JSON)
-  const sdtShell = node.attrs?.sdtShell
-    ? (() => {
-        try {
-          const parsed = JSON.parse(String(node.attrs.sdtShell))
-          return parsed && typeof parsed === 'object' ? parsed : undefined
-        } catch {
-          return undefined
-        }
-      })()
-    : undefined
+  const sdtShell = sdtShellOf(node)
   // pPrChange: propagate to GeneratedBlock so applyRawPPr can strip it when accepted
   const pPrChange = node.attrs?.pPrChange as string | null | undefined
   const blockRevision = node.attrs?.blockRevision as GeneratedBlock['blockRevision']

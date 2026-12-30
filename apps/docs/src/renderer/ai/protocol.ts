@@ -12,6 +12,7 @@ import {
 import { pmTableToModel, tableModelToPmNode, type PmMark, type PmNode } from '../editor/convert'
 import { wordTableCell, wordTableModel } from '../editor/new-table'
 import { equationBlockJson, inlineEquationNodeJson } from '../editor/equation'
+import { isSameControl, sdtShellOf } from '../editor/control-ends'
 import { inheritFrom, inheritTableFormatting, sameBlockRole } from './inherit-formatting'
 import { TRACK_AUTHOR, TRACK_IGNORE, type RevisionRange } from '../editor/revisions'
 import { aiRevisionAuthor } from './revision-author'
@@ -1600,16 +1601,35 @@ function withEndOf(old: ProseMirrorNode, nodes: PmNode[]): PmNode[] {
   if (!TRACKABLE_TYPES.has(old.type.name) || isTrackedDeleted(old)) return nodes
   const { docxIndex, docxEpoch, endsSection, sectPrChange, sdtShell } = old.attrs
   const last = nodes[nodes.length - 1]
-  const isControlLost = sdtShell && nodes.length === 1 && last.attrs?.docxIndex == null
+  const isControlLost = sdtShell && nodes.every(({ attrs }) => attrs?.docxIndex == null)
   const isWanted = docxIndex != null && (endsSection || isControlLost)
   if (!isWanted || !TRACKABLE_TYPES.has(last.type)) return nodes
-  const end = { docxIndex, docxEpoch, endsSection, sectPrChange }
+  const end = { docxIndex, docxEpoch, endsSection, sectPrChange, sdtShell }
   const none = { docxIndex: null, docxEpoch: null, endsSection: false }
   return nodes.map((node) => {
     if (node === last) return { ...node, attrs: { ...node.attrs, ...end } }
     if (node.attrs?.docxIndex !== docxIndex) return node
     return { ...node, attrs: { ...node.attrs, ...none } }
   })
+}
+
+// Modified by clara-office
+function withControlOf(old: readonly ProseMirrorNode[], nodes: PmNode[]): PmNode[] {
+  const last = old[old.length - 1]!
+  const control = sdtShellOf(last)
+  const isIn = (node: ProseMirrorNode) => {
+    const shell = sdtShellOf(node)
+    return shell && control && isSameControl(shell, control)
+  }
+  if (!old.every(isIn)) return nodes
+  const { sdtShell } = last.attrs
+  const isInGroup = control!.group !== undefined
+  const withoutEnd = isInGroup ? JSON.stringify({ ...control, closeXml: '' }) : sdtShell
+  const fromFile = nodes.findIndex(({ attrs }) => attrs?.docxIndex != null)
+  return nodes.map((node, at) => ({
+    ...node,
+    attrs: { sdtShell: at < fromFile ? withoutEnd : sdtShell, ...node.attrs },
+  }))
 }
 
 /**
@@ -1631,7 +1651,9 @@ export function replaceBlockRange(
   // a tracked rewrite keeps the old blocks (struck through) next to the new
   // ones, so the anchors stay with the old blocks until the user accepts
   const inherited = finish(inheritBlockFormatting(editor, startIndex, endIndex, parsed, !track))
-  const nodes = track ? inherited : withEndOf(editor.state.doc.child(endIndex), inherited)
+  const { doc } = editor.state
+  const old = Array.from({ length: endIndex - startIndex + 1 }, (_, i) => doc.child(startIndex + i))
+  const nodes = track ? inherited : withControlOf(old, withEndOf(old[old.length - 1]!, inherited))
   const { from, to } = blockRangePositions(editor, startIndex, endIndex)
   const pmNodes = nodes.map((n) => editor.schema.nodeFromJSON(n))
 

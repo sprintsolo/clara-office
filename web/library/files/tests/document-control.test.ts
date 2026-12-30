@@ -1,7 +1,8 @@
+import { unzipSync } from 'fflate'
 import { describe, expect, test } from 'vitest'
 import type { Edit } from '../contract'
 import { withPart } from './decks'
-import { control, documentOf, on, paragraph, run, sheet } from './documents'
+import { control, documentOf, on, paragraph, pictureOf, report, run, sheet } from './documents'
 import { bytesOf, changedParts, xmlOf } from './library'
 import { documentIn, openSession } from './session'
 
@@ -10,9 +11,8 @@ const MAIN = 'word/document.xml'
 const PIECE =
   /<w:tag w:val="([^"]*)"\/>|<w:sdtContent>|<\/w:sdtContent>|<w:tbl>|<\/w:tbl>|<w:t(?: [^>]*)?>([^<]*)/g
 
-/** The words of a document in their order, with those of a content control between brackets. */
-const outlineOf = (file: Uint8Array) =>
-  [...xmlOf(file, MAIN).matchAll(PIECE)]
+const outlineOf = (file: Uint8Array, part = MAIN) =>
+  [...xmlOf(file, part).matchAll(PIECE)]
     .map(([piece, tag, words]) => {
       if (tag !== undefined) return tag
       if (words !== undefined) return words
@@ -87,6 +87,33 @@ describe('all blocks that take the place of a paragraph in a content control are
       alone,
       [replace(1, 1, '<h2>H</h2><p>New</p><table><tr><td>T</td></tr></table>')],
       'Before a [ H New ( T ) ] After',
+    ],
+    [
+      'one that an edit of the call puts another one of the same name around',
+      alone,
+      [
+        { op: 'wrap_content_control', startBlockIndex: 0, endBlockIndex: 2, tag: 'a' },
+        replace(1, 1, '<p>New</p>'),
+      ],
+      'a [ Before a [ New ] After ]',
+    ],
+    [
+      'one that only headings take the place of, in an empty document',
+      documentOf(control('a', '<w:p/>')),
+      [{ op: 'insert_content', html: '<h1>Title</h1><h2>Part</h2>' }],
+      'a [ Title Part ]',
+    ],
+    [
+      'one behind another control, that a heading takes the place of as well',
+      inOther,
+      [replace(4, 4, '<h2>H</h2><p>New</p>')],
+      'Before out [ O1 in [ I1 I2 ] H New ] After',
+    ],
+    [
+      'one before another control',
+      inOther,
+      [replace(1, 1, two)],
+      'Before out [ New More in [ I1 I2 ] O2 ] After',
     ],
     [
       'one that only headings take the place of',
@@ -187,6 +214,46 @@ describe('there is no file when a block would not be in the control', () => {
     })
     const file = bytesOf(await edit(source, [replace(1, 1, '<p>New</p>')]))
     expect(outlineOf(file)).toBe('Before a [ New ] After')
+  })
+
+  test('because it ends with an item of a list', async () => {
+    const item = words('L', '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>')
+    const source = documentOf(before, control('a', words('A') + item), after)
+    const items = replace(2, 2, '<ul><li>1</li><li>2</li></ul>')
+    expect(await edit(source, [items])).toMatchObject({
+      status: 'failed',
+      step: 'check',
+      reason: expect.stringContaining('content control "a" around block 2 is not around'),
+    })
+  })
+
+  test('because it holds a picture, which stays', async () => {
+    const source = documentOf(before, control('a', paragraph(pictureOf(100))), after)
+    expect(await edit(source, [replace(1, 1, two)])).toMatchObject({
+      status: 'failed',
+      step: 'check',
+      reason: expect.stringContaining('content control "a" around block 1 is not around'),
+    })
+  })
+
+  test('because it is one of plain text in a header', async () => {
+    const [header] = Object.keys(unzipSync(report)).filter((name) => /header\d*\.xml$/.test(name))
+    const source = (kind: string) =>
+      withPart(report, header!, (xml) =>
+        xml.replace(
+          /(<w:hdr[^>]*>)[\s\S]*(<\/w:hdr>)/,
+          (_, start: string, end: string) =>
+            start + control('h', words('Old')).replace('</w:sdtPr>', `${kind}</w:sdtPr>`) + end,
+        ),
+      )
+    const lines: Edit = { op: 'set_header_footer', kind: 'header', text: 'New\nMore' }
+    expect(await edit(source('<w:text/>'), [lines])).toMatchObject({
+      status: 'failed',
+      step: 'check',
+      edit: 0,
+      places: [{ part: header }],
+    })
+    expect(outlineOf(bytesOf(await edit(source(''), [lines])), header)).toBe('h [ New More ]')
   })
 
   test('because the same call made it', async () => {

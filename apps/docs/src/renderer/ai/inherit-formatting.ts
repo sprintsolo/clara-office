@@ -28,6 +28,8 @@ const INHERITED_PARA_ATTRS = [
   'docxEpoch',
   // Modified by clara-office: section-end.ts asks for it
   'endsSection',
+  // Modified by clara-office
+  'sdtShell',
   'styleId',
   'align',
   'lineSpacing',

@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Documents: when several paragraphs take the place of one in a content control, all of them are in the control, also with headings, lists and tables among them. The ones after the first were behind the control when it was the last or the only paragraph there, and `clara-office-files` answered `done`. It now answers `failed` when a new paragraph would not be in the control, or when the control holds one paragraph only, as one for plain text does.
+
 ## [0.2.0] - 2026-12-30
 
 Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.
