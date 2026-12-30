@@ -75,7 +75,7 @@ export type StructuralJournalOp =
       readonly kind: 'insert-rows' | 'remove-rows' | 'insert-cols' | 'remove-cols'
       readonly index: number
       readonly count: number
-      /// Modified by clara-office: known when the command that inserts is done.
+      /// Modified by clara-office: for an insert, known when its command is done.
       rulesTakeIn?: RulesTakeIn
     }
   /// Whole-row move: rows [index, index+count) relocate before the pre-move

@@ -34,15 +34,8 @@ export function changesOfRules(mutations: readonly IMutationInfo[]): ReadonlySet
   return new Set(ofRules(mutations))
 }
 
-const cellsOf = (areas: readonly (CellArea | null)[]): string =>
-  areas
-    .map((area) =>
-      area
-        ? [area.startRow, area.endRow, area.startColumn, area.endColumn].map(Number).join()
-        : 'gone',
-    )
-    .sort()
-    .join(' ')
+const cellsOf = (area: CellArea): string =>
+  [area.startRow, area.endRow, area.startColumn, area.endColumn].map(Number).join()
 
 /// The undo of a deletion that is saved already is an insert into the file. It makes the rules
 /// as large as before if none was deleted, and all that the deletion cut short lost their
@@ -50,24 +43,18 @@ const cellsOf = (areas: readonly (CellArea | null)[]): string =>
 export function howToGrowBack(
   step: IUndoRedoItem,
   insert: Extract<StructuralOp, { index: number }>,
-): { rulesTakeIn?: RulesTakeIn } | null {
+): { rulesTakeIn: RulesTakeIn } | null {
   if (!onlyMovesRules(step)) return null
-  const rangesOf = (mutations: readonly IMutationInfo[]) =>
-    new Map(ofRules(mutations).map(({ cfId, rule }) => [rule?.cfId ?? cfId, rule?.ranges]))
-  const cut = rangesOf(step.redoMutations)
-  const whole = [...rangesOf(step.undoMutations)]
-  if (whole.length !== cut.size) return null
-  const ways = [{}, { rulesTakeIn: 'first' }, { rulesTakeIn: 'last' }] as const
+  const { index, count } = insert
+  const kind = insert.kind === 'insert-cols' ? 'remove-cols' : 'remove-rows'
+  const before = ofRules(step.undoMutations).flatMap(({ rule }) => rule?.ranges ?? [])
+  const ways = [{ rulesTakeIn: 'none' }, { rulesTakeIn: 'first' }, { rulesTakeIn: 'last' }] as const
   return (
     ways.find((way) =>
-      whole.every(([id, ranges]) => {
-        const left = cut.get(id)
-        return (
-          ranges !== undefined &&
-          left !== undefined &&
-          cellsOf(ranges) ===
-            cellsOf(left.map((area) => shiftFormatArea(area, { ...insert, ...way })))
-        )
+      before.every((area) => {
+        const left = shiftFormatArea(area, { kind, index, count })
+        const back = left && shiftFormatArea(left, { ...insert, ...way })
+        return back !== null && cellsOf(back) === cellsOf(area)
       }),
     ) ?? null
   )

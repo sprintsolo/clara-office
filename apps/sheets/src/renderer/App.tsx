@@ -3782,12 +3782,11 @@ export function App({
                 ? range.endRow - range.startRow + 1
                 : range.endColumn - range.startColumn + 1
             if (count <= 0) return
-            const { rulesTakeIn } = params
             structuralOp = {
               kind: rowColumn.kind,
               index,
               count,
-              ...(rulesTakeIn && { rulesTakeIn }),
+              rulesTakeIn: params.rulesTakeIn ?? 'none',
             }
           } else {
             const move = event.params as { sourceRange?: IRange; targetRange?: IRange } | undefined

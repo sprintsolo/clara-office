@@ -15,10 +15,10 @@ import {
 } from '../shared/grid-bounds'
 import { decodeXmlText } from './xlsx-escapes'
 
-/// Modified by clara-office: an insert that the editor's grid gives to the conditional
-/// formats beside it: those that begin with the line it was made at, or those that end
-/// with the line before.
-export type RulesTakeIn = 'first' | 'last'
+/// Modified by clara-office: set for what the editor's grid did, whose conditional formats the
+/// file follows. An insert can go to those that begin with the line it was made at, or to
+/// those that end with the line before. All other callers move them as GenOffice does.
+export type RulesTakeIn = 'first' | 'last' | 'none'
 
 export type StructuralOp =
   | {
@@ -95,6 +95,7 @@ export interface CellArea {
 }
 
 export type RowColumnOp = Extract<StructuralOp, { index: number }>
+type LineOp = Exclude<RowColumnOp, { before: number }>
 
 export class StructuralShiftError extends Error {}
 
@@ -1254,6 +1255,7 @@ interface BlockSwap {
 /// Many blocks of rows deleted, or many inserted, as one shift.
 interface RowBlocks {
   readonly swap?: undefined
+  readonly rulesTakeIn?: RulesTakeIn | undefined
   /// By their rows before the change, from the top. `start` to `end` are deleted;
   /// for an insert, `end` is `start - 1`. `delta` is how far the rows between
   /// this block and the next one move.
@@ -1269,13 +1271,17 @@ type Shift = OpShift | RowBlocks
 /// pass over the whole sheet, so such a run becomes one.
 function mergeRowBlocks(ops: readonly StructuralOp[]): (StructuralOp | RowBlocks)[] {
   const merged: (StructuralOp | RowBlocks)[] = []
-  let run: RowColumnOp[] = []
+  let run: LineOp[] = []
   const endRun = (): void => {
     if (run.length > 0) merged.push(run.length === 1 ? run[0]! : rowBlocks(run))
     run = []
   }
   for (const op of ops) {
-    if ((op.kind !== 'remove-rows' && op.kind !== 'insert-rows') || op.rulesTakeIn) {
+    if (
+      (op.kind !== 'remove-rows' && op.kind !== 'insert-rows') ||
+      op.rulesTakeIn === 'first' ||
+      op.rulesTakeIn === 'last'
+    ) {
       endRun()
       merged.push(op)
       continue
@@ -1283,6 +1289,7 @@ function mergeRowBlocks(ops: readonly StructuralOp[]): (StructuralOp | RowBlocks
     const last = run[run.length - 1]
     const follows =
       last?.kind === op.kind &&
+      last.rulesTakeIn === op.rulesTakeIn &&
       (op.kind === 'remove-rows'
         ? op.index + op.count < last.index
         : op.index > last.index + last.count)
@@ -1293,10 +1300,11 @@ function mergeRowBlocks(ops: readonly StructuralOp[]): (StructuralOp | RowBlocks
   return merged
 }
 
-function rowBlocks(ops: readonly RowColumnOp[]): RowBlocks {
+function rowBlocks(ops: readonly LineOp[]): RowBlocks {
   const removing = ops[0]!.kind === 'remove-rows'
   let delta = 0
   return {
+    rulesTakeIn: ops[0]!.rulesTakeIn,
     blocks: (removing ? [...ops].reverse() : ops).map(({ index, count }) => {
       const start = removing ? index : index - delta
       delta += removing ? -count : count
@@ -1359,6 +1367,7 @@ function toShift(op: RowColumnOp): OpShift {
     boundary: op.index,
     delta: -op.count,
     deleted: { start: op.index, end: op.index + op.count - 1 },
+    rulesTakeIn: op.rulesTakeIn,
   }
 }
 
@@ -2001,11 +2010,13 @@ function moveRelativeLine(
   axis: Axis,
 ): MoveLine | undefined {
   const [first, movedFirst] = [firstLine(refs, axis), firstLine(movedRefs, axis)]
-  if (shift.swap || shift.blocks || !Number.isFinite(first) || !Number.isFinite(movedFirst)) {
-    return undefined
-  }
+  if (shift.swap || !Number.isFinite(first) || !Number.isFinite(movedFirst)) return undefined
   const size = lastIndex(axis) + 1
-  const edges = shift.deleted ? [shift.deleted.start, shift.deleted.end + 1] : [shift.boundary]
+  const edges = shift.blocks
+    ? shift.blocks.flatMap(({ start, end }) => [start, end + 1])
+    : shift.deleted
+      ? [shift.deleted.start, shift.deleted.end + 1]
+      : [shift.boundary]
   return (line) => {
     const ahead = line - first
     // around the end of the sheet: for A1, A1048576 is the cell above
@@ -2045,10 +2056,13 @@ function moveFormat(rule: string, sheetName: string, shift: Shift, axis: Axis): 
 
 /// moveArea for a conditional format, see RulesTakeIn.
 function moveFormatArea(area: CellArea, shift: Shift, axis: Axis): CellArea | null {
-  if (shift.swap || shift.blocks || !shift.rulesTakeIn) return moveArea(area, shift, axis)
+  if (shift.swap || shift.blocks || shift.deleted || !shift.rulesTakeIn) {
+    return moveArea(area, shift, axis)
+  }
   const lines = axis === 'row' ? [area.startRow, area.endRow] : [area.startColumn, area.endColumn]
   const [first, last] = [Math.min(...lines), Math.max(...lines)]
-  if (shift.boundary !== (shift.rulesTakeIn === 'first' ? first : last + 1)) {
+  const takenAt = { first, last: last + 1, none: null }[shift.rulesTakeIn]
+  if (shift.boundary !== takenAt) {
     return moveArea(area, shift, axis)
   }
   const end = Math.min(last + shift.delta, lastIndex(axis))
@@ -2454,7 +2468,7 @@ function shiftFormulaSegment(
   firstCell: number | undefined,
   relativeLine: MoveLine | undefined,
 ): string {
-  const byMostCells = !shift.swap && !shift.blocks && shift.rulesTakeIn !== undefined
+  const byMostCells = !shift.swap && shift.rulesTakeIn !== undefined
   return segment.replace(
     REFERENCE_OR_QUOTED_NAME,
     (full, lead: string, qualifier: string | undefined, token: string | undefined) => {

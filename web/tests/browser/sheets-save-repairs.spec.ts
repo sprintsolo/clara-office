@@ -258,6 +258,28 @@ test.describe('Excel: rules', () => {
     expect(problemsSince()).toEqual([])
   })
 
+  test('still compare each row with the next after a row less, also when it is undone', async ({
+    page,
+  }) => {
+    const rule = (last: number) =>
+      `<conditionalFormatting sqref="A2:A${last}"><cfRule type="expression" priority="9"><formula>$C2&lt;&gt;$C3</formula></cfRule></conditionalFormatting>`
+    const workbook = changeParts(sample('marks.xlsx'), (xml, part) =>
+      part === SHEET ? xml.replace('<conditionalFormatting', `${rule(40)}$&`) : xml,
+    )
+    const problemsSince = await openWorkbook(page, 'marks.xlsx', workbook)
+    await change(page, 'deleteRows', 9)
+    expect(allRules(await savedSheet(page))[0]).toBe(rule(39))
+    await everythingLoaded(page)
+    await change(page, 'undo')
+    expect(allRules(await savedSheet(page))[0]).toBe(rule(40))
+    await change(page, 'insertRowsBefore', 2)
+    expect(allRules(await savedSheet(page))[0]).toBe(rule(41))
+    await everythingLoaded(page)
+    await change(page, 'undo')
+    expect(allRules(await savedSheet(page))[0]).toBe(rule(40))
+    expect(problemsSince()).toEqual([])
+  })
+
   test('move with a formula rule beside them, also undone and redone', async ({ page }) => {
     const rule = (last: number, limit: number) =>
       `<conditionalFormatting sqref="A2:A${last}"><cfRule type="expression" priority="9"><formula>$C2&gt;$C$${limit}</formula></cfRule></conditionalFormatting>`

@@ -1503,7 +1503,7 @@ export const workbookStructuralOpSchema = z.union([
       index: z.number().int().nonnegative().max(1_048_575),
       count: z.number().int().positive().max(1_048_576),
       /// Modified by clara-office: see RulesTakeIn in xlsx-structure.ts.
-      rulesTakeIn: z.enum(['first', 'last']).optional(),
+      rulesTakeIn: z.enum(['first', 'last', 'none']).optional(),
     })
     .strict(),
   z

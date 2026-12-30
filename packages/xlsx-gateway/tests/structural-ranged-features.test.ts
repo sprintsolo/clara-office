@@ -87,7 +87,12 @@ describe('the formula of a conditional format after lines moved in the editor', 
     count: 1,
     rulesTakeIn: 'last',
   })
-  const remove = (index: number): StructuralOp => ({ kind: 'remove-rows', index, count: 1 })
+  const remove = (index: number, count = 1): StructuralOp => ({
+    kind: 'remove-rows',
+    index,
+    count,
+    rulesTakeIn: 'none',
+  })
 
   it('still compares each cell with the one above or below it', () => {
     expect(formula('B4:B8', 'B4=B3', insert(3))).toBe('B5:B9: B5=B4')
@@ -99,6 +104,33 @@ describe('the formula of a conditional format after lines moved in the editor', 
     expect(
       formula('D2:H2', 'D2=C2', { kind: 'insert-cols', index: 3, count: 1, rulesTakeIn: 'last' }),
     ).toBe('E2:I2: E2=D2')
+  })
+
+  it('still refers to the same cells beside each one after a line of them is deleted', () => {
+    expect(formula('B2:B11', 'B2=B3', remove(1))).toBe('B2:B10: B2=B3')
+    expect(formula('B2:B11', 'B2=B3', remove(2))).toBe('B2:B10: B2=B3')
+    expect(formula('B2:B11', 'B2=B3', remove(10))).toBe('B2:B10: B2=B3')
+    expect(formula('B2:B11', 'B2&gt;AVERAGE(B2:B4)', remove(2))).toBe(
+      'B2:B10: B2&gt;AVERAGE(B2:B4)',
+    )
+    expect(formula('B5:B11', 'B5&gt;B2', remove(2))).toBe('B4:B10: B4&gt;B1')
+    expect(
+      formula('C2:G2', 'C2=D2', {
+        kind: 'remove-cols',
+        index: 2,
+        count: 1,
+        rulesTakeIn: 'none',
+      }),
+    ).toBe('C2:F2: C2=D2')
+  })
+
+  it('still does so after many blocks of lines are deleted at once', () => {
+    expect(formula('B2:B31', 'B2=B3', remove(20), remove(10, 2), remove(2))).toBe('B2:B27: B2=B3')
+  })
+
+  it('moves with its first cell for other callers', () => {
+    const { rulesTakeIn: _, ...ofFile } = remove(2) as Extract<StructuralOp, { count: number }>
+    expect(formula('B2:B11', 'B2=B4', ofFile)).toBe('B2:B10: B2=B3')
   })
 
   it('follows what all cells refer to', () => {
