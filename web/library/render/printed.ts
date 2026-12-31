@@ -38,6 +38,8 @@ export function notOpened({ message }: Error): Refusal {
   )
 }
 
+export const PICTURE_NOT_DRAWN = 'picture that is linked from another place or can not be drawn'
+
 export const LINKED_PICTURE = /<a:blip\b(?=[^<>]*\sr:link=)(?![^<>]*\sr:embed=["'][^"'])/
 
 export const allDifferent = (places: readonly Place[]): Place[] => [

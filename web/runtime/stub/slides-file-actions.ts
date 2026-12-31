@@ -6,7 +6,14 @@ import { ipcRenderer } from '../electron-renderer'
 
 export * from '../../../apps/slides/src/renderer/file-actions'
 
+type ActionContext = Parameters<typeof original.exportPdf>[0]
 type GetContext = Parameters<typeof original.save>[0]
+
+declare global {
+  interface Window {
+    claraPictures?: ActionContext['images']
+  }
+}
 
 /**
  * A finished save hands the slides back, and GenOffice draws them anew. That fills an open text box with the stored
@@ -62,7 +69,10 @@ export const saveAs: typeof original.saveAs = (getCtx) => saving(getCtx, origina
 
 /** The browser's print dialog asks for the name of the file, and does not say whether one was written. */
 export const exportPdf: typeof original.exportPdf = async (ctx, outPath) => {
-  if (outPath) return original.exportPdf(ctx, outPath)
+  if (outPath) {
+    window.claraPictures = ctx.images
+    return original.exportPdf(ctx, outPath)
+  }
   const wasOffered = await original.exportPdf(ctx, `${original.exportBaseName(ctx)}.pdf`)
   if (wasOffered) ctx.setStatus('')
   return wasOffered

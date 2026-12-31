@@ -19,6 +19,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Excel editor: a sheet with the data bars that Excel makes by default is saved after rows or columns were inserted or deleted, and after that was undone. GenOffice refuses to save it. A row or a column that comes or goes also leaves the other rules of the sheet as they are in the file. Before, it deleted a rule for dates, and the formula of a rule could point at the wrong cell. Editing the rules of a sheet with such data bars is still refused when you save, and the editor says so. That now holds for other cells of a data bar, too. Before, the bar was saved without the half that newer versions of Excel read.
 - A presentation counts as unsaved when the person takes back an edit that was stored already, also while the application is still storing it. It counted as stored, so AutoSave and the question before the page closes left the older file behind.
 - Embedding: Word starts no AutoSave after a slow one when the application switched AutoSave off meanwhile.
+- `leftOut` of `clara-office-render` names every picture of a deck or a workbook that is damaged, missing in the file or not drawn by GenOffice, with its slide, layout, master, theme or cells. Before, it named only pictures that the file links to, also those that the deck hides. What it says for these is now "picture that is linked from another place or can not be drawn", as for Word files.
 
 ## [0.2.0] - 2026-12-30
 

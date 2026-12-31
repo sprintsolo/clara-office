@@ -25,7 +25,7 @@ const FORMULA_WITHOUT_VALUE =
   /<(?:\/(?:\w+:)?f|(?:\w+:)?f\b[^<>]*\/)>\s*<(?:(?:\w+:)?v\s*(?:\/>|>\s*<\/)|\/)/
 const LAST_CELL = { row: 1_048_575, column: 16_383 }
 
-type SheetOfFile = {
+export type SheetOfFile = {
   name: string
   part: string
   merged: RangeBounds[]
@@ -35,7 +35,14 @@ type SheetOfFile = {
   /** GenOffice reads a rule of Excel 2010 only where it adds to a rule of Excel 2007. */
   newerBars: RangeBounds[]
   newerIconSets: RangeBounds[]
-  linkedPictures: (RangeBounds | undefined)[]
+  /** GenOffice reads these from the file and leaves them out. */
+  picturesNotRead: (RangeBounds | undefined)[]
+  picturesInHeaders: {
+    odd: number
+    even: number | undefined
+    first: number | undefined
+    areMetafiles: boolean
+  }
 }
 
 export type WorkbookOfFile = {
@@ -87,6 +94,9 @@ const named = (elements: readonly Element[], name: string) =>
 const relationshipsPart = (part: string) =>
   posix.join(posix.dirname(part), '_rels', `${posix.basename(part)}.rels`)
 
+/** A view that a user kept has a header and a footer of its own, which GenOffice does not print. */
+const KEPT_VIEWS = /<((?:[\w.-]+:)?customSheetViews)\b[\s\S]*?<\/\1>/
+
 /** The cells of a sheet can be hundreds of megabytes. */
 function afterTheCells(sheet: Uint8Array): string {
   const bytes = Buffer.from(sheet.buffer, sheet.byteOffset, sheet.length)
@@ -95,7 +105,7 @@ function afterTheCells(sheet: Uint8Array): string {
     const end = at + NAME.length + 1
     const tag = bytes.toString('latin1', Math.max(at - LONGEST_TAG, 0), end)
     if (/<\/?(?:[\w.-]+:)?sheetData[\s/>]$/.test(tag))
-      return `<worksheet>${strFromU8(sheet.subarray(bytes.indexOf('>', at) + 1))}`
+      return `<worksheet>${strFromU8(sheet.subarray(bytes.indexOf('>', at) + 1)).replace(KEPT_VIEWS, '')}`
   }
   return ''
 }
@@ -150,8 +160,10 @@ export function readWorkbook(source: Uint8Array): WorkbookOfFile {
     for (const { text } of end.filter(({ name }) => /(?:Header|Footer)$/.test(name)))
       for (const [, font] of text.matchAll(/&"([^",]+)/g)) fonts.add(plain(font!))
     const inHeader = named(end, 'legacyDrawingHF').map(({ attributes }) => attributes.id)
-    for (const { id, part: drawing } of targetsOf(part))
-      if (inHeader.includes(id)) drawnInHeaders.add(drawing)
+    const drawingsInHeader = targetsOf(part)
+      .filter(({ id }) => inHeader.includes(id))
+      .map(({ part }) => part)
+    for (const drawing of drawingsInHeader) drawnInHeaders.add(drawing)
     const cellsOf = (blocks: readonly Element[]) =>
       blocks.flatMap(({ all }) =>
         named(all, 'sqref')
@@ -184,27 +196,105 @@ export function readWorkbook(source: Uint8Array): WorkbookOfFile {
       ),
       newerBars: newerRules('dataBar'),
       newerIconSets: newerRules('iconSet'),
-      linkedPictures: targetsOf(part)
+      picturesNotRead: targetsOf(part)
         .filter(({ type }) => type.endsWith('/drawing'))
-        .flatMap(({ part }) => linkedPicturesIn(elements.get(part) ?? [])),
+        .flatMap(({ part }) => {
+          const targets = new Map(targetsOf(part).map((each) => [each.id, each.part]))
+          return picturesNotRead(elements.get(part) ?? [], targets, elements)
+        }),
+      picturesInHeaders: countPicturesInHeaders(
+        end,
+        Object.values(unzipSync(source, { filter: ({ name }) => drawingsInHeader.includes(name) }))
+          .map((vml) => strFromU8(vml))
+          .join(''),
+        drawingsInHeader.flatMap(targetsOf).map(({ part }) => part),
+      ),
     }
   })
   return { parts, sheets, fonts, partsOf, hasFormulaWithoutValue }
 }
 
-const linkedPicturesIn = (drawing: readonly Element[]): (RangeBounds | undefined)[] =>
-  drawing
-    .filter(({ name }) => /^(?:twoCell|oneCell|absolute)Anchor$/.test(name))
-    .filter(({ all }) =>
-      named(all, 'blip').some(({ attributes }) => attributes.link && !attributes.embed),
+/** A `mc:Fallback` is for programs that do not know the `mc:Choice` before it. Excel shows the choice. */
+function withoutFallbacks(elements: readonly Element[]): Element[] {
+  let next = 0
+  return elements.filter((element, index) => {
+    if (index < next) return false
+    if (element.name !== 'Fallback') return true
+    next = index + 1 + element.all.length
+    return false
+  })
+}
+
+function picturesNotRead(
+  drawing: readonly Element[],
+  targets: ReadonlyMap<string, string>,
+  elements: ReadonlyMap<string, readonly Element[]>,
+): (RangeBounds | undefined)[] {
+  const isWithoutFile = ({ attributes: { embed = '', link }, all }: Element) =>
+    !!(embed || link || named(all, 'svgBlip').length) && !targets.has(embed)
+  const hasPictureInText = (all: readonly Element[]) =>
+    named(all, 'rPr').some((run) => named(run.all, 'blip').length > 0)
+  const isShown = ({ all }: Element) =>
+    !/^(?:1|true)$/.test(named(all, 'cNvPr')[0]?.attributes.hidden ?? '')
+  const lacksPicture = ({ all }: Element) =>
+    ['pic', 'sp']
+      .flatMap((name) => named(withoutFallbacks(all), name))
+      .filter(isShown)
+      .some((each) => named(each.all, 'blip').some(isWithoutFile) || hasPictureInText(each.all)) ||
+    named(all, 'chart').some(
+      ({ attributes: { id = '' } }) =>
+        named(elements.get(targets.get(id) ?? '') ?? [], 'blip').length > 0,
     )
+  return withoutFallbacks(drawing)
+    .filter(({ name }) => /^(?:twoCell|oneCell|absolute)Anchor$/.test(name))
+    .filter((anchor) => isShown(anchor) && lacksPicture(anchor))
     .map(({ all }) => {
-      const at = (name: string) => named(all, name)[0]?.text
-      const [row, column] = [Number(at('row')), Number(at('col'))]
-      return Number.isInteger(row) && Number.isInteger(column)
-        ? { startRow: row, endRow: row, startColumn: column, endColumn: column }
+      const cellAt = (corner: string) => {
+        const inside = named(all, corner)[0]?.all ?? []
+        const [row, column] = ['row', 'col'].map((name) => Number(named(inside, name)[0]?.text))
+        return Number.isInteger(row) && Number.isInteger(column)
+          ? { row: row!, column: column! }
+          : undefined
+      }
+      const from = cellAt('from')
+      const to = cellAt('to') ?? from
+      return from && to
+        ? { startRow: from.row, endRow: to.row, startColumn: from.column, endColumn: to.column }
         : undefined
     })
+}
+
+const PICTURE_IN_HEADER =
+  /<(?:\w+:)?shape\b[^>]*\sid="([LCR][HF](?:EVEN|FIRST)?)"[^>]*>(?:(?!<\/(?:\w+:)?shape>)[\s\S])*?<(?:\w+:)?imagedata\b[^>]*id="/gi
+
+function countPicturesInHeaders(
+  sheet: readonly Element[],
+  vml: string,
+  pictures: readonly string[],
+): SheetOfFile['picturesInHeaders'] {
+  const slots = new Set([...vml.matchAll(PICTURE_IN_HEADER)].map(([, slot]) => slot!.toUpperCase()))
+  const settings = named(sheet, 'headerFooter')[0]?.attributes ?? {}
+  const countOn = (kind: 'odd' | 'even' | 'first') => {
+    let count = 0
+    for (const story of ['Header', 'Footer']) {
+      let side = 'C'
+      const text = named(sheet, `${kind}${story}`)[0]?.text ?? ''
+      for (const [, code] of text.matchAll(/&("[^"]*"?|K.{6}|.)/gis)) {
+        const slot = side + story[0]! + (kind === 'odd' ? '' : kind.toUpperCase())
+        if (/^[LCR]$/i.test(code!)) side = code!.toUpperCase()
+        else if (/^G$/i.test(code!) && slots.has(slot)) count++
+      }
+    }
+    return count
+  }
+  const isOn = (setting: string | undefined) => setting === '1' || setting === 'true'
+  return {
+    odd: countOn('odd'),
+    even: isOn(settings.differentOddEven) ? countOn('even') : undefined,
+    first: isOn(settings.differentFirst) ? countOn('first') : undefined,
+    areMetafiles: pictures.every((part) => /\.[ew]mf$/i.test(part)),
+  }
+}
 
 export function boundsOf(range: string): RangeBounds | undefined {
   try {
