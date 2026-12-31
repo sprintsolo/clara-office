@@ -27,6 +27,8 @@ import {
 const FORM = 'AcroForm'
 export const formOf = ({ catalog }: PDFDocument) => dictAt(catalog, FORM)
 
+const hasFields = (form: PDFDict | undefined) => itemsAt(form, 'Fields').length > 0
+
 const typeOf = (field: PDFDict) =>
   withParents(field)
     .map((each) => at(each, 'FT'))
@@ -47,10 +49,15 @@ export function dropFields(document: PDFDocument, gone: Set<PDFRef>, staying: Re
   const { context } = document
   const form = formOf(document)
   if (!form) return
+  const highestAbove = (entry: PDFObject): PDFObject => {
+    const above = withParents(dictOf(context.lookup(entry)))
+    return above.at(-2)?.get(name('Parent')) ?? entry
+  }
   const seen = new Set<PDFObject>()
   const stays = (entry: PDFObject): boolean => {
     const field = context.lookup(entry)
-    if (!(field instanceof PDFDict) || seen.has(field)) return true
+    if (!(field instanceof PDFDict)) return true
+    if (seen.has(field)) return !(entry instanceof PDFRef && gone.has(entry))
     seen.add(field)
     const page = field.get(name('P'))
     const kids = itemsAt(field, 'Kids')
@@ -73,9 +80,10 @@ export function dropFields(document: PDFDocument, gone: Set<PDFRef>, staying: Re
     }
     return !isGone
   }
+  itemsAt(form, 'Fields').map(highestAbove).forEach(stays)
   const fields = itemsAt(form, 'Fields').filter(stays)
   form.set(name('Fields'), context.obj(fields))
-  if (!fields.length) form.delete(name('NeedAppearances'))
+  if (!fields.length) for (const key of ['NeedAppearances', 'DA']) form.delete(name(key))
   setItems(
     form,
     'CO',
@@ -90,7 +98,8 @@ const lookAt = (field: PDFDict) => {
   return isText(look) ? keyOf(look) : undefined
 }
 const FONT = /\/([^\s()<>[\]{}/%]+)(?=\s+[-+.\d]+\s+Tf\b)/g
-const hasFile = (font: PDFDict) => font.has(name('FontDescriptor')) || font.has(name('ToUnicode'))
+const LEAD_TO_A_FILE = ['FontDescriptor', 'ToUnicode', 'DescendantFonts'].map(name)
+const hasFile = (font: PDFDict) => LEAD_TO_A_FILE.some((key) => font.has(key))
 
 export function keepOnlyFontsInUse(document: PDFDocument): void {
   const form = formOf(document)
@@ -166,11 +175,15 @@ const kidsOf = (field: PDFDict | undefined, key: 'Fields' | 'Kids'): PDFDict[] =
   itemsAt(field, key).flatMap((kid) => dictOf(field!.context.lookup(kid)) ?? [])
 
 /** Programs find the name of a field upwards from its places, and not each of these is listed or says what it is a part of. */
-function rootsOf(form: PDFDict | undefined): PDFDict[] {
+function waysUpIn(form: PDFDict | undefined): PDFDict[][] {
   const fields = new Set(kidsOf(form, 'Fields'))
   for (const field of fields) for (const kid of kidsOf(field, 'Kids')) fields.add(kid)
-  return [...new Set(Array.from(fields, (field) => withParents(field).at(-1)!))]
+  return Array.from(fields, withParents)
 }
+
+/** A field can be in a group that has no name. */
+const highestWithName = (ways: readonly PDFDict[][]) =>
+  new Set(ways.flatMap((way) => way.findLast((field) => field.has(name('T'))) ?? []))
 
 /** A dot parts the names of a field and of those above it, and some programs write it into one name. */
 const firstPartOf = (title: string | undefined) => title?.split('.', 1)[0]
@@ -183,11 +196,11 @@ function namesUnder(root: PDFDict): string[] {
     seen.add(field)
     const title = textAt(field, 'T')
     const full = title === undefined ? above : above ? `${above}.${title}` : title
-    const named = kidsOf(field, 'Kids').filter(
-      (part) => part.has(name('T')) && part.has(name('Parent')),
+    const parts = kidsOf(field, 'Kids').filter(
+      (part) => part.has(name('Parent')) && (part.has(name('T')) || part.has(name('Kids'))),
     )
-    if (!named.length) names.add(full)
-    for (const part of named) follow(part, full)
+    if (!parts.length) names.add(full)
+    for (const part of parts) follow(part, full)
   }
   follow(root, '')
   return [...names]
@@ -204,16 +217,19 @@ export function separateForm(
   const form = formOf(document)
   const own = formOf(base)
   renameFonts(document, own)
-  const fields = rootsOf(form)
-  const taken = new Set(rootsOf(own).map((field) => firstPartOf(textAt(field, 'T'))))
-  const names = new Set(fields.map((field) => firstPartOf(textAt(field, 'T'))))
-  const renamed = new Map<string, string>()
-  const fullNames = new Map<string, string>()
-  for (const field of fields) {
+  const ways = waysUpIn(form)
+  for (const field of new Set(ways.map((way) => way.at(-1)!)))
     for (const key of ['DA', 'Q']) {
       const given = form!.get(name(key))
       if (given && !field.has(name(key))) field.set(name(key), given)
     }
+  const firstPart = (field: PDFDict) => firstPartOf(textAt(field, 'T'))
+  const fields = highestWithName(ways)
+  const taken = new Set(Array.from(highestWithName(waysUpIn(own)), firstPart))
+  const names = new Set(Array.from(fields, firstPart))
+  const renamed = new Map<string, string>()
+  const fullNames = new Map<string, string>()
+  for (const field of fields) {
     const title = textAt(field, 'T')
     const first = firstPartOf(title)
     if (title === undefined || first === undefined || !taken.has(first)) continue
@@ -227,7 +243,6 @@ export function separateForm(
   return Array.from(fullNames, ([before, after]) => ({ before, after }))
 }
 
-const hasFields = (form: PDFDict | undefined) => itemsAt(form, 'Fields').length > 0
 export const asksForNewLooks = (form: PDFDict | undefined) =>
   hasFields(form) && at(form, 'NeedAppearances') === PDFBool.True
 export const hasLooks = (form: PDFDict | undefined) => hasFields(form) && !asksForNewLooks(form)

@@ -49,33 +49,39 @@ function pagesThatItNeeds(effect: Effect, other: Effect, file: PdfContent): read
 
 const TAKING_PAGES = ['order', 'insertion', 'removal']
 
-/** A field can be on several pages, and goes with the last of them. */
+/** A field can be on several pages, and a button of it stands for one value. */
 function assertValuesStay(all: readonly Expected[], file: PdfContent): void {
   const { edit: last, effect: now } = all.at(-1)!
   const takesPages = TAKING_PAGES.includes(now.kind)
   const changed = now.kind === 'value' || now.kind === 'widget' ? now.field : undefined
   if (!takesPages && changed === undefined) return
   if (!all.some(({ effect }) => TAKING_PAGES.includes(effect.kind))) return
-  const pagesOf = new Map(
-    file.fields.map(({ place, widgets }) => [place.field, widgets.map(({ place }) => place.page)]),
-  )
+  const placesOf = new Map(file.fields.map(({ place, widgets }) => [place.field, widgets]))
   const removed = new Set(
     ofKind(all, 'widget').flatMap(({ effect: { field, index, change } }) =>
       change === 'removal' ? `${index} ${field}` : [],
     ),
   )
   const isReached = (field: string) =>
-    takesPages ? pagesOf.get(field)?.some((page) => leavesOut(now, page)) : field === changed
+    takesPages
+      ? placesOf.get(field)?.some(({ place }) => leavesOut(now, place.page))
+      : field === changed
   for (const { edit, effect } of ofKind(all, 'value')) {
     if (!isReached(effect.field)) continue
-    const pages = pagesOf
+    const places = placesOf
       .get(effect.field)
-      ?.filter((_, at) => !removed.has(`${at} ${effect.field}`))
-    const takers = pages?.map((page) => all.findLast(({ effect }) => leavesOut(effect, page)))
+      ?.filter(
+        ({ option }, at) =>
+          !removed.has(`${at} ${effect.field}`) &&
+          (effect.value === null || option === undefined || option === effect.value),
+      )
+    const takers = places?.map(({ place }) =>
+      all.findLast(({ effect }) => leavesOut(effect, place.page)),
+    )
     if (!takers?.length || takers.includes(undefined)) continue
     const other = edit === last ? takers[0]!.edit : edit
     throw new WrongPlace(
-      `Edit ${other} does not go with this one: the field ${JSON.stringify(effect.field)} is only on pages that are taken out.`,
+      `Edit ${other} does not go with this one: the place for this value of the field ${JSON.stringify(effect.field)} is only on pages that are taken out.`,
       other,
     )
   }

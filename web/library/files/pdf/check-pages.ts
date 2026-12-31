@@ -116,11 +116,22 @@ function fieldNow(field: PdfField, input: number, now: NewPlaces, nameNow: NameN
     return page === undefined ? [] : [{ ...widget, place: { ...widget.place, page } }]
   })
   if (!widgets.length) return
+  const { value } = field
+  const isChosenHere = widgets.some(({ option }) => option === undefined || option === value)
   return {
-    field: { ...field, place: { field: nameNow('field', input, field.place.field) }, widgets },
+    field: {
+      ...field,
+      place: { field: nameNow('field', input, field.place.field) },
+      value: typeof value === 'string' && !isChosenHere ? null : value,
+      widgets,
+    },
     isWhole: widgets.length === field.widgets.length,
   }
 }
+
+/** A checkbox that is left alone of a group has no options any more. */
+const isSameChoice = (due: PdfField['value'], is: PdfField['value'] | undefined) =>
+  same(due, is) || (due === null && is === false) || (typeof due === 'string' && is === true)
 
 function compareFields(
   inputs: readonly Input[],
@@ -139,10 +150,10 @@ function compareFields(
       left.delete(due.field.place.field)
       const { widgets: _, isCalculated, ...value } = due.field
       const { widgets: __, isCalculated: isCalculatedNow, ...valueNow } = found ?? ({} as PdfField)
-      const canHaveOtherValue = !due.isWhole && field.kind !== 'text'
       const hasItsValue =
-        canHaveOtherValue ||
-        (same(value, valueNow) && (input > 0 || isCalculated === isCalculatedNow))
+        due.isWhole || field.kind === 'text'
+          ? same(value, valueNow) && (input > 0 || isCalculated === isCalculatedNow)
+          : isSameChoice(value.value, valueNow.value)
       if (!found || !hasItsValue || !same(byPlace(due.field), byPlace(found)))
         differ(`The new file has lost or changed the field "${field.place.field}".`, edit)
     }

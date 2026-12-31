@@ -19,7 +19,10 @@ export function keepInheritedOn(document: PDFDocument, pages: Iterable<PDFRef>):
     for (const above of withParents(page))
       for (const key of INHERITED) {
         const value = above.get(key)
-        if (value && !page.has(key)) page.set(key, value)
+        if (!value || page.has(key)) continue
+        const shared = value instanceof PDFDict ? document.context.register(value) : value
+        above.set(key, shared)
+        page.set(key, shared)
       }
   }
 }

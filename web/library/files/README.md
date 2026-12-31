@@ -228,35 +228,35 @@ if (answer.status === 'done') {
 | ----------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `append_document` | Puts the pages of another PDF, `bytes`, after the last one                                                         |
 | `insert_pages`    | Puts the pages of another PDF after the page `after`, or before the first one with `null`                          |
-| `replace_pages`   | Takes out `pages`, and puts the pages of another PDF in the place of the first of them                             |
+| `replace_pages`   | Takes out `pages`, and puts the pages of another PDF in the place of the one with the lowest number                |
 | `extract_pages`   | Leaves only `pages`, in the order of the list                                                                      |
 | `deletePage`      | Takes out the page `pageIndex`                                                                                     |
 | `setPageOrder`    | Puts the pages in the order of `order`, which has each page of the file once                                       |
 | `insertBlankPage` | Adds an empty page after the page `after`, or before the first one with `null`. `width` and `height` are in points |
 | `rotatePages`     | Turns `pages` by `dir`: `90` clockwise, `-90` or `180`. It adds to the turn that a page has                        |
 
-- **Every page number means the file as you passed it in.** So the example deletes the fifth page, and the annex follows the third one, in whatever order the edits stand. An edit that needs a page which another one takes out is `failed`, and `earlierEdit` names the other. So is a second order in one list. For a change of the new pages, call `edit` once more with the new file.
+- **Every page number means the file as you passed it in.** So the example deletes the fifth page, and the annex follows the third one, in whatever order the edits stand. An edit that needs a page which another one takes out is `failed`, and `earlierEdit` names the other. So is a second order in one list. New pages can still go to the place after a page that `deletePage` or `replace_pages` takes out, but not after one that `extract_pages` leaves out. For a change of the new pages, call `edit` once more with the new file.
 - **To split a file**, call `edit` with `extract_pages` once for each part.
 - **What belongs to a page goes with it**, from both files: bookmarks, links, form fields with their values, comments, layers and page labels.
 - **Attached files belong to the whole PDF** and not to a page. Those of both files are in the new one, and each part of a file that you split has all of them. Look at `attachments` before you pass a part on.
-- **A name that both files use gets a number in the second one**: the field `name` becomes `name_2`, and the attached file `prices.csv` becomes `prices (2).csv`. `renamed` of the answer lists each of them, with the number of the edit in `edit`, so that your program finds the values again. A field with the same name in both files would be one field with one value.
-- **What only the pages had that you take out is not in the new file**: their text, pictures, comments, bookmarks and form fields. A picture or a font that a page you keep uses as well stays. A form field on several pages stays with the pages that are left. The title and the other properties stay, and an attached file or a bookmark that leads to a page you keep can still say something about the others.
+- **A name that both files use gets a number in the second one**: the field `name` becomes `name_2`, and the attached file `prices.csv` becomes `prices (2).csv`. `renamed` of the answer lists each of them, with the number of the edit in `edit`, so that your program finds the values again. It also has the names of places in the file, `destination`, to which links and addresses with `#nameddest=` lead. A field with the same name in both files would be one field with one value.
+- **What only the pages had that you take out is not in the new file**: their text, pictures, comments, bookmarks and form fields. A picture or a font that a page you keep uses as well stays. A form field on several pages stays with the pages that are left, and a group of buttons has none chosen when the chosen one was on a page that you take out. The title and the other properties stay, and an attached file or a bookmark that leads to a page you keep can still say something about the others.
 - **The properties, the lock and the settings for viewers are those of the first file.** Those of the second one stay behind.
 - **A second file that has a password or a signature is `unsupported`**, and so is one whose pages are a form of the older kind XFA. A first file that is signed is `signed`. The owner of a locked PDF has to permit changes, as for every other edit.
 
-`lost` names what could not go along. An entry with `edit` is about the second file of that edit, and one without about yours. `places` has the pages, when it is about some of them.
+`lost` names what could not go along. An entry with `edit` is about the second file of that edit, and one without about yours. `places` has the links that lead nowhere now, and is empty for everything else.
 
-| `what`            | What it is                                                                                                                                   |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `links`           | Links on pages that stay, which led to a page that is not in the new file. They are still there, and lead nowhere                            |
-| `tags`            | The accessibility tags of a second file. Those of the first one stay, also when pages are taken out                                          |
-| `scripts`         | Scripts of a second file that act on its form or on the whole file. They find fields by their names, which can be other ones now             |
-| `xfa`             | The description of a form in the older kind XFA, beside the fields. The fields and their values are there                                    |
-| `looksOfFields`   | How fields looked. One of the files asks viewers to draw all fields again, and a PDF can ask that only for all of them. The values are there |
-| `articles`        | The order in which a viewer leads a reader through columns                                                                                   |
-| `templates`       | Hidden pages from which scripts make new ones                                                                                                |
-| `colorProfile`    | The color profile that the pages of a second file were meant to be printed with. Their colors can look slightly different                    |
-| `applicationData` | What a program kept for itself of the pages that it made                                                                                     |
+| `what`            | What it is                                                                                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `links`           | Links on pages that stay, which led to a page that is not in the new file. They are still there, and lead nowhere                                                         |
+| `tags`            | The accessibility tags of a second file. Those of your file stay, but words that a screen reader says for a part on several pages go when you take one of these pages out |
+| `scripts`         | Scripts of a second file that act on its form or on the whole file. They find fields by their names, which can be other ones now                                          |
+| `xfa`             | The description of a form in the older kind XFA, beside the fields. The fields and their values are there                                                                 |
+| `looksOfFields`   | How fields looked. One of the files asks viewers to draw all fields again, and a PDF can ask that only for all of them. The values are there                              |
+| `articles`        | The order in which a viewer leads a reader through columns                                                                                                                |
+| `templates`       | Hidden pages from which scripts make new ones                                                                                                                             |
+| `colorProfile`    | The color profile that the pages of a second file were meant to be printed with. Their colors can look slightly different                                                 |
+| `applicationData` | What a program kept for itself of the pages that it made                                                                                                                  |
 
 ## Open a file that has a password
 

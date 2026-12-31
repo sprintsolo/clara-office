@@ -1,6 +1,6 @@
 import { PDFName } from 'pdf-lib'
 import { writeDestinations } from './compose/destinations'
-import { dropXfa } from './compose/form'
+import { asksForNewLooks, dropXfa, formOf, hasLooks } from './compose/form'
 import { join } from './compose/join'
 import { writeLabels } from './compose/labels'
 import { at, cutReferencesTo, name } from './compose/objects'
@@ -60,6 +60,8 @@ export async function composePdf(
     reduce(source)
     if (dropXfa(source.document)) source.lose('xfa')
   }
+  if (sources.some(({ document }) => asksForNewLooks(formOf(document))))
+    for (const { document, lose } of sources) if (hasLooks(formOf(document))) lose('looksOfFields')
 
   const [base, ...added] = sources as [Source, ...Source[]]
   const { document } = base

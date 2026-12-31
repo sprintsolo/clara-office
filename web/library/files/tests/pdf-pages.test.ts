@@ -1,3 +1,4 @@
+import { PDFDocument } from 'pdf-lib'
 import { afterEach, describe, expect, test } from 'vitest'
 import { issue, PERSON } from '../../../tests/certificates'
 import { readWith, REFUSED } from '../../../tests/locked-pdfs'
@@ -49,8 +50,8 @@ describe('the pages of a second file', () => {
     ])
     expect(after!.links).toEqual([...before!.links, '3 → 3', '3 → 4'])
     expect(after!.attachments).toEqual([
-      'prices.csv: of the contract',
       'prices (2).csv: of the annex',
+      'prices.csv: of the contract',
     ])
     expect(valuesOf(await read(answer.bytes))).toEqual({ name: 'Kim', name_2: 'Lee' })
     expect(answer.changes).toEqual(
@@ -195,6 +196,11 @@ describe('the pages of the file', () => {
     expect(page!.annotations.map(({ text }) => text)).toContain('Look')
   })
 
+  test('are named when all that they get is another turn', async () => {
+    const { changes } = done(await edits(contract, rotate(90, 0, 2)))
+    expect(changes).toEqual([0, 2].map((page) => ({ edit: 0, before: { page }, after: { page } })))
+  })
+
   test('are changed by other edits of the same list', async () => {
     const content = await read(contract)
     const third = replace({ ...content, pages: [content.pages[2]!] }, 'Contract 3', 'The end')
@@ -234,6 +240,20 @@ describe('an edit', () => {
       ...named,
     })
   })
+})
+
+test('a button is chosen when its page stays, and not when it goes', async () => {
+  const document = await PDFDocument.create()
+  const group = document.getForm().createRadioGroup('plan')
+  for (const option of ['basic', 'gold']) group.addOptionToPage(option, document.addPage())
+  const file = await document.save()
+  const choose = fill('plan', 'radio', 'gold')
+  expect(valuesOf(await read(done(await edits(file, choose, remove(0))).bytes))).toEqual({
+    plan: 'gold',
+  })
+  const named = { status: 'failed', step: 'address', edit: 1, earlierEdit: 0 }
+  expect(await edits(file, choose, remove(1))).toMatchObject(named)
+  expect(await edits(file, remove(1), choose)).toMatchObject(named)
 })
 
 test('a locked file stays locked in the same way', async () => {

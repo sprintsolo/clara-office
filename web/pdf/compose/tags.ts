@@ -49,6 +49,7 @@ function keepOnlyLooksInUse(tree: PDFDict): void {
 export function dropTags(
   { catalog, context }: PDFDocument,
   chosen: Refs,
+  shown: Refs,
   gone: Set<PDFRef>,
 ): boolean {
   const tree = dictAt(catalog, TREE)
@@ -62,8 +63,8 @@ export function dropTags(
     if (seen.has(part)) return 'empty'
     seen.add(part)
     const page = part.get(name('Pg')) ?? pageAbove
-    const object = part.get(name('Obj'))
-    if (object instanceof PDFRef && gone.has(object)) return 'no'
+    const object = part.get(name('Obj')) ?? part.get(name('Stm'))
+    if (object instanceof PDFRef && !shown.has(object)) return 'no'
     if (object) return page ? ofPage(page) : 'yes'
     if (part.has(name('MCID'))) return page ? ofPage(page) : 'empty'
     return ofElement(entry, part, page)
@@ -73,8 +74,7 @@ export function dropTags(
   const ofElement = (entry: PDFObject, element: PDFDict, page: PDFObject | undefined): Stays => {
     const parts = partsOf(element).map((part) => ({ part, stays: stays(part, page) }))
     const found = together(parts.map(({ stays }) => stays))
-    const saysSomething = [TITLE, ...SPOKEN].some((key) => element.has(key))
-    const all = found === 'empty' && saysSomething && page && !chosen.has(page) ? 'no' : found
+    const all = found === 'empty' && page ? ofPage(page) : found
     if (all === 'no') {
       if (entry instanceof PDFRef) gone.add(entry)
       return all
@@ -117,8 +117,11 @@ export function dropTags(
 
 /** Its tags would be numbered like those of the file that it is added to. */
 export function forgetTags(document: PDFDocument): boolean {
-  for (const dict of dictsIn(document))
+  for (const dict of dictsIn(document)) {
     for (const key of ['StructParents', 'StructParent']) dict.delete(name(key))
+    if (dict.has(name('Title'))) dict.delete(name('SE'))
+    if (at(dict, 'S') === name('GoTo')) dict.delete(name('SD'))
+  }
   const tree = dictAt(document.catalog, TREE)
   return arrayAt(tree, 'K') !== undefined || dictAt(tree, 'K') !== undefined
 }

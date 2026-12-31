@@ -7,7 +7,7 @@ import {
   renameDestinations,
   writeDestinations,
 } from './destinations'
-import { actsOnTheForm, addForm, asksForNewLooks, formOf, hasLooks, separateForm } from './form'
+import { actsOnTheForm, addForm, separateForm } from './form'
 import { addLayers } from './layers'
 import { moveObjects } from './move'
 import { cutReferencesTo, dictAt, name } from './objects'
@@ -41,6 +41,7 @@ export function join(
   dropApplicationData(added)
   if (catalog.has(name('OutputIntents'))) lose('colorProfile')
   rename('field', separateForm(document, base.document))
+  renameDestinations(base.document, base.destinations, () => false)
   rename(
     'destination',
     renameDestinations(document, destinations, (key) => named.has(key)),
@@ -50,10 +51,6 @@ export function join(
   for (const key of catalog.keys()) if (!TAKEN_OVER.includes(key)) catalog.delete(key)
   cutReferencesTo(document, gone)
   dropWhatNothingRefersTo(document)
-
-  const [form, addedForm] = [formOf(base.document), formOf(document)]
-  if (asksForNewLooks(form) && hasLooks(addedForm)) lose('looksOfFields')
-  if (hasLooks(form) && asksForNewLooks(addedForm)) base.lose('looksOfFields')
 
   const moved = moveObjects(document, base.document)
   for (const [key, each] of destinations.named)

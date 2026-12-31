@@ -13,19 +13,19 @@ import {
   dictAt,
   dictsIn,
   entriesOf,
-  freeName,
   isText,
-  keyOf,
+  meaningOf,
   name,
   ownDictAt,
   setNames,
   textAt,
+  withEnding,
   type Refs,
   type Text,
 } from './objects'
 
 type Name = PDFName | Text
-/** By the bytes of the name: PDF 1.1 has names, later versions have texts, and programs look in both. */
+/** PDF 1.1 has names, later versions have texts, and programs look in both. */
 type NamedDestinations = Map<string, { key: Name; value: PDFObject }>
 export type Destinations = {
   named: NamedDestinations
@@ -49,11 +49,11 @@ export function destinationsOf(document: PDFDocument, pages: readonly PDFRef[]):
     ...(dictAt(catalog, 'Dests')?.entries() ?? []),
     ...entriesOf(dictAt(dictAt(catalog, 'Names'), 'Dests'), 'Names'),
   ])
-    if (isName(key)) named.set(keyOf(key), { key, value })
+    if (isName(key)) named.set(meaningOf(key), { key, value })
 
   const pageOf = (destination: PDFObject | undefined): PDFRef | undefined => {
     const written = context.lookup(destination)
-    const value = isName(written) ? context.lookup(named.get(keyOf(written))?.value) : written
+    const value = isName(written) ? context.lookup(named.get(meaningOf(written))?.value) : written
     const page = listOf(value)?.asArray()[0]
     return page instanceof PDFRef ? page : undefined
   }
@@ -65,6 +65,7 @@ export function destinationsOf(document: PDFDocument, pages: readonly PDFRef[]):
     if (ref) list!.set(0, ref)
   }
   for (const { value } of named.values()) pinToPage(value)
+  pinToPage(catalog.get(name('OpenAction')))
   for (const dict of dictsIn(document)) {
     const key = keyInto(dict)
     if (key) pinToPage(dict.get(name(key)))
@@ -84,36 +85,34 @@ export function writeDestinations({ catalog, context }: PDFDocument, named: Name
     setNames(ownDictAt(catalog, 'Names'), 'Dests', texts)
 }
 
+/** Programs look through the names in the order of their texts, which needs one way of writing for all of them. */
 export function renameDestinations(
   document: PDFDocument,
   { named }: Destinations,
-  isTaken: (key: string) => boolean,
+  isTaken: (meaning: string) => boolean,
 ): { before: string; after: string }[] {
-  const renamed = new Map<string, { before: Name; after: Name }>()
-  for (const [key, { key: before, value }] of [...named]) {
-    if (!isTaken(key)) continue
-    const written = (text: string): Name =>
-      before instanceof PDFName ? name(text) : PDFHexString.fromText(text)
-    const isUsed = (text: string) => {
-      const bytes = keyOf(written(text))
-      return text === before.decodeText() || isTaken(bytes) || named.has(bytes)
+  const written = (key: Name, ending = ''): Name =>
+    key instanceof PDFName ? name(key.decodeText() + ending) : withEnding(key, ending)
+  const isUsed = (key: Name) => isTaken(meaningOf(key)) || named.has(meaningOf(key))
+  const renamed: { before: string; after: string }[] = []
+  const now = new Map<string, Name>()
+  for (const [meaning, { key, value }] of [...named]) {
+    let after = written(key)
+    if (isTaken(meaning)) {
+      for (let number = 2; isUsed(after); number++) after = written(key, `_${number}`)
+      renamed.push({ before: key.decodeText(), after: after.decodeText() })
+      named.delete(meaning)
     }
-    const after = written(freeName(before.decodeText(), isUsed))
-    renamed.set(key, { before, after })
-    named.delete(key)
-    named.set(keyOf(after), { key: after, value })
+    now.set(meaning, after)
+    named.set(meaningOf(after), { key: after, value })
   }
-  if (renamed.size)
-    for (const dict of dictsIn(document)) {
-      const key = keyInto(dict)
-      const used = key && at(dict, key)
-      const found = isName(used) && renamed.get(keyOf(used))
-      if (found) dict.set(name(key!), found.after)
-    }
-  return [...renamed.values()].map(({ before, after }) => ({
-    before: before.decodeText(),
-    after: after.decodeText(),
-  }))
+  for (const dict of dictsIn(document)) {
+    const key = keyInto(dict)
+    const used = key && at(dict, key)
+    const after = isName(used) && now.get(meaningOf(used))
+    if (after) dict.set(name(key!), after)
+  }
+  return renamed
 }
 
 /** A file can say in one place where its short addresses begin (ISO 32000-2, 12.6.4.8). */
@@ -169,5 +168,6 @@ export function dropWaysTo(
       had.add(dict)
     }
   for (const [key, { value }] of [...named]) if (isGone(value)) named.delete(key)
+  if (isGone(document.catalog.get(name('OpenAction')))) document.catalog.delete(name('OpenAction'))
   return had
 }

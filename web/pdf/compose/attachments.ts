@@ -5,9 +5,10 @@ import {
   entriesOf,
   freeName,
   itemsAt,
-  keyOf,
+  meaningOf,
   name,
   ownDictAt,
+  plainText,
   setItems,
   setNames,
   textAt,
@@ -38,7 +39,7 @@ export function addAttachments(
   }
   const names = new Set([...own, ...more].map(nameOf))
   const taken = new Set(own.map(nameOf))
-  const keys = new Set(own.map(([key]) => keyOf(key as Text)))
+  const keys = new Set(own.map(([key]) => meaningOf(key as Text)))
   const renamed: { before: string; after: string }[] = []
   for (const entry of more) {
     const before = nameOf(entry)
@@ -49,11 +50,11 @@ export function addAttachments(
       for (const key of ['F', 'UF']) file?.set(name(key), PDFHexString.fromText(after))
       renamed.push({ before, after })
     }
-    const isFree = (text: string) => !keys.has(keyOf(PDFHexString.fromText(text)))
-    const key = keys.has(keyOf(entry[0] as Text))
-      ? PDFHexString.fromText(freeName(nameOf(entry), (text) => !isFree(text), beforeEnding))
+    const isUsed = (text: string) => keys.has(meaningOf(plainText(text)))
+    const key = keys.has(meaningOf(entry[0] as Text))
+      ? plainText(freeName(nameOf(entry), isUsed, beforeEnding))
       : entry[0]
-    keys.add(keyOf(key as Text))
+    keys.add(meaningOf(key as Text))
     own.push([key, entry[1]])
   }
   setNames(ownDictAt(catalog, 'Names'), FILES, own)

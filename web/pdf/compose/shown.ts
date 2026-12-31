@@ -8,7 +8,7 @@ import {
   type PDFDocument,
   type PDFObject,
 } from 'pdf-lib'
-import { at, bytesIn, dictAt, dictOf, name } from './objects'
+import { at, bytesIn, dictAt, dictOf, itemsAt, name } from './objects'
 
 const [SLASH, SPACE, HIGHEST_ASCII] = [0x2f, 0x20, 0x7f]
 const DELIMITERS = new Set(Array.from('()<>[]{}/%', (sign) => sign.charCodeAt(0)))
@@ -40,12 +40,22 @@ export function keepOnlyShown({ context }: PDFDocument, pages: Iterable<PDFRef>)
   }
 
   const isContent = ({ dict }: PDFRawStream) =>
-    at(dict, 'Subtype') === name('Form') || dict.has(name('PatternType'))
+    at(dict, 'Subtype') === name('Form') ||
+    dict.has(name('PatternType')) ||
+    dict.has(name(RESOURCES))
+  /** Programs take the resources of the page for a look that has none. */
+  const looksOnPage = (page: PDFObject): PDFObject[] =>
+    itemsAt(dictOf(page), 'Annots')
+      .flatMap((entry) => dictAt(dictOf(context.lookup(entry)), 'AP')?.values() ?? [])
+      .map((look) => context.lookup(look))
+      .flatMap((look) => (look instanceof PDFDict ? look.values() : (look ?? [])))
+      .filter((look) => !dictAt(dictOf(context.lookup(look)), RESOURCES))
   const contentOf = (owner: PDFObject): PDFRawStream[] => {
     const content = at(dictOf(owner), 'Contents')
     const parts = [
       ...(content instanceof PDFArray ? content.asArray() : content ? [content] : []),
       ...(dictAt(dictOf(owner), 'CharProcs')?.values() ?? []),
+      ...looksOnPage(owner),
     ].map((part) => context.lookup(part))
     if (owner instanceof PDFRawStream && isContent(owner)) parts.push(owner)
     return parts.filter((part) => part instanceof PDFRawStream)

@@ -147,22 +147,21 @@ async function open(
             )
       if ('reason' in edited) return edited
       comparison = compare(before, edited, expected)
-      if (comparison.problem || !plan) return comparison.problem
-      const now = new NewPlaces(plan)
+      if (comparison.problem) return comparison.problem
+      const now = new NewPlaces(plan ?? before.content.pages.map((_, page) => ({ input: 0, page })))
+      const files = [{ look: edited, edit: null }, ...inputs.slice(1)] as const
+      const changes = [
+        ...comparison.changes.map((change) => ({ ...change, after: now.of(change.after) })),
+        ...changesOfPages(expected, now, files),
+      ].sort((a, b) => a.edit! - b.edit!)
+      comparison = { ...comparison, changes }
+      if (!plan) return
       const after = await look(
         saved,
         turnsBefore((page) => now.pageOf(0, page)),
       )
       if ('reason' in after) return after
-      const files = [{ look: edited, edit: null }, ...inputs.slice(1)] as const
-      const changes = [
-        ...comparison.changes.map((change) => ({ ...change, after: now.of(change.after) })),
-        ...changesOfPages(expected, now, files),
-      ]
-      comparison = {
-        changes: changes.sort((a, b) => a.edit! - b.edit!),
-        lost: [...comparison.lost, ...lossesOf(composed!, files)],
-      }
+      comparison = { changes, lost: [...comparison.lost, ...lossesOf(composed!, files)] }
       return problemWithPages(files, after, now, composed!.renamed)
     },
     changes: () => comparison.changes,

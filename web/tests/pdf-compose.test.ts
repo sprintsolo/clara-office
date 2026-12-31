@@ -45,7 +45,7 @@ describe('two files with the same names in one', () => {
       links: ['0 → 2', '0 → 1', '3 → 3', '3 → 4'],
       places: ['first', 'first_2', 'last', 'last_2'],
       fields: ['name = Kim on 0', 'name = Kim on 2', 'name_2 = Lee on 3', 'name_2 = Lee on 5'],
-      attachments: ['prices.csv: of the contract', 'prices (2).csv: of the annex'],
+      attachments: ['prices (2).csv: of the annex', 'prices.csv: of the contract'],
       labels: ['i', 'ii', '1', '4', '5', '6'],
       layers: ['Contract draft: hidden', 'Annex draft: hidden'],
     })
@@ -92,6 +92,63 @@ describe('two files with the same names in one', () => {
       layers: ['Annex draft: hidden'],
     })
     expect(first!.lost.concat(second!.lost)).toEqual([])
+  })
+
+  test('keep the ways to their pages apart, in whichever bytes the names are written', async () => {
+    const wide = (words: string) =>
+      `<feff${Buffer.from(words, 'utf16le').swap16().toString('hex')}>`
+    const withPlaces = (names: readonly string[], used: string) =>
+      pdfOf(
+        [{ entries: '/Annots [100 0 R]' }],
+        [`<< /Type /Annot /Subtype /Link /Rect [20 20 90 40] /Dest ${used} >>`],
+        `/Names << /Dests << /Names [${names.map((each) => `${each} [3 0 R /Fit]`).join(' ')}] >> >>`,
+      )
+    const plain = withPlaces(['(sec)', '(sec_2)', '(z)'], '(z)')
+    const same = withPlaces(['(sec)'], '(sec)')
+    const inWide = withPlaces([wide('sec'), wide('zz')], wide('sec'))
+    for (const [files, taken, places] of [
+      [[plain, same], 'sec_3', ['sec', 'sec_2', 'sec_3', 'z']],
+      [[plain, inWide], 'sec_3', ['sec', 'sec_2', 'sec_3', 'z', 'zz']],
+      [[inWide, same], 'sec_2', ['sec', 'sec_2', 'zz']],
+    ] as const) {
+      const { bytes, renamed } = await composePdf(files, [...of(0, 0), ...of(1, 0)])
+      expect(renamed).toEqual([{ input: 1, what: 'destination', before: 'sec', after: taken }])
+      expect(await partsOf(bytes)).toMatchObject({ links: ['0 → 0', '1 → 1'], places })
+      expect(await writtenIn(bytes)).not.toContain(wide('sec').slice(0, 9).toUpperCase())
+    }
+  })
+
+  test('list the layers of both when only one of them has an order for them', async () => {
+    const layered = (layer: string, more: string) =>
+      pdfOf(
+        [{ drawing: '/OC /Own BDC EMC', resources: '/Properties << /Own 100 0 R >>' }],
+        [`<< /Type /OCG /Name (${layer}) >>`],
+        `/OCProperties << /OCGs [100 0 R] /D << ${more} >> >>`,
+      )
+    const [ordered, plain] = [layered('Ordered', '/Order [100 0 R]'), layered('Plain', '')]
+    for (const files of [
+      [ordered, plain],
+      [plain, ordered],
+    ]) {
+      const { bytes } = await composePdf(files, [...of(0, 0), ...of(1, 0)])
+      expect(await writtenIn(bytes)).toMatch(/\/Order \[ \d+ 0 R \d+ 0 R \]/)
+    }
+  })
+
+  test('leave the tags of the second one behind, also when its bookmarks lead to them', async () => {
+    const tagged = pdfOf(
+      [{ entries: '/StructParents 0' }],
+      [
+        '<< /Type /Outlines /First 101 0 R /Last 101 0 R /Count 1 >>',
+        '<< /Title (Chapter) /Parent 100 0 R /Dest [3 0 R /Fit] /SE 103 0 R >>',
+        '<< /Type /StructTreeRoot /K [103 0 R] >>',
+        '<< /Type /StructElem /S /H1 /P 102 0 R /Pg 3 0 R /K 0 >>',
+      ],
+      '/Outlines 100 0 R /MarkInfo << /Marked true >> /StructTreeRoot 102 0 R',
+    )
+    const { bytes, lost } = await composePdf([contract, tagged], [...CONTRACT, ...of(1, 0)])
+    expect(await writtenIn(bytes)).not.toContain('StructElem')
+    expect(lost).toEqual([{ input: 1, what: 'tags', places: [] }])
   })
 
   test('show and hide their layers as before', async () => {
@@ -159,6 +216,63 @@ describe('some pages of a file', () => {
     const picks = [...of(1, 1), ...of(0, 1)]
     const { bytes } = await composePdf([filled('Kim'), filled('Lee')], picks)
     expect(await readStaticFormFills(bytes)).toEqual([fillOf('Lee 2', 0), fillOf('Kim 2', 1)])
+  })
+
+  test('keep the fonts of comments, also when their looks do not say that they are drawings', async () => {
+    const comment = (look: number) =>
+      `<< /Type /Annot /Subtype /Stamp /Rect [20 20 90 40] /AP << /N ${look} 0 R >> >>`
+    const looks = '/Type /XObject /BBox [0 0 70 20]'
+    const file = pdfOf(
+      [
+        {
+          entries: '/Annots [100 0 R 101 0 R]',
+          fonts: `/OfPage ${fontNamed('OfPage')} /Unused ${fontNamed('Unused')}`,
+        },
+        {},
+      ],
+      [
+        ...[comment(102), comment(103)],
+        stream(
+          'BT /Own 12 Tf (A) Tj ET',
+          `${looks} /Resources << /Font << /Own ${fontNamed('OfLook')} >> >>`,
+        ),
+        stream('BT /OfPage 12 Tf (B) Tj ET', looks),
+      ],
+    )
+    const written = await writtenIn((await composePdf([file], of(0, 0))).bytes)
+    expect(written).toContain('/BaseFont /OfLook')
+    expect(written).toContain('/BaseFont /OfPage')
+    expect(written).not.toContain('/BaseFont /Unused')
+  })
+
+  test('come without a drawing or a tag that only the tags still name', async () => {
+    const drawing = stream('% a drawing', '/Type /XObject /Subtype /Form /BBox [0 0 9 9]')
+    const file = pdfOf(
+      [
+        { entries: '/StructParents 0' },
+        { drawing: '/Two Do', resources: '/XObject << /Two 104 0 R >>' },
+      ],
+      [
+        '<< /Type /StructTreeRoot /K [101 0 R 102 0 R 103 0 R 105 0 R] >>',
+        '<< /Type /StructElem /S /P /P 100 0 R /Pg 3 0 R /K 0 >>',
+        '<< /Type /StructElem /S /Figure /P 100 0 R /K << /Type /OBJR /Obj 104 0 R >> >>',
+        '<< /Type /StructElem /S /P /P 100 0 R /K << /Type /MCR /Stm 104 0 R /MCID 0 >> >>',
+        drawing,
+        '<< /Type /StructElem /S /P /P 100 0 R /Pg 5 0 R /ID (a heading) >>',
+      ],
+      '/MarkInfo << /Marked true >> /StructTreeRoot 100 0 R',
+    )
+    const written = await writtenIn((await composePdf([file], of(0, 0))).bytes)
+    expect(written.match(/StructElem/g)).toHaveLength(1)
+    expect(written).not.toMatch(/a drawing|a heading/)
+  })
+
+  test('are not where the file opens when that page is gone', async () => {
+    const opensOn = async (picks: PagePick[]) =>
+      (await writtenIn((await composePdf([file], picks)).bytes)).match(/OpenAction \[ (\S+)/)?.[1]
+    const file = pdfOf([{}, {}], [], '/OpenAction [3 0 R /Fit]')
+    expect(await opensOn(of(0, 0))).toMatch(/\d/)
+    expect(await opensOn(of(0, 1))).toBeUndefined()
   })
 
   test('come without a look of tags that only theirs have', async () => {
@@ -258,6 +372,11 @@ test('a form that asks viewers to draw its fields asks for all of the new file',
   expect(await lostIn(asks, formOfOpenOffice('Second'))).toEqual([{ input: 1, ...looks }])
   expect(await lostIn(formOfOpenOffice('Second'), asks)).toEqual([{ input: 0, ...looks }])
   expect(await lostIn(asks, asks)).toEqual([])
+  const { lost } = await composePdf(
+    [pdfOf([{}]), formOfOpenOffice('Second'), asks],
+    [0, 1, 2].flatMap((input) => of(input, 0)),
+  )
+  expect(lost).toEqual([{ input: 1, ...looks }])
 })
 
 test('a link goes on to the address that its file has in two parts', async () => {
@@ -339,6 +458,58 @@ describe('the pages of a form', () => {
     }
   })
 
+  test('keep names apart in groups that have no name', async () => {
+    const [atTop, inside] = ['', '/T (form) '].map((title) =>
+      formOf(
+        field('/T (name) /V (Lee) /Parent 102 0 R'),
+        `<< ${title}/Kids [102 0 R] >>`,
+        '<< /Parent 101 0 R /Kids [100 0 R] >>',
+      ),
+    )
+    const renamedIn = async (...files: Uint8Array[]) =>
+      (await composePdf(files, [...of(0, 0), ...of(1, 0)])).renamed.map(
+        ({ before, after }) => `${before} → ${after}`,
+      )
+    const flat = formOf(field('/T (name) /V (Kim)'))
+    expect(await renamedIn(flat, atTop!)).toEqual(['name → name_2'])
+    expect(await renamedIn(atTop!, flat)).toEqual(['name → name_2'])
+    expect(await renamedIn(inside!, inside!)).toEqual(['form.name → form_2.name'])
+  })
+
+  test('come without what their field had on the others, whichever of its parts are listed', async () => {
+    const button = (page: number, look: number) =>
+      `<< /Type /Annot /Subtype /Widget /Parent 100 0 R /AS /${look} /Rect [20 20 40 40] /P ${page} 0 R /AP << /N << /${look} 103 0 R >> >> >>`
+    const listed = (fields: string) =>
+      pdfOf(
+        [{ entries: '/Annots [101 0 R]' }, { entries: '/Annots [102 0 R]' }],
+        [
+          '<< /FT /Btn /Ff 49152 /T (plan) /V /0 /Opt [(Basic) (Pro)] /Kids [101 0 R 102 0 R] >>',
+          ...[button(3, 0), button(5, 1)],
+          stream('', '/Type /XObject /Subtype /Form /BBox [0 0 9 9]'),
+        ],
+        `/AcroForm << /Fields [${fields}] /CO [100 0 R] >>`,
+      )
+    for (const fields of ['101 0 R 102 0 R', '100 0 R 101 0 R']) {
+      const written = await writtenIn((await composePdf([listed(fields)], of(0, 1))).bytes)
+      expect(written).toMatch(/\/V \/Off/)
+      expect(written).not.toMatch(/Basic|null/)
+    }
+    const none = await writtenIn((await composePdf([listed('101 0 R')], of(0, 1))).bytes)
+    expect(none).toContain('Pro')
+  })
+
+  test('come without the font of a field that is on another page', async () => {
+    const asian = `<< /Type /Font /Subtype /Type0 /BaseFont /Asian /Encoding /UniKS-UTF16-H
+      /DescendantFonts [${fontNamed('Asian')}] >>`
+    const file = pdfOf(
+      [{}, { entries: '/Annots [100 0 R]' }],
+      [field('/T (name) /DA (/Asian 12 Tf) /P 5 0 R')],
+      `/AcroForm << /Fields [100 0 R] /DA (/Other 12 Tf)
+        /DR << /Font << /Asian ${asian} /Other ${fontNamed('Other')} >> >> >>`,
+    )
+    expect(await writtenIn((await composePdf([file], of(0, 0))).bytes)).not.toMatch(/Asian|Other/)
+  })
+
   test('keep names apart when a place does not say of what field it is', async () => {
     const quartz = formOf(
       field('/T (name) /V (Kim)'),
@@ -370,6 +541,29 @@ describe('the pages of a form', () => {
     const { bytes } = await composePdf([asking, contract], [...of(0, 1), ...ANNEX])
     expect(await asksForAppearances(bytes)).toBe(false)
   })
+})
+
+test('what all pages take from above is written once', async () => {
+  const names = Array.from({ length: 50 }, (_, index) => `/Listed${index} 4 0 R`).join(' ')
+  const file = Buffer.from(
+    pdfOf(
+      Array.from({ length: 20 }, () => ({})),
+      [
+        `<< /Type /Pages /Count 20 /Resources << /XObject << ${names} >> >>
+        /Kids [${Array.from({ length: 20 }, (_, page) => `${101 + page} 0 R`).join(' ')}] >>`,
+        ...Array.from(
+          { length: 20 },
+          () => '<< /Type /Page /Parent 100 0 R /MediaBox [0 0 9 9] >>',
+        ),
+      ],
+    ),
+  )
+  const inherited = new Uint8Array(
+    Buffer.from(file.toString('latin1').replace('/Pages 2 0 R', '/Pages 100 0 R'), 'latin1'),
+  )
+  const everyPage = of(0, ...Array.from({ length: 20 }, (_, page) => page))
+  const { bytes } = await composePdf([inherited, contract], [...everyPage, ...of(1, 0)])
+  expect((await writtenIn(bytes)).match(/Listed0 /g)).toHaveLength(1)
 })
 
 test('a page that a file has in two places is two pages', async () => {

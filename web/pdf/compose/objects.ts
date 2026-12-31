@@ -72,6 +72,19 @@ export const bytesIn = (stream: PDFRawStream): Uint8Array =>
 export const keyOf = (object: PDFName | Text): string =>
   Array.from(object.asBytes(), (byte) => String.fromCharCode(byte)).join('')
 
+const isWide = ([first, second]: Uint8Array) =>
+  (first === 0xfe && second === 0xff) || (first === 0xff && second === 0xfe)
+const isPlain = (text: string) => /^[\x00-\x7f]*$/.test(text)
+const ofBytes = (bytes: string) => PDFHexString.of(Buffer.from(bytes, 'latin1').toString('hex'))
+
+/** Some programs look for a name by its bytes, and others by its text. */
+export const meaningOf = (key: PDFName | Text): string =>
+  isText(key) && isWide(key.asBytes()) ? key.decodeText() : keyOf(key)
+export const plainText = (text: string): Text =>
+  isPlain(text) ? ofBytes(text) : PDFHexString.fromText(text)
+export const withEnding = (key: Text, ending: string): Text =>
+  isWide(key.asBytes()) ? plainText(key.decodeText() + ending) : ofBytes(keyOf(key) + ending)
+
 export function* containersIn({ context }: PDFDocument): Generator<PDFDict | PDFArray> {
   const left: PDFObject[] = context.enumerateIndirectObjects().map(([, object]) => object)
   while (left.length > 0) {

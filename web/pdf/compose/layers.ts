@@ -45,13 +45,14 @@ const isOnIn = (settings: PDFDict | undefined) => {
   return (layer: PDFObject) => (isOffAtFirst ? on!.has(layer) : !off!.has(layer))
 }
 
-const LISTS = ['Order', 'RBGroups', 'Locked', 'AS']
+const LISTS = ['RBGroups', 'Locked', 'AS']
 
 export function addLayers({ catalog }: PDFDocument, added: PDFDict | undefined): void {
   const layers = itemsAt(added, 'OCGs')
   if (!layers.length) return
   const properties = ownDictAt(catalog, PROPERTIES)
-  setItems(properties, 'OCGs', [...itemsAt(properties, 'OCGs'), ...layers])
+  const own = itemsAt(properties, 'OCGs')
+  setItems(properties, 'OCGs', [...own, ...layers])
   setItems(properties, 'Configs', [...itemsAt(properties, 'Configs'), ...itemsAt(added, 'Configs')])
   const settings = ownDictAt(properties, 'D')
   const addedSettings = dictAt(added, 'D')
@@ -67,5 +68,11 @@ export function addLayers({ catalog }: PDFDocument, added: PDFDict | undefined):
     'OFF',
     layers.filter((layer) => !wasOn(layer) && isOn(layer)),
   )
+  const [order, addedOrder] = [settings, addedSettings].map((each) => arrayAt(each, 'Order'))
+  if (order || addedOrder)
+    setItems(settings, 'Order', [
+      ...(order?.asArray() ?? own),
+      ...(addedOrder?.asArray() ?? layers),
+    ])
   for (const key of LISTS) if (arrayAt(addedSettings, key)) append(key, itemsAt(addedSettings, key))
 }
