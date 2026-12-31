@@ -1,4 +1,4 @@
-export type Format = 'docx' | 'xlsx' | 'pptx'
+export type Format = 'docx' | 'xlsx' | 'pptx' | 'pdf'
 
 /**
  * A block of the body, counted from 0, and in a table one of its rows, columns or cells: a
@@ -42,6 +42,20 @@ export type SlidePlace = {
 export type PartPlace = { part: string }
 
 /**
+ * An area of a page as the file has it, before the page is turned: left, bottom, right, top. In
+ * points, 72 to an inch, with x to the right and y up.
+ */
+export type PdfRect = readonly [left: number, bottom: number, right: number, top: number]
+/** A page of a PDF, counted from 0, and an area of it. */
+export type PagePlace = { page: number; rect?: PdfRect }
+/** What a PDF has beside its pages: a form field or an attached file by its name, or a bookmark. */
+export type PdfPartPlace =
+  | { field: string }
+  | { attachment: string }
+  /** The way down the tree: `[2, 0]` is the first bookmark under the third. */
+  | { bookmark: readonly number[] }
+
+/**
  * How a place is written in each format. In an edit it always means the file as it was passed in,
  * whatever the edits before it moved.
  */
@@ -50,6 +64,7 @@ export type Places = {
   docx: WordPlace | SectionPlace | (PartPlace & { id?: string })
   xlsx: SheetPlace | PartPlace
   pptx: SlidePlace | (PartPlace & { el?: string })
+  pdf: PagePlace | PdfPartPlace
 }
 export type Place = Places[Format]
 
@@ -59,18 +74,31 @@ export type Place = Places[Format]
  */
 export type Edit = { op: string; as?: string; [field: string]: unknown }
 
-export type EditRequest = ReadRequest & {
+/** The bytes of a file, and its password when it has one. */
+export type FileRequest = {
+  source: Uint8Array
+  /**
+   * Of a Word, Excel or PDF file that is locked. A file that `edit` makes of it has the same one. A
+   * PDF can have two, and each of them reads it.
+   */
+  password?: string
+}
+export type ReadRequest = FileRequest & {
+  /**
+   * PDF: texts to look for on the pages. `matches` of the content has their places. Upper and lower
+   * case are the same, and a space also stands for the end of a line. Each has at most 1,000
+   * letters.
+   */
+  find?: readonly string[]
+}
+
+export type EditRequest = FileRequest & {
   edits: readonly Edit[]
   /**
    * Excel: take a file in which formulas that depend on an edit still show their old value, or
    * none, because they could not be calculated. `staleFormulas` of the answer lists them.
    */
   allowStaleFormulas?: boolean
-}
-export type ReadRequest = {
-  source: Uint8Array
-  /** Of a Word or Excel file that is locked. A file that `edit` makes of it has the same one. */
-  password?: string
 }
 
 export type Limits = {
@@ -385,10 +413,96 @@ export type WorkbookContent = {
   names: readonly { name: string; ref: string; sheet?: string }[]
 }
 
+export type PdfText = {
+  place: Required<PagePlace>
+  text: string
+  /** Of most of the line, in points. */
+  fontSize: number
+  /** The name in the file, such as `Arial-BoldMT`. Empty for a font that is made of drawings (Type 3). */
+  font: string
+  /** Red, green and blue, from 0 to 255. Absent for a pattern. */
+  color?: readonly [number, number, number]
+}
+/** An address, or the path of another file, or a page of this one. */
+export type PdfTarget = string | PagePlace
+export type PdfAnnotation = {
+  place: Required<PagePlace>
+  /** `note`, `highlight`, `underline`, `freetext`, `ink`, `stamp` and the like. */
+  kind: string
+  text?: string
+  author?: string
+  /** When it was made, or last changed when the file does not say that. */
+  date?: string
+  /** The annotation that this one answers, by its index in the list of the page. */
+  answerTo?: number
+  /** Of a `fileattachment`. `size` is in bytes. `attachments` lists only the files of the whole PDF. */
+  file?: { name: string; size: number }
+}
+export type PdfPage = {
+  place: PagePlace
+  /** The part of the page that is shown. */
+  box: PdfRect
+  /** How far the page is turned to the right when it is shown. `box` is the page before that. */
+  rotation: 0 | 90 | 180 | 270
+  /** What a viewer calls the page, such as `iv`, when the file says so. */
+  label?: string
+  /** False for a scan: its words are a picture. */
+  hasText: boolean
+  /** In the order of the file. Columns, and the cells of a table, are lines of their own. */
+  lines: readonly PdfText[]
+  /** Comments, markings, drawings and stamps. */
+  annotations: readonly PdfAnnotation[]
+  links: readonly { place: Required<PagePlace>; target: PdfTarget }[]
+}
+export type PdfField = {
+  place: { field: string }
+  kind: 'text' | 'checkbox' | 'radio' | 'choice' | 'signature'
+  /**
+   * True or false for a checkbox, and the chosen option for a choice or a radio button, and for
+   * checkboxes that share a name and stand for different options. A list when a choice has several.
+   * Null when none is chosen, and for a signature.
+   */
+  value: string | readonly string[] | boolean | null
+  options?: readonly string[]
+  required: boolean
+  readOnly: boolean
+  /** Where it stands. `option` is what this radio button or checkbox chooses. */
+  widgets: readonly { place: Required<PagePlace>; option?: string }[]
+}
+export type PdfBookmark = {
+  place: { bookmark: readonly number[] }
+  title: string
+  target?: PdfTarget
+  children: readonly PdfBookmark[]
+}
+/** What a PDF holds, with its places. */
+export type PdfContent = {
+  pages: readonly PdfPage[]
+  fields: readonly PdfField[]
+  bookmarks: readonly PdfBookmark[]
+  /** `size` is in bytes. */
+  attachments: readonly { place: { attachment: string }; size: number; description?: string }[]
+  properties: Readonly<
+    Partial<Record<'title' | 'author' | 'subject' | 'keywords' | 'creator' | 'producer', string>>
+  >
+  /** What the file permits with the password of the request. All true for a file without a lock. */
+  allowed: { change: boolean; annotate: boolean; copy: boolean; print: boolean }
+  /** Whether the file says what its text is, such as a heading or a table, for a screen reader. */
+  hasTags: boolean
+  /** Whether it has a form of the older kind XFA, of which `fields` can lack a part. */
+  hasXfa: boolean
+  /**
+   * With `find` only: one entry for each time that one of the texts stands on a page, with one
+   * place for each line that it is on.
+   */
+  matches?: readonly { text: string; places: readonly Required<PagePlace>[] }[]
+}
+
 export type ReadAnswer =
   | { status: 'done'; format: 'docx'; content: DocumentContent }
   | { status: 'done'; format: 'pptx'; content: DeckContent }
   | { status: 'done'; format: 'xlsx'; content: WorkbookContent }
+  | { status: 'done'; format: 'pdf'; content: PdfContent }
   | Refusal
 
 /**
