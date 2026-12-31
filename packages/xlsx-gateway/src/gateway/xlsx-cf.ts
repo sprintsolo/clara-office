@@ -105,13 +105,14 @@ export function applyCfRules(
   // x14 part in the worksheet extLst is left alone except when a whole
   // block is deleted (see removeX14CfTwins).
   const preserved: PreservedBlock[] = []
-  const plain = new Set<string>()
+  const plain: string[] = []
   let xml = worksheetXml.replace(
     /<conditionalFormatting\b[^>]*>[\s\S]*?<\/conditionalFormatting>|<conditionalFormatting\b[^>]*\/>/g,
     (block) => {
       const sqref = /\bsqref="([^"]*)"/.exec(block)?.[1]
       if (!/<extLst\b/.test(block)) {
-        plain.add(normalizeSqref(sqref ?? ''))
+        for (const [rule] of block.matchAll(/<cfRule\b[^>]*>/g))
+          plain.push(`${ruleType(rule)} ${normalizeSqref(sqref ?? '')}`)
         return ''
       }
       if (sqref === undefined) throw new CfEditError(linkedMessage(block))
@@ -161,7 +162,10 @@ export function applyCfRules(
     }
     const section = serializeRule(rule, nextPriority(), dxfs)
     sections.push(section)
-    if (rule.fromFile && !plain.has(normalizeSqref(sqref))) moved.push(ruleType(section))
+    if (!rule.fromFile) continue
+    const at = plain.indexOf(`${ruleType(section)} ${normalizeSqref(sqref)}`)
+    if (at === -1) moved.push(ruleType(section))
+    else plain.splice(at, 1)
   }
   // A preserved block the snapshot no longer carries was deleted in the UI
   // (or the sheet's CF was cleared): drop both halves — the base block here
@@ -170,8 +174,8 @@ export function applyCfRules(
   // carry an x14 bar (issue #2510). Edits to a surviving block still fail
   // closed above so the extension's refinements are never silently lost.
   const deleted = preserved.filter((block) => !block.matched)
-  // Modified by clara-office: a rule of the file at a place where the file has none got other
-  // cells, so the linked block that is missing may be that one, and is not deleted.
+  // Modified by clara-office: a rule of the file at a place where the file has none like it got
+  // other cells, so the linked block that is missing may be that one, and is not deleted.
   const resized = deleted.find((block) => moved.includes(ruleType(block.text)))
   if (resized) throw new CfEditError(linkedMessage(resized.text))
   if (deleted.length > 0) {
