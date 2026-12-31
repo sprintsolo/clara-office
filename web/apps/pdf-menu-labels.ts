@@ -13,6 +13,10 @@ interface PdfMenuLabels {
   ownerPassword: string
   passwordTooLong: string
   passwordTooLongDetail: string
+  passwordNotTyped: string
+  passwordNotTypedDetail: string
+  limitsNobody: string
+  limitsNobodyDetail: string
   cannotPrint: string
   cannotPrintDetail: string
 }
@@ -30,6 +34,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: '输入所有者密码…',
     passwordTooLong: '密码过长',
     passwordTooLongDetail: 'PDF 只能使用密码的前 127 个字节。请使用较短的密码。',
+    passwordNotTyped: '密码中有无法输入的字符',
+    passwordNotTypedDetail:
+      '其他程序中可能无法再次输入该密码，例如其中有不可见字符或全角字符。请直接键入密码，不要粘贴，或换一个密码。',
+    limitsNobody: '这些限制不会起作用',
+    limitsNobodyDetail:
+      '只有当所有者密码与打开文件的密码不同时，读者才会受到限制。请输入所有者密码，或允许所有操作。',
     cannotPrint: '无法打印此 PDF',
     cannotPrintDetail: '只有所有者可以打印。如果您知道所有者密码，请在“文件”菜单中输入。',
   },
@@ -46,6 +56,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'The password is too long',
     passwordTooLongDetail:
       'A PDF uses only the first 127 bytes of a password. Choose a shorter one.',
+    passwordNotTyped: 'The password has letters that cannot be typed',
+    passwordNotTypedDetail:
+      'Another program could not open the PDF with it. The password has invisible or full-width letters, for example, or letters written in parts. Type it instead of pasting it, or choose another one.',
+    limitsNobody: 'These limits would stop nobody',
+    limitsNobodyDetail:
+      'Readers are held to the limits only when the owner password differs from the password that opens the file. Enter an owner password, or allow everything.',
     cannotPrint: 'This PDF cannot be printed',
     cannotPrintDetail:
       'Only its owner may print it. If you know the password of the owner, enter it from the File menu.',
@@ -63,6 +79,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Mật khẩu quá dài',
     passwordTooLongDetail:
       'Tệp PDF chỉ dùng 127 byte đầu tiên của mật khẩu. Hãy chọn mật khẩu ngắn hơn.',
+    passwordNotTyped: 'Mật khẩu có ký tự không thể gõ được',
+    passwordNotTypedDetail:
+      'Chương trình khác sẽ không mở được tệp PDF bằng mật khẩu này, ví dụ vì có ký tự ẩn, ký tự toàn chiều rộng hoặc ký tự ghép rời. Hãy gõ mật khẩu thay vì dán, hoặc chọn mật khẩu khác.',
+    limitsNobody: 'Các giới hạn này không ngăn được ai',
+    limitsNobodyDetail:
+      'Người đọc chỉ bị giới hạn khi mật khẩu chủ sở hữu khác với mật khẩu mở tệp. Hãy nhập mật khẩu chủ sở hữu hoặc cho phép tất cả.',
     cannotPrint: 'Không thể in tệp PDF này',
     cannotPrintDetail:
       'Chỉ chủ sở hữu mới được in. Nếu bạn biết mật khẩu chủ sở hữu, hãy nhập từ menu Tệp.',
@@ -80,6 +102,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Parola çok uzun',
     passwordTooLongDetail:
       'Bir PDF, parolanın yalnızca ilk 127 baytını kullanır. Daha kısa bir parola seçin.',
+    passwordNotTyped: 'Parolada yazılamayan karakterler var',
+    passwordNotTypedDetail:
+      'Başka bir program PDF’yi bu parolayla açamaz; örneğin görünmeyen, tam genişlikte veya parçalı yazılmış karakterler var. Parolayı yapıştırmak yerine yazın ya da başka bir parola seçin.',
+    limitsNobody: 'Bu sınırlamalar kimseyi durdurmaz',
+    limitsNobodyDetail:
+      'Okuyucular yalnızca sahip parolası dosyayı açan paroladan farklıysa sınırlanır. Bir sahip parolası girin ya da her şeye izin verin.',
     cannotPrint: 'Bu PDF yazdırılamaz',
     cannotPrintDetail:
       'Yalnızca sahibi yazdırabilir. Sahip parolasını biliyorsanız Dosya menüsünden girin.',
@@ -97,6 +125,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'A jelszó túl hosszú',
     passwordTooLongDetail:
       'A PDF a jelszónak csak az első 127 bájtját használja. Válasszon rövidebbet.',
+    passwordNotTyped: 'A jelszóban nem begépelhető karakterek vannak',
+    passwordNotTypedDetail:
+      'Más program nem tudná megnyitni vele a PDF-et, például láthatatlan, teljes szélességű vagy részekből álló karakterek miatt. Gépelje be a jelszót beillesztés helyett, vagy válasszon másikat.',
+    limitsNobody: 'Ezek a korlátozások senkit sem állítanának meg',
+    limitsNobodyDetail:
+      'Az olvasókra csak akkor vonatkoznak, ha a tulajdonosi jelszó eltér a fájlt megnyitó jelszótól. Adjon meg tulajdonosi jelszót, vagy engedélyezzen mindent.',
     cannotPrint: 'Ez a PDF nem nyomtatható',
     cannotPrintDetail:
       'Csak a tulajdonosa nyomtathatja ki. Ha ismeri a tulajdonosi jelszót, adja meg a Fájl menüben.',
@@ -114,6 +148,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'パスワードが長すぎます',
     passwordTooLongDetail:
       'PDF で使われるのはパスワードの先頭 127 バイトだけです。短いパスワードを指定してください。',
+    passwordNotTyped: 'パスワードに入力できない文字があります',
+    passwordNotTypedDetail:
+      '見えない文字、全角文字、分解された文字などがあり、ほかのプログラムではこのパスワードで PDF を開けません。貼り付けずに入力するか、別のパスワードを指定してください。',
+    limitsNobody: 'この制限は誰にも効きません',
+    limitsNobodyDetail:
+      '読者に制限がかかるのは、所有者のパスワードがファイルを開くパスワードと異なる場合だけです。所有者のパスワードを入力するか、すべての操作を許可してください。',
     cannotPrint: 'この PDF は印刷できません',
     cannotPrintDetail:
       '印刷できるのは所有者だけです。所有者パスワードをご存じの場合は、［ファイル］メニューから入力してください。',
@@ -131,6 +171,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: '암호가 너무 깁니다',
     passwordTooLongDetail:
       'PDF는 암호의 처음 127바이트(한글 42자)만 사용합니다. 더 짧은 암호를 입력하세요.',
+    passwordNotTyped: '암호에 칠 수 없는 글자가 있습니다',
+    passwordNotTypedDetail:
+      '보이지 않는 글자, 전각 글자, 풀어 쓴 글자처럼 다른 프로그램에서 칠 수 없는 글자가 있어 이 암호로 PDF를 열 수 없게 됩니다. 붙여 넣지 말고 직접 입력하거나 다른 암호를 쓰세요.',
+    limitsNobody: '이 제한은 지켜지지 않습니다',
+    limitsNobodyDetail:
+      '제한은 소유자 비밀번호가 열기 비밀번호와 다를 때만 지켜집니다. 소유자 비밀번호를 입력하거나 모든 작업을 허용하세요.',
     cannotPrint: '이 PDF는 인쇄할 수 없습니다',
     cannotPrintDetail:
       '소유자만 인쇄할 수 있습니다. 소유자 암호를 알고 있으면 파일 메뉴에서 입력하세요.',
@@ -148,6 +194,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Le mot de passe est trop long',
     passwordTooLongDetail:
       'Un PDF n’utilise que les 127 premiers octets d’un mot de passe. Choisissez-en un plus court.',
+    passwordNotTyped: 'Le mot de passe contient des caractères impossibles à saisir',
+    passwordNotTypedDetail:
+      'Un autre programme ne pourrait pas ouvrir le PDF avec ce mot de passe, par exemple à cause de caractères invisibles, pleine chasse ou décomposés. Saisissez-le au lieu de le coller, ou choisissez-en un autre.',
+    limitsNobody: 'Ces limites n’arrêteraient personne',
+    limitsNobodyDetail:
+      'Les lecteurs n’y sont soumis que si le mot de passe propriétaire est différent de celui qui ouvre le fichier. Saisissez un mot de passe propriétaire ou autorisez tout.',
     cannotPrint: 'Ce PDF ne peut pas être imprimé',
     cannotPrintDetail:
       'Seul son propriétaire peut l’imprimer. Si vous connaissez le mot de passe du propriétaire, saisissez-le depuis le menu Fichier.',
@@ -165,6 +217,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Das Kennwort ist zu lang',
     passwordTooLongDetail:
       'Eine PDF-Datei verwendet nur die ersten 127 Byte eines Kennworts. Wählen Sie ein kürzeres.',
+    passwordNotTyped: 'Das Kennwort enthält Zeichen, die niemand eingeben kann',
+    passwordNotTypedDetail:
+      'Ein anderes Programm könnte die PDF damit nicht öffnen, etwa wegen unsichtbarer, vollbreiter oder zerlegter Zeichen. Tippen Sie das Kennwort ein, statt es einzufügen, oder wählen Sie ein anderes.',
+    limitsNobody: 'Diese Einschränkungen würden niemanden aufhalten',
+    limitsNobodyDetail:
+      'Sie gelten für Leser nur, wenn sich das Besitzer-Kennwort von dem Kennwort unterscheidet, das die Datei öffnet. Geben Sie ein Besitzer-Kennwort ein, oder erlauben Sie alles.',
     cannotPrint: 'Diese PDF-Datei kann nicht gedruckt werden',
     cannotPrintDetail:
       'Nur der Eigentümer darf sie drucken. Wenn Sie das Eigentümerkennwort kennen, geben Sie es über das Menü „Datei“ ein.',
@@ -182,6 +240,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'La contraseña es demasiado larga',
     passwordTooLongDetail:
       'Un PDF solo usa los primeros 127 bytes de una contraseña. Elija una más corta.',
+    passwordNotTyped: 'La contraseña tiene caracteres que no se pueden escribir',
+    passwordNotTypedDetail:
+      'Otro programa no podría abrir el PDF con ella, por ejemplo por caracteres invisibles, de ancho completo o descompuestos. Escriba la contraseña en lugar de pegarla, o elija otra.',
+    limitsNobody: 'Estos límites no detendrían a nadie',
+    limitsNobodyDetail:
+      'Los lectores solo quedan sujetos a ellos si la contraseña de propietario es distinta de la que abre el archivo. Introduzca una contraseña de propietario o permita todo.',
     cannotPrint: 'Este PDF no se puede imprimir',
     cannotPrintDetail:
       'Solo su propietario puede imprimirlo. Si conoce la contraseña de propietario, introdúzcala desde el menú Archivo.',
@@ -198,6 +262,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: 'ป้อนรหัสผ่านเจ้าของ…',
     passwordTooLong: 'รหัสผ่านยาวเกินไป',
     passwordTooLongDetail: 'PDF ใช้เพียง 127 ไบต์แรกของรหัสผ่าน โปรดเลือกรหัสผ่านที่สั้นกว่านี้',
+    passwordNotTyped: 'รหัสผ่านมีอักขระที่พิมพ์ไม่ได้',
+    passwordNotTypedDetail:
+      'โปรแกรมอื่นจะเปิด PDF ด้วยรหัสผ่านนี้ไม่ได้ เช่น มีอักขระที่มองไม่เห็นหรืออักขระเต็มความกว้าง โปรดพิมพ์รหัสผ่านแทนการวาง หรือเลือกรหัสผ่านอื่น',
+    limitsNobody: 'ข้อจำกัดเหล่านี้จะไม่มีผลกับใคร',
+    limitsNobodyDetail:
+      'ผู้อ่านจะถูกจำกัดก็ต่อเมื่อรหัสผ่านเจ้าของต่างจากรหัสผ่านที่ใช้เปิดไฟล์ โปรดป้อนรหัสผ่านเจ้าของ หรืออนุญาตทุกอย่าง',
     cannotPrint: 'ไม่สามารถพิมพ์ PDF นี้ได้',
     cannotPrintDetail:
       'เฉพาะเจ้าของเท่านั้นที่พิมพ์ได้ หากคุณทราบรหัสผ่านเจ้าของ ให้ป้อนจากเมนูไฟล์',
@@ -215,6 +285,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Kata sandi terlalu panjang',
     passwordTooLongDetail:
       'PDF hanya memakai 127 byte pertama dari kata sandi. Pilih kata sandi yang lebih pendek.',
+    passwordNotTyped: 'Kata sandi berisi karakter yang tidak dapat diketik',
+    passwordNotTypedDetail:
+      'Program lain tidak dapat membuka PDF dengan kata sandi ini, misalnya karena ada karakter tak terlihat, karakter lebar penuh, atau karakter terurai. Ketik kata sandi, jangan ditempel, atau pilih yang lain.',
+    limitsNobody: 'Batasan ini tidak akan menghentikan siapa pun',
+    limitsNobodyDetail:
+      'Pembaca hanya dibatasi jika kata sandi pemilik berbeda dari kata sandi yang membuka file. Masukkan kata sandi pemilik, atau izinkan semuanya.',
     cannotPrint: 'PDF ini tidak dapat dicetak',
     cannotPrintDetail:
       'Hanya pemiliknya yang boleh mencetak. Jika Anda mengetahui kata sandi pemilik, masukkan dari menu File.',
@@ -231,6 +307,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: 'Ввести пароль владельца…',
     passwordTooLong: 'Пароль слишком длинный',
     passwordTooLongDetail: 'PDF использует только первые 127 байт пароля. Выберите пароль короче.',
+    passwordNotTyped: 'В пароле есть символы, которые нельзя ввести',
+    passwordNotTypedDetail:
+      'Другая программа не сможет открыть PDF с этим паролем, например из-за невидимых, полноширинных или разложенных на части символов. Введите пароль вручную, а не вставляйте его, или выберите другой.',
+    limitsNobody: 'Эти ограничения никого не остановят',
+    limitsNobodyDetail:
+      'Они действуют на читателей, только если пароль владельца отличается от пароля, который открывает файл. Введите пароль владельца или разрешите всё.',
     cannotPrint: 'Этот PDF нельзя напечатать',
     cannotPrintDetail:
       'Печатать его может только владелец. Если вы знаете пароль владельца, введите его через меню «Файл».',
@@ -247,6 +329,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: 'إدخال كلمة مرور المالك…',
     passwordTooLong: 'كلمة المرور طويلة جدًا',
     passwordTooLongDetail: 'يستخدم ملف PDF أول 127 بايت فقط من كلمة المرور. اختر كلمة مرور أقصر.',
+    passwordNotTyped: 'تحتوي كلمة المرور على أحرف لا يمكن كتابتها',
+    passwordNotTypedDetail:
+      'لن يتمكن برنامج آخر من فتح ملف PDF بها، بسبب أحرف غير مرئية أو كاملة العرض أو مفككة مثلًا. اكتب كلمة المرور بدلًا من لصقها، أو اختر غيرها.',
+    limitsNobody: 'لن تمنع هذه القيود أحدًا',
+    limitsNobodyDetail:
+      'لا تسري القيود على القراء إلا إذا اختلفت كلمة مرور المالك عن كلمة المرور التي تفتح الملف. أدخل كلمة مرور للمالك، أو اسمح بكل شيء.',
     cannotPrint: 'لا يمكن طباعة ملف PDF هذا',
     cannotPrintDetail:
       'يمكن لمالكه فقط طباعته. إذا كنت تعرف كلمة مرور المالك، فأدخلها من قائمة ملف.',
@@ -264,6 +352,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'A senha é longa demais',
     passwordTooLongDetail:
       'Um PDF usa apenas os primeiros 127 bytes de uma senha. Escolha uma mais curta.',
+    passwordNotTyped: 'A senha tem caracteres que não podem ser digitados',
+    passwordNotTypedDetail:
+      'Outro programa não conseguiria abrir o PDF com ela, por exemplo por causa de caracteres invisíveis, de largura total ou decompostos. Digite a senha em vez de colá-la ou escolha outra.',
+    limitsNobody: 'Esses limites não impediriam ninguém',
+    limitsNobodyDetail:
+      'Os leitores só ficam sujeitos a eles quando a senha do proprietário é diferente da que abre o arquivo. Insira uma senha do proprietário ou permita tudo.',
     cannotPrint: 'Este PDF não pode ser impresso',
     cannotPrintDetail:
       'Somente o proprietário pode imprimi-lo. Se você souber a senha do proprietário, insira-a pelo menu Arquivo.',
@@ -281,6 +375,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'La password è troppo lunga',
     passwordTooLongDetail:
       'Un PDF usa solo i primi 127 byte di una password. Scegline una più breve.',
+    passwordNotTyped: 'La password contiene caratteri che non si possono digitare',
+    passwordNotTypedDetail:
+      'Un altro programma non potrebbe aprire il PDF con questa password, ad esempio per caratteri invisibili, a larghezza intera o scomposti. Digita la password invece di incollarla oppure scegline un’altra.',
+    limitsNobody: 'Questi limiti non fermerebbero nessuno',
+    limitsNobodyDetail:
+      'I lettori sono soggetti ai limiti solo se la password del proprietario è diversa da quella che apre il file. Inserisci una password del proprietario oppure consenti tutto.',
     cannotPrint: 'Questo PDF non può essere stampato',
     cannotPrintDetail:
       'Solo il proprietario può stamparlo. Se conosci la password del proprietario, inseriscila dal menu File.',
@@ -297,6 +397,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: 'Wprowadź hasło właściciela…',
     passwordTooLong: 'Hasło jest za długie',
     passwordTooLongDetail: 'Plik PDF używa tylko pierwszych 127 bajtów hasła. Wybierz krótsze.',
+    passwordNotTyped: 'Hasło zawiera znaki, których nie można wpisać',
+    passwordNotTypedDetail:
+      'Inny program nie otworzy pliku PDF tym hasłem, na przykład z powodu znaków niewidocznych, pełnej szerokości lub rozłożonych. Wpisz hasło zamiast je wklejać albo wybierz inne.',
+    limitsNobody: 'Te ograniczenia nikogo nie powstrzymają',
+    limitsNobodyDetail:
+      'Czytających obowiązują one tylko wtedy, gdy hasło właściciela różni się od hasła otwierającego plik. Wprowadź hasło właściciela albo zezwól na wszystko.',
     cannotPrint: 'Tego pliku PDF nie można wydrukować',
     cannotPrintDetail:
       'Może go wydrukować tylko właściciel. Jeśli znasz hasło właściciela, wprowadź je z menu Plik.',
@@ -313,6 +419,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: 'Zadat heslo vlastníka…',
     passwordTooLong: 'Heslo je příliš dlouhé',
     passwordTooLongDetail: 'PDF používá jen prvních 127 bajtů hesla. Zvolte kratší.',
+    passwordNotTyped: 'Heslo obsahuje znaky, které nelze napsat',
+    passwordNotTypedDetail:
+      'Jiný program by s ním PDF neotevřel, například kvůli neviditelným znakům, znakům s plnou šířkou nebo rozloženým znakům. Heslo místo vložení napište, nebo zvolte jiné.',
+    limitsNobody: 'Tato omezení by nikoho nezastavila',
+    limitsNobodyDetail:
+      'Čtenáři se jimi musí řídit jen tehdy, když se heslo vlastníka liší od hesla, které soubor otevírá. Zadejte heslo vlastníka, nebo povolte vše.',
     cannotPrint: 'Tento soubor PDF nelze vytisknout',
     cannotPrintDetail:
       'Vytisknout ho může jen vlastník. Pokud znáte heslo vlastníka, zadejte ho z nabídky Soubor.',
@@ -330,6 +442,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Het wachtwoord is te lang',
     passwordTooLongDetail:
       'Een pdf gebruikt alleen de eerste 127 bytes van een wachtwoord. Kies een korter wachtwoord.',
+    passwordNotTyped: 'Het wachtwoord bevat tekens die niemand kan typen',
+    passwordNotTypedDetail:
+      'Een ander programma kan de PDF er niet mee openen, bijvoorbeeld door onzichtbare tekens, tekens van volle breedte of tekens die uit losse delen bestaan. Typ het wachtwoord in plaats van het te plakken, of kies een ander.',
+    limitsNobody: 'Deze beperkingen houden niemand tegen',
+    limitsNobodyDetail:
+      'Ze gelden voor lezers alleen als het eigenaarswachtwoord verschilt van het wachtwoord waarmee het bestand opent. Voer een eigenaarswachtwoord in, of sta alles toe.',
     cannotPrint: 'Deze pdf kan niet worden afgedrukt',
     cannotPrintDetail:
       'Alleen de eigenaar mag deze afdrukken. Als u het eigenaarswachtwoord kent, voert u het in via het menu Bestand.',
@@ -347,6 +465,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Kata laluan terlalu panjang',
     passwordTooLongDetail:
       'PDF hanya menggunakan 127 bait pertama kata laluan. Pilih yang lebih pendek.',
+    passwordNotTyped: 'Kata laluan mengandungi aksara yang tidak dapat ditaip',
+    passwordNotTypedDetail:
+      'Program lain tidak dapat membuka PDF dengannya, contohnya kerana aksara halimunan, aksara lebar penuh atau aksara terurai. Taip kata laluan dan jangan tampal, atau pilih yang lain.',
+    limitsNobody: 'Had ini tidak akan menghalang sesiapa',
+    limitsNobodyDetail:
+      'Pembaca hanya dihadkan apabila kata laluan pemilik berbeza daripada kata laluan yang membuka fail. Masukkan kata laluan pemilik, atau benarkan semuanya.',
     cannotPrint: 'PDF ini tidak boleh dicetak',
     cannotPrintDetail:
       'Hanya pemiliknya boleh mencetak. Jika anda tahu kata laluan pemilik, masukkannya daripada menu Fail.',
@@ -364,6 +488,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'הסיסמה ארוכה מדי',
     passwordTooLongDetail:
       'קובץ PDF משתמש רק ב-127 הבתים הראשונים של הסיסמה. יש לבחור סיסמה קצרה יותר.',
+    passwordNotTyped: 'הסיסמה מכילה תווים שאי אפשר להקליד',
+    passwordNotTypedDetail:
+      'תוכנה אחרת לא תוכל לפתוח איתה את ה-PDF, למשל בגלל תווים בלתי נראים, תווים ברוחב מלא או תווים מפורקים. יש להקליד את הסיסמה במקום להדביק אותה, או לבחור סיסמה אחרת.',
+    limitsNobody: 'ההגבלות האלה לא יעצרו איש',
+    limitsNobodyDetail:
+      'הן חלות על הקוראים רק כאשר סיסמת הבעלים שונה מהסיסמה שפותחת את הקובץ. יש להזין סיסמת בעלים, או לאפשר הכול.',
     cannotPrint: 'לא ניתן להדפיס את קובץ ה-PDF הזה',
     cannotPrintDetail:
       'רק הבעלים רשאי להדפיס אותו. אם ידועה לך סיסמת הבעלים, יש להזין אותה מתפריט קובץ.',
@@ -381,6 +511,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'पासवर्ड बहुत लंबा है',
     passwordTooLongDetail:
       'PDF पासवर्ड के केवल पहले 127 बाइट का उपयोग करता है। छोटा पासवर्ड चुनें।',
+    passwordNotTyped: 'पासवर्ड में ऐसे अक्षर हैं जिन्हें टाइप नहीं किया जा सकता',
+    passwordNotTypedDetail:
+      'कोई दूसरा प्रोग्राम इससे PDF नहीं खोल पाएगा, जैसे अदृश्य या पूरी चौड़ाई वाले अक्षरों के कारण। पासवर्ड चिपकाने के बजाय टाइप करें, या कोई दूसरा चुनें।',
+    limitsNobody: 'ये सीमाएँ किसी को नहीं रोकेंगी',
+    limitsNobodyDetail:
+      'पाठकों पर सीमाएँ तभी लागू होती हैं जब मालिक का पासवर्ड फ़ाइल खोलने वाले पासवर्ड से अलग हो। मालिक का पासवर्ड दर्ज करें, या सब कुछ की अनुमति दें।',
     cannotPrint: 'इस PDF को प्रिंट नहीं किया जा सकता',
     cannotPrintDetail:
       'केवल इसका स्वामी इसे प्रिंट कर सकता है। अगर आपको स्वामी पासवर्ड पता है, तो उसे फ़ाइल मेनू से दर्ज करें।',
@@ -397,6 +533,12 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: '輸入擁有者密碼…',
     passwordTooLong: '密碼過長',
     passwordTooLongDetail: 'PDF 只會使用密碼的前 127 個位元組。請使用較短的密碼。',
+    passwordNotTyped: '密碼中有無法輸入的字元',
+    passwordNotTypedDetail:
+      '其他程式可能無法再次輸入此密碼，例如其中有看不見的字元或全形字元。請直接輸入密碼，不要貼上，或改用其他密碼。',
+    limitsNobody: '這些限制不會有作用',
+    limitsNobodyDetail:
+      '只有當擁有者密碼與開啟檔案的密碼不同時，讀者才會受到限制。請輸入擁有者密碼，或允許所有操作。',
     cannotPrint: '無法列印此 PDF',
     cannotPrintDetail: '只有擁有者可以列印。如果您知道擁有者密碼，請從「檔案」功能表輸入。',
   },
