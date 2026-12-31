@@ -1,7 +1,13 @@
 import { PDFName, decodePDFRawStream } from 'pdf-lib'
 import { expect, test, vi } from 'vitest'
 import { decryptDocument, encryptDocument } from '../../apps/pdf/src/main/pdf-crypt'
-import { applySaveRequest, extractPagesBytes } from '../../apps/pdf/src/main/save-pdf'
+import { readPdfText } from '../../apps/pdf/src/main/read-text'
+import {
+  applySaveRequest,
+  extractPagesBytes,
+  mergePagesBytes,
+  splitPagesBytes,
+} from '../../apps/pdf/src/main/save-pdf'
 import { listPageImages } from '../../apps/pdf/src/main/image-edit'
 import {
   loadPdfium,
@@ -59,8 +65,16 @@ test('GenOffice cuts the end of a locked stream whose length is written elsewher
   expect(Buffer.from(decodePDFRawStream(note!).decode())).toEqual(contents.subarray(0, -1))
 })
 
-test('GenOffice takes no page out of a locked PDF', async () => {
-  await expect(extractPagesBytes(sample('form-locked.pdf'), [0])).rejects.toThrow('encrypted')
+test('GenOffice makes no new file from the pages of a locked PDF', async () => {
+  const file = sample('form-locked.pdf')
+  const sheets = { perSheet: 2, direction: 'horizontal', separator: false } as const
+  await expect(extractPagesBytes(file, [0])).rejects.toThrow('encrypted')
+  await expect(mergePagesBytes(file, sheets)).rejects.toThrow('encrypted')
+  await expect(splitPagesBytes(file, 2)).rejects.toThrow('encrypted')
+})
+
+test('GenOffice compares with no locked PDF', async () => {
+  await expect(readPdfText(sample('form-locked.pdf'))).rejects.toThrow('could not load')
 })
 
 test('GenOffice opens no locked PDF for printing', async () => {

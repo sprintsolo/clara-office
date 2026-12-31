@@ -3,7 +3,9 @@ import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
 import { dialog, wrapHandlers } from '../runtime/electron-main'
 import { isViewing } from '../runtime/host'
 import {
+  IS_PASSWORD_OF_COMPARED,
   IS_PASSWORD_OF_OWNER,
+  MAY_EXPORT_PICTURES,
   MAY_OPEN_AGAIN,
   MAY_PRINT,
   SAVE_TO_APPLICATION,
@@ -53,7 +55,9 @@ const REQUESTS_THAT_READ: string[] = [
   PDF_CHANNELS.printerOptions,
   SAVE_COPY_AS_IT_IS,
   SAVE_TO_APPLICATION,
+  IS_PASSWORD_OF_COMPARED,
   IS_PASSWORD_OF_OWNER,
+  MAY_EXPORT_PICTURES,
   MAY_OPEN_AGAIN,
   MAY_PRINT,
 ]

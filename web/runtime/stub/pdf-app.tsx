@@ -6,6 +6,9 @@ import { ipcRenderer } from '../electron-renderer'
 import { basename } from '../node/path'
 import {
   ASK_FOR_OWNER_PASSWORD,
+  ASK_FOR_PASSWORD_OF_COMPARED,
+  COMPARE_NOTHING,
+  IS_PASSWORD_OF_COMPARED,
   IS_PASSWORD_OF_OWNER,
   MAY_OPEN_AGAIN,
   SHOW_ANOTHER_PDF,
@@ -13,11 +16,12 @@ import {
 
 interface QuestionProps {
   path: string
-  onOwner(password: string): void
+  isRight(password: string): Promise<boolean>
+  onRight(password: string): void
   onClose(): void
 }
 
-function OwnerPasswordQuestion({ path, onOwner, onClose }: QuestionProps) {
+function PasswordQuestion({ path, isRight, onRight, onClose }: QuestionProps) {
   const [password, setPassword] = useState('')
   const [isWrong, setWrong] = useState(false)
   const isClosed = useRef(false)
@@ -32,9 +36,9 @@ function OwnerPasswordQuestion({ path, onOwner, onClose }: QuestionProps) {
         setWrong(false)
       }}
       onSubmit={async () => {
-        const isOfOwner = await ipcRenderer.invoke(IS_PASSWORD_OF_OWNER, password)
+        const isAccepted = await isRight(password)
         if (isClosed.current) return
-        if (isOfOwner) return onOwner(password)
+        if (isAccepted) return onRight(password)
         setPassword('')
         setWrong(true)
       }}
@@ -43,36 +47,57 @@ function OwnerPasswordQuestion({ path, onOwner, onClose }: QuestionProps) {
   )
 }
 
+const askWorker = (channel: string) => (password: string) =>
+  ipcRenderer.invoke(channel, password) as Promise<boolean>
+
 /** GenOffice opens each PDF in a tab of its own. */
 export default function App() {
   const [turn, setTurn] = useState(0)
   const [locked, setLocked] = useState<string | null>(null)
+  const [compared, setCompared] = useState<string | null>(null)
   const startOver = () => {
     setLocked(null)
+    setCompared(null)
+    ipcRenderer.send(COMPARE_NOTHING)
     setTurn((present) => present + 1)
   }
   useEffect(() => {
     const ask = (_event: unknown, path: string) => setLocked(path)
+    const askOfCompared = (_event: unknown, path: string) => setCompared(path)
     ipcRenderer.on(SHOW_ANOTHER_PDF, startOver)
     ipcRenderer.on(ASK_FOR_OWNER_PASSWORD, ask)
+    ipcRenderer.on(ASK_FOR_PASSWORD_OF_COMPARED, askOfCompared)
     return () => {
       ipcRenderer.removeListener(SHOW_ANOTHER_PDF, startOver)
       ipcRenderer.removeListener(ASK_FOR_OWNER_PASSWORD, ask)
+      ipcRenderer.removeListener(ASK_FOR_PASSWORD_OF_COMPARED, askOfCompared)
     }
   }, [])
   return (
     <>
       <OriginalApp key={turn} />
       {locked !== null && (
-        <OwnerPasswordQuestion
+        <PasswordQuestion
           path={locked}
-          onOwner={async (password) => {
+          isRight={askWorker(IS_PASSWORD_OF_OWNER)}
+          onRight={async (password) => {
             setLocked(null)
             if (!(await ipcRenderer.invoke(MAY_OPEN_AGAIN))) return
             answerNextQuestionWith(password)
             startOver()
           }}
           onClose={() => setLocked(null)}
+        />
+      )}
+      {compared !== null && (
+        <PasswordQuestion
+          path={compared}
+          isRight={askWorker(IS_PASSWORD_OF_COMPARED)}
+          onRight={() => setCompared(null)}
+          onClose={() => {
+            setCompared(null)
+            ipcRenderer.send(COMPARE_NOTHING)
+          }}
         />
       )}
     </>

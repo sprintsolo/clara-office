@@ -4,6 +4,7 @@ import { configuredDefaultSaveDir } from '@genoffice/electron-utils'
 import { configurePdfRuntime, pdfIsDirty } from '../../apps/pdf/src/main/pdf-main'
 import { app, shell } from '../runtime/electron-main'
 import { serve } from '../runtime/host'
+import { compareWithLockedPdfs } from './pdf-compare'
 import { fetchPdfiumWhenContentIsEdited } from './pdf-content-edits'
 import { findShownPdfByFormerNames, moveShownPdf, newPdf, shownPdf, showPdf } from './pdf-document'
 import { isAheadOfApplication, keepUntilSaved } from './pdf-kept-writes'
@@ -12,6 +13,7 @@ import { drawPdfMenu } from './pdf-menu'
 import { openDroppedPdfs } from './pdf-open'
 import { onLockChange } from './pdf-password'
 import { drawFieldsWithOwnFonts, writeTextWithOwnFonts } from './pdf-own-fonts'
+import { handOverPicturesTogether } from './pdf-pictures'
 import { noteEditsBeforeReadOnly, refuseChangesWhileReadOnly } from './pdf-read-only'
 import {
   keepNameWhilePagesChange,
@@ -20,6 +22,7 @@ import {
   saveCopiesUnderTheirName,
 } from './pdf-save'
 import { isSignedCopy, signWithCertificateFiles } from './pdf-sign'
+import { makeLockedPdfsSmaller } from './pdf-smaller'
 
 const folderOfNewFiles = configuredDefaultSaveDir(app)
 shell.showItemInFolder = () => {}
@@ -32,7 +35,10 @@ serve({
   async open(path) {
     const view = showPdf(path ?? (await newPdf()))
     saveCopiesUnderTheirName()
+    makeLockedPdfsSmaller()
     exportBesideTheDocument()
+    handOverPicturesTogether()
+    compareWithLockedPdfs()
     followLockChecks()
     onLockChange(() => {
       noteEditsBeforeReadOnly()

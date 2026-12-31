@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type FrameLocator, type Page } from '@playwright/test'
 import { PDFDocument } from 'pdf-lib'
 import {
   accept,
@@ -35,6 +35,7 @@ import {
   startSigning,
   tab,
   textOf,
+  tool,
   valuesIn,
 } from './pdf'
 
@@ -533,3 +534,35 @@ for (const [command, run] of [
     expect(await textOf(bytes, 1)).toContain('How we run the shop')
     await expect.poll(() => asksBeforeLeaving(page)).toBe(false)
   })
+
+async function exportPictures(frame: FrameLocator) {
+  await tab(frame, 'Home')
+  await tool(frame, 'PDF Converter')
+  await frame.locator('.rb-drop button', { hasText: 'Export as JPG' }).click()
+}
+
+test('the pictures of the pages reach the application together, also in the viewing mode', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const frame = await open(page, baseURL, GUIDE, { mode: 'viewing' })
+  await exportPictures(frame)
+  const sets = () => page.evaluate(() => window.receivedSets)
+  await expect.poll(async () => (await sets()).length, { timeout: 30_000 }).toBe(1)
+  const [set] = await sets()
+  expect(set!.name).toBe('guide')
+  expect(set!.files.map(({ name }) => name)).toEqual(
+    [1, 2, 3, 4, 5].map((number) => `guide-p${number}.jpg`),
+  )
+  expect(await received(page)).toEqual([])
+})
+
+test('pictures that the application refuses are a failed export', async ({ page, baseURL }) => {
+  await visit(page)
+  const frame = await open(page, baseURL)
+  await refuseWith(page, 'The shelf is full')
+  await exportPictures(frame)
+  await expect(frame.locator('.pdf-toast')).toContainText('The shelf is full')
+  expect(await page.evaluate(() => window.receivedSets)).toEqual([])
+})
