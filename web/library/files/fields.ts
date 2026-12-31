@@ -23,6 +23,8 @@ export const integer = (minimum?: number, maximum?: number): FieldShape => ({
   type: 'integer',
 })
 export const like = (pattern: string): FieldShape => ({ type: 'string', pattern })
+/** Its value is in no answer. */
+export const password: FieldShape = { type: 'string', format: 'password' }
 export const oneOf = (values: readonly (string | number | boolean)[]): FieldShape => ({
   enum: [...values],
 })
@@ -91,7 +93,8 @@ const isPlaceOf = (kind: PlaceKind, value: unknown) =>
   (kind === 'item' && Array.isArray(value) && value.every(Number.isInteger))
 
 export function problemWith(shape: FieldShape, value: unknown, at: string): string | undefined {
-  const wrong = () => `"${at}" must be ${expected(shape)}, and is ${quoted(value)}.`
+  const shown = shape.format === 'password' ? typeOf(value) : quoted(value)
+  const wrong = () => `"${at}" must be ${expected(shape)}, and is ${shown}.`
   if (shape.place) return isPlaceOf(shape.place, value) ? undefined : wrong()
   if (shape.anyOf) {
     const problems = shape.anyOf.map((each) => problemWith(each, value, at))

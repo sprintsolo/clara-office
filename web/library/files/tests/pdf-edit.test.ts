@@ -316,7 +316,12 @@ test('the list of edits says which are possible, and the others say why not', as
   const { pdf } = answer as unknown as {
     pdf: { op: string; supported: boolean; reason?: string }[]
   }
-  expect(pdf.map(({ op }) => op)).toEqual(Object.keys(OP_DOCS))
+  const OF_PANELS = [
+    ...['setOutline', 'addAttachment', 'removeAttachment'],
+    ...['cropPages', 'setPageSize', 'mergePages', 'splitPages', 'reduceFileSize'],
+    ...['setProtection', 'removeProtection'],
+  ]
+  expect(pdf.map(({ op }) => op)).toEqual([...Object.keys(OP_DOCS), ...OF_PANELS])
   expect(pdf.filter(({ supported }) => supported).map(({ op }) => op)).toEqual([
     'addMarkup',
     'deleteSavedAnnot',
@@ -324,7 +329,8 @@ test('the list of edits says which are possible, and the others say why not', as
     'addDrawing',
     'putTextEdit',
     'addTextInsert',
-    'setMetadata',
+    ...['setFormValue', 'addFormField', 'removeFormField', 'editFormWidget', 'setMetadata'],
+    ...OF_PANELS,
   ])
   expect(await edits(contract, note('x'), { op: 'rotatePages' })).toEqual({
     status: 'unsupported',

@@ -9,6 +9,7 @@ import type {
   Place,
 } from '../contract'
 import type { Problem } from '../editing'
+import { compareParts, compareResized, compareSheets } from './check-file'
 import { compareForm } from './check-form'
 import { compareOutside } from './check-outside'
 import { Difference, differ, onlyEditOf, same } from './difference'
@@ -62,7 +63,12 @@ function comparePage(before: Look, after: Look, page: number, expected: readonly
   const [was, is] = [before.content.pages[page]!, after.content.pages[page]!]
   const place = { page }
   const texts = ofKind(expected, 'text', page)
-  for (const part of ['box', 'rotation', 'label'] as const)
+  const crop = ofKind(expected, 'crop', page)[0]
+  if (crop && !same(is.box, rounded(crop.effect.box)))
+    differ(`Page ${page} of the new file is not cropped as it should be.`, crop.edit, place)
+  for (const part of crop
+    ? (['rotation', 'label'] as const)
+    : (['box', 'rotation', 'label'] as const))
     if (!same(was[part], is[part]))
       differ(`The new file has another ${part} of page ${page}.`, null, place)
   if (before.pictures[page]!.length !== after.pictures[page]!.length)
@@ -332,11 +338,20 @@ function compareRest(before: PdfContent, after: PdfContent): void {
       differ(`The new file has lost or changed ${called}.`, null)
 }
 
+const isUnlocked = (expected: readonly Expected[]) =>
+  ofKind(expected, 'protection').some(({ effect }) => effect.protection === null)
+
 function compared(before: Look, after: Look, expected: readonly Expected[]): Comparison {
   const [was, is] = [before.content, after.content]
+  const [size] = ofKind(expected, 'size')
+  if (size) return compareResized(was, is, size)
+  const [sheets] = ofKind(expected, 'sheets')
+  if (sheets) return compareSheets(was, is, sheets)
+  const [parts] = ofKind(expected, 'parts')
+  if (parts) return compareParts(was, is, parts)
   if (was.pages.length !== is.pages.length)
     differ(`The new file has ${is.pages.length} pages, and had ${was.pages.length}.`, null)
-  if (!before.opensWithoutPassword && after.opensWithoutPassword)
+  if (!before.opensWithoutPassword && after.opensWithoutPassword && !isUnlocked(expected))
     differ('The new file opens without its password.', null)
   compareRest(was, is)
   const form = compareForm(before.widgets, after.widgets, expected)
@@ -345,6 +360,11 @@ function compared(before: Look, after: Look, expected: readonly Expected[]): Com
     ...form.changes,
     ...compareOutside(was, is, expected),
     ...compareProperties(was.properties, is.properties, properties),
+    ...ofKind(expected, 'crop').map(({ edit, effect: { page, box } }): Change => ({
+      edit,
+      before: { page, rect: was.pages[page]!.box },
+      after: { page, rect: box },
+    })),
   ]
   const pagesWithoutTags: PagePlace[] = []
   for (const [page, old] of was.pages.entries()) {

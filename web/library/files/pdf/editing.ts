@@ -1,27 +1,38 @@
-import { mayCarrySignature } from '../../../../apps/pdf/src/main/pdf-signatures'
 import { isLocked } from '../../../pdf/lock'
 import { refusalOf } from '../../pdf/refusal'
-import type { Edit, EditAnswer, EditRefusal } from '../contract'
+import type { Edit, EditAnswer, EditRefusal, EditRequest, PdfSignature } from '../contract'
 import { EditFailure, editFile, EditRefused, type EditableFormat, type Editing } from '../editing'
 import { problemWith } from '../fields'
 import { compare, type Comparison } from './check'
 import { ruleOf, whyNotSupported } from './edits'
-import type { Expected } from './effect'
+import { ofKind, type Expected } from './effect'
+import { assertCroppedAlone } from './file-edits'
 import { locksOnlyAttachments, ONLY_ATTACHMENTS } from './lock-kinds'
 import { lookAt } from './look'
+import { isOwner, limitsItsReaders, lockedWith } from './protection'
 import type { Request } from './rule'
 import { savedByGenOffice } from './save'
+import { signedFile } from './signed'
 import { unlock } from './unlock'
 
-const SIGNED: EditRefusal = {
-  status: 'signed',
-  reason: 'The file is signed, and an edit would break the signature.',
-}
-const needsOwnerFor = (forbidden: 'changes' | 'comments and forms'): EditRefusal => ({
+const NEEDS_OWNER =
+  'The edit needs the password of the owner, and not the one that only opens the file.'
+const needsOwnerFor = (forbidden: string): EditRefusal => ({
   status: 'locked',
   password: 'owner',
-  reason: `The owner of the file forbids ${forbidden}. The edit needs the password of the owner, and not the one that only opens the file.`,
+  reason: `The owner of the file forbids ${forbidden}. ${NEEDS_OWNER}`,
 })
+const ONLY_OWNER_SETS_PASSWORD: EditRefusal = {
+  status: 'locked',
+  password: 'owner',
+  reason: `Only the owner of the file changes or removes its password. ${NEEDS_OWNER}`,
+}
+const ALSO_LOCKED = 'It has a password as well, and a locked file is written anew as a whole.'
+const NOT_ONLY_ADDED_TO =
+  'The way it is built, the edits can not be added behind what is signed, and the signature would break.'
+const NOT_SMALLER =
+  'The file is as small already as this makes it, or smaller. Keep the one that you have.'
+const NOT_LOCKED_AS_DUE = 'The new file is not locked as it should be.'
 const MADE_BY_XFA: EditRefusal = {
   status: 'unsupported',
   edit: null,
@@ -42,11 +53,25 @@ const orRefuse = <T extends object>(answer: T | EditRefusal): T => {
   return answer
 }
 
+function assertAlone(edits: readonly Edit[]): void {
+  const alone = edits.findIndex((edit) => ruleOf(edit)!.standsAlone)
+  if (alone < 0 || edits.length === 1) return
+  throw new EditFailure(
+    'address',
+    alone,
+    `After "${edits[alone]!.op}" no place in the file is where it was, so it stands alone in its list. Pass the other edits in a call of their own.`,
+    alone > 0 ? alone - 1 : null,
+  )
+}
+
+type Options = Pick<EditRequest, 'password' | 'allowChangeAfterSigning'>
+
 async function open(
   source: Uint8Array,
   edits: readonly Edit[],
-  password: string | undefined,
+  { password, allowChangeAfterSigning }: Options,
 ): Promise<Editing> {
+  assertAlone(edits)
   const pages = new Set(
     edits.flatMap((edit) => {
       const rule = ruleOf(edit)!
@@ -57,8 +82,9 @@ async function open(
   const before = await lookAt(source, password, pages).catch((error: unknown) => {
     throw new EditRefused(refusalOf(error, password))
   })
-  if (mayCarrySignature(source)) throw new EditRefused(SIGNED)
+  const signed = await signedFile(source, before.content.signatures)
   const wasLocked = await isLocked(source)
+  if (signed && wasLocked) throw new EditRefused(signed.refusal(ALSO_LOCKED))
   if (wasLocked && locksOnlyAttachments(source)) throw new EditRefused(ONLY_ATTACHMENTS)
   if (before.isMadeByXfa) throw new EditRefused(MADE_BY_XFA)
   const ofForm = edits.findIndex((edit) => ruleOf(edit)!.changesForm)
@@ -68,49 +94,80 @@ async function open(
   if (!change) throw new EditRefused(needsOwnerFor('changes'))
   if (!annotate && edits.some((edit) => ruleOf(edit)!.annotates))
     throw new EditRefused(needsOwnerFor('comments and forms'))
+  const lock = edits.findIndex(({ op }) => op === 'setProtection' || op === 'removeProtection')
+  if (lock >= 0 && wasLocked && !(await isOwner(source, password ?? '')))
+    throw new EditRefused(ONLY_OWNER_SETS_PASSWORD)
+  if (!wasLocked && edits[lock]?.op === 'removeProtection')
+    throw new EditFailure('apply', lock, 'The file has no password that could be removed.')
   const { bytes, lockAsBefore } = orRefuse(await unlock(source, password ?? ''))
 
   const expected: Expected[] = []
   const requests: Request[] = []
   let comparison: Comparison = { changes: [], lost: [] }
+  let signatures: readonly PdfSignature[] = []
+  const protectionAfter = () => ofKind(expected, 'protection')[0]?.effect.protection
   return {
     async apply(edit, index) {
       const rule = ruleOf(edit)!
       const given = (await rule.prepare?.(edit, before.content)) ?? edit
       const effects = [rule.effectOf(given, before.content, expected)].flat()
+      for (const effect of effects) assertCroppedAlone(effect, expected)
       expected.push(...effects.map((effect) => ({ edit: index, effect })))
       requests.push(rule.requestOf(given, before.content))
     },
-    save: async () => lockAsBefore(await savedByGenOffice(bytes, requests)),
+    async save() {
+      const reason = signed?.whyNotAddedTo(expected)
+      if (reason) throw new EditRefused(signed!.refusal(reason))
+      const saved = await savedByGenOffice(bytes, requests, { whole: !signed })
+      const protection = protectionAfter()
+      if (protection === null) return saved
+      return protection ? lockedWith(protection, saved) : lockAsBefore(saved)
+    },
     async problemIn(saved) {
-      const after = await lookAt(saved, password, pages).catch((error: unknown) => {
-        const refusal = refusalOf(error, password)
+      if (ofKind(expected, 'smaller').length && saved.length >= source.length)
+        return { edit: 0, reason: NOT_SMALLER, places: [] }
+      const protection = protectionAfter()
+      const newPassword =
+        protection === undefined ? password : (protection?.ownerPassword ?? undefined)
+      const after = await lookAt(saved, newPassword, pages).catch((error: unknown) => {
+        const refusal = refusalOf(error, newPassword)
         if (refusal.status === 'tooLarge') throw new EditRefused(refusal)
         return refusal
       })
       if ('status' in after)
         return { edit: null, reason: `The new file does not open. ${after.reason}`, places: [] }
-      if (wasLocked && !(await isLocked(saved)))
-        return { edit: null, reason: 'The new file is not locked.', places: [] }
+      if (signed && !signed.isKeptIn(saved, after.content.signatures))
+        throw new EditRefused(signed.refusal(NOT_ONLY_ADDED_TO))
+      const isLockedNow = await isLocked(saved)
+      if (isLockedNow !== (protection === undefined ? wasLocked : protection !== null))
+        return { edit: null, reason: NOT_LOCKED_AS_DUE, places: [] }
+      if (
+        protection &&
+        (after.opensWithoutPassword || !(await limitsItsReaders(saved, protection)))
+      )
+        return { edit: null, reason: NOT_LOCKED_AS_DUE, places: [] }
       comparison = compare(before, after, expected)
-      return comparison.problem
+      if (comparison.problem) return comparison.problem
+      if (signed && !allowChangeAfterSigning) throw new EditRefused(signed.refusal())
+      signatures = after.content.signatures
     },
     changes: () => comparison.changes,
     lost: () => comparison.lost,
+    signatures: () => signatures,
   }
 }
 
 export function editPdf(
   source: Uint8Array,
   edits: readonly Edit[],
-  password: string | undefined,
+  options: Options,
 ): Promise<EditAnswer> {
   const PDF: EditableFormat = {
     format: 'pdf',
     whyNotSupported,
     assertShape,
     placesOf: (edit) => (shapeProblem(edit) ? [] : ruleOf(edit)!.placesOf(edit)),
-    open: () => open(source, edits, password),
+    open: () => open(source, edits, options),
   }
   return editFile(PDF, source, edits)
 }

@@ -1,3 +1,4 @@
+import type { PDFDocument } from 'pdf-lib'
 import type { SavePdfRequest } from '../../../../apps/pdf/src/shared/ipc'
 import type { Edit, PdfContent, PdfPage, PdfRect, Place } from '../contract'
 import { WrongPlace } from '../editing'
@@ -5,7 +6,12 @@ import { exactly, integer, number, object, text } from '../fields'
 import { place, type Fields, type Rule } from '../rules'
 import type { Effect, Expected } from './effect'
 
-export type Request = Partial<Omit<SavePdfRequest, 'path'>>
+export type Request = Partial<Omit<SavePdfRequest, 'path'>> & {
+  /** What GenOffice does outside of its save. */
+  changeDocument?(document: PDFDocument): void
+  /** Makes another file of the whole one, for an edit that stands alone. */
+  remake?(file: Uint8Array): Promise<Uint8Array>
+}
 export type PdfRule<Given = Edit> = Omit<Rule, 'problem'> & {
   /** What it takes, for an edit that GenOffice has in a panel and does not describe. */
   usage?: string
@@ -13,6 +19,8 @@ export type PdfRule<Given = Edit> = Omit<Rule, 'problem'> & {
   /** GenOffice writes the content of the page again, and can harm what no edit names. */
   rewritesPage?: true
   annotates?: true
+  /** Behind it, no place that another edit names is where it was. */
+  standsAlone?: true
   /** What the older form of the kind XFA says as well, and would go on to say. */
   changesForm?: true
   placesOf(edit: Given): Place[]

@@ -34,10 +34,8 @@ function dropWhatIsGone(
   document: PDFDocument,
   { annotDeletes = [], noteEdits = [], textEdits = [] }: Changes,
   gone: ReadonlySet<PDFRef>,
-): void {
+): (ref: PDFRef) => boolean {
   const { context } = document
-  const { trailerInfo } = context
-  if (trailerInfo.Info instanceof PDFDict) trailerInfo.Info = context.register(trailerInfo.Info)
   const listed = new Set(listsOfAnnotations(document).flatMap((list) => list.asArray()))
   const changed = new Set(noteEdits.map(({ objNum }) => objNum))
   for (const ref of listed)
@@ -52,7 +50,7 @@ function dropWhatIsGone(
   const isDeleted = (ref: PDFRef) =>
     gone.has(ref) || (deleted.has(ref.objectNumber) && !listed.has(ref))
   dropWindowsOf(document, isDeleted)
-  dropWhatNothingRefersTo(document, isDeleted)
+  return isDeleted
 }
 
 const VERSION = /^%PDF-\d\.\d/
@@ -61,6 +59,19 @@ function keepVersion(written: Uint8Array, { context }: PDFDocument): Uint8Array 
   const [version] = VERSION.exec(String(context.header)) ?? []
   if (version) written.set(Buffer.from(version))
   return written
+}
+
+/** What GenOffice's save leaves to do, in a file that is written whole or in one that is only added to. */
+export function finish(
+  document: PDFDocument,
+  changes: Changes,
+  requests: readonly Request[],
+): (ref: PDFRef) => boolean {
+  if (changes.metadata) setPropertiesAsGiven(document, changes.metadata)
+  changeAttachments(document, requests)
+  const isGone = dropWhatIsGone(document, changes, changeForm(document, requests))
+  for (const { changeDocument } of requests) changeDocument?.(document)
+  return isGone
 }
 
 export async function writtenWhole(
@@ -72,9 +83,10 @@ export async function writtenWhole(
     updateMetadata: false,
     parseSpeed: WITHOUT_LIMIT,
   })
-  if (changes.metadata) setPropertiesAsGiven(document, changes.metadata)
-  changeAttachments(document, requests)
-  dropWhatIsGone(document, changes, changeForm(document, requests))
+  const { trailerInfo } = document.context
+  if (trailerInfo.Info instanceof PDFDict)
+    trailerInfo.Info = document.context.register(trailerInfo.Info)
+  dropWhatNothingRefersTo(document, finish(document, changes, requests))
   const written = await document.save({
     useObjectStreams: Buffer.from(appended.buffer, appended.byteOffset, appended.length).includes(
       '/ObjStm',

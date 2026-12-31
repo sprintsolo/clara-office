@@ -183,3 +183,13 @@ export const withPageNumberInParts = () =>
       drawing: `BT /F 10 Tf 1 0 0 1 493.9 200 Tm (Page ) Tj 1 0 0 1 520 200 Tm (1) Tj ET\n${text('Page', 60, 50)}`,
     },
   ])
+
+/** A box that goes from black, at its left end, to white. */
+export const withGradient = () =>
+  pdfOf([
+    {
+      drawing: '/Pattern cs /Fade scn 20 100 360 100 re f\n',
+      resources:
+        '/Pattern << /Fade << /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceGray /Coords [20 0 380 0] /Extend [true true] /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> >> >> >>',
+    },
+  ])
