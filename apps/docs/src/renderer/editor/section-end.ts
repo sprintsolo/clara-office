@@ -58,13 +58,14 @@ function partsOfParagraphs(
         after.resolve(map.map(step.from, -1)),
         after.resolve(map.map(step.to)),
       ]
-      if (end.docxIndex == null || !hasPlacedParts(end) || $last.depth !== 1) return
+      if (!hasPlacedParts(end) || $last.depth !== 1) return
       const parts: Part[] = [{ pos: $last.before(), end }]
       if ($from.index(0) === $to.index(0)) {
         if ($first.sameParent($last)) return
+        if (isHistory && end.docxIndex == null) return
         if (isHistory) parts[0]!.joinedTo = $first.before()
         else parts.push({ pos: $first.before(), end, isFirst: true })
-      } else if (isJoinReverted || !end.endsSection) return
+      } else if (isJoinReverted || !end.endsSection || end.docxIndex == null) return
       found = [...found.filter((each) => parts.every(({ pos }) => pos !== each.pos)), ...parts]
     })
   }
@@ -83,6 +84,13 @@ function shellInPlace(attrs: Attrs): string | null {
   return shell?.group === undefined
     ? attrs.sdtShell
     : JSON.stringify({ ...shell, tookPlaceOf: anchorOf({ attrs }) })
+}
+
+/** A paragraph that undo brought back after a save has its control, and no place in the file */
+function shellOfPart(attrs: Attrs, isFirst: boolean): string | null {
+  const shell = sdtShellOf({ attrs })
+  if (!shell || shell.tookPlaceOf) return null
+  return JSON.stringify({ ...shell, [isFirst ? 'closeXml' : 'openXml']: '' })
 }
 
 export function keepSectionEnds(
@@ -114,6 +122,11 @@ export function keepSectionEnds(
       if (!end.sdtShell || node.attrs.sdtShell || !node.attrs.endsSection) continue
       give(joinedTo, end)
       give(pos, { ...end, sdtShell: null })
+      continue
+    }
+    if (end.docxIndex == null) {
+      const sdtShell = shellOfPart(end, !!isFirst)
+      if (sdtShell) tr.setNodeMarkup(pos, undefined, { ...node.attrs, sdtShell })
       continue
     }
     if (node.attrs.docxIndex === end.docxIndex) continue
