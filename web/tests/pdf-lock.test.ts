@@ -14,6 +14,7 @@ import {
   REFUSED,
   sample,
   streamOf,
+  unlockedByAnotherProgram,
   withAttachment,
   withCompressedMetadata,
 } from './locked-pdfs'
@@ -158,8 +159,10 @@ test('the passwords are found however the lock is written down', async () => {
   const otherwise = written
     .replace(/\/ID \[ <(\w+)>/, (_, id: string) => `/ID [ ${inOctal(id)}`)
     .replace(/\n\/O </, '/O <\n')
+    .replace(/\/U <(\w+)>/, (_, hex: string) => `/U ${inOctal(hex).replace('(', '(\\\n')}`)
   expect(otherwise).toMatch(/\/ID \[ \(/)
   expect(otherwise).toContain('/O <\n')
+  expect(otherwise).toContain('/U (\\\n')
   for (const [password, unlockedAs] of [
     ['open', 'user'],
     ['owner', 'owner'],
@@ -174,6 +177,56 @@ test('the right to arrange pages is no right to change them', async () => {
     (await decryptDocument(sample(name), 'open')).permissions.modifying
   expect(await mayChange('form-lock-aes-256.pdf')).toBe(true)
   expect(await mayChange('form-lock-arrange-only.pdf')).toBe(false)
+})
+
+test('the bit for printing in good quality is no right to print in the oldest lock', async () => {
+  const mayPrint = async (name: string) =>
+    (await decryptDocument(sample(name), 'open')).permissions.printing
+  expect(await mayPrint('form-lock-rc4-40.pdf')).toBe(true)
+  expect(await mayPrint('form-lock-no-print.pdf')).toBe(false)
+})
+
+test('an unlocked PDF that contains a locked one is not taken for locked', async () => {
+  const document = await PDFDocument.load(sample('form.pdf'))
+  document.context.register(document.context.stream(sample('form-locked.pdf')))
+  const file = await document.save({ useObjectStreams: false })
+  expect(await isLocked(file)).toBe(false)
+  for (const password of ['open', 'other'])
+    expect((await decryptDocument(file, password)).bytes).toBe(file)
+})
+
+test('a PDF that lost its lock keeps no trace of it, though its former trailers name one', async () => {
+  const file = await unlockedByAnotherProgram(sample('form-lock-web-view.pdf'), 'open')
+  expect(Buffer.from(file).includes('/Encrypt')).toBe(true)
+  expect(await isLocked(file)).toBe(false)
+  expect((await decryptDocument(file, 'new')).bytes).toBe(file)
+})
+
+test('a locked PDF is edited when other bytes come before it', async () => {
+  const headers = `HTTP/1.1 200 OK\r\n${'X-Header: value\r\n'.repeat(5)}\r\n`
+  const file = Buffer.concat([Buffer.from(headers), sample('form-lock-web-view.pdf')])
+  const { bytes, protection } = await decryptDocument(file, 'owner')
+  const saved = await lockAgain((await applySaveRequest(bytes, edited())).bytes, protection!)
+  expect(await readWith(saved)).toBe(REFUSED)
+  expect(await readWith(saved, 'open')).toMatchObject({ pages: 1 })
+})
+
+test('metadata that is compressed with a predictor keeps its bytes', async () => {
+  const rows = Buffer.concat(
+    ['<x>', 'wor', 'ds ', '</x', '>  '].map((row) => Buffer.from(`\0${row}`)),
+  )
+  const document = await PDFDocument.load(sample('form.pdf'))
+  const metadata = document.context.flateStream(rows, {
+    Type: 'Metadata',
+    Subtype: 'XML',
+    DecodeParms: { Predictor: 15, Columns: 3 },
+  })
+  document.catalog.set(PDFName.of('Metadata'), document.context.register(metadata))
+  const { bytes } = await decryptDocument(await lockedWith(document, 'open'), 'open')
+  const { dict, contents } = (await streamOf(bytes, hasType('Metadata')))!
+  expect(dict.get(PDFName.of('Filter'))).toBe(PDFName.of('FlateDecode'))
+  expect(String(dict.get(PDFName.of('DecodeParms')))).toContain('/Predictor 15')
+  expect(Buffer.from(contents)).toEqual(Buffer.from(metadata.getContents()))
 })
 
 test('a password that a PDF would cut off is refused', async () => {

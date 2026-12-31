@@ -85,6 +85,7 @@ samples = {
     "form-lock-rc4-128.pdf": locked_by_mupdf(pymupdf.PDF_ENCRYPT_RC4_128),
     "form-lock-aes-256.pdf": locked_by_mupdf(pymupdf.PDF_ENCRYPT_AES_256),
     "form-lock-arrange-only.pdf": locked_by_mupdf(pymupdf.PDF_ENCRYPT_AES_256, EVERYTHING & ~pymupdf.PDF_PERM_MODIFY),
+    "form-lock-no-print.pdf": locked_by_mupdf(pymupdf.PDF_ENCRYPT_RC4_40, EVERYTHING & ~pymupdf.PDF_PERM_PRINT),
     "form-lock-without-id.pdf": locked_without_id(),
     "form-lock-web-view.pdf": locked_for_fast_web_view(),
     "form-lock-except-texts.pdf": locked_except_texts(),

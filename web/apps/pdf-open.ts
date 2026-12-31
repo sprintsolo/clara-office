@@ -17,7 +17,7 @@ import {
 import { isPasswordOfOwner } from '../pdf/lock'
 import { filesOf } from './office-open'
 import { shownPdf, showPdf } from './pdf-document'
-import { handOverShownPdf, isAheadOfApplication } from './pdf-kept-writes'
+import { giveUpKeptWrites, handOverShownPdf, isAheadOfApplication } from './pdf-kept-writes'
 
 const pdfs = filesOf('PDF', ['pdf'])
 
@@ -86,6 +86,7 @@ ipcMain.handle(IS_PASSWORD_OF_OWNER, (_event, password) =>
 ipcMain.handle(MAY_OPEN_AGAIN, async () => {
   const { mayGoOn, answer } = await askAboutEditsOfShown()
   if (!mayGoOn && answer === 'save') pdfs.sayNotSaved(shownPdf().path)
+  if (mayGoOn && answer === 'discard') giveUpKeptWrites()
   return mayGoOn
 })
 
