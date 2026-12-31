@@ -175,7 +175,7 @@ await editor.set({ mode: 'viewing', theme: 'dark' })
 
 The person can still choose another unit in the preferences of the Word editor, and switch AutoSave at the top of the Word, Excel and PowerPoint editors unless `showAutoSave` is `false`. Your next change of the setting counts for more. Nothing else in the table is offered to them. Both choices are kept as [what a person sets up](#what-a-person-sets-up), and a setting that your application gives at the start goes before them.
 
-In the PDF editor `measurementUnit`, `showHideFromAi` and `agents` do nothing. The others work there as in the other editors.
+In the PDF editor `measurementUnit` and `showHideFromAi` do nothing. The others work there as in the other editors.
 
 ### Hiding from AI
 
@@ -216,34 +216,55 @@ const tools = agentTools.word // [{ name, description, inputSchema }, …] for y
 const answer = await editor.runAgentCommand('read_document', {})
 ```
 
-- **Not for PDF.** The PDF editor has no commands yet, so `agentTools.pdf` is an empty list and every command is refused there.
 - **You allow it.** Without the setting `agents` every command is refused. You can switch it on and off at any time.
 - **`agent-tools.js`** and `agent-tools.d.ts` are in the build, beside `embed.js`. The file is plain data without dependencies, for a browser and for Node.js. Each tool has a `name`, a `description` and an `inputSchema` in JSON Schema, which is the form in which MCP servers and the APIs of language models take tools. No name occurs twice, so the tools of several editors fit into one list. Take the file again when you take a new build.
-- **`runAgentCommand(name, input)`** resolves with an answer that can be written as JSON. It rejects when the command is refused, and then nothing has changed. There are two exceptions, and the message names them: a batch of Excel operations of which one failed after others were applied, and a command that timed out, for example because your application took more than two minutes to store a file. Pass the message of the error on to the agent: it says why, and what to do instead. Commands run one after the other.
+- **`runAgentCommand(name, input)`** resolves with an answer that can be written as JSON. It rejects when the command is refused, and then nothing has changed. There are three exceptions, and the message names them: a batch of Excel operations of which one failed after others were applied, a PDF that was saved without a change that could not be written, and a command that timed out, for example because your application took more than two minutes to store a file. Pass the message of the error on to the agent: it says why, and what to do instead. Commands run one after the other.
 
-| For                               | Word                                                                                             | Excel                 | PowerPoint           |
-| --------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------- | -------------------- |
-| Reading                           | `read_document`, `read_blocks`                                                                   | `read_sheet`          | `read_deck`          |
-| Changing                          | `insert_content`, `replace_blocks`, `apply_ops`, `insert_picture`, `insert_picture_at_selection` | `apply_sheet_ops`     | `apply_slide_ops`    |
-| Taking its latest change back     | `undo_document`                                                                                  | `undo_sheet`          | `undo_deck`          |
-| What the person has selected      | `get_document_selection`                                                                         | `get_sheet_selection` | `get_deck_selection` |
-| Showing the person a place        | `go_to_block`                                                                                    | `go_to_range`         | `go_to_slide`        |
-| Saving, which calls your `onSave` | `save_document`                                                                                  | `save_sheet`          | `save_deck`          |
+| For                               | Word                                                                                             | Excel                 | PowerPoint           | PDF                           |
+| --------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------- | -------------------- | ----------------------------- |
+| Reading                           | `read_document`, `read_blocks`                                                                   | `read_sheet`          | `read_deck`          | [PDF commands](#pdf-commands) |
+| Changing                          | `insert_content`, `replace_blocks`, `apply_ops`, `insert_picture`, `insert_picture_at_selection` | `apply_sheet_ops`     | `apply_slide_ops`    | [PDF commands](#pdf-commands) |
+| Taking its latest change back     | `undo_document`                                                                                  | `undo_sheet`          | `undo_deck`          | `undo_pdf`                    |
+| What the person has selected      | `get_document_selection`                                                                         | `get_sheet_selection` | `get_deck_selection` | `get_pdf_selection`           |
+| Showing the person a place        | `go_to_block`                                                                                    | `go_to_range`         | `go_to_slide`        | `goto_page`                   |
+| Saving, which calls your `onSave` | `save_document`                                                                                  | `save_sheet`          | `save_deck`          | `save_pdf`                    |
 
-Reading, changing and saving are the tools of GenOffice's MCP server, with their descriptions. The others are additions of this port, and so is the wording where a page differs from the desktop.
+In Word, Excel and PowerPoint, reading, changing and saving are the tools of GenOffice's MCP server, with their descriptions. The others are additions of this port, and so is the wording where a page differs from the desktop.
 
 What an agent can count on, and what the person can:
 
 - **Undo takes back only what the agent did.** When the person has edited since, it is refused, and the edit of the person stays. Called again, it takes back the change before. The person can undo the changes of an agent like their own.
 - **The person can go on working.** An agent's change does not move their caret or their selection. While they type in a cell, in a text box or in another place whose text is not in the document yet, a command that could lose it is refused with that reason, and works a moment later. So is a change while they are naming what to hide.
 - **What the person hides from AI stays hidden.** The agent sees a placeholder such as `{{salary}}` in its place. While something is hidden, commands that could show it in a roundabout way are refused too: a search over it, a formula that reads it, a copy of it, and in Excel a filter, a pivot table and a defined name. In Word the words in text boxes and fields are then left out as well, because they cannot be hidden one by one. An agent cannot hide or show anything itself. In Excel a cell whose formula reads a hidden one, also by way of others, comes with a placeholder in the place of its result. In a workbook that is too large for the editor to load whole, every formula does. Two things are not followed: a result that the person moves, sorts or pastes elsewhere as a value, and the results of a What-If data table. The person sees all of it as before.
-- **While the document is only viewed,** an agent can read, hear the selection and show a place. Everything else is refused.
-- **Pictures.** An agent has to send a picture itself, as a `data:` address, because the page loads nothing from another site. In Excel it cannot insert one.
-- **Saving.** After `save_document` a Word document counts as saved. The person can still undo everything, also what the agent saved, and undoing makes the document unsaved again. With a `path` it goes on under that name, as after Save As. `save_sheet` saves only `.xlsx` workbooks, and `save_deck` a presentation that has a name. Leave these tools out of your list if the agent should not save.
+- **While the document is only viewed,** an agent can read, hear the selection and show a place. Everything else is refused. The same goes for a PDF whose owner forbids changes.
+- **Pictures.** An agent has to send a picture itself, as a `data:` address, because the page loads nothing from another site. In Excel it cannot insert one, and a PDF takes PNG, JPEG and GIF.
+- **Saving.** After `save_document` a Word document counts as saved. The person can still undo everything, also what the agent saved, and undoing makes the document unsaved again. With a `path` it goes on under that name, as after Save As. `save_sheet` saves only `.xlsx` workbooks, and `save_deck` a presentation that has a name. After `save_pdf` nothing that was done before can be undone, as after a save by the person. Leave these tools out of your list if the agent should not save.
 
 An embedded editor has no menu entry `Connect an Agent…`. That is for a person who uses an editor in its own tab, and [web/cli/README.md](../web/cli/README.md#work-on-the-documents-that-are-open-in-the-browser) describes it. In your application, `agents` alone decides.
 
 Whoever can call `runAgentCommand` can read the document and change it. Text in a document can also try to give an agent orders. Give the tools only to an agent that you would let do this, and let the person see when it is at work.
+
+### PDF commands
+
+GenOffice has no PDF tools in its MCP server. These are the tools of its built-in AI for PDFs, with their names, input and descriptions. Only `apply_ops` has another name here, `apply_pdf_ops`, because Word has a tool of that name.
+
+| For                | Commands                                                                                                                                                                |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reading            | `get_pdf_overview`, `read_pages`, `search_text`, `find_sensitive_info`, `read_annotations`, `list_form_fields`, `list_page_images`, `list_inserted_text`, `get_outline` |
+| Comments and marks | `add_note`, `reply_note`, `edit_note`, `delete_note`, `markup_text`, `delete_markup`                                                                                    |
+| Text of the page   | `edit_text`, `edit_block`, `move_text_block`                                                                                                                            |
+| New text           | `insert_text`, `edit_inserted_text`, `move_inserted_text`, `delete_inserted_text`, `add_form_mark`                                                                      |
+| Pictures           | `insert_image`, `transform_image`, `rotate_image`, `flip_image`, `crop_image`, `replace_image`, `set_image_opacity`, `remove_image_background`, `delete_image`          |
+| Several at once    | `apply_pdf_ops`: values of form fields, new form fields, turning, deleting and ordering pages, and the properties of the document                                       |
+| Pages              | `insert_blank_page`, `set_watermark`, `set_header_footer`                                                                                                               |
+| After a question   | `set_page_size`, `crop_pages`, `replace_pages`, `extract_pages`, `split_pdf`, `split_pages`, `merge_pages`                                                              |
+| Added by this port | `get_pdf_overview`, `undo_pdf`, `get_pdf_selection`, `save_pdf`                                                                                                         |
+
+- **Left out** are `image_search`, `generate_image` and `create_document`, which need GenOffice's server.
+- **What is not saved is read, too:** comments, values of form fields, corrected lines, new text and the order of the pages.
+- **Some commands ask the person first.** The editor shows what the agent wants to do, and the command waits for the answer, however long it takes. When the person declines, the command is refused and nothing has changed. With `replace_pages` the person also chooses the file. `extract_pages`, `split_pdf`, `split_pages` and `merge_pages` leave the document as it is, and `onSave` gets their files as `'export'`. After one of these commands, what was changed before it can no longer be undone, as in GenOffice.
+- **Nothing is redacted.** `find_sensitive_info` can mark what it finds. The person looks at the marks and redacts.
+- **A PDF with a password** is read, edited and saved in the same way after the person has entered the password, and it stays locked with the same passwords. No answer to an agent has the password in it. Until it is entered, a command waits. `set_page_size`, `crop_pages`, `replace_pages`, `split_pdf`, `split_pages` and `merge_pages` are refused for such a PDF, because [the editor cannot do them yet](../README.md#not-working-yet).
 
 ### Example: an agent outside the browser
 
@@ -252,7 +273,7 @@ Whoever can call `runAgentCommand` can read the document and change it. Text in 
 ```bash
 cd web
 npm run build
-node examples/agent/server.mjs ~/report.docx ~/budget.xlsx ~/plan.pptx
+node examples/agent/server.mjs ~/report.docx ~/budget.xlsx ~/plan.pptx ~/guide.pdf
 ```
 
 It prints an address to open in the browser, and the command that adds the server to Claude Code. Tick the box on the page to allow agents. The server hands the page each call through an event stream, the page passes it to `runAgentCommand`, and the answer goes back the same way. Saving writes over the files that you named. The server accepts connections from your own computer only and asks nobody who they are. An application on a network has to check both the person and the agent.

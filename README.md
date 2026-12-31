@@ -22,7 +22,7 @@ It runs GenOffice's Word, Excel, PowerPoint and PDF editors in the browser as st
 | Edit one place and save | yes  | yes   | yes        | yes     |
 | Embedding API           | yes  | yes   | yes        | yes     |
 | Agents change files     | yes  | yes   | yes        | not yet |
-| Agents in an open page  | yes  | yes   | yes        | not yet |
+| Agents in an open page  | yes  | yes   | yes        | yes     |
 
 ## Build and try it
 
