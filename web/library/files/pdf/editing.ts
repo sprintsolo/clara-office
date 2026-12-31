@@ -23,9 +23,10 @@ const MADE_BY_XFA: Refusal = {
   reason: 'The pages are a form of the older kind XFA, which only its own programs show.',
 }
 
+const shapeProblem = (edit: Edit) => problemWith(ruleOf(edit)!.shape, edit, '')
+
 function assertShape(edit: Edit, index: number): void {
-  const { shape, problem: more } = ruleOf(edit)!
-  const problem = problemWith(shape, edit, '') ?? more?.(edit)
+  const problem = shapeProblem(edit) ?? ruleOf(edit)!.problem?.(edit)
   if (problem) throw new EditFailure('apply', index, `${edit.op}: ${problem}`)
 }
 
@@ -50,7 +51,8 @@ async function open(
     throw new EditRefused(refusalOf(error, password))
   })
   if (mayCarrySignature(source)) throw new EditRefused(SIGNED)
-  if (isLocked(source) && locksOnlyAttachments(source)) throw new EditRefused(ONLY_ATTACHMENTS)
+  if ((await isLocked(source)) && locksOnlyAttachments(source))
+    throw new EditRefused(ONLY_ATTACHMENTS)
   if (before.isMadeByXfa) throw new EditRefused(MADE_BY_XFA)
   const { bytes, lockAsBefore } = orRefuse(await unlock(source, password ?? ''))
 
@@ -98,7 +100,7 @@ export async function editPdf(
     format: 'pdf',
     whyNotSupported,
     assertShape,
-    placesOf: (edit) => ruleOf(edit)!.placesOf(edit),
+    placesOf: (edit) => (shapeProblem(edit) ? [] : ruleOf(edit)!.placesOf(edit)),
     open: async () => (editing = await open(source, edits, password)),
   }
   const answer = await editFile(PDF, source, edits)

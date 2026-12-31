@@ -56,6 +56,9 @@ describe('an edit that can not be done', () => {
     ['a name for later edits', { ...note('x'), as: 'mine' }, 'apply', '"as" is not a field'],
     ['a font that is not offered', insert('x', { font: 'Futura' }), 'apply', 'one of arial, times'],
     ['no property', setMetadata({}), 'apply', 'at least one property'],
+    ['new text without its fields', { op: 'addTextInsert' }, 'apply', 'input'],
+    ['properties without their field', { op: 'setMetadata' }, 'apply', 'metadata'],
+    ['a comment that is not named', { op: 'deleteSavedAnnot' }, 'apply', 'annot'],
   ])('is told: %s', async (_, edit, step, reason) => {
     const answer = await edits(contract, setMetadata({ title: 'x' }), edit)
     expect(answer).toMatchObject({

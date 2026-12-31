@@ -33,7 +33,7 @@ export async function unlock(
   source: Uint8Array,
   password: string,
 ): Promise<UnlockedPdf | Locked | Unsupported> {
-  if (!isLocked(source)) return { bytes: source, lockAsBefore: async (edited) => edited }
+  if (!(await isLocked(source))) return { bytes: source, lockAsBefore: async (edited) => edited }
   try {
     const { bytes, protection, unlockedAs, permissions } = await decrypted(source, password)
     if (unlockedAs !== 'owner' && !permissions.modifying) return NEEDS_OWNER

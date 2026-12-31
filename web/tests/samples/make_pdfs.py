@@ -1,8 +1,7 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["asn1crypto==1.5.1", "cryptography==46.0.3", "fonttools==4.61.1", "fpdf2==2.8.5", "pikepdf==10.1.0", "pillow==12.0.0", "pyhanko==0.32.0", "pypdf[crypto]==6.4.0"]
+# dependencies = ["asn1crypto==1.5.1", "brotli==1.2.0", "cryptography==46.0.3", "fonttools==4.61.1", "fpdf2==2.8.5", "pikepdf==10.1.0", "pillow==12.0.0", "pyhanko==0.32.0", "pypdf[crypto]==6.4.0"]
 # ///
-import gzip
 import io
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -14,6 +13,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
+from fontTools.ttLib import TTFont
 from fpdf import FPDF, FontFace
 from pikepdf import Array, Dictionary, Name, String
 from PIL import Image, ImageDraw
@@ -23,7 +23,9 @@ from pypdf import PdfWriter
 
 here = Path(__file__).parent
 font = Path(mkdtemp()) / "GenOfficeSansKR.ttf"
-font.write_bytes(gzip.decompress((here / "../../library/pdf/korean-font.ttf.gz").read_bytes()))
+korean = TTFont(here / "../../../apps/docs/src/renderer/fonts/GenOfficeSansKR-Regular-subset.woff2", recalcTimestamp=False)
+korean.flavor = None
+korean.save(font)
 made = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 

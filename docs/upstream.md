@@ -55,7 +55,7 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
 - **The packages in `web/library`.** `npm run build:library` stops with "nothing imports ... any more" when a module of ours no longer takes the place of the one that it is meant for. Look for where GenOffice or the dependency does that work now, and change the entry in `web/library/files/build.mjs`, or remove it with our module when it is no longer needed.
 - **What GenOffice does not do for a PDF yet.** `web/library/files/tests/pdf-genoffice.test.ts` runs GenOffice's code without ours and expects each problem to be there. A test that fails means that GenOffice, or the PDFium that it brings, has solved it. Then remove ours, and the test with it:
   - "does not say that a PDF needs more memory" and "draws nothing, and says nothing": `assertEnoughMemory` and what it listens to in `web/library/pdf/pdfium.ts`. Only when both fail.
-  - "draws no Korean text": `web/library/pdf/fonts.ts`, `korean-font.ttf.gz` beside it and `web/scripts/korean-font.py`.
+  - "draws no Korean text": `web/library/pdf/fonts.ts`.
   - "of which only the attachments are locked": `locksOnlyAttachments` in `web/library/files/pdf/index.ts`.
 - **What GenOffice does not do for a locked PDF in the editor yet.** `web/tests/pdf-lock-genoffice.test.ts` does the same for the PDF editor:
   - "saves no edit of a PDF whose trailer has the lock itself": `emptyPdfWith` in `web/pdf/lock.ts`.
@@ -66,7 +66,6 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - "opens no locked PDF for printing": `openPdfFile` in `web/runtime/stub/pdf-open-document.ts`.
   - "finds no pictures and checks no text in a locked PDF": `readUnlockedCopies` in `web/apps/pdf-lock.ts`.
   - When GenOffice's `pdf-crypt.ts` changed, compare it with `web/pdf/lock.ts` and remove what is no longer needed there. When GenOffice asks for the password of the owner while a document is open, use its way and remove `askForOwnerPassword` in `web/apps/pdf-open.ts` with the question in `web/runtime/stub/pdf-app.tsx`. The maintainer keeps the tests for the other rules about protection in `web/pdf/lock.ts` and `web/runtime/stub/pdf-protection-dialog.tsx`, and runs them against `origin/upstream`.
-- **The Korean font for PDFs.** When GenOffice's own Korean font changed, run `uv run web/scripts/korean-font.py`.
 - **Command line.** If `npm run build:cli` says that a GenOffice file "no longer says" something, read the new text and update `web/cli/text.mjs`; also check for new commands and conversions in `web/cli/commands.ts`.
 - **Third-party notices.** If a build stops at other people's work without an entry, inspect the file: add genuinely third-party code or generated assets to `COPIED` in `web/scripts/copied.mjs` (with license and source), or add a targeted exemption to `NOT_COPIED` if it is only a comment or URL.
 - **Signatures of a PDF.** `web/pdf/` and `web/apps/pdf-sign.ts` hold rules for checking and making signatures. The maintainer keeps the tests that ask the new GenOffice for each rule, and runs them against `origin/upstream`. When GenOffice holds to a rule by itself, remove ours. If the build says that the dialog for signing decides in another way whose certificates it offers, read `apps/pdf/src/renderer/CertSignDialog.tsx` and update `certificatesFromFilesOnly` in `web/pdf-build.ts`.
