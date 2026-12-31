@@ -7,11 +7,13 @@ import { fetchPdfiumWhenContentIsEdited } from './pdf-content-edits'
 import { findShownPdfByFormerNames, moveShownPdf, newPdf, shownPdf, showPdf } from './pdf-document'
 import { drawPdfMenu } from './pdf-menu'
 import { openDroppedPdfs } from './pdf-open'
+import { drawFieldsWithOwnFonts, writeTextWithOwnFonts } from './pdf-own-fonts'
 import { saveCopiesUnderTheirName } from './pdf-save'
 
 const folderOfNewFiles = configuredDefaultSaveDir(app)
 shell.showItemInFolder = () => {}
 configurePdfRuntime({ preloadPath: '', openGeneratedPath: () => true })
+drawFieldsWithOwnFonts()
 
 serve({
   documentNames: /\.pdf$/i,
@@ -19,6 +21,7 @@ serve({
   async open(path) {
     const view = showPdf(path ?? (await newPdf()))
     saveCopiesUnderTheirName()
+    writeTextWithOwnFonts()
     fetchPdfiumWhenContentIsEdited()
     findShownPdfByFormerNames()
     openDroppedPdfs()
