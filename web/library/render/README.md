@@ -1,12 +1,12 @@
 # clara-office-render
 
-Makes a PDF of a PowerPoint, Word or Excel file, or pictures of its pages, from a Node.js program. You pass the bytes of the file and the path of a Chromium, and get files or a reason why not. Nothing is requested from another computer.
+Makes a PDF of a PowerPoint, Word or Excel file, or pictures of its pages, from a Node.js program. It also makes pictures of the pages of a PDF. You pass the bytes of the file, and for an Office file the path of a Chromium, and get files or a reason why not. Nothing is requested from another computer.
 
-This is a port of [GenOffice](https://github.com/genspark-ai/genoffice), the open-source office suite by Genspark (Mainfunc, Inc.). The pages are laid out by GenOffice's own editors, in their export for a computer without a screen. It is an independent project and is not affiliated with or endorsed by Genspark.
+This is a port of [GenOffice](https://github.com/genspark-ai/genoffice), the open-source office suite by Genspark (Mainfunc, Inc.). The pages of an Office file are laid out by GenOffice's own editors, in their export for a computer without a screen. It is an independent project and is not affiliated with or endorsed by Genspark.
 
 **This is an early version.**
 
-It needs Node.js 26 or later, on macOS or Linux, and refuses to load on an earlier version. Node.js 26 is the first long-term version that can keep a process off the network. It also needs a Chromium or Chrome that is installed on the computer. The package does not bring or download one.
+It needs Node.js 26 or later, on macOS or Linux, and refuses to load on an earlier version. Node.js 26 is the first long-term version that can keep a process off the network. For Word, Excel and PowerPoint files it also needs a Chromium or Chrome that is installed on the computer. The package does not bring or download one. **A PDF needs no browser.**
 
 ## Make a PDF
 
@@ -66,9 +66,23 @@ Rows and columns that a workbook repeats on every page are on every page. A merg
 
 A part that no page holds, such as `ppt/presentation.xml`, `docProps/core.xml`, `xl/styles.xml` or a header that is not shown, gives no picture and is listed in `leftOut`. Slides can still depend on such a part: the size of the slides, the table styles and the embedded fonts are kept outside them. So do sheets on the styles and the shared texts of a workbook. Ask for `'all'` when you changed one yourself. For the other parts of a Word file, such as `word/styles.xml`, it is not known which pages they change. The answer is then `unsupported`, and you can ask for `'all'`.
 
+## Draw the pages of a PDF
+
+```js
+const answer = await render({ source: await readFile('form.pdf'), as: { pictures: 'all' } })
+if (answer.status === 'done')
+  for (const { page, bytes } of answer.files) await writeFile(`page-${page + 1}.png`, bytes)
+```
+
+- **Pass `{ page }` for the pages that you want**, counted from 0. It is what `read` of `clara-office-files` gives as a place, so a text that it has found can be passed on as it is. The whole page is drawn, also when the place has a `rect`. A form field, a bookmark or an attachment is no place on a page: pass the `place` of one of its `widgets`, or its `target`.
+- **Comments, markings and the values of a form are in the picture**, as a viewer prints them. Notes that a viewer opens in a window of their own show their icon only.
+- **`as: 'pdf'` is `unsupported`** for a PDF, because you have it already.
+- **`substitutedFonts`** lists the fonts that are not in the file, with what was drawn in their place. [Fonts](#fonts) says which text is then missing. `leftOut` names the pages on which it is.
+- **PDFium draws the pages**, the engine that GenOffice's PDF editor uses. It is in the package.
+
 ## Print a file that has a password
 
-Pass the password of a Word or Excel file beside its bytes:
+Pass the password of a Word, Excel or PDF file beside its bytes:
 
 ```js
 const answer = await render({ source, password, as: 'pdf' }, { chromium: '/usr/bin/chromium' })
@@ -78,6 +92,8 @@ if (answer.status === 'locked') console.error(`The password is ${answer.password
 **The PDF and the pictures have no password.** Everybody who gets them can read them, so keep them as safe as the file.
 
 When the password does not open the file, the answer is `locked`. Its field `password` is `missing` when the request has none or an empty one, and `wrong` when it has another one. A password for a file that has none changes nothing. The password is in no answer, no error, no file, and no argument or variable of a process.
+
+Of the two passwords that a PDF can have, each one draws it. A PDF that is locked with a certificate has no password and is `unsupported`.
 
 A presentation with a password is `unsupported`. A locked file does not show what it is, so it is `locked` until you pass its password. A file is `unsupported`, and never `wrong`, when it is locked in a way that GenOffice does not open, such as with RC4 or by the rights management of a company.
 
@@ -105,7 +121,7 @@ The steps are `open`, `address` (the place is not in the file), `save` and `cras
 
 Presentations with a password, `.doc`, `.xls` and `.ppt` files, and files of any other kind are `unsupported`.
 
-`render` throws only for a wrong argument, which includes a path without a program, and when the process or the Chromium at that path does not start.
+`render` throws only for a wrong argument, which includes a path without a program or no path for a file that is not a PDF, and when the process or the Chromium at that path does not start.
 
 ## Workbooks
 
@@ -129,6 +145,8 @@ GenOffice's own export leaves out the data bars, icons and sparklines in the cel
 The name of the file is not known to the package. A header or footer that shows it has "document".
 
 ## The process and the browser
+
+A PDF is drawn in one process, which can write no files, use no network and start no other program. The rest of this section is about the other files.
 
 Each call starts a process for the work, which starts one browser, and a small process that cleans up when your own program is killed. All have ended when the answer arrives, also after a crash or a limit, and shortly after your program when that is killed. They write only to a temporary folder of their own, which is removed as well. No port is opened: the browser is driven through a pipe, and it gets the pages of the editor from the package through that pipe.
 
@@ -192,6 +210,8 @@ A file from a stranger that takes over the browser is then held only by the cont
 The fonts are the ones that are installed on the computer, and the ones in this package. Nothing is downloaded. `fc-list` lists what a Linux server has. The names of the fonts in this package begin with "GenOffice" or end with "GO". GenOffice's desktop application on a Mac also reads the fonts inside Microsoft Office. This package does not, so a presentation can look different there.
 
 The package has a Korean font, "GenOffice Sans KR", that Word files use when theirs is missing. PowerPoint files use a font of the server. A server that prints East Asian text therefore needs a font for it, for example the Debian package `fonts-nanum` or `fonts-noto-cjk`. Without one, the letters are empty boxes, and `substitutedFonts` names a font that has no such letters.
+
+**A PDF is drawn with the fonts in it**, and not with those of the server, so its pictures are the same on every computer. Many PDFs name a font without having it. Latin text is then drawn in a font that looks alike, and Korean text in "GenOffice Sans KR", which has the 2,350 syllables of the older Korean standard KS X 1001, and no Chinese characters. A page with other letters in such a font is listed in `leftOut` as "text in a font that the file does not have". That is not known for the values of a form.
 
 ## Licenses
 

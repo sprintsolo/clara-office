@@ -294,7 +294,7 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 
 ## Node.js 프로그램에서 쓰기
 
-직접 만든 프로그램에서 파일을 다루는 패키지가 둘 더 있습니다. `clara-office-files` 는 워드 · 엑셀 · PPT 파일을 읽고, 고치고, 한 파일 뒤에 다른 파일을 붙입니다. `clara-office-render` 는 파일을 PDF로 만들고 쪽을 그림으로 만듭니다. 사람이나 브라우저 창 없이 돌아갑니다. 설치와 사용법은 [가이드](docs/library.md)(영어)에 있습니다.
+직접 만든 프로그램에서 파일을 다루는 패키지가 둘 더 있습니다. `clara-office-files` 는 워드 · 엑셀 · PPT 파일을 읽고, 고치고, 한 파일 뒤에 다른 파일을 붙입니다. PDF는 읽기만 합니다. `clara-office-render` 는 파일을 PDF로 만들고, 파일과 PDF의 쪽을 그림으로 만듭니다. 사람이나 브라우저 창 없이 돌아갑니다. 설치와 사용법은 [가이드](docs/library.md)(영어)에 있습니다.
 
 ## 지원하는 브라우저
 

@@ -295,7 +295,7 @@ It reads saved files whole, also what `Hide the selection from AI` hides from an
 
 ## From a Node.js program
 
-Two more packages work on files in a program of your own, without a browser window or a person. `clara-office-files` reads and edits Word, Excel and PowerPoint files and appends one to another, and `clara-office-render` makes PDFs and pictures of their pages. [The guide](docs/library.md) shows how to install and use them.
+Two more packages work on files in a program of your own, without a browser window or a person. `clara-office-files` reads and edits Word, Excel and PowerPoint files, appends one to another, and reads PDFs. `clara-office-render` makes PDFs and pictures of their pages, and pictures of the pages of a PDF. [The guide](docs/library.md) shows how to install and use them.
 
 ## Supported browsers
 

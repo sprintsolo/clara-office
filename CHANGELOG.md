@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `clara-office-files` reads PDFs: text, comments, links and form fields with their places, bookmarks, attachments, properties and what the file permits. With the new field `find`, `read` also gives the places of the texts that you look for. A page that is a scan says that it has no text. [The README](web/library/files/README.md#read-a-pdf) describes it.
+- `clara-office-render` makes pictures of the pages of a PDF, with comments and form values, and needs no browser for that. `chromium` is now optional in the types. Word, Excel and PowerPoint files still need it. Korean text whose font is not in the PDF is drawn. GenOffice's PDFium leaves it empty.
+- Both take the password of a PDF, and a PDF with none or a wrong one is `locked`. One that is locked with a certificate is `unsupported`.
+
+### Changed
+
+- A PDF was `unsupported` in both packages. A program that relied on that gets `done` now, with `format: 'pdf'`. In TypeScript, `Format`, `Place` and the answer of `read` have one case more, so a program that took everything but Word and Excel for a deck has to look at `format`.
+
 ## [0.3.0] - 2026-12-31
 
 Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.
