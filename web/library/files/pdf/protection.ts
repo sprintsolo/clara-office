@@ -17,8 +17,7 @@ export async function lockedWith(protection: PdfProtection, file: Uint8Array): P
   return document.save({ useObjectStreams: false, updateFieldAppearances: false })
 }
 
-/** Whether somebody with the password that opens the file may do in it what they were given, and no more. */
-export async function limitsItsReaders(
+export async function permitsExactly(
   file: Uint8Array,
   { userPassword, permissions }: PdfProtection,
 ): Promise<boolean> {

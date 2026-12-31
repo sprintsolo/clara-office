@@ -9,7 +9,7 @@ import type {
   Place,
 } from '../contract'
 import type { Problem } from '../editing'
-import { compareParts, compareResized, compareSheets } from './check-file'
+import { compareParts, compareResized, compareSheets, isClose } from './check-file'
 import { compareForm } from './check-form'
 import { compareOutside } from './check-outside'
 import { Difference, differ, onlyEditOf, same } from './difference'
@@ -64,7 +64,7 @@ function comparePage(before: Look, after: Look, page: number, expected: readonly
   const place = { page }
   const texts = ofKind(expected, 'text', page)
   const crop = ofKind(expected, 'crop', page)[0]
-  if (crop && !same(is.box, rounded(crop.effect.box)))
+  if (crop && !isClose(is.box, crop.effect.box))
     differ(`Page ${page} of the new file is not cropped as it should be.`, crop.edit, place)
   for (const part of crop
     ? (['rotation', 'label'] as const)

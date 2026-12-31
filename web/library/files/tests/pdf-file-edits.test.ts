@@ -4,8 +4,8 @@ import type { Edit, PdfContent, PdfRect } from '../contract'
 import { drawn } from './drawn'
 import { fill, formOf, textField } from './forms'
 import { bytesOf, editingProcesses, edits, sample } from './library'
-import { done, note, read, setMetadata, textsOf } from './pdf-edits'
-import { blackPictureOf, pdfOf, text, withGradient } from './pdfs'
+import { done, note, read, replace, setMetadata, textsOf } from './pdf-edits'
+import { blackPictureOf, pdfOf, text, withGradientFromBlackToWhite, withLayerOff } from './pdfs'
 
 const contract = sample('contract.pdf')
 const form = sample('form.pdf')
@@ -33,6 +33,12 @@ describe('pages are cropped', () => {
     ])
   })
 
+  test('to a place between two thousandths of a point', async () => {
+    const box: PdfRect = [50.0015, 50.0015, 123.4565, 200]
+    const { pages } = await read(bytesOf(await edits(twoPages, crop(box))))
+    expect(pages[0]!.box[2]).toBeCloseTo(123.4565, 2)
+  })
+
   test('which hides the rest of a page, and does not remove it', async () => {
     const cropped = bytesOf(await edits(twoPages, crop([200, 0, 400, 300])))
     const uncropped = await PDFDocument.load(cropped)
@@ -55,6 +61,20 @@ describe('pages are cropped', () => {
   })
 })
 
+test('a page is cropped, or its text changes, in one call', async () => {
+  const crop: Edit = { op: 'cropPages', rect: [0, 0, 300, 300], pages: [0] }
+  const change = replace(await read(twoPages), 'First', 'Fourth')
+  for (const list of [
+    [crop, change],
+    [change, crop],
+  ])
+    expect(await edits(twoPages, ...list)).toMatchObject({
+      ...{ status: 'failed', edit: 1, earlierEdit: 0 },
+      reason: expect.stringContaining('Crop the page in a call of its own'),
+    })
+  expect(await edits(twoPages, change, { ...crop, pages: [1] })).toMatchObject({ status: 'done' })
+})
+
 const ALONE: readonly Edit[] = [
   { op: 'setPageSize', size: 'A4' },
   { op: 'mergePages', perSheet: 2 },
@@ -63,7 +83,7 @@ const ALONE: readonly Edit[] = [
 ]
 
 test.each(ALONE)('$op stands alone in its list', async (edit) => {
-  const reason = `After "${edit.op}" no place in the file is where it was, so it stands alone in its list. Pass the other edits in a call of their own.`
+  const reason = `"${edit.op}" makes the file anew, and a place that another edit names would mean nothing, so it stands alone in its list. Pass the other edits in a call of their own.`
   expect(await edits(twoPages, setMetadata({ title: 'x' }), edit)).toEqual({
     ...{ status: 'failed', step: 'address', edit: 1, earlierEdit: 0 },
     ...{ places: [], reason },
@@ -91,8 +111,18 @@ describe('pages get another size', () => {
     expect(after.properties).toEqual(before.properties)
   })
 
+  test('and a page that has the size already keeps its crop, as in GenOffice', async () => {
+    const page = { drawing: text('First', 120, 200), entries: '/CropBox [100 100 300 300]' }
+    const source = pdfOf([{ ...page, size: [595, 842] }, page])
+    const { pages } = await read(bytesOf(await edits(source, { op: 'setPageSize', size: 'A4' })))
+    expect(pages[0]!.box).toEqual([100, 100, 300, 300])
+    expect(pages[1]!.box[2] - pages[1]!.box[0]).toBeCloseTo(595, 1)
+  })
+
   test('and a gradient goes from one end of its box to the other as before', async () => {
-    const bytes = bytesOf(await edits(withGradient(), { op: 'setPageSize', size: 'A3' }))
+    const bytes = bytesOf(
+      await edits(withGradientFromBlackToWhite(), { op: 'setPageSize', size: 'A3' }),
+    )
     const { width, height } = (await PDFDocument.load(bytes)).getPage(0).getMediaBox()
     expect(width).toBe(842)
     const grey = await drawn(bytes, [width, height])
@@ -138,6 +168,36 @@ describe('several pages are printed on one sheet', () => {
     expect(answer.lost!.map(({ what }) => what)).toEqual(
       expect.arrayContaining(['bookmarks', 'links', 'attachments', 'properties', 'comments']),
     )
+  })
+})
+
+test('an attached file on a page and the labels of the pages are named as lost', async () => {
+  const file = pdfOf(
+    [{ entries: '/Annots [100 0 R 103 0 R]' }],
+    [
+      '<< /Type /Annot /Subtype /FileAttachment /Rect [20 20 40 40] /F 4 /Contents (Budget) /FS 101 0 R >>',
+      '<< /Type /Filespec /F (budget.csv) /EF << /F 102 0 R >> >>',
+      '<< /Type /EmbeddedFile /Length 2 >>\nstream\n1,\nendstream',
+      '<< /Type /Annot /Subtype /Text /Rect [60 20 80 40] /F 4 /Contents (Seen) >>',
+    ],
+    '/PageLabels << /Nums [0 << /S /r >>] >>',
+  )
+  const [attached, note] = (await read(file)).pages[0]!.annotations
+  const answer = done(await edits(file, { op: 'mergePages', perSheet: 2 }))
+  expect(answer.lost!.map(({ what, places }) => ({ what, places }))).toEqual([
+    { what: 'attachments', places: [attached!.place] },
+    { what: 'comments', places: [note!.place] },
+    { what: 'labels', places: [{ page: 0 }] },
+  ])
+})
+
+test.each<Edit>([
+  { op: 'mergePages', perSheet: 2 },
+  { op: 'splitPages', perPage: 2 },
+])('$op does not show what a layer hides', async (edit) => {
+  expect(await edits(withLayerOff(), edit)).toEqual({
+    ...{ status: 'unsupported', edit: 0 },
+    reason: expect.stringContaining('layers that are switched off'),
   })
 })
 

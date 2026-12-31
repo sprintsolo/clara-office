@@ -136,8 +136,8 @@ export type Loss = {
    * `tags`: what the text is, for a screen reader, such as a heading. The text itself is there.
    * `calculation`: the value of a form field that a script works out from other fields. An edit filled
    * in another field, no script runs, and the field shows what it did before.
-   * The others: what a file of sheets or of parts does not have any more. Fields and comments are
-   * still seen on it, as a part of the page.
+   * The others: what a file of sheets or of parts does not have any more. Fields and most
+   * comments are still seen on it, as a part of the page.
    */
   what:
     | 'tags'
@@ -148,6 +148,7 @@ export type Loss = {
     | 'properties'
     | 'fields'
     | 'comments'
+    | 'labels'
   reason: string
   /** In the file as it was passed in. */
   places: readonly Place[]
@@ -200,7 +201,7 @@ export type LockedForEdits = { status: 'locked'; password: 'owner'; reason: stri
 export type Signed = {
   status: 'signed'
   reason: string
-  /** Empty when what is signed can not be read, or is only what readers may do with the file. */
+  /** Empty when only what readers may do with the file is signed. */
   signatures: readonly PdfSignature[]
   /** Whether the same edits are done with `allowChangeAfterSigning`. */
   canBeAllowed: boolean
@@ -561,7 +562,8 @@ export type PdfSignature = {
    * `addedTo`: the signed bytes are as they were, and something was added behind them, such as another
    * signature, a comment or a change.
    * `broken`: the signed bytes are others now, or the signature is damaged.
-   * `unknown`: it was made in a way that is not checked here.
+   * `unknown`: it was made in a way that is not checked here. When something was added behind it,
+   * `problems` says `document-changed-after-signing`.
    */
   state: 'intact' | 'addedTo' | 'broken' | 'unknown'
   /**

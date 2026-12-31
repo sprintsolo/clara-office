@@ -37,6 +37,12 @@ describe('a file gets a password', () => {
     expect(after.bookmarks).toEqual(before.bookmarks)
   })
 
+  test('and permits what is not said', async () => {
+    const permissions = { copying: false, printing: undefined }
+    const locked = bytesOf(await edits(contract, protect({ permissions })))
+    expect((await read(locked, '열기 암호')).allowed).toMatchObject({ copy: false, print: true })
+  })
+
   test('with one password for both', async () => {
     const locked = bytesOf(await edits(contract, { op: 'setProtection', userPassword: 'open' }))
     expect((await read(locked, 'open')).allowed.change).toBe(true)
@@ -49,6 +55,7 @@ describe('a file gets a password', () => {
     ['with letters in parts', { userPassword: '암호'.normalize('NFD') }, 'NFD'],
     ['with letters of full width', { userPassword: 'ｐａｓｓ' }, 'full width'],
     ['with a letter that is not seen', { userPassword: 'pass\u200d' }, 'not seen'],
+    ['with a mark that is not seen', { userPassword: 'pass\u034f' }, 'not seen'],
     ['with a line end', { userPassword: 'pass\n' }, 'not seen'],
   ])('but not one that is %s', async (_, given, reason) => {
     const answer = await edits(contract, protect(given))

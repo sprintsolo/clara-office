@@ -10,8 +10,9 @@ import {
 import { collectSignatureFields, mayCarrySignature } from '../../../pdf/signatures'
 import type { PdfSignature, Signed } from '../contract'
 import type { Effect, Expected } from './effect'
+import { ADDED_TO } from './signatures'
 
-/** What a signer permits (ISO 32000-2, table 257), and what nobody does behind a signature. */
+/** What a signer permits (ISO 32000-2, table 257). */
 const PERMITTED_FROM: Readonly<Record<Effect['kind'], 2 | 3 | 'without limit' | 'never'>> = {
   value: 2,
   annotation: 3,
@@ -93,28 +94,35 @@ async function limitsIn(file: Uint8Array, signatures: readonly PdfSignature[]): 
   }
 }
 
+const fieldOf = (effect: Effect): string | undefined => {
+  if (effect.kind === 'newField') return effect.field.place.field
+  return effect.kind === 'value' || effect.kind === 'widget' ? effect.field : undefined
+}
+
 function forbidden({ level, fieldLocks }: Limits, { effect }: Expected): string | undefined {
   const from = PERMITTED_FROM[effect.kind]
   if (from === 'never')
     return 'This edit writes the whole file anew, and a signature holds only for the bytes that were signed.'
   if (level !== undefined && (from === 'without limit' || level < from))
     return 'Whoever signed the file forbids this change.'
-  if (effect.kind === 'value' && fieldLocks.some((lock) => locks(lock, effect.field)))
-    return `Whoever signed the file locked the field ${JSON.stringify(effect.field)}.`
+  const field = fieldOf(effect)
+  if (field !== undefined && fieldLocks.some((lock) => locks(lock, field)))
+    return `Whoever signed the file locked the field ${JSON.stringify(field)}.`
 }
 
 export type SignedFile = {
-  /** The reason why no permission of the caller helps. */
-  whyNotAddedTo(expected: readonly Expected[]): string | undefined
+  whyNeverAllowed(expected: readonly Expected[]): string | undefined
   isKeptIn(file: Uint8Array, signaturesNow: readonly PdfSignature[]): boolean
   refusal(reason?: string): Signed
 }
 
 const isSameSignature = (was: PdfSignature, is: PdfSignature | undefined): boolean => {
-  const { state, ...rest } = was
-  const { state: stateNow, ...restNow } = is ?? {}
-  const isAsGood = stateNow === state || (state === 'intact' && stateNow === 'addedTo')
-  return isAsGood && JSON.stringify(rest) === JSON.stringify(restNow)
+  if (!is) return false
+  const isAsGood = is.state === was.state || (was.state === 'intact' && is.state === 'addedTo')
+  const [restWas, restIs] = [was, is].map(({ state: _, problems, ...rest }) =>
+    JSON.stringify([rest, problems.filter((problem) => problem !== ADDED_TO)]),
+  )
+  return isAsGood && restWas === restIs
 }
 
 /** A signature holds for the bytes that it was made for, at the places where they were. */
@@ -128,11 +136,11 @@ export async function signedFile(
 ): Promise<SignedFile | undefined> {
   if (!signatures.length && !mayCarrySignature(source)) return
   const limits = await limitsIn(source, signatures)
+  if (!signatures.length && !limits.hasRightsOfReaders) return
   return {
-    whyNotAddedTo(expected) {
+    whyNeverAllowed(expected) {
       if (limits.hasRightsOfReaders)
         return 'A program of Adobe signed what readers may do with the file, and an edit takes that away.'
-      if (!signatures.length) return 'What is signed in the file can not be read.'
       for (const each of expected) {
         const reason = forbidden(limits, each)
         if (reason) return `Edit ${each.edit}: ${reason}`

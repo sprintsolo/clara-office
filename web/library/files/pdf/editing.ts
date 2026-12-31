@@ -6,10 +6,10 @@ import { problemWith } from '../fields'
 import { compare, type Comparison } from './check'
 import { ruleOf, whyNotSupported } from './edits'
 import { ofKind, type Expected } from './effect'
-import { assertCroppedAlone } from './file-edits'
+import { assertNotCroppedAndRewritten } from './file-edits'
 import { locksOnlyAttachments, ONLY_ATTACHMENTS } from './lock-kinds'
 import { lookAt } from './look'
-import { isOwner, limitsItsReaders, lockedWith } from './protection'
+import { isOwner, permitsExactly, lockedWith } from './protection'
 import type { Request } from './rule'
 import { savedByGenOffice } from './save'
 import { signedFile } from './signed'
@@ -32,6 +32,7 @@ const NOT_ONLY_ADDED_TO =
   'The way it is built, the edits can not be added behind what is signed, and the signature would break.'
 const NOT_SMALLER =
   'The file is as small already as this makes it, or smaller. Keep the one that you have.'
+const PACKS_LESS = 'A file with a password can not be packed as tightly as one without.'
 const NOT_LOCKED_AS_DUE = 'The new file is not locked as it should be.'
 const MADE_BY_XFA: EditRefusal = {
   status: 'unsupported',
@@ -59,7 +60,7 @@ function assertAlone(edits: readonly Edit[]): void {
   throw new EditFailure(
     'address',
     alone,
-    `After "${edits[alone]!.op}" no place in the file is where it was, so it stands alone in its list. Pass the other edits in a call of their own.`,
+    `"${edits[alone]!.op}" makes the file anew, and a place that another edit names would mean nothing, so it stands alone in its list. Pass the other edits in a call of their own.`,
     alone > 0 ? alone - 1 : null,
   )
 }
@@ -111,12 +112,12 @@ async function open(
       const rule = ruleOf(edit)!
       const given = (await rule.prepare?.(edit, before.content)) ?? edit
       const effects = [rule.effectOf(given, before.content, expected)].flat()
-      for (const effect of effects) assertCroppedAlone(effect, expected)
+      for (const effect of effects) assertNotCroppedAndRewritten(effect, expected)
       expected.push(...effects.map((effect) => ({ edit: index, effect })))
       requests.push(rule.requestOf(given, before.content))
     },
     async save() {
-      const reason = signed?.whyNotAddedTo(expected)
+      const reason = signed?.whyNeverAllowed(expected)
       if (reason) throw new EditRefused(signed!.refusal(reason))
       const saved = await savedByGenOffice(bytes, requests, { whole: !signed })
       const protection = protectionAfter()
@@ -125,7 +126,11 @@ async function open(
     },
     async problemIn(saved) {
       if (ofKind(expected, 'smaller').length && saved.length >= source.length)
-        return { edit: 0, reason: NOT_SMALLER, places: [] }
+        return {
+          edit: 0,
+          reason: wasLocked ? `${NOT_SMALLER} ${PACKS_LESS}` : NOT_SMALLER,
+          places: [],
+        }
       const protection = protectionAfter()
       const newPassword =
         protection === undefined ? password : (protection?.ownerPassword ?? undefined)
@@ -141,10 +146,7 @@ async function open(
       const isLockedNow = await isLocked(saved)
       if (isLockedNow !== (protection === undefined ? wasLocked : protection !== null))
         return { edit: null, reason: NOT_LOCKED_AS_DUE, places: [] }
-      if (
-        protection &&
-        (after.opensWithoutPassword || !(await limitsItsReaders(saved, protection)))
-      )
+      if (protection && (after.opensWithoutPassword || !(await permitsExactly(saved, protection))))
         return { edit: null, reason: NOT_LOCKED_AS_DUE, places: [] }
       comparison = compare(before, after, expected)
       if (comparison.problem) return comparison.problem

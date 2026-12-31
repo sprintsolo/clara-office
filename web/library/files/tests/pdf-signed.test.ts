@@ -4,8 +4,8 @@ import { encryptDocument } from '../../../pdf/lock'
 import { issue, PERSON } from '../../../tests/certificates'
 import { everythingAllowed } from '../../../tests/locked-pdfs'
 import { contract, overwrittenInPlace, signedBy } from '../../../tests/signed-pdfs'
-import type { Edit, EditAnswer } from '../contract'
-import { fill, formOf, textField } from './forms'
+import type { Edit, EditAnswer, PdfContent } from '../contract'
+import { addField, changePlace, fill, formOf, textField } from './forms'
 import { answerTo, editingProcesses, edits } from './library'
 import { done, insert, note, read, setMetadata, textsOf } from './pdf-edits'
 
@@ -86,6 +86,17 @@ describe('a signed file', () => {
     expect((await read(answer.bytes)).signatures).toEqual(answer.signatures)
   })
 
+  test('says that it was changed, too, when its signature is of a kind that is not checked', async () => {
+    const [kind, other] = ['/adbe.pkcs7.detached', '/adbe.x509.rsa_sha1 ']
+    const signed = overwrittenInPlace(await signedBy(alice), kind, other)
+    const problems = ['unsupported-algorithm']
+    expect((await read(signed)).signatures).toMatchObject([{ state: 'unknown', problems }])
+    const once = done(await allowed(signed, note('Seen')))
+    problems.push('document-changed-after-signing')
+    expect(once.signatures).toMatchObject([{ state: 'unknown', problems }])
+    expect(done(await allowed(once.bytes, note('Again'))).signatures).toEqual(once.signatures)
+  })
+
   test('takes several edits at once, and again after that', async () => {
     const signed = await signedBy(alice)
     const once = done(await allowed(signed, insert('Added'), note('Seen')))
@@ -120,6 +131,15 @@ describe('a signed file', () => {
     })
   })
 
+  test('is refused even with permission when nothing can be added behind it', async () => {
+    const wrong = Buffer.from(await contract())
+    const at = wrong.lastIndexOf('startxref') + 'startxref\n'.length
+    wrong[at] = wrong[at]! ^ 1
+    const signed = await signedBy(alice, wrong)
+    expect((await read(signed)).signatures).toMatchObject([{ state: 'intact' }])
+    expect(await allowed(signed, note('x'))).toEqual(refused(false, 'would break'))
+  })
+
   test('says that an edit can not be done before it asks for permission', async () => {
     expect(await edits(await signedBy(alice), note('x', { pageIndex: 9 }))).toMatchObject({
       status: 'failed',
@@ -147,24 +167,38 @@ describe('what the signer permits', () => {
     else expect(answer).toEqual(refused(false, 'forbids this change'))
   })
 
-  test('is kept to for a field that is locked, and not for the others', async () => {
+  async function withLock(action: 'Include' | 'Exclude', field: string): Promise<Uint8Array> {
     const signed = await PDFDocument.load(await signedBy(alice, form))
     const { context, catalog } = signed
     const fields = catalog.getAcroForm()!.dict.lookup(PDFName.of('Fields'), PDFArray)
-    const lock = context.obj({
-      ...{ Type: 'SigFieldLock', Action: 'Include' },
-      Fields: [PDFString.of('applicant')],
-    })
     const own = fields.asArray().map((_, index) => fields.lookup(index, PDFDict))
+    const lock = { Type: 'SigFieldLock', Action: action, Fields: [PDFString.of(field)] }
     own
-      .find((field) => field.get(PDFName.of('FT')) === PDFName.of('Sig'))!
-      .set(PDFName.of('Lock'), lock)
-    const locked = await signedBy(alice, signed.save({ useObjectStreams: false }))
-    expect(done(await allowed(locked, fill('address', 'text', 'Seoul'))).status).toBe('done')
-    const answer = await allowed(locked, VALUE)
-    expect(answer).toMatchObject({
+      .find((each) => each.get(PDFName.of('FT')) === PDFName.of('Sig'))!
+      .set(PDFName.of('Lock'), context.obj(lock))
+    return signedBy(alice, signed.save({ useObjectStreams: false }))
+  }
+
+  test.each<[string, (content: PdfContent, name: string) => Edit]>([
+    ['its value', (_, name) => fill(name, 'text', 'Hong Gildong')],
+    ['its place', (content, name) => changePlace(content, name, { rect: [20, 5, 200, 25] })],
+    ['whether it is required', (content, name) => changePlace(content, name, { required: true })],
+    ['whether it is there', (content, name) => changePlace(content, name, { remove: true })],
+  ])('is kept to for a field that is locked, and not for the others: %s', async (_, change) => {
+    const locked = await withLock('Include', 'applicant')
+    const content = await read(locked)
+    expect(done(await allowed(locked, change(content, 'address'))).status).toBe('done')
+    expect(await allowed(locked, change(content, 'applicant'))).toMatchObject({
       ...{ status: 'signed', canBeAllowed: false },
       reason: expect.stringContaining('locked the field "applicant"'),
+    })
+  })
+
+  test('is kept to for a new field, when all but some are locked', async () => {
+    const locked = await withLock('Exclude', 'address')
+    expect(await allowed(locked, addField({ name: 'other', kind: 'text' }))).toMatchObject({
+      ...{ status: 'signed', canBeAllowed: false },
+      reason: expect.stringContaining('locked the field "other"'),
     })
   })
 

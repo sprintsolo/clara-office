@@ -4,7 +4,7 @@ Reads and edits Office files and PDFs from a Node.js program, with no screen and
 
 This is a port of [GenOffice](https://github.com/genspark-ai/genoffice), the open-source office suite by Genspark (Mainfunc, Inc.). It changes files with the same code as the clara-office editors. It is an independent project and is not affiliated with or endorsed by Genspark.
 
-It reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind: a deck to a deck, a document to a document, and a workbook to a workbook. In a PDF it replaces and adds text, adds, changes and deletes comments, adds links, shapes and drawings, and sets the properties. It also crops, resizes and combines the pages, makes the file smaller, sets its password, and adds to a signed file without breaking the signature. It does not fill in forms, and does not change pictures yet.
+It reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind: a deck to a deck, a document to a document, and a workbook to a workbook. In a PDF it replaces and adds text, adds, changes and deletes comments, adds links, shapes and drawings, and sets the properties. It also crops, resizes and combines the pages, makes the file smaller, sets its password, and adds to a signed file without breaking the signature. It does not change pictures yet.
 
 It needs Node.js 26 or later, on macOS or Linux, and refuses to load on an earlier version. Node.js 26 is the first long-term version that can keep a process off the network. Nobody has tried it on Windows, where memory would have to be measured in another way.
 
@@ -193,7 +193,7 @@ else console.error(answer.status, answer.reason)
 | `deleteSavedAnnot` | Deletes a comment or a drawing, and the answers to it                                                                                                                               |
 | `setMetadata`      | Sets `title`, `author`, `subject` and `keywords`. An empty text clears one                                                                                                          |
 
-`capabilities().pdf` has all their fields. It also lists the edits of GenOffice's PDF editor that are not supported here, such as those of forms, pictures and pages.
+`capabilities().pdf` has all their fields. It also lists the edits of GenOffice's PDF editor that are not supported here, such as those of pictures.
 
 - **Nothing on the page moves.** A PDF has letters at places and no paragraphs. A longer text runs on to the right, over what stands there, and is `failed` when it runs over the edge of the page. Write `\n` in it where a new line starts, and look at the page with `clara-office-render`.
 - **A corrected line keeps its font** when that font has all the letters. Otherwise it gets another one from the package, so that a server needs none. For Korean letters that is Clara Sans KR. It has all 11,172 modern syllables and the Chinese characters of the Korean standard KS X 1001, in one weight. For Latin letters it is one as wide as Arial, Times New Roman, Courier New, Calibri or Cambria, whichever is closest. `newFont` and `font` choose `arial`, `times` or `courier`. A letter that no font here has, such as an emoji, is `failed`.
@@ -234,10 +234,12 @@ const answer = await edit({
 | `removeProtection` | Removes the passwords                                                                                                                                                                                             |
 
 - **Cropping and cutting hide, and do not remove.** What is outside of `rect`, and what is on the other parts of a page that `splitPages` cut, stays in the file. Other programs can show it, search it and copy it, and so does `read` for the text. Do not use them to take something out of a page.
-- **What was cropped can come back.** `setPageSize` and `mergePages` show the whole page again, as GenOffice does.
-- **Some edits stand alone.** After them, no place that `read` gave means anything. With another edit in the same list the answer is `failed`, with the step `address`. Pass the others first, and then the new file with this one. `changes` says which page became which.
-- **Sheets and parts are a new file.** Bookmarks, attached files, properties, links, the form and the tags for screen readers do not come along, and `lost` names each that your file had. Parts keep links to addresses. On a sheet, the comments and the values of fields are drawn on the page as they are printed. A note is then only its sign, and what is not meant for printing is left out.
-- **A smaller file keeps its text, links, form values and bookmarks.** When the file would not become smaller, the answer is `failed`, and you keep the one that you have.
+- **What was cropped or cut can come back.** `setPageSize` and `mergePages` show the whole page again, as GenOffice does, and also what a part has beyond its edges. A page that has the new size already stays as it is.
+- **On paper of another size, bookmarks and links still lead to their page**, but not always to the same place on it, as in GenOffice.
+- **Some edits stand alone.** They make the file anew, so a place that `read` gave would mean nothing for the other edits. With another edit in the same list the answer is `failed`, with the step `address`. Pass the others first, and then the new file with this one. `changes` says which page became which.
+- **A page is cropped, or its text or pictures change**, and not both in one call. The answer is `failed` otherwise.
+- **Sheets and parts are a new file.** Bookmarks, attached files, properties, page labels, links, the form and the tags for screen readers do not come along, and `lost` names each that your file had. Parts keep links to addresses. On a sheet, the comments and the values of fields are drawn on the page as they are printed. A note is then only its sign, and what is not meant for printing, or what the file holds no picture of, is left out. A file with layers that are switched off is `unsupported`, because what they hide would be seen.
+- **A smaller file keeps its text, links, form values and bookmarks.** When the file would not become smaller, the answer is `failed`, and you keep the one that you have. That happens more often to a file with a password, which can not be packed as tightly.
 - **Only the owner changes or removes a password.** Pass the password of the owner as `password` of the request. With the one that only opens the file, the answer is `locked` with `password: 'owner'`.
 - **A password that would lock everybody out is `failed`**: an empty one, one of more than 127 bytes in UTF-8, which are 42 Korean letters, and one with letters that a person can not type again, such as an invisible one or a Korean syllable in parts (NFD). `reason` names the kind of letter, and never the password. Limits without an `ownerPassword` of its own are `failed` as well, because everybody who opens the file could lift them.
 - **Whoever has the password can still take the limits away** with a program that does not keep to them. They are a request, and not a lock.
@@ -246,12 +248,12 @@ const answer = await edit({
 
 `read` gives the `signatures` of a PDF. Each has the `signer`, the time in `signedAt`, and a `state`:
 
-| `state`   | What it means                                                                                    |
-| --------- | ------------------------------------------------------------------------------------------------ |
-| `intact`  | The file is, byte for byte, the one that was signed                                              |
-| `addedTo` | What was signed is as it was, and something was added behind it: a comment, or another signature |
-| `broken`  | What was signed was changed, or the signature is damaged                                         |
-| `unknown` | It was made in a way that is not checked here, such as RSA-PSS                                   |
+| `state`   | What it means                                                                                                                                       |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `intact`  | The file is, byte for byte, the one that was signed                                                                                                 |
+| `addedTo` | What was signed is as it was, and something was added behind it: a comment, or another signature                                                    |
+| `broken`  | What was signed was changed, or the signature is damaged                                                                                            |
+| `unknown` | It was made in a way that is not checked here, such as RSA-PSS. `problems` says `document-changed-after-signing` when something was added behind it |
 
 `trusted` says whether an issuer on the list that Mozilla keeps for signed mail stands for the name. The list lacks many issuers that a country or a company trusts, so `false` does not mean that a signature is forged. Nobody asks whether a certificate was called back. `certifies` is there when the signer limited what others may do: `1` nothing, `2` filling in the form, `3` comments as well.
 
@@ -264,9 +266,9 @@ if (answer.status === 'signed' && answer.canBeAllowed && (await personAgrees(ans
   answer = await edit({ ...request, allowChangeAfterSigning: true })
 ```
 
-- **The edits are added behind the bytes that were signed.** The new file begins with every byte of the old one, so the signature still holds for these. `signatures` of the answer is then `addedTo`, and every program that checks the file says that it was changed after signing. A person has to decide whether the change is acceptable.
+- **The edits are added behind the bytes that were signed.** The new file begins with every byte of the old one, so the signature still holds for these. `signatures` of the answer is then `addedTo`, or `unknown` with `document-changed-after-signing`, and whoever checks the file can see that something was added after signing. A person has to decide whether the change is acceptable.
 - **The old content stays in the file.** A text that you replace, a comment that you delete and a title that you change can still be read out of a signed file. Do not use an edit to take something out of it.
-- **Some edits are refused all the same**, with `canBeAllowed: false`. They are those that write the whole file anew (`mergePages`, `splitPages`, `reduceFileSize` and `setProtection`), every edit of a file that also has a password, a change that the signer forbade, such as a new text in a file with `certifies`, and files to which nothing can be added in a way that the signature survives. `reason` says which it is.
+- **Some edits are refused all the same**, with `canBeAllowed: false`. They are those that write the whole file anew (`mergePages`, `splitPages`, `reduceFileSize` and `setProtection`), every edit of a file that also has a password, a change that the signer forbade, such as a new text in a file with `certifies` or an edit of a field that is locked, and files to which nothing can be added in a way that the signature survives. `reason` says which it is.
 
 ## Open a file that has a password
 
@@ -290,7 +292,7 @@ if (answer.status === 'done') await writeFile('salaries-2.xlsx', answer.bytes)
 else console.error(answer.status, answer.reason)
 ```
 
-- **The new file has the same password.** It is opened with it once more before you get it. Only `removeProtection` gives you the file without one, and only to its owner.
+- **The new file has the same password.** It is opened with it once more before you get it. Only the owner gets another one with `setProtection`, or none with `removeProtection`.
 - **`locked` is the answer when the password does not open the file.** Its field `password` is `missing` when the request has none or an empty one, and `wrong` when it has another one. Do not look for these words in `reason`.
 - **A password for a file that has none changes nothing.** The file is read and edited, and the new one has no password either.
 - **The password is taken as it is**, with its spaces and capitals. It is not trimmed or normalized. When a PDF does not open with it, it is tried again in the ways in which older locks write letters such as `€`, and other programs those with accents.
@@ -650,7 +652,7 @@ For a PDF:
 - A page whose text an edit changes is drawn before and after, and both pictures are the same outside of the old and the new text.
 - The new text is on the page, inside its edges, in the place of the old one, and with its spaces. A new comment or drawing is on the page as well.
 - The fields with their values, the bookmarks, the attached files, the properties, what the file permits with your password, and whether it has accessibility tags and a form of the older kind XFA are the same. Tags that a page has lost are in `lost`.
-- After `setPageSize`, every page has the new size and says what it did. After `mergePages` and `splitPages`, every sheet has the text of its pages, and the parts of a page together show all of it.
+- After `setPageSize`, every page has the new size, or had it before, and says what it did. After `mergePages` and `splitPages`, every sheet has the text of its pages, and the parts of a page together show all of it.
 
 If any of this is not so, the answer is `failed` with the step `check`, and no file comes back.
 

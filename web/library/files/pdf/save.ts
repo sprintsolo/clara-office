@@ -7,7 +7,7 @@ import type { SavePdfRequest, TextEditInput } from '../../../../apps/pdf/src/sha
 import { readFileSync, rmSync, writeFileSync } from '../../../runtime/node/fs'
 import { EditFailure } from '../editing'
 import type { Request } from './rule'
-import { finish, writtenWhole } from './whole-file'
+import { finishWhatGenOfficeLeaves, writtenWhole } from './whole-file'
 
 const AUTHOR = 'Clara Office'
 const GENOFFICE_VERIFY_FAILURE =
@@ -117,7 +117,6 @@ function lostWords(error: unknown, requests: readonly Request[]): EditFailure | 
   return new EditFailure('save', edits.length === 1 ? edits[0]! : null, `${reason}.`)
 }
 
-/** GenOffice adds behind the bytes of the file where it can, and so does this, unless the file is written `whole`. */
 export async function savedByGenOffice(
   file: Uint8Array,
   requests: readonly Request[],
@@ -132,7 +131,7 @@ export async function savedByGenOffice(
     if (failure) throw failure
     if (whole) return await writtenWhole(bytes, request, requests)
     return await inMemory(bytes, (path) =>
-      editPdfFile(path, (document) => void finish(document, request, requests)),
+      editPdfFile(path, (document) => void finishWhatGenOfficeLeaves(document, request, requests)),
     )
   } catch (error) {
     throw lostWords(error, requests) ?? error

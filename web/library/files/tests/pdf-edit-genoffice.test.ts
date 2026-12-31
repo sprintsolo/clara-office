@@ -6,8 +6,10 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { afterAll, describe, expect, test } from 'vitest'
 import {
   cropPagesBytes,
+  mergePagesBytes,
   savePdfToPath,
   setPageSizeBytes,
+  splitPagesBytes,
 } from '../../../../apps/pdf/src/main/save-pdf'
 import type { DrawingInput, SavePdfRequest } from '../../../../apps/pdf/src/shared/ipc'
 import { drawn } from './drawn'
@@ -16,7 +18,8 @@ import {
   onCalibratedGrey,
   pdfOf,
   rowOfCells,
-  withGradient,
+  withGradientFromBlackToWhite,
+  withLayerOff,
   withPageNumberInParts,
   withSmallDigitInName,
   withTags,
@@ -28,6 +31,7 @@ afterAll(() => rmSync(folder, { recursive: true }))
 
 const contract = sample('contract.pdf')
 let files = 0
+const IN_PAIRS = { perSheet: 2, direction: 'horizontal', separator: false } as const
 
 async function savedAlone(source: Uint8Array, change: Partial<SavePdfRequest>) {
   const path = join(folder, `${++files}.pdf`)
@@ -287,10 +291,20 @@ test('GenOffice puts the end of a changed text where its space was', async () =>
 })
 
 test('GenOffice leaves a gradient where it was on a page of another size', async () => {
-  const twiceAsLarge = await setPageSizeBytes(withGradient(), 800, 600)
+  const twiceAsLarge = await setPageSizeBytes(withGradientFromBlackToWhite(), 800, 600)
   const isAtItsMiddle = expect.closeTo(128, -1)
-  expect((await drawn(withGradient()))(200, 150)).toEqual(isAtItsMiddle)
+  expect((await drawn(withGradientFromBlackToWhite()))(200, 150)).toEqual(isAtItsMiddle)
   expect((await drawn(twiceAsLarge, [800, 600]))(400, 300)).toBeGreaterThan(250)
+})
+
+test.each([
+  ['sheets', () => mergePagesBytes(withLayerOff(), IN_PAIRS)],
+  ['parts', () => splitPagesBytes(withLayerOff(), 2)],
+])('GenOffice leaves out of its %s that a layer is switched off', async (_, made) => {
+  const layersOf = async (file: Uint8Array) =>
+    (await PDFDocument.load(file)).catalog.has(PDFName.of('OCProperties'))
+  expect(await layersOf(withLayerOff())).toBe(true)
+  expect(await layersOf(await made())).toBe(false)
 })
 
 test('GenOffice crops no page that is not there, and says nothing', async () => {

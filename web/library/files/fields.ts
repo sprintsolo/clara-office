@@ -23,7 +23,6 @@ export const integer = (minimum?: number, maximum?: number): FieldShape => ({
   type: 'integer',
 })
 export const like = (pattern: string): FieldShape => ({ type: 'string', pattern })
-/** Its value is in no answer. */
 export const password: FieldShape = { type: 'string', format: 'password' }
 export const oneOf = (values: readonly (string | number | boolean)[]): FieldShape => ({
   enum: [...values],

@@ -61,8 +61,7 @@ function keepVersion(written: Uint8Array, { context }: PDFDocument): Uint8Array 
   return written
 }
 
-/** What GenOffice's save leaves to do, in a file that is written whole or in one that is only added to. */
-export function finish(
+export function finishWhatGenOfficeLeaves(
   document: PDFDocument,
   changes: Changes,
   requests: readonly Request[],
@@ -86,7 +85,7 @@ export async function writtenWhole(
   const { trailerInfo } = document.context
   if (trailerInfo.Info instanceof PDFDict)
     trailerInfo.Info = document.context.register(trailerInfo.Info)
-  dropWhatNothingRefersTo(document, finish(document, changes, requests))
+  dropWhatNothingRefersTo(document, finishWhatGenOfficeLeaves(document, changes, requests))
   const written = await document.save({
     useObjectStreams: Buffer.from(appended.buffer, appended.byteOffset, appended.length).includes(
       '/ObjStm',

@@ -329,13 +329,13 @@ test('the list of edits says which are possible, and the others say why not', as
     'addDrawing',
     'putTextEdit',
     'addTextInsert',
-    ...['setFormValue', 'addFormField', 'removeFormField', 'editFormWidget', 'setMetadata'],
+    ...['setFormValue', 'addFormField', 'editFormWidget', 'setMetadata'],
     ...OF_PANELS,
   ])
   expect(await edits(contract, note('x'), { op: 'rotatePages' })).toEqual({
     status: 'unsupported',
     edit: 1,
     reason:
-      '"rotatePages" is not supported in a PDF. This version does not edit forms, pictures and pages.',
+      '"rotatePages" is not supported in a PDF. This version does not add, turn, sort or delete pages.',
   })
 })

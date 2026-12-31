@@ -184,8 +184,7 @@ export const withPageNumberInParts = () =>
     },
   ])
 
-/** A box that goes from black, at its left end, to white. */
-export const withGradient = () =>
+export const withGradientFromBlackToWhite = () =>
   pdfOf([
     {
       drawing: '/Pattern cs /Fade scn 20 100 360 100 re f\n',
@@ -193,3 +192,15 @@ export const withGradient = () =>
         '/Pattern << /Fade << /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceGray /Coords [20 0 380 0] /Extend [true true] /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> >> >> >>',
     },
   ])
+
+export const withLayerOff = () =>
+  pdfOf(
+    [
+      {
+        drawing: `${text('Seen', 20, 200)}/OC /Off BDC ${text('Hidden', 20, 100)}EMC\n`,
+        resources: '/Properties << /Off 100 0 R >>',
+      },
+    ],
+    ['<< /Type /OCG /Name (Answers) >>'],
+    '/OCProperties << /OCGs [100 0 R] /D << /Order [100 0 R] /OFF [100 0 R] >> >>',
+  )

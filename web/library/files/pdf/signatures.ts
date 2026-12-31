@@ -2,7 +2,7 @@ import type { PdfSignatureInfo, PdfSignatureProblem } from '../../../../apps/pdf
 import { readPdfSignatures } from '../../../pdf/signatures'
 import type { PdfSignature } from '../contract'
 
-const ADDED_TO: PdfSignatureProblem = 'document-changed-after-signing'
+export const ADDED_TO: PdfSignatureProblem = 'document-changed-after-signing'
 
 function stateOf({ status, problems }: PdfSignatureInfo): PdfSignature['state'] {
   if (status === 'invalid') return 'broken'
@@ -10,13 +10,19 @@ function stateOf({ status, problems }: PdfSignatureInfo): PdfSignature['state'] 
   return problems.includes(ADDED_TO) ? 'addedTo' : 'intact'
 }
 
+const isKnownToBeAddedTo = (info: PdfSignatureInfo) =>
+  stateOf(info) === 'unknown' && info.subFilter !== '' && !info.coversWholeDocument
+
 const asAnswered = (info: PdfSignatureInfo): PdfSignature => ({
   place: { field: info.fieldName },
   ...(info.pageIndex >= 0 && { page: info.pageIndex }),
   kind: info.kind,
   state: stateOf(info),
   trusted: info.trusted,
-  problems: info.problems.filter((problem) => problem !== ADDED_TO),
+  problems: [
+    ...info.problems.filter((problem) => problem !== ADDED_TO),
+    ...(isKnownToBeAddedTo(info) ? [ADDED_TO] : []),
+  ],
   ...(info.signer && { signer: info.signer.commonName }),
   ...(info.signingTime && { signedAt: info.signingTime }),
   ...(info.certifiedLevel && { certifies: info.certifiedLevel }),

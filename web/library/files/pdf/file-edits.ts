@@ -15,25 +15,19 @@ import { WrongPlace } from '../editing'
 import { flag, integer, list, object, oneOf, password } from '../fields'
 import { ofKind, type Effect, type Expected } from './effect'
 import { formOf } from './form'
-import { problemWithPassword } from './passwords'
+import { assertHidesNoLayers } from './layers'
+import { whyNotLockedWith } from './passwords'
 import { isTurnedOver, page, pageOf, rect, rule, WRONG_WAY, type PdfRule } from './rule'
 
 type Permissions = PdfProtection['permissions']
 
-/** The sizes of GenOffice's dialog, in points. */
-const PAPER = {
+const PAPER_IN_POINTS = {
   A3: [842, 1191],
   A4: [595, 842],
   A5: [420, 595],
   Letter: [612, 792],
   Legal: [612, 1008],
 } as const
-const EVERY_RIGHT: Permissions = {
-  printing: true,
-  modifying: true,
-  annotating: true,
-  copying: true,
-}
 const HIDES_ONLY =
   'What is outside is hidden and stays in the file, where other programs can show and read it.'
 
@@ -41,10 +35,9 @@ function resize(document: PDFDocument, [width, height]: readonly [number, number
   const pages = document.getPages().map((page) => ({ page, before: page.getMediaBox() }))
   setPageSizeIn(document, width, height)
   for (const { page, before } of pages) {
-    const { x, y, ...now } = page.getMediaBox()
+    const now = page.getMediaBox()
     const scale = Math.min(now.width / before.width, now.height / before.height)
     if (scale !== 1) scalePatternsOf(page, scale)
-    page.setCropBox(x, y, now.width, now.height)
   }
 }
 
@@ -59,8 +52,7 @@ const isInside = ([left, bottom, right, top]: PdfRect, box: PdfRect) =>
   left >= box[0] && bottom >= box[1] && right <= box[2] && top <= box[3]
 
 const REWRITES_OR_CROPS = ['crop', 'text', 'picture'] as const
-/** A page that is written anew is compared as a picture, which has to show the same part of it. */
-export function assertCroppedAlone(effect: Effect, earlier: readonly Expected[]): void {
+export function assertNotCroppedAndRewritten(effect: Effect, earlier: readonly Expected[]): void {
   const mine = REWRITES_OR_CROPS.find((kind) => kind === effect.kind)
   if (!mine || !('page' in effect)) return
   const { page } = effect
@@ -84,22 +76,20 @@ type Protection = {
   ownerPassword?: string
   permissions?: Partial<Permissions>
 }
-function wrongProtection({
+const asLocked = ({
   userPassword,
   ownerPassword = userPassword,
-  permissions = {},
-}: Protection): string | false | undefined {
-  const problem =
-    problemWithPassword('userPassword', userPassword) ??
-    problemWithPassword('ownerPassword', ownerPassword)
-  if (problem) return problem
-  const isLimited = Object.values(permissions).includes(false)
-  return (
-    isLimited &&
-    ownerPassword === userPassword &&
-    '"permissions" limit those who do not know the password of the owner. Pass an "ownerPassword" that is not the "userPassword".'
-  )
-}
+  permissions,
+}: Protection): Required<PdfProtection> => ({
+  userPassword,
+  ownerPassword,
+  permissions: {
+    printing: permissions?.printing ?? true,
+    modifying: permissions?.modifying ?? true,
+    annotating: permissions?.annotating ?? true,
+    copying: permissions?.copying ?? true,
+  },
+})
 
 export const FILE_EDITS: Readonly<Record<string, PdfRule>> = {
   cropPages: rule<{ rect: PdfRect; pages?: number[] }>(
@@ -107,7 +97,7 @@ export const FILE_EDITS: Readonly<Record<string, PdfRule>> = {
     { pages: list(page, 1) },
     {
       usage: '{rect:[left,bottom,right,top],pages?:[0,…]}',
-      limits: `Without "pages", every page is cropped. ${HIDES_ONLY}`,
+      limits: `Without "pages", every page is cropped. A page whose text or pictures change in the same list can not be. ${HIDES_ONLY}`,
       problem: ({ rect }) =>
         (isTurnedOver(rect) || rect[0] === rect[2] || rect[1] === rect[3]) && WRONG_WAY,
       placesOf: ({ rect, pages = [] }) => pages.map((page) => ({ page, rect })),
@@ -128,18 +118,22 @@ export const FILE_EDITS: Readonly<Record<string, PdfRule>> = {
       }),
     },
   ),
-  setPageSize: rule<{ size: keyof typeof PAPER }>(
-    { size: oneOf(Object.keys(PAPER)) },
+  setPageSize: rule<{ size: keyof typeof PAPER_IN_POINTS }>(
+    { size: oneOf(Object.keys(PAPER_IN_POINTS)) },
     {},
     {
       usage: '{size:"A3"|"A4"|"A5"|"Letter"|"Legal"}',
       limits:
-        'Every page becomes upright paper of this size, with all that is on it made larger or smaller to fit. What was cropped is seen again.',
+        'Every page becomes upright paper of this size, with all that is on it made larger or smaller to fit. What was cropped is seen again, unless the page is of this size already.',
       standsAlone: true,
       placesOf: () => [],
-      effectOf: ({ size }) => ({ kind: 'size', width: PAPER[size][0], height: PAPER[size][1] }),
+      effectOf: ({ size }) => ({
+        kind: 'size',
+        width: PAPER_IN_POINTS[size][0],
+        height: PAPER_IN_POINTS[size][1],
+      }),
       requestOf: ({ size }) => ({
-        changeDocument: (document) => resize(document, PAPER[size]),
+        changeDocument: (document) => resize(document, PAPER_IN_POINTS[size]),
       }),
     },
   ),
@@ -156,6 +150,7 @@ export const FILE_EDITS: Readonly<Record<string, PdfRule>> = {
       requestOf: ({ perSheet, direction = 'horizontal', separator = false }) => ({
         async remake(file) {
           const document = await PDFDocument.load(file, { updateMetadata: false })
+          assertHidesNoLayers(document)
           formOf(document)
           const drawn = await withDrawnAnnotations(document)
           return mergePagesBytes(drawn, { perSheet, direction, separator })
@@ -172,7 +167,12 @@ export const FILE_EDITS: Readonly<Record<string, PdfRule>> = {
       standsAlone: true,
       placesOf: () => [],
       effectOf: ({ perPage }) => ({ kind: 'parts', perPage }),
-      requestOf: ({ perPage }) => ({ remake: (file) => splitPagesBytes(file, perPage) }),
+      requestOf: ({ perPage }) => ({
+        async remake(file) {
+          assertHidesNoLayers(await PDFDocument.load(file, { updateMetadata: false }))
+          return splitPagesBytes(file, perPage)
+        },
+      }),
     },
   ),
   reduceFileSize: rule(
@@ -199,18 +199,11 @@ export const FILE_EDITS: Readonly<Record<string, PdfRule>> = {
         '{userPassword,ownerPassword?,permissions?:{printing?,modifying?,annotating?,copying?}}',
       limits:
         '"userPassword" opens the file, and "ownerPassword" also changes what it permits. What "permissions" does not name is permitted. A file that is locked already needs the password of its owner in the request.',
-      problem: wrongProtection,
+      problem: (edit) => whyNotLockedWith(asLocked(edit)),
       placesOf: () => [],
-      effectOf({ userPassword, ownerPassword = userPassword, permissions }, _, earlier) {
+      effectOf(edit, _, earlier) {
         assertNotProtected(earlier)
-        return {
-          kind: 'protection',
-          protection: {
-            userPassword,
-            ownerPassword,
-            permissions: { ...EVERY_RIGHT, ...permissions },
-          },
-        }
+        return { kind: 'protection', protection: asLocked(edit) }
       },
       requestOf: () => ({}),
     },
