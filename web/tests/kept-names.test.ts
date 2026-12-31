@@ -46,11 +46,13 @@ test('nothing is on both lists', () => {
   expect(KEPT_TEXTS.filter((name) => NAMES_LEFT_OUT.includes(name))).toEqual([])
 })
 
-test('of the files on the disk only templates and themes are kept', () => {
+test('of the files on the disk only templates, themes and signatures are kept', () => {
   expect(nameOfKeptFile('/home/.app/Templates/Letter.dotx')).toBe('Templates/Letter.dotx')
   expect(nameOfKeptFile('/home/.app/Themes/Blue.thmx')).toBe('Themes/Blue.thmx')
+  expect(nameOfKeptFile('/home/.app/pdf-signatures.json')).toBe('pdf-signatures.json')
   for (const path of [
     '/work/Letter.dotx',
+    '/work/pdf-signatures.json',
     '/home/.app/Templates/Letter.docx',
     '/home/.app/Templates/Letter.dotx.1a2b.tmp',
     '/home/.app/Templates/folder/Letter.dotx',

@@ -259,10 +259,10 @@ It prints an address to open in the browser, and the command that adds the serve
 
 ## What a person sets up
 
-Keyboard shortcuts, the dictionary, templates, themes, AutoText and options stay in the browser, for the site of the editors. No document is kept, and nothing you give in `settings`.
+Keyboard shortcuts, the dictionary, templates, themes, AutoText, options, and the signatures and seals of the PDF editor stay in the browser, for the site of the editors. No document is kept, and nothing you give in `settings`.
 
 - A browser may keep things apart for each site that embeds the editors. What a person sets up in your application is then not there in another application or in the stand-alone page. Where it does not keep them apart, all of them share it.
-- A browser can also be set to keep nothing for a frame of another site. The editor works, but the person starts again each time, and a theme cannot be saved into the gallery.
+- A browser can also be set to keep nothing for a frame of another site. The editor works, but the person starts again each time, and a theme or a signature is not kept.
 
 With `personal` your application keeps all of this instead, and it follows the person to another computer. The browser then keeps only the names of the installed fonts, which are of no use on another computer.
 
@@ -284,8 +284,8 @@ embedEditor(container, { editor: 'word', from, document, onSave, personal })
 ```
 
 - **`items`** is an object with everything that `onChange` handed over, by name. A value is a string, or an `ArrayBuffer` or `Uint8Array`. You may give a string back as its bytes in UTF-8. The editor reads `items` when it starts, so keep it up to date for the next one.
-- **`onChange(name, value)`** stores one item, or deletes it when `value` is `null`. Calls for the same name come one after the other. For a template or a theme the editor waits for the promise, and tells the person when it rejects. For everything else a rejection only goes to the console of the browser, and the editor goes on with the new value. Settle the promise in every case, because the next call for that name waits for it.
-- **Names and values belong to the editors.** Do not change them. An editor ignores a name that it does not know. Templates and themes have the names `Templates/….dotx`, `Templates/….potx` and `Themes/….thmx`, and are ordinary files. A template can be as large as a document.
+- **`onChange(name, value)`** stores one item, or deletes it when `value` is `null`. Calls for the same name come one after the other. For a template, a theme or the signatures the editor waits for the promise, and tells the person when it rejects. For everything else a rejection only goes to the console of the browser, and the editor goes on with the new value. Settle the promise in every case, because the next call for that name waits for it.
+- **Names and values belong to the editors.** Do not change them. An editor ignores a name that it does not know. Templates and themes have the names `Templates/….dotx`, `Templates/….potx` and `Themes/….thmx`, and are ordinary files. The signatures and seals are one item, `pdf-signatures.json`. They are pictures of how a person signs, so give them to that person only. A template can be as large as a document.
 - **Keyboard shortcuts** are kept apart for a Mac and for other computers, because their keys differ. All other items are the same everywhere.
 - **One object for all editors on the page.** Editors that get the same `personal` object tell each other of changes. Word lists the themes when it starts, so a theme that another editor saved shows in the next one.
 - **New from Template** is not in an embedded editor. A template that a person saves arrives in `onChange`, for your own list of templates. Without `personal` it arrives in `onSave` as an `export`.
@@ -342,7 +342,7 @@ After an error the editor shows the reason and nothing else. An empty document i
 - **The person has no AutoSave switch,** because GenOffice's PDF editor has none. Your application decides with `autoSave`. GenOffice saves a PDF by itself after the first save by the person. Here it does not, unless `autoSave` is `true`.
 - **`measurementUnit` and `showHideFromAi` do nothing.** GenOffice's PDF editor does not ask for the unit, and has no entry that hides something from AI.
 - **Printing and exporting do not save.** GenOffice writes the edits to the file first, so that the output has them. Here they are in the output too, and the document stays unsaved.
-- **A save adds to the file.** The changes come behind the bytes that you gave, as GenOffice writes them. A file with a password is written anew. As in GenOffice, a copy made with Save As leaves the earlier versions out when they take up more than a sixth of the file, unless the file is signed.
+- **A save adds to the file.** The changes come behind the bytes that you gave, as GenOffice writes them. A file with a password is written anew. As in GenOffice, a copy made with Save As leaves the earlier versions out when they take up more than a sixth of the file, unless the file is signed. After the person removed an attached file, the whole PDF is written anew, so that nothing of it is left. In a signed PDF the bytes that the signature covers stay.
 - **Text that is being written counts as unsaved**, although a comment or a corrected line is in the document only when the person has finished it.
 - **A password stays with the file.** The person is asked for it, and what `onSave` gets is locked with it. A PDF whose owner forbids changes can only be read, until the person enters the password of the owner with `Enter Owner Password…` in the File menu. The owner can also set, change or remove the password in the editor, and `onSave` then gets the bytes of that. The editor does not tell your application about it. A PDF that is locked with a certificate ends as `damaged`.
 - **Pages exported as pictures come one by one**, each with a call of `onSave`, and not as one set.

@@ -1,0 +1,111 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFInvalidObject, PDFName } from 'pdf-lib'
+import { expect, test } from 'vitest'
+import { openFileBackedDocument } from '../../apps/pdf/src/main/file-backed-document'
+import { UnsupportedPdfStructure } from '../../apps/pdf/src/main/pdf-file-reader'
+import { applyAttachments } from '../pdf/attachments'
+import { issue, PERSON } from './certificates'
+import { contract, signedBy } from './signed-pdfs'
+
+const base64 = (text: string) => Buffer.from(text).toString('base64')
+const QUOTE = { name: '견적서.txt', bytesBase64: base64('three million won') }
+const PLAN = { name: 'plan.txt', bytesBase64: base64('from May to June') }
+
+const withBoth = () => contract((pdf) => applyAttachments(pdf, { add: [QUOTE, PLAN] }))
+const load = (bytes: Uint8Array) => PDFDocument.load(bytes, { updateMetadata: false })
+async function withoutQuote(bytes: Uint8Array): Promise<Buffer> {
+  const pdf = await load(bytes)
+  applyAttachments(pdf, { remove: [QUOTE.name] })
+  return Buffer.from(await pdf.save({ useObjectStreams: false }))
+}
+const objectsIn = async (bytes: Uint8Array) =>
+  (await load(bytes)).context.enumerateIndirectObjects().map(([ref, object]) => `${ref} ${object}`)
+
+test('a removed file leaves the PDF, and everything else stays', async () => {
+  const before = await withBoth()
+  const after = await withoutQuote(before)
+  expect(Buffer.from(before).includes('three million won')).toBe(true)
+  expect(after.includes('three million won')).toBe(false)
+  expect(after.includes('from May to June')).toBe(true)
+  const [old, left] = [await objectsIn(before), await objectsIn(after)]
+  const holding = (text: string) => expect.stringContaining(text) as string
+  expect(old.filter((each) => !left.includes(each))).toEqual([
+    holding('three million won'),
+    holding(PDFHexString.fromText(QUOTE.name).toString()),
+    holding('/Names ['),
+  ])
+  expect(left.filter((each) => !old.includes(each))).toEqual([holding('/Names [')])
+})
+
+test.each([
+  ['the document names it', (pdf: PDFDocument) => pdf.catalog],
+  ['a page names it', (pdf: PDFDocument) => pdf.getPage(0).node],
+])('a removed file leaves the PDF also when %s as belonging to it', async (_, ownerIn) => {
+  const invoice = await contract((pdf) => {
+    applyAttachments(pdf, { add: [QUOTE, PLAN] })
+    const specs = pdf.context
+      .enumerateIndirectObjects()
+      .filter(([, object]) => object instanceof PDFDict && object.has(PDFName.of('EF')))
+    ownerIn(pdf).set(PDFName.of('AF'), pdf.context.obj(specs.map(([ref]) => ref)))
+  })
+  const after = await withoutQuote(invoice)
+  expect(after.includes('three million won')).toBe(false)
+  const belonging = ownerIn(await load(after)).lookup(PDFName.of('AF'), PDFArray)
+  expect(belonging.size()).toBe(1)
+  expect(belonging.lookup(0, PDFDict).get(PDFName.of('F'))).toEqual(
+    PDFHexString.fromText(PLAN.name),
+  )
+})
+
+test('what an object that pdf-lib cannot read refers to stays', async () => {
+  const before = await contract((pdf) => {
+    applyAttachments(pdf, { add: [QUOTE] })
+    const picture = pdf.context.register(pdf.context.stream('the picture'))
+    const unreadable = Buffer.from(`<< /StemV --5 /Picture ${picture} >>`)
+    const place = pdf.context.register(PDFInvalidObject.of(unreadable))
+    pdf.catalog.set(PDFName.of('Unreadable'), place)
+  })
+  const after = await withoutQuote(before)
+  expect(after.includes('three million won')).toBe(false)
+  expect(after.includes('/StemV --5')).toBe(true)
+  expect(after.includes('the picture')).toBe(true)
+})
+
+test('the identifier of the PDF stays when it is an object of its own', async () => {
+  const before = await contract((pdf) => {
+    applyAttachments(pdf, { add: [QUOTE] })
+    const identifier = pdf.context.obj([PDFHexString.of('AB01'), PDFHexString.of('CD02')])
+    pdf.context.trailerInfo.ID = pdf.context.register(identifier)
+  })
+  const { context } = await load(await withoutQuote(before))
+  expect(String(context.lookup(context.trailerInfo.ID))).toBe('[ <AB01> <CD02> ]')
+})
+
+test('a file is removed from a PDF with a very long list', async () => {
+  const before = await contract((pdf) => {
+    applyAttachments(pdf, { add: [QUOTE] })
+    pdf.catalog.set(PDFName.of('Long'), pdf.context.obj(Array.from({ length: 200_000 }, () => 0)))
+  })
+  expect((await withoutQuote(before)).includes('three million won')).toBe(false)
+})
+
+test('a file is not removed by writing behind the bytes that hold it', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'pdf-attachments-'))
+  const path = join(folder, 'contract.pdf')
+  writeFileSync(path, await withBoth())
+  const document = openFileBackedDocument(path)
+  try {
+    const remove = () => applyAttachments(document.doc, { remove: [QUOTE.name] })
+    expect(remove).toThrow(UnsupportedPdfStructure)
+  } finally {
+    document.close()
+    rmSync(folder, { recursive: true })
+  }
+})
+
+test('the objects of a signed PDF stay, because the signature covers them', async () => {
+  const signed = await signedBy(issue('Alice', null, PERSON), withBoth())
+  expect((await withoutQuote(signed)).includes('three million won')).toBe(true)
+})

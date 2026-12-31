@@ -118,6 +118,7 @@
     "apps/slides/src/renderer/image-loader.ts": "A deck that is exported without a window, by GenOffice's command line or by clara-office-render, could lose a picture. The export began when every picture was loaded, and React had not rendered the last one yet, so an empty box was printed in its place. It happened on a slow computer with a large picture, 5 times in 84. The export now waits until the pictures are rendered.",
     "apps/slides/src/renderer/App.tsx": "See image-loader.ts: the export without a window passes the pictures that React has rendered.",
     "apps/slides/tests/image-loader.test.ts": "Tests the change of image-loader.ts.",
-    "apps/pdf/src/main/pdf-signatures.ts": "verifyOne is exported. web/pdf/signatures.ts calls it for one signature at a time and judges the trust by a list that comes with the editor."
+    "apps/pdf/src/main/pdf-signatures.ts": "verifyOne is exported. web/pdf/signatures.ts calls it for one signature at a time and judges the trust by a list that comes with the editor.",
+    "apps/pdf/src/main/image-edit.ts": "A picture of the file that was moved, resized or turned was cut off at its old place in the saved file. LibreOffice and others clip each picture to its place, and the function here moved the picture without that clip. Now the clip goes with it. A picture that was flipped, cropped or made transparent got its old clip, rotation and opacity once more, though the new pixels carry them already. So it disappeared, turned again or faded in the saved file, while the screen was right. PDFium has no function that takes these off an object, and they have to end in the same step as the old pixels, so a module around this one cannot do it."
   }
 }

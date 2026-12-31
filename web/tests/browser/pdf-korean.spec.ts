@@ -8,6 +8,7 @@ import {
   GUIDE,
   isReady,
   kindsOfChangedObjects,
+  saver,
   tab,
   textOf,
   tool,
@@ -35,17 +36,6 @@ function fontsAskedFor(page: Page): string[] {
     if (name) names.push(name)
   })
   return names
-}
-
-function saver(page: Page) {
-  const downloads = collectDownloads(page)
-  return async (ask = () => page.keyboard.press('ControlOrMeta+s')) => {
-    const before = downloads.length
-    await ask()
-    await expect.poll(() => downloads.length).toBe(before + 1)
-    await expect(page.getByText('Saving…')).toHaveCount(0)
-    return downloads.at(-1)!.bytes
-  }
 }
 
 async function paperForm(): Promise<Uint8Array> {

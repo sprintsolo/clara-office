@@ -151,10 +151,10 @@ const MENU_OF_A_PLACE = {
     await expect(frame.locator('.ctx-menu')).toBeVisible()
   },
   async excel(_page: Page, frame: FrameLocator) {
-    const position = { x: 130, y: 97 }
     const grid = EDITORS.excel.ready(frame)
-    await grid.click({ position })
-    await grid.click({ position, button: 'right' })
+    // Univer takes any two presses at one point within half a second for a double click.
+    await grid.click({ position: { x: 130, y: 97 } })
+    await grid.click({ position: { x: 145, y: 97 }, button: 'right' })
     await expect(frame.getByText('노트 추가')).toBeVisible()
   },
   async powerpoint(page: Page, frame: FrameLocator) {
