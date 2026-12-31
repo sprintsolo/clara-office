@@ -196,17 +196,13 @@ else console.error(answer.status, answer.reason)
 
 - **Nothing on the page moves.** A PDF has letters at places and no paragraphs. A longer text runs on to the right, over what stands there, and is `failed` when it runs over the edge of the page. Write `\n` in it where a new line starts, and look at the page with `clara-office-render`.
 - **A corrected line keeps its font** when that font has all the letters. Otherwise it gets another one from the package, so that a server needs none. For Korean letters that is Clara Sans KR. It has all 11,172 modern syllables and the Chinese characters of the Korean standard KS X 1001, in one weight. For Latin letters it is one as wide as Arial, Times New Roman, Courier New, Calibri or Cambria, whichever is closest. `newFont` and `font` choose `arial`, `times` or `courier`. A letter that no font here has, such as an emoji, is `failed`.
-- **Some pages can not be corrected.** GenOffice writes a page again when its text changes, and with some pages it moves other letters or changes a color or a picture. The library compares the pages and answers `failed`. Leave the text as it is then, and say the change in a comment: a comment, a link or a drawing does not touch the page. Of 585 public test files for PDF programs, many of them made to be difficult, 511 took a corrected line, 19 were refused for this reason, and in 26 GenOffice did not find the line.
-- **Tags for screen readers can go lost.** A new text has none, and GenOffice takes those of the text beside it away in some files. The answer is `done` then, with `lost`, which names the pages.
+- **Some fonts can not write a space again**, in a few files. The words would then run together, so the answer is `failed`. Pass `newFont`, and the line gets another font.
+- **Some pages can not be corrected.** GenOffice writes a page again when its text changes, and with some pages it moves the new text or other letters, or changes a color or a picture. This also happens to columns that are one piece of text with spaces between them. The library compares the pages and answers `failed`. Leave the text as it is then, and say the change in a comment: a comment, a link or a drawing does not touch the page. Of 585 public test files for PDF programs, many of them made to be difficult, 511 took a corrected line, 19 were refused for this reason, and in 26 GenOffice did not find the line.
+- **Tags for screen readers can go lost.** GenOffice takes them from many a text that it corrects, and in some files from the text beside it. The answer is `done` then, with `lost`, which names the pages. A text that `addTextInsert` adds has no tags either. That takes nothing away, so `lost` does not name it.
 - **A signed PDF is `signed`** and is not changed. An edit would break the signature.
-- **The new file holds nothing that an edit replaced or deleted.** It is written as a whole and does not carry its former version with it.
+- **The new file holds nothing that an edit replaced or deleted.** It is written as a whole and does not carry its former version with it. One thing can stay: words that the tags of the file give to a screen reader in the place of a text (`/ActualText`). `lost` names the page then.
 
-| `lost`         | What is gone                                                                                                 |
-| -------------- | ------------------------------------------------------------------------------------------------------------ |
-| `what: 'tags'` | What a screen reader is told about the text on the pages in `places`. The text itself is there               |
-| `what: 'xfa'`  | The second form, of the older kind XFA, that some files have beside their fields. The fields are still there |
-
-`lost` is only in the answer when there is something. Everything else is still there, or the answer is not `done`.
+`lost` is a list. Its entry with `what: 'tags'` says that a screen reader is no longer told what the text on the pages in `places` is, such as a heading. The text itself is there. The field is only in the answer when something is lost. Everything else is still there, or the answer is not `done`.
 
 ## Open a file that has a password
 
@@ -239,7 +235,7 @@ else console.error(answer.status, answer.reason)
 
 **A PDF can have two passwords**: one to open it, and one that also permits everything. Each of them reads all of it, and `allowed` says what the one that you passed permits. A PDF that has only the second one opens without a password.
 
-**A PDF whose owner forbids changes is `locked` for an edit**, with `password: 'owner'`, also when the password that you passed opens it. Pass the one of the owner. The new file still has both, and still forbids what it forbade.
+**A PDF whose owner forbids changes is `locked` for an edit**, with `password: 'owner'`, also when the password that you passed opens it. So is one whose owner forbids comments, for an edit that adds, changes or deletes a comment, a link or a drawing. Pass the one of the owner. The new file still has both, and still forbids what it forbade.
 
 These files are still refused:
 
@@ -247,7 +243,7 @@ These files are still refused:
 - `.doc`, `.xls` and OpenDocument files, with every password.
 - A second file for `append_document` that has a password. Its edit is `unsupported`.
 - Files that are locked in a way that GenOffice does not open, such as with RC4, or by the rights management of a company, which has no password. They are `unsupported`, and never `wrong`.
-- PDFs that are locked with a certificate, which have no password, and PDFs of which only the attached files are locked. They are `unsupported`, and never `wrong`. So is an edit of a PDF whose lock can be opened and not be made again as it was.
+- PDFs that are locked with a certificate, which have no password, and PDFs of which only the attached files are locked. They are `unsupported`, and never `wrong`. So is an edit of a PDF whose lock can be opened and not be made again as it was, and one with a password whose letters, such as `€`, the file has in the way of older locks. `read` takes that password.
 - A password of more than 255 characters opens a Word or Excel file, and `edit` cannot set it again.
 
 ## Places
@@ -374,7 +370,7 @@ const { docx, pptx, xlsx, pdf } = await capabilities()
 
 Each entry has the `op` and says whether it is `supported`. A supported one has its `fields` as a JSON Schema, in which `place` marks what is a place and the type `bytes` a `Uint8Array`. A picture or a sound that is a string is base64, or a data URL where the schema says so. It also has GenOffice's line on its use, what `as` can name, and its limits. One that is not supported has the reason. An edit that a new version of GenOffice brings is not supported until its places are described.
 
-The fields are stricter than those of the command line. GenOffice skips a color that is not `#RRGGBB` or a field that it does not know without a word. Here such an edit is `failed`, and so is one with a field that has no effect beside the others, such as `underlineStyle` without `underline`. An edit fails as well when it changes nothing in the file, because GenOffice does not say whether that is so already or was skipped.
+The fields are stricter than those of the command line. GenOffice skips a color that is not `#RRGGBB` or a field that it does not know without a word. Here such an edit is `failed`, and so is one with a field that has no effect beside the others, such as `underlineStyle` without `underline`. In a Word, Excel or PowerPoint file, an edit fails as well when it changes nothing, because GenOffice does not say whether that is so already or was skipped.
 
 ### In a deck
 
@@ -584,11 +580,11 @@ For a workbook:
 
 For a PDF:
 
-- The new file opens with the same password, and not without it when yours did not.
+- The new file is locked when yours was, opens with the same password, and not without it when yours did not.
 - Every page has its size, its text, letter by letter at its place, its links, its comments and drawings, and as many pictures, except for what the edits name. Only the comments that an edit names are changed, new or gone.
 - A page whose text an edit changes is drawn before and after, and both pictures are the same outside of the old and the new text.
-- The new text is on the page, inside its edges.
-- The fields with their values, the bookmarks, the attached files, the properties, the permissions and the accessibility tags are the same. What of that is allowed to go is in `lost`.
+- The new text is on the page, inside its edges, in the place of the old one, and with its spaces. A new comment or drawing is on the page as well.
+- The fields with their values, the bookmarks, the attached files, the properties, what the file permits with your password, and whether it has accessibility tags and a form of the older kind XFA are the same. Tags that a page has lost are in `lost`.
 
 If any of this is not so, the answer is `failed` with the step `check`, and no file comes back.
 
@@ -602,6 +598,7 @@ The check does not see:
 - **In a PDF, a text that the new one covers.** Both are there, and nobody can read them.
 - **In a PDF, small things of a page whose text changes**: a line or a dot of a few pixels in a picture of the page that is 1,000 pixels long, and what a layer shows that is switched off.
 - **In a PDF, parts that `read` does not give**, such as scripts, layers and the settings of a viewer. They are written as they were and not compared.
+- **In a PDF, how comments, drawings and fields look**, such as their color, comments that are hidden, and the content of an attached file. Of that file, the name, the size and the description are compared.
 - **In a workbook, the values that a chart stores for a name, for a range that goes on to the end of the sheet, or for cells of another file.** Programs read them again when they open the file. The reference itself is compared.
 - **In a workbook, what a sort, `find_replace` or `convert_to_values` makes of a formula.** It is taken as GenOffice wrote it. The result is calculated again.
 - **In a workbook, a look, a size or a setting that GenOffice reads wrong in both files.** Only GenOffice reads those.

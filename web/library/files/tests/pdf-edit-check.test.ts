@@ -183,8 +183,8 @@ describe('an edit that can not be done', () => {
 
   test('is told when GenOffice would put the new text in another place', async () => {
     const file = rowOfCells()
-    const { rect } = lineOf(await read(file), '1,582').place as PagePlace
-    const answer = await edits(file, replace(await read(file), '1,582', '1,600'))
+    const { rect } = lineOf(await read(file), '1,633').place as PagePlace
+    const answer = await edits(file, replace(await read(file), '1,633', '1,700'))
     expect(answer).toMatchObject({
       status: 'failed',
       edit: 0,
@@ -349,6 +349,11 @@ describe('a locked file', () => {
       password: 'owner',
       reason: expect.stringContaining('needs the password of the owner'),
     })
+    const older = { source: sample('form-older-lock.pdf'), password: 'pré€x' }
+    expect(await answerTo({ request: { ...older, edits: [insert('x')] } })).toMatchObject({
+      status: 'locked',
+      password: 'owner',
+    })
     const { bytes } = done(await answer('owner'))
     expect((await read(bytes, '열려라 café')).allowed.change).toBe(false)
     expect(await readWith(bytes)).toBe(REFUSED)
@@ -361,15 +366,6 @@ describe('a locked file', () => {
     expect(await answer('open', note('x'))).toMatchObject({ status: 'locked', password: 'owner' })
     expect(await answer('open', insert('x'))).toMatchObject({ status: 'done' })
     expect(await answer('owner', note('x'))).toMatchObject({ status: 'done' })
-  })
-
-  test('says when a password is written as only older locks write it', async () => {
-    const [source, password] = [sample('form-older-lock.pdf'), 'pré€x']
-    expect(await answerTo({ request: { source, password, edits: [note('x')] } })).toEqual({
-      status: 'unsupported',
-      edit: null,
-      reason: expect.stringContaining('Another password of the file can work'),
-    })
   })
 
   test('says which password is missing or wrong', async () => {

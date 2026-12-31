@@ -58,15 +58,21 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - "draws no Korean text": `web/library/pdf/fonts.ts`.
   - "of which only the attachments are locked": `locksOnlyAttachments` in `web/library/files/pdf/lock-kinds.ts`.
 - **What GenOffice does not do for an edited PDF yet.** `web/library/files/tests/pdf-edit-genoffice.test.ts` saves with GenOffice's code without ours. A test that fails means that GenOffice has solved it. Then remove ours, and the test with it:
-  - "says nothing about what it leaves out", for each kind of edit: the check of that kind in `effectOf` of its rule in `web/library/files/pdf/edits.ts`, once GenOffice names what it left out in its answer as it does for text. Turn that answer into `failed` in `save.ts` beside it.
+  - "says nothing about what it leaves out", for each kind of edit: the check of that kind in `effectOf` of its rule in `web/library/files/pdf/edits.ts`, and for a text beyond the edge of the page `isCut` in `check.ts`, once GenOffice names what it left out in its answer as it does for text. Turn that answer into `failed` in `save.ts` beside it.
+  - "says nothing about a look that it leaves out": `wrongTextEdit` there.
+  - "puts a note where nobody sees it": `assertOnPage` there, and `isOnPage` in `check.ts`.
   - "makes a comment of its own of an answer to none": `answeredBy` in `edits.ts`.
   - "writes an address with a bracket or in Korean as another one": `addressOf` there.
-  - "writes the label of a measure in Latin letters only": `LATIN` there, and its limit in `capabilities`.
-  - "drops the commas of the keywords" and "leaves the old title in the metadata": `writeProperties` in `web/library/files/pdf/whole-file.ts`, and for the second one `xmp.ts`.
+  - "writes the label of a measure in Latin letters only": `SAME_BYTE_IN_WINANSI` there, and its limit in `capabilities`.
+  - "drops the commas of the keywords" and "leaves the old title in the metadata": `setPropertiesAsGiven` in `web/pdf/properties-in-xmp.ts`, and its call in `web/library/files/pdf/whole-file.ts`. The editor uses the rest of that module.
+  - "changes a form with a new note", both tests: `FORM_WITHOUT_FIELDS` in `web/library/files/pdf/save.ts`. When it keeps the XFA of a form that makes the pages, `MADE_BY_XFA` in `editing.ts` stays all the same, because nobody sees the edit.
+  - "writes a name with a small hexadecimal digit as another one": `web/pdf/names.ts`. It wraps a function of `pdf-lib`, so look there as well.
+  - "keeps the former words of a changed comment with their looks": `FORMATTED_CONTENTS` in `whole-file.ts`.
+  - "loses the spaces of a changed text, and says nothing": `unreadable` in `look.ts` and `check.ts`.
   - "changes the colours of a page with a changed text": `pictures.ts`, and what `check.ts` and `look.ts` do with it.
   - "moves the other cells of a row with a changed text": the comparison stays, because it also shows that an edit did what it was asked for. Remove only the sentence about it in the README of the package.
-  - "takes the tags from a changed text" and "takes the XFA from a form with a new note": that part of `lost` in `check.ts`. Without the entry a loss is `failed`.
-  - The maintainer keeps the test for `dropUnreachable` in `whole-file.ts`, and runs it against `origin/upstream`.
+  - "takes the tags from a changed text": `hasLostTags` and `lost` in `check.ts`. Make a loss of tags `failed` then.
+  - The maintainer keeps the test for `dropWhatIsGone` in `whole-file.ts`, and runs it against `origin/upstream`.
 - **What GenOffice does not do for a locked PDF in the editor yet.** `web/tests/pdf-lock-genoffice.test.ts` does the same for the PDF editor:
   - "saves no edit of a PDF whose trailer has the lock itself": `emptyPdfWith` in `web/pdf/lock.ts`.
   - "without an ID so that no password opens it": the line about the ID in `encryptDocumentWithOriginalProtection` there.

@@ -10,11 +10,17 @@ import type { Expected } from './effect'
 import { locksOnlyAttachments, ONLY_ATTACHMENTS } from './lock-kinds'
 import { lookAt } from './look'
 import { savedByGenOffice } from './save'
-import { NEEDS_OWNER, unlock } from './unlock'
+import { unlock } from './unlock'
 
 const SIGNED: EditRefusal = {
   status: 'signed',
   reason: 'The file is signed, and an edit would break the signature.',
+}
+const NEEDS_OWNER: EditRefusal = {
+  status: 'locked',
+  password: 'owner',
+  reason:
+    'The owner of the file forbids this change. The edit needs the password of the owner, and not the one that only opens the file.',
 }
 const MADE_BY_XFA: EditRefusal = {
   status: 'unsupported',
@@ -53,7 +59,8 @@ async function open(
   const wasLocked = await isLocked(source)
   if (wasLocked && locksOnlyAttachments(source)) throw new EditRefused(ONLY_ATTACHMENTS)
   if (before.isMadeByXfa) throw new EditRefused(MADE_BY_XFA)
-  if (!before.content.allowed.annotate && edits.some((edit) => ruleOf(edit)!.annotates))
+  const { change, annotate } = before.content.allowed
+  if (!change || (!annotate && edits.some((edit) => ruleOf(edit)!.annotates)))
     throw new EditRefused(NEEDS_OWNER)
   const { bytes, lockAsBefore } = orRefuse(await unlock(source, password ?? ''))
 

@@ -1,18 +1,12 @@
 import { WrongPasswordError } from '../../../../apps/pdf/src/main/pdf-crypt'
 import { decryptDocument, isLocked, lockAgain } from '../../../pdf/lock'
-import type { LockedForEdits, Unsupported } from '../contract'
+import type { Unsupported } from '../contract'
 
 type UnlockedPdf = {
   bytes: Uint8Array
   lockAsBefore(edited: Uint8Array): Promise<Uint8Array>
 }
 
-export const NEEDS_OWNER: LockedForEdits = {
-  status: 'locked',
-  password: 'owner',
-  reason:
-    'The owner of the file forbids this change. The edit needs the password of the owner, and not the one that only opens the file.',
-}
 const WRITTEN_IN_ANOTHER_WAY: Unsupported = {
   status: 'unsupported',
   edit: null,
@@ -37,11 +31,10 @@ async function decrypted(bytes: Uint8Array, password: string) {
 export async function unlock(
   source: Uint8Array,
   password: string,
-): Promise<UnlockedPdf | LockedForEdits | Unsupported> {
+): Promise<UnlockedPdf | Unsupported> {
   if (!(await isLocked(source))) return { bytes: source, lockAsBefore: async (edited) => edited }
   try {
-    const { bytes, protection, unlockedAs, permissions } = await decrypted(source, password)
-    if (unlockedAs !== 'owner' && !permissions.modifying) return NEEDS_OWNER
+    const { bytes, protection } = await decrypted(source, password)
     return { bytes, lockAsBefore: (edited) => lockAgain(edited, protection!) }
   } catch (error) {
     return error instanceof WrongPasswordError ? WRITTEN_IN_ANOTHER_WAY : lockIsNotKnown(error)

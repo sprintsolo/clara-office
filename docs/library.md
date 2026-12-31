@@ -250,7 +250,7 @@ for (const { page, bytes } of drawn.files) await writeFile(`page-${page + 1}.png
 
 - **Nothing else on the page moves.** A longer text runs on to the right, over what stands there. Look at the picture before you pass the file on.
 - **`failed` can mean that this page can not be corrected** without harm to the rest of it. `reason` says so. A comment is always possible then.
-- **`lost` names what is gone without an edit asking for it**: the tags that a screen reader uses, and the older kind of a form.
+- **`lost` names what is gone without an edit asking for it**: the tags that a screen reader uses.
 - **Links, shapes, drawings, answers to comments and the properties of the file** are edits as well. [The package describes them](../web/library/files/README.md#correct-a-pdf). It does not fill in forms or change pictures and pages yet.
 - **A signed PDF is not changed.** The answer is `signed`.
 
