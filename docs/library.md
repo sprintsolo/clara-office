@@ -253,7 +253,7 @@ A call has a limit on time and one on memory, and you can set both. A file that 
 | `edit` of `clara-office-files`    | 60 s, 2,048 MB           | 50,000 cells, 3,000 paragraphs or 100 slides | Fits into 512 MB and 10 s    |
 | `render` of `clara-office-render` | 120 s, 4,096 MB          | 10,000 cells, 1,000 paragraphs or 100 slides | 10 to 19 s and 2.2 to 2.5 GB |
 
-A workbook of 10 MB with 1.5 million cells took 31 seconds and 1.8 GB for one edit, and more than the 2,048 MB for an inserted row. The numbers were measured on a computer with eight cores. [One package](../web/library/files/README.md#how-large-a-file-can-be) and [the other](../web/library/render/README.md#how-large-a-file-can-be) have a table each.
+A workbook of 10 MB with 1.5 million cells took 31 seconds and 1.8 GB for one edit, and more than the 2,048 MB for an inserted row. A PDF of 1,000 pages is read in 9 seconds with 600 MB. Pictures of all its pages took 71 seconds and 1.3 GB, and one of a single page 0.2 seconds. The numbers were measured on a computer with eight cores. [One package](../web/library/files/README.md#how-large-a-file-can-be) and [the other](../web/library/render/README.md#how-large-a-file-can-be) have a table each.
 
 ## Run it on a server
 

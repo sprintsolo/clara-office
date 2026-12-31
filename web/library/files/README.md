@@ -589,6 +589,15 @@ What an edit takes depends on the number of cells, paragraphs and slides more th
 - **Pictures add 6 to 13 times their size** to what the file takes without them, whatever the edit is. Those of both files count when one is appended.
 - **A password adds about a second to an edit and 0.3 seconds to reading**, for the unlocking and the locking. For a large file it adds more: 1.6 seconds and 320 MB to an edit of a document of 50 MB, and 5.4 seconds and 590 MB for one of 150 MB. These are the middle values of three runs.
 
+**A PDF takes about a second for every 100 pages of text to read.** These are the middle values of three runs. The computer was busier then, at a load of 15 to 22, so the time is that of the processor.
+
+| PDF                                         | Read          |
+| ------------------------------------------- | ------------- |
+| 10 pages of text                            | 0.8 s, 240 MB |
+| 100 pages of text                           | 1.8 s, 280 MB |
+| 1,000 pages of text                         | 9.1 s, 600 MB |
+| 20 scanned pages at 200 dots an inch, 26 MB | 0.6 s, 290 MB |
+
 In a Linux container with two processors, the same edits took up to half as long again and 30 to 120 MB less. `web/scripts/measure-library.mjs` in the repository makes these files and measures them on your own server.
 
 The call needs the package as installed. A bundler that puts it into one file with your program breaks it.

@@ -191,6 +191,17 @@ From 100,000 cells on, a picture reaches the default limit on memory in some run
 
 One very large picture does the same: a deck with a picture of 21 megapixels and 60 MB took 4 to 4.8 GB.
 
+A PDF needs far less, because no browser starts. These are the middle values of three runs. The computer was busier then, at a load of 15 to 22, so the time is that of the processor.
+
+| PDF                                         | Pictures of all pages | Picture of one page |
+| ------------------------------------------- | --------------------- | ------------------- |
+| 10 pages of text                            | 1.0 s, 160 MB         | 0.2 s, 130 MB       |
+| 100 pages of text                           | 7.3 s, 280 MB         | 0.2 s, 130 MB       |
+| 1,000 pages of text                         | 71 s, 1.3 GB          | 0.2 s, 130 MB       |
+| 20 scanned pages at 200 dots an inch, 26 MB | 11 s, 310 MB          | 0.7 s, 200 MB       |
+
+Draw a PDF of many hundred pages in several calls, with some of its pages each. On the busy computer the 1,000 pages took up to 178 seconds in one call, which is more than the default limit.
+
 Chromium's sandbox stays on, and a page can not reach the network: every request that is not for a file of the package is refused, and Chromium is told that no host name exists.
 
 ### In a container
