@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeAll, describe, expect, test } from 'vitest'
 import { readWith, REFUSED } from '../../../tests/locked-pdfs'
 import type { Edit } from '../contract'
 import { answerTo, bytesOf, editingProcesses, edits, sample } from './library'
@@ -56,6 +56,7 @@ describe('a file gets a password', () => {
     ['with letters of full width', { userPassword: 'ｐａｓｓ' }, 'full width'],
     ['with a letter that is not seen', { userPassword: 'pass\u200d' }, 'not seen'],
     ['with a mark that is not seen', { userPassword: 'pass\u034f' }, 'not seen'],
+    ['with an end of a line of its own', { userPassword: 'pass\u2028' }, 'not seen'],
     ['with a line end', { userPassword: 'pass\n' }, 'not seen'],
   ])('but not one that is %s', async (_, given, reason) => {
     const answer = await edits(contract, protect(given))
@@ -79,15 +80,14 @@ describe('a file gets a password', () => {
 })
 
 describe('the password of a file', () => {
-  const locked = edits(contract, protect({ permissions: { copying: false } })).then(bytesOf)
+  let locked: Uint8Array
+  beforeAll(async () => {
+    locked = bytesOf(await edits(contract, protect({ permissions: { copying: false } })))
+  })
 
   test('is changed by its owner', async () => {
     const bytes = bytesOf(
-      await withPassword(
-        await locked,
-        'owner',
-        protect({ userPassword: 'new', ownerPassword: 'o2' }),
-      ),
+      await withPassword(locked, 'owner', protect({ userPassword: 'new', ownerPassword: 'o2' })),
     )
     expect(await readWith(bytes, '열기 암호')).toBe(REFUSED)
     expect(await readWith(bytes, 'owner')).toBe(REFUSED)
@@ -96,12 +96,12 @@ describe('the password of a file', () => {
   })
 
   test('is removed by its owner', async () => {
-    const bytes = bytesOf(await withPassword(await locked, 'owner', REMOVE))
+    const bytes = bytesOf(await withPassword(locked, 'owner', REMOVE))
     expect((await read(bytes)).allowed.copy).toBe(true)
   })
 
   test.each([protect(), REMOVE])('is not touched by a reader: $op', async (edit) => {
-    expect(await withPassword(await locked, '열기 암호', edit)).toEqual({
+    expect(await withPassword(locked, '열기 암호', edit)).toEqual({
       status: 'locked',
       password: 'owner',
       reason: expect.stringContaining('Only the owner'),
@@ -124,7 +124,7 @@ describe('the password of a file', () => {
     { op: 'setPageSize', size: 'A5' },
     { op: 'cropPages', rect: [0, 0, 300, 300], pages: [0] },
   ])('is on the new file of $op', async (edit) => {
-    const bytes = bytesOf(await withPassword(await locked, 'owner', edit))
+    const bytes = bytesOf(await withPassword(locked, 'owner', edit))
     expect(await readWith(bytes)).toBe(REFUSED)
     expect((await read(bytes, '열기 암호')).allowed.copy).toBe(false)
   })

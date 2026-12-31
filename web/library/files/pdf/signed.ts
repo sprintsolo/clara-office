@@ -1,5 +1,6 @@
 import {
   PDFArray,
+  PDFBool,
   PDFDict,
   PDFDocument,
   PDFHexString,
@@ -60,16 +61,38 @@ const locks = ({ action, fields }: FieldLock, name: string): boolean => {
   return action === 'Exclude' ? !isNamed : true
 }
 
-type Limits = { level?: number; fieldLocks: readonly FieldLock[]; hasRightsOfReaders: boolean }
+type Limits = {
+  level?: number
+  fieldLocks: readonly FieldLock[]
+  drawsAllFields: boolean
+  hasRightsOfReaders: boolean
+  hasUnknownSigner: boolean
+}
 
-/** The field says what its signer locks (ISO 32000-2, table 236), and the signature says it again. */
+const loaded = (file: Uint8Array) =>
+  PDFDocument.load(file, { updateMetadata: false, throwOnInvalidObject: false })
+
+const endOfSigned = (signature: PDFDict): number => {
+  const [, , start, length] = listIn(signature, 'ByteRange')
+  return start instanceof PDFNumber && length instanceof PDFNumber
+    ? start.asNumber() + length.asNumber()
+    : NaN
+}
+
+/**
+ * The field says what its signer locks (ISO 32000-2, table 236), and the signature says it again.
+ * Both count as they were signed, whatever a later version of the file says.
+ */
 async function limitsIn(file: Uint8Array, signatures: readonly PdfSignature[]): Promise<Limits> {
-  const document = await PDFDocument.load(file, {
-    ignoreEncryption: true,
-    updateMetadata: false,
-    throwOnInvalidObject: false,
-  })
-  const signed = collectSignatureFields(document).flatMap(({ value, widget }) => {
+  const document = await loaded(file)
+  const fields = collectSignatureFields(document)
+  const ends = fields
+    .filter((_, index) => signatures[index]?.state !== 'broken')
+    .map(({ value }) => endOfSigned(value))
+    .filter((end) => end < file.length)
+  const asSigned = await Promise.all(ends.map((end) => loaded(file.subarray(0, end))))
+  const all = [...fields, ...asSigned.flatMap(collectSignatureFields)]
+  const signed = all.map(({ value, widget }) => {
     const lock = dictIn(widget, 'Lock') ?? dictIn(dictIn(widget, 'Parent'), 'Lock')
     const said = listIn(value, 'Reference').flatMap((each) =>
       each instanceof PDFDict && each.lookup(key('TransformMethod')) === key('FieldMDP')
@@ -90,6 +113,9 @@ async function limitsIn(file: Uint8Array, signatures: readonly PdfSignature[]): 
   return {
     ...(levels.length && { level: Math.min(...levels) }),
     fieldLocks: signed.flatMap(({ locks }) => locks),
+    drawsAllFields:
+      dictIn(document.catalog, 'AcroForm')?.lookup(key('NeedAppearances')) === PDFBool.True,
+    hasUnknownSigner: signatures.length > fields.length,
     hasRightsOfReaders: ['UR', 'UR3'].some((right) => !!dictIn(permissions, right)),
   }
 }
@@ -99,7 +125,10 @@ const fieldOf = (effect: Effect): string | undefined => {
   return effect.kind === 'value' || effect.kind === 'widget' ? effect.field : undefined
 }
 
-function forbidden({ level, fieldLocks }: Limits, { effect }: Expected): string | undefined {
+function forbidden(
+  { level, fieldLocks, drawsAllFields }: Limits,
+  { effect }: Expected,
+): string | undefined {
   const from = PERMITTED_FROM[effect.kind]
   if (from === 'never')
     return 'This edit writes the whole file anew, and a signature holds only for the bytes that were signed.'
@@ -108,13 +137,24 @@ function forbidden({ level, fieldLocks }: Limits, { effect }: Expected): string 
   const field = fieldOf(effect)
   if (field !== undefined && fieldLocks.some((lock) => locks(lock, field)))
     return `Whoever signed the file locked the field ${JSON.stringify(field)}.`
+  if (field !== undefined && fieldLocks.length && drawsAllFields)
+    return 'The file asks that all its fields are drawn again after a change, and whoever signed it locked some of them.'
 }
 
 export type SignedFile = {
   whyNeverAllowed(expected: readonly Expected[]): string | undefined
   isKeptIn(file: Uint8Array, signaturesNow: readonly PdfSignature[]): boolean
-  refusal(reason?: string): Signed
 }
+
+export const refusedAsSigned = (signatures: readonly PdfSignature[], reason?: string): Signed => ({
+  status: 'signed',
+  reason:
+    reason === undefined
+      ? 'The file is signed, and the request does not allow a change after signing.'
+      : `The file is signed. ${reason}`,
+  signatures,
+  canBeAllowed: reason === undefined,
+})
 
 const isSameSignature = (was: PdfSignature, is: PdfSignature | undefined): boolean => {
   if (!is) return false
@@ -127,8 +167,7 @@ const isSameSignature = (was: PdfSignature, is: PdfSignature | undefined): boole
 
 /** A signature holds for the bytes that it was made for, at the places where they were. */
 const beginsWith = (file: Uint8Array, start: Uint8Array) =>
-  file.length > start.length &&
-  Buffer.from(file.buffer, file.byteOffset, start.length).equals(start)
+  Buffer.compare(file.subarray(0, start.length), start) === 0
 
 export async function signedFile(
   source: Uint8Array,
@@ -141,6 +180,8 @@ export async function signedFile(
     whyNeverAllowed(expected) {
       if (limits.hasRightsOfReaders)
         return 'A program of Adobe signed what readers may do with the file, and an edit takes that away.'
+      if (limits.hasUnknownSigner)
+        return 'The form of the file does not name one of its signatures, so that nobody can tell what the signer permits.'
       for (const each of expected) {
         const reason = forbidden(limits, each)
         if (reason) return `Edit ${each.edit}: ${reason}`
@@ -150,14 +191,5 @@ export async function signedFile(
       beginsWith(file, source) &&
       signaturesNow.length === signatures.length &&
       signatures.every((signature, index) => isSameSignature(signature, signaturesNow[index])),
-    refusal: (reason) => ({
-      status: 'signed',
-      reason:
-        reason === undefined
-          ? 'The file is signed, and the request does not allow a change after signing.'
-          : `The file is signed. ${reason}`,
-      signatures,
-      canBeAllowed: reason === undefined,
-    }),
   }
 }

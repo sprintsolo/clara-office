@@ -131,6 +131,19 @@ describe('a signed file', () => {
     })
   })
 
+  test('is refused even with permission when an edit takes the signature away', async () => {
+    const signed = await signedBy(alice)
+    const removal = changePlace(await read(signed), 'Signature1', { remove: true })
+    expect(await allowed(signed, removal)).toEqual(refused(false, 'an edit touches it'))
+  })
+
+  test('comes back as it is when there is no edit', async () => {
+    const signed = await signedBy(alice)
+    const { bytes, signatures } = done(await allowed(signed))
+    expect(Buffer.compare(bytes, signed)).toBe(0)
+    expect(signatures).toMatchObject([{ state: 'intact' }])
+  })
+
   test('is refused even with permission when nothing can be added behind it', async () => {
     const wrong = Buffer.from(await contract())
     const at = wrong.lastIndexOf('startxref') + 'startxref\n'.length
@@ -167,8 +180,12 @@ describe('what the signer permits', () => {
     else expect(answer).toEqual(refused(false, 'forbids this change'))
   })
 
-  async function withLock(action: 'Include' | 'Exclude', field: string): Promise<Uint8Array> {
-    const signed = await PDFDocument.load(await signedBy(alice, form))
+  async function withLock(
+    action: 'Include' | 'Exclude',
+    field: string,
+    source = form,
+  ): Promise<Buffer> {
+    const signed = await PDFDocument.load(await signedBy(alice, source))
     const { context, catalog } = signed
     const fields = catalog.getAcroForm()!.dict.lookup(PDFName.of('Fields'), PDFArray)
     const own = fields.asArray().map((_, index) => fields.lookup(index, PDFDict))
@@ -176,7 +193,7 @@ describe('what the signer permits', () => {
     own
       .find((each) => each.get(PDFName.of('FT')) === PDFName.of('Sig'))!
       .set(PDFName.of('Lock'), context.obj(lock))
-    return signedBy(alice, signed.save({ useObjectStreams: false }))
+    return signedBy(alice, signed.save({ useObjectStreams: false, updateFieldAppearances: false }))
   }
 
   test.each<[string, (content: PdfContent, name: string) => Edit]>([
@@ -199,6 +216,41 @@ describe('what the signer permits', () => {
     expect(await allowed(locked, addField({ name: 'other', kind: 'text' }))).toMatchObject({
       ...{ status: 'signed', canBeAllowed: false },
       reason: expect.stringContaining('locked the field "other"'),
+    })
+  })
+
+  test('is kept to when a change would draw a locked field again', async () => {
+    const fields = [textField('applicant'), textField('address')]
+    const locked = await withLock('Include', 'applicant', formOf(fields, '/NeedAppearances true'))
+    expect(await allowed(locked, fill('address', 'text', 'Seoul'))).toMatchObject({
+      ...{ status: 'signed', canBeAllowed: false },
+      reason: expect.stringContaining('all its fields are drawn again'),
+    })
+  })
+
+  test('is kept to when a later version of the file leaves it out', async () => {
+    const locked = await withLock('Include', 'applicant')
+    const [field, number] =
+      /(\d+) 0 obj\s*<<(?:(?!endobj)[^])*\/Lock(?:(?!endobj)[^])*endobj\n/.exec(
+        locked.toString('latin1'),
+      )!
+    const start = locked.length
+    const [before] = /\d+(?=\s*%%EOF\s*$)/.exec(locked.toString('latin1'))!
+    const root = /\/Root \d+ 0 R/.exec(locked.toString('latin1'))![0]
+    const later = field.replace('/Lock', '/Left')
+    const table = `xref\n${number} 1\n${String(start).padStart(10, '0')} 00000 n \ntrailer\n<< /Size 999 ${root} /Prev ${before} >>\nstartxref\n${start + later.length}\n%%EOF\n`
+    const unlocked = Buffer.concat([locked, Buffer.from(later + table, 'latin1')])
+    expect(await allowed(unlocked, VALUE)).toMatchObject({
+      ...{ status: 'signed', canBeAllowed: false },
+      reason: expect.stringContaining('locked the field "applicant"'),
+    })
+  })
+
+  test('is not known for a signature that the form does not name', async () => {
+    const left = overwrittenInPlace(await signedBy(alice), '/V ', '/X ')
+    expect(await allowed(left, note('x'))).toMatchObject({
+      ...{ status: 'signed', canBeAllowed: false },
+      reason: expect.stringContaining('does not name one of its signatures'),
     })
   })
 

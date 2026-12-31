@@ -1,7 +1,7 @@
 import type { PdfPermissions } from '../../apps/pdf/src/shared/ipc'
 import { isKeptWhole } from './password-length'
 
-const NOT_SHOWN = /\p{C}|\p{Default_Ignorable_Code_Point}/u
+const NOT_SHOWN = /[\p{C}\p{Zl}\p{Zp}]|\p{Default_Ignorable_Code_Point}/u
 
 /** A program that opens the file takes the letters in their usual form (ISO 32000-2, 7.6.4.3.3). */
 const PASSWORD_PROBLEMS = {

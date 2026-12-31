@@ -12,7 +12,7 @@ import { lookAt } from './look'
 import { isOwner, permitsExactly, lockedWith } from './protection'
 import type { Request } from './rule'
 import { savedByGenOffice } from './save'
-import { signedFile } from './signed'
+import { refusedAsSigned, signedFile } from './signed'
 import { unlock } from './unlock'
 
 const NEEDS_OWNER =
@@ -28,8 +28,8 @@ const ONLY_OWNER_SETS_PASSWORD: EditRefusal = {
   reason: `Only the owner of the file changes or removes its password. ${NEEDS_OWNER}`,
 }
 const ALSO_LOCKED = 'It has a password as well, and a locked file is written anew as a whole.'
-const NOT_ONLY_ADDED_TO =
-  'The way it is built, the edits can not be added behind what is signed, and the signature would break.'
+const WOULD_BREAK =
+  'The signature would break, because an edit touches it, or because nothing can be added behind what is signed in a file that is built like this one.'
 const NOT_SMALLER =
   'The file is as small already as this makes it, or smaller. Keep the one that you have.'
 const PACKS_LESS = 'A file with a password can not be packed as tightly as one without.'
@@ -83,9 +83,10 @@ async function open(
   const before = await lookAt(source, password, pages).catch((error: unknown) => {
     throw new EditRefused(refusalOf(error, password))
   })
-  const signed = await signedFile(source, before.content.signatures)
+  const signaturesBefore = before.content.signatures
   const wasLocked = await isLocked(source)
-  if (signed && wasLocked) throw new EditRefused(signed.refusal(ALSO_LOCKED))
+  if (wasLocked && signaturesBefore.length)
+    throw new EditRefused(refusedAsSigned(signaturesBefore, ALSO_LOCKED))
   if (wasLocked && locksOnlyAttachments(source)) throw new EditRefused(ONLY_ATTACHMENTS)
   if (before.isMadeByXfa) throw new EditRefused(MADE_BY_XFA)
   const ofForm = edits.findIndex((edit) => ruleOf(edit)!.changesForm)
@@ -96,11 +97,13 @@ async function open(
   if (!annotate && edits.some((edit) => ruleOf(edit)!.annotates))
     throw new EditRefused(needsOwnerFor('comments and forms'))
   const lock = edits.findIndex(({ op }) => op === 'setProtection' || op === 'removeProtection')
-  if (lock >= 0 && wasLocked && !(await isOwner(source, password ?? '')))
-    throw new EditRefused(ONLY_OWNER_SETS_PASSWORD)
   if (!wasLocked && edits[lock]?.op === 'removeProtection')
     throw new EditFailure('apply', lock, 'The file has no password that could be removed.')
   const { bytes, lockAsBefore } = orRefuse(await unlock(source, password ?? ''))
+  if (lock >= 0 && wasLocked && !(await isOwner(source, password ?? '')))
+    throw new EditRefused(ONLY_OWNER_SETS_PASSWORD)
+  const signed = await signedFile(bytes, signaturesBefore)
+  if (signed && wasLocked) throw new EditRefused(refusedAsSigned(signaturesBefore, ALSO_LOCKED))
 
   const expected: Expected[] = []
   const requests: Request[] = []
@@ -118,7 +121,7 @@ async function open(
     },
     async save() {
       const reason = signed?.whyNeverAllowed(expected)
-      if (reason) throw new EditRefused(signed!.refusal(reason))
+      if (reason) throw new EditRefused(refusedAsSigned(signaturesBefore, reason))
       const saved = await savedByGenOffice(bytes, requests, { whole: !signed })
       const protection = protectionAfter()
       if (protection === null) return saved
@@ -142,7 +145,7 @@ async function open(
       if ('status' in after)
         return { edit: null, reason: `The new file does not open. ${after.reason}`, places: [] }
       if (signed && !signed.isKeptIn(saved, after.content.signatures))
-        throw new EditRefused(signed.refusal(NOT_ONLY_ADDED_TO))
+        throw new EditRefused(refusedAsSigned(signaturesBefore, WOULD_BREAK))
       const isLockedNow = await isLocked(saved)
       if (isLockedNow !== (protection === undefined ? wasLocked : protection !== null))
         return { edit: null, reason: NOT_LOCKED_AS_DUE, places: [] }
@@ -150,7 +153,8 @@ async function open(
         return { edit: null, reason: NOT_LOCKED_AS_DUE, places: [] }
       comparison = compare(before, after, expected)
       if (comparison.problem) return comparison.problem
-      if (signed && !allowChangeAfterSigning) throw new EditRefused(signed.refusal())
+      if (signed && !allowChangeAfterSigning)
+        throw new EditRefused(refusedAsSigned(signaturesBefore))
       signatures = after.content.signatures
     },
     changes: () => comparison.changes,
