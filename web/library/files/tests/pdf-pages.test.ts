@@ -9,6 +9,7 @@ import { fill, valuesOf } from './forms'
 import { answerTo, edits, editingProcesses, sample } from './library'
 import { done, insert, link, note, read, replace, textsOf } from './pdf-edits'
 import { pdfOf, stream, text, withXfa } from './pdfs'
+import { GREEN, pngOf, RED, shown } from './pictures'
 
 const contract = fileWithParts({
   ...{ title: 'Contract', value: 'Kim', attached: 'of the contract', places: [0, 2] },
@@ -312,6 +313,89 @@ test('a button is chosen when its page stays, and not when it goes', async () =>
   const named = { status: 'failed', step: 'address', edit: 1, earlierEdit: 0 }
   expect(await edits(file, choose, remove(1))).toMatchObject(named)
   expect(await edits(file, remove(1), choose)).toMatchObject(named)
+})
+
+describe('pictures and the pages that they are on', () => {
+  const place = [100, 100, 150, 200] as const
+  const picture = (pageIndex: number): Edit => ({
+    op: 'addImageEdit',
+    input: {
+      ...{ kind: 'insertImage', pageIndex, rect: place, layer: 'aboveText' },
+      image: pngOf([[RED, GREEN]]),
+    },
+  })
+  const seal = (pageIndex: number): Edit => ({
+    ...{ op: 'addSeal', seal: { image: pngOf([[RED]]), widthMm: 20, pageIndex, center: [60, 60] } },
+  })
+  const watermark: Edit = {
+    ...{ op: 'setStamps', cfg: { wm: { text: 'DRAFT' }, hf: { pageNumber: true } } },
+  }
+  const pages = pdfOf([{}, {}, { drawing: text('Last', 200, 250) }])
+
+  test('go along when the pages change their order', async () => {
+    const answer = done(await edits(pages, picture(2), inOrder(2, 0, 1), seal(1)))
+    const { pages: now } = await read(answer.bytes)
+    expect(now.map(({ pictures, annotations }) => [pictures.length, annotations.length])).toEqual([
+      [1, 0],
+      [0, 0],
+      [0, 1],
+    ])
+    expect(answer.changes).toEqual([
+      { edit: 0, before: null, after: { page: 0, rect: place } },
+      ...[1, 2, 0].map((now, page) => ({ edit: 1, before: { page }, after: { page: now } })),
+      { edit: 2, before: null, after: now[2]!.annotations[0]!.place },
+    ])
+    const first = await shown(answer.bytes)
+    expect(first.color(110, 150)).toEqual(RED)
+    expect(first.color(140, 150)).toEqual(GREEN)
+  })
+
+  test('are changed on a page that is turned, and turn with it', async () => {
+    const withOne = done(await edits(pages, picture(2))).bytes
+    const there = [200, 20, 250, 120]
+    const move: Edit = {
+      ...{ op: 'addImageEdit' },
+      input: { kind: 'transformImage', pageIndex: 2, oldRect: place, rect: there },
+    }
+    const answer = done(await edits(withOne, rotate(90, 2), move, remove(0)))
+    expect(answer.changes).toContainEqual({
+      edit: 1,
+      before: { page: 2, rect: place },
+      after: { page: 1, rect: there },
+    })
+    expect((await read(answer.bytes)).pages[1]).toMatchObject({ rotation: 90 })
+    const { color } = await shown(answer.bytes, 1)
+    expect(color(70, 188)).toEqual(RED)
+    expect(color(70, 162)).toEqual(GREEN)
+  })
+
+  test('are not put on a page that goes', async () => {
+    for (const edit of [picture(1), seal(1)])
+      expect(await edits(pages, edit, remove(1))).toMatchObject({
+        ...{ status: 'failed', edit: 1 },
+        reason: expect.stringContaining('Edit 0 needs page 1, which this edit takes out.'),
+      })
+  })
+
+  test('a watermark and page numbers turn with a page', async () => {
+    const { bytes } = done(await edits(pages, watermark, rotate(90, 0)))
+    expect((await read(bytes)).pages.map(({ pictures }) => pictures.length)).toEqual([2, 2, 2])
+  })
+
+  test.each([
+    ['taken out', remove(1)],
+    ['sorted', inOrder(1, 0, 2)],
+    ['added', append(annex)],
+  ])('a watermark and page numbers are not set while pages are %s', async (_, change) => {
+    for (const list of [
+      [watermark, change],
+      [change, watermark],
+    ])
+      expect(await edits(pages, ...list)).toMatchObject({
+        ...{ status: 'failed', step: 'address', edit: 1 },
+        reason: expect.stringContaining('Change the pages first'),
+      })
+  })
 })
 
 test('a locked file stays locked in the same way', async () => {

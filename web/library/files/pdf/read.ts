@@ -28,12 +28,15 @@ const isLargeEnough = ([left, bottom, right, top]: PdfRect) =>
 /** For some pages, the way in which they are turned while they are read: it decides what PDFium takes for a line. */
 export type Turns = ReadonlyMap<number, PdfPage['rotation']>
 
+export function turnFor(pdfium: Pdfium, page: number, rotation: PdfPage['rotation'] | undefined) {
+  if (rotation !== undefined) pdfium.FPDFPage_SetRotation(page, rotation / 90)
+}
+
 function readPage(pdfium: Pdfium, pdf: OpenPdf, page: number, index: number, turns?: Turns) {
   const rotation = (pdfium.FPDFPage_GetRotation(page) * 90) as PdfPage['rotation']
-  const turned = turns?.get(index)
-  if (turned !== undefined) pdfium.FPDFPage_SetRotation(page, turned / 90)
+  turnFor(pdfium, page, turns?.get(index))
   const lines = linesOf(pdfium, page, index)
-  const pictures = picturesOn(pdfium, page)
+  const pictures = picturesOn(pdfium, page).map(({ rect }) => rect)
   const label = utf16(pdfium, (start, bytes) =>
     pdfium.FPDF_GetPageLabel(pdf.document, index, start, bytes),
   )

@@ -11,6 +11,7 @@ import {
   FIRST_FIELD,
   formOf,
   listBox,
+  LOOK,
   lookOf,
   objectsOf,
   radioButtons,
@@ -66,12 +67,86 @@ describe('a form is filled in', () => {
     expect(entryOf(objects.get(FIRST_FIELD + 6), 'Ff')).toBe(String(1 << 17))
   })
 
+  describe('that leaves it to each program to draw the fields', () => {
+    const ASKS = '/NeedAppearances true'
+    const PUSHED = 1 << 16
+    const printButton = `/FT /Btn /Ff ${PUSHED} /T (print)`
+
+    test('and has a look of its own then', async () => {
+      const source = formOf(
+        [textField('name'), textField('other', `/V ${written('그대로')}`), printButton],
+        ASKS,
+      )
+      const { objects } = await filled(source, fill('name', 'text', '김하늘'))
+      const form = [...objects.values()].find((object) => entryOf(object, 'Fields'))
+      expect(entryOf(form, 'NeedAppearances')).toBeUndefined()
+      for (const index of [0, 1])
+        expect(lookOf(objects.get(FIRST_FIELD + index)!).fonts[0]).toMatch(/\+ClaraSansKR$/)
+      expect(entryOf(objects.get(FIRST_FIELD + 2), 'AP')).toBeDefined()
+    })
+
+    test('and is refused when one of them can not be drawn', async () => {
+      const source = formOf([box('agree', 'Yes'), textField('other', `/V ${written('😀')}`)], ASKS)
+      expect(await edits(source, fill('agree', 'checkbox', true))).toMatchObject({
+        ...{ status: 'failed', step: 'apply', edit: 0 },
+        reason: expect.stringContaining('"other"'),
+      })
+      const buttons = [
+        `/FT /Btn /Ff ${1 << 15} /T (size) /V /Small /Kids [103 0 R]`,
+        '/Parent 102 0 R /AS /Small',
+      ]
+      const withoutLooks = formOf([...buttons, textField('name')], ASKS)
+      expect(await edits(withoutLooks, fill('name', 'text', 'Kim'))).toMatchObject({
+        ...{ status: 'failed', step: 'apply', edit: 0 },
+        reason: expect.stringContaining('"size"'),
+      })
+    })
+  })
+
+  test('and a value has the font of its field, and the line ends of any system', async () => {
+    const SEVERAL_LINES = 1 << 12
+    const source = formOf([
+      textField('name', '/DA (/TiRo 12 Tf 0 g)'),
+      textField('address', `/Ff ${SEVERAL_LINES} /Rect [20 64 200 110]`),
+    ])
+    const lookWith = async (address: string) => {
+      const { objects } = await filled(
+        source,
+        fill('name', 'text', 'Hong Gildong'),
+        fill('address', 'text', address),
+      )
+      return [0, 1].map((index) => lookOf(objects.get(FIRST_FIELD + index)!))
+    }
+    const [name, address] = await lookWith('12 Teheran-ro\r\nGangnam-gu\r\nSeoul')
+    expect(name!.fonts).toEqual(['/Times-Roman'])
+    expect(address).toEqual((await lookWith('12 Teheran-ro\nGangnam-gu\nSeoul'))[1])
+  })
+
+  test('and a box shows its mark when the look without one has a name of its own', async () => {
+    const source = formOf([
+      `/FT /Btn /T (agree) /V /Off /AS /Off /AP << /N << /#E2#98#90 ${LOOK} /#E2#98#92 ${LOOK} >> >>`,
+    ])
+    const { content, answer, objects } = await filled(source, fill('agree', 'checkbox', true))
+    expect(valuesOf(content)).toEqual({ agree: true })
+    const without = await filled(answer.bytes, fill('agree', 'checkbox', false))
+    const lines = (all: typeof objects) =>
+      lookOf(all.get(FIRST_FIELD)!).drawing.match(/ l$/gm)!.length
+    expect(lines(objects)).toBeGreaterThan(lines(without.objects))
+  })
+
+  test('and a button that is called in other letters', async () => {
+    const source = formOf(radioButtons('size', ['#EC#9E#91', 'b']))
+    const [option] = fieldOf(await read(source), 'size').options!
+    const { content } = await filled(source, fill('size', 'radio', option!))
+    expect(fieldOf(content, 'size').value).toBe(option)
+  })
+
   test('and emptied', async () => {
     const source = formOf([
       ...radioButtons('size', ['Small', 'Large'], { chosen: 'Small' }),
       textField('name', '/V (Old)'),
       box('agree', 'Yes', 'Yes'),
-      dropdown('city', CITIES, '/V (S)'),
+      dropdown('city', CITIES, '/V (S) /DV (S)'),
     ])
     const before = { size: 'Small', name: 'Old', agree: true, city: 'Seoul' }
     expect(valuesOf(await read(source))).toEqual(before)
@@ -130,6 +205,24 @@ describe('a form is filled in', () => {
     const linesBefore = drawing.split('Tj').findIndex((line) => line.includes(chosen))
     expect(linesBefore).toBeGreaterThanOrEqual(0)
     expect(linesBefore).toBeLessThan(4)
+  })
+
+  test.each([
+    ['of a list that sorts them', 'pear'],
+    ['that is wider than its list', 'Seoul Gangnam Teheran-ro 123'],
+  ])('with an option %s, which is marked', async (_, option) => {
+    const SORTS = 1 << 19
+    const list = listBox(
+      'fruit',
+      `(Zebra) (Apple) (${option}) (kiwi) (Fig)`,
+      `/Ff ${SORTS} /Rect [20 40 90 70]`,
+    )
+    const { objects } = await filled(formOf([list]), fill('fruit', 'choice', option))
+    const { drawing } = lookOf(objects.get(FIRST_FIELD)!)
+    const MARK = /0\.6 0\.75\d+ 0\.85\d+ rg/
+    expect(drawing).toMatch(MARK)
+    const [, firstLine] = /<([0-9A-F]+)> Tj/.exec(drawing)!
+    expect(Buffer.from(firstLine!, 'hex').toString()).toBe(option)
   })
 
   test('and the answer names what a script would work out from it', async () => {
@@ -236,6 +329,17 @@ describe('fields', () => {
     expect(answer.changes[0]).toEqual({ edit: 0, before: null, after: { field: '이름' } })
   })
 
+  test('are added with a size of their letters', async () => {
+    const { objects } = await filled(
+      source,
+      addField({ name: 'phone', kind: 'text', value: '02-123', fontSize: 14 }),
+    )
+    const looks = [...objects.values()].filter((object) => entryOf(object, 'AP')).map(lookOf)
+    expect(looks.map(({ drawing }) => drawing)).toEqual([expect.stringMatching(/ 14 Tf/)])
+    const field = [...objects.values()].find((object) => entryOf(object, 'DA')?.includes('14'))
+    expect(entryOf(field, 'DA')).toMatch(/^\( ?\/Helv 14 Tf +0 g\)$/)
+  })
+
   test('are added to a group, also after a button is gone', async () => {
     const group = formOf(radioButtons('size', ['Small', 'Large'], { chosen: 'Small' }))
     const rect = [220, 80, 232, 92]
@@ -299,6 +403,17 @@ describe('fields', () => {
     expect(valuesOf((await filled(group, first!, second!)).content)).toEqual({})
   })
 
+  test('are not made required and not required at once', async () => {
+    const group = formOf(radioButtons('size', ['Small', 'Large']))
+    const content = await read(group)
+    const [on, off] = [true, false].map((required, index) =>
+      changePlace(content, 'size', { required }, index),
+    )
+    expect(await edits(group, on!, off!)).toMatchObject({
+      ...{ status: 'failed', step: 'address', edit: 1, earlierEdit: 0 },
+    })
+  })
+
   test.each<[string, object, string]>([
     ['a name that is taken', { name: 'name', kind: 'text' }, 'has a field "name" already'],
     ['a name with a dot', { name: 'a.b', kind: 'text' }, '"field.name" must be'],
@@ -315,6 +430,11 @@ describe('fields', () => {
       'outside',
     ],
     ['a page that is not there', { name: 'x', kind: 'text', pageIndex: 7 }, 'no page 7'],
+    [
+      'a date in brackets',
+      { name: 'x', kind: 'text', dateFormat: 'd) mmm yyyy' },
+      '"field.dateFormat" must be',
+    ],
     ['a value longer than allowed', { name: 'x', kind: 'text', maxLen: 1, value: 'ab' }, 'longer'],
   ])('are not added with %s', async (_, field, reason) => {
     expect(await edits(source, addField(field))).toMatchObject({

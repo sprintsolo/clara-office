@@ -87,7 +87,9 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - "without an ID so that no password opens it": the line about the ID in `encryptDocumentWithOriginalProtection` there.
   - "does not unlock a PDF with an attachment that it has saved" and "cuts the end of a locked stream": `unlockedByPdfium` there, with `sayWhatMetadataSays` and `forgetFormerLock`, which tidy up after PDFium. Only when both fail.
   - "writes compressed metadata without saying that it is compressed": `sayWhatMetadataSays` there.
-  - "takes no page out of a locked PDF": `web/runtime/stub/pdf-save-pdf.ts`.
+  - "makes no new file from the pages of a locked PDF": `lockedAsBefore` in `web/apps/pdf-locked-again.ts`, which `web/runtime/stub/pdf-save-pdf.ts` and `web/apps/pdf-smaller.ts` use.
+  - "cannot compare with a locked PDF": `web/apps/pdf-compare.ts` and its question in `web/runtime/stub/pdf-app.tsx`.
+  - `web/tests/pdf-sheets-genoffice.test.ts` does the same for `Merge pages`: `mergePagesBytes` in `web/runtime/stub/pdf-save-pdf.ts`.
   - "opens no locked PDF for printing": `openPdfFile` in `web/runtime/stub/pdf-open-document.ts`.
   - "finds no pictures and checks no text in a locked PDF": `readUnlockedCopies` in `web/apps/pdf-lock.ts`.
   - When GenOffice's `pdf-crypt.ts` changed, compare it with `web/pdf/lock.ts` and remove what is no longer needed there. When GenOffice asks for the password of the owner while a document is open, use its way and remove `askForOwnerPassword` in `web/apps/pdf-open.ts` with the question in `web/runtime/stub/pdf-app.tsx`. The maintainer keeps the tests for the other rules about protection in `web/pdf/lock.ts` and `web/runtime/stub/pdf-protection-dialog.tsx`, and runs them against `origin/upstream`.

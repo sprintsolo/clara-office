@@ -37,6 +37,7 @@ const READ_FROM_FILE = [
   PDF_CHANNELS.savedStampPicture,
   PDF_CHANNELS.listStaticFormFills,
   PDF_CHANNELS.surveyPages,
+  PDF_CHANNELS.compareReadOpen,
 ]
 
 interface UnlockedCopy {
@@ -76,13 +77,13 @@ function unlockedCopy(from: string, password: string): UnlockedCopy {
   return (copy = made)
 }
 
-/** GenOffice looks into the file for these without the password. */
+/** GenOffice looks into the file for these without the password, or with PDFium, which does not know each lock. */
 export function readUnlockedCopies(): void {
   for (const channel of READ_FROM_FILE)
-    wrapHandler(channel, (read) => async (event, request) => {
+    wrapHandler(channel, (read) => async (event, request, ...rest) => {
       const path = request instanceof Object ? (request as { path: unknown }).path : request
       const password = passwordOfShownPdf()
-      if (password === null || path !== shownPdf().path) return read(event, request)
+      if (password === null || path !== shownPdf().path) return read(event, request, ...rest)
       const unlocked = unlockedCopy(path, password)
       return read(
         { ...(event as object), sender: await unlocked.reader },

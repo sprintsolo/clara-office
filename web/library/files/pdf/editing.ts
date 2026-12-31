@@ -2,7 +2,7 @@ import { mayCarrySignature } from '../../../../apps/pdf/src/main/pdf-signatures'
 import { composePdf, type Composed, type PagePick } from '../../../pdf/compose'
 import { isLocked } from '../../../pdf/lock'
 import { refusalOf } from '../../pdf/refusal'
-import type { Edit, EditAnswer, EditRefusal } from '../contract'
+import type { Edit, EditAnswer, EditRefusal, PdfContent } from '../contract'
 import {
   EditFailure,
   editFile,
@@ -13,7 +13,7 @@ import {
 } from '../editing'
 import { problemWith } from '../fields'
 import { MADE_BY_XFA_REASON, openAdded } from './added'
-import { compare, type Comparison } from './check'
+import { compare, type Comparison, type EditedPictures } from './check'
 import {
   placeOfSameBookmark,
   changesOfPages,
@@ -22,13 +22,14 @@ import {
   problemWithPages,
   type Input,
 } from './check-pages'
+import { pagesOfPictures } from './edited-pictures'
 import { ruleOf, whyNotSupported } from './edits'
 import { ofKind, type Expected } from './effect'
 import { locksOnlyAttachments, ONLY_ATTACHMENTS } from './lock-kinds'
 import { lookAt, type Look } from './look'
 import { assertGoesWith, planOf } from './page-plan'
 import type { Turns } from './read'
-import type { Request } from './rule'
+import { Unusable, type Request } from './rule'
 import { savedByGenOffice } from './save'
 import { unlock } from './unlock'
 
@@ -50,6 +51,15 @@ const shapeProblem = (edit: Edit) => problemWith(ruleOf(edit)!.shape, edit, '')
 function assertShape(edit: Edit, index: number): void {
   const problem = shapeProblem(edit) ?? ruleOf(edit)!.problem?.(edit)
   if (problem) throw new EditFailure('apply', index, `${edit.op}: ${problem}`)
+}
+
+async function prepared(edit: Edit, index: number, file: PdfContent): Promise<Edit> {
+  try {
+    return (await ruleOf(edit)!.prepare?.(edit, file)) ?? edit
+  } catch (error) {
+    if (!(error instanceof Unusable)) throw error
+    throw new EditFailure('apply', index, `${edit.op}: ${error.message}`)
+  }
 }
 
 const orRefuse = <T extends object>(answer: T | EditRefusal): T => {
@@ -115,16 +125,28 @@ async function open(
       return { edit: null, reason: 'The new file is not locked.', places: [] }
     return found
   }
+  const picturesOfEdits = async (turns: Turns): Promise<EditedPictures | undefined> => {
+    const effectsOf = new Map(
+      [...pages].flatMap((page) => {
+        const effects = ofKind(expected, 'picture', page).map(({ effect }) => effect)
+        return effects.length ? [[page, effects]] : []
+      }),
+    )
+    if (!effectsOf.size) return
+    return {
+      before: await pagesOfPictures(source, password, effectsOf, 'before'),
+      after: await pagesOfPictures(contentOnly, password, effectsOf, 'after', turns),
+    }
+  }
 
   return {
     async apply(edit, index) {
       const rule = ruleOf(edit)!
-      const given = (await rule.prepare?.(edit, before.content)) ?? edit
-      for (const effect of [rule.effectOf(given, before.content, expected)].flat()) {
-        const now = { edit: index, effect }
-        assertGoesWith(now, expected, before.content)
-        expected.push(now)
-      }
+      const given = await prepared(edit, index, before.content)
+      const effects = [rule.effectOf(given, before.content, expected)].flat()
+      const now = effects.map((effect) => ({ edit: index, effect }))
+      for (const each of now) assertGoesWith(each, expected, before.content)
+      expected.push(...now)
       requests.push(rule.requestOf(given, before.content))
       const brought = rule.brings?.(given)
       if (brought) inputs.push({ ...(await openAdded(brought, index)), edit: index })
@@ -144,15 +166,10 @@ async function open(
       return lockAsBefore(composed.bytes)
     },
     async problemIn(saved) {
-      const content =
-        contentOnly === source
-          ? before
-          : await look(
-              contentOnly,
-              turnsBefore((page) => page),
-            )
+      const turns = turnsBefore((page) => page)
+      const content = contentOnly === source ? before : await look(contentOnly, turns)
       if ('reason' in content) return content
-      comparison = compare(before, content, expected)
+      comparison = compare(before, content, expected, await picturesOfEdits(turns))
       if (comparison.problem) return comparison.problem
       const now = new NewPlaces(plan ?? before.content.pages.map((_, page) => ({ input: 0, page })))
       const files = [{ look: content, edit: null, bytes: edited }, ...inputs.slice(1)] as const

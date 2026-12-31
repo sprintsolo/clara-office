@@ -63,7 +63,6 @@ function withChangedPlace(
   return left.map((widget) => (isOfField(widget) ? { ...widget, value: null } : widget))
 }
 
-/** What the form has to be, from what it was. */
 function due(before: readonly Widget[], expected: readonly Expected[]): Widget[] {
   let all = [...before]
   for (const { effect } of expected) {

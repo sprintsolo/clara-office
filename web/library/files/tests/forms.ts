@@ -6,7 +6,6 @@ export const FIRST_FIELD = 102
 export const LOOK = '101 0 R'
 const HEIGHT_OF_A_ROW = 24
 
-/** A page with a form. Each object is the entries of a field, of a group of buttons, or of one of its buttons. */
 export function formOf(objects: readonly string[], form = ''): Uint8Array {
   const all = objects.map((_, index) => index)
   const fields = all.filter((index) => !objects[index]!.includes('/Parent'))
@@ -17,7 +16,7 @@ export function formOf(objects: readonly string[], form = ''): Uint8Array {
   return pdfOf(
     [{ size, drawing: text('A form', 20, 20), entries: `/Annots [${refs(places)}]` }],
     [
-      `<< /Fields [${refs(fields)}] /DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> ${form} >>`,
+      `<< /Fields [${refs(fields)}] /DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> /TiRo << /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >> >> >> ${form} >>`,
       stream('0 0 1 rg 2 2 8 8 re f', '/Type /XObject /Subtype /Form /BBox [0 0 12 12]'),
       ...objects.map((entries, index) => {
         const bottom = 40 + index * HEIGHT_OF_A_ROW
@@ -35,7 +34,6 @@ export const textField = (name: string, more = '') => `/FT /Tx /T (${name}) ${mo
 export const box = (name: string, state: string, now = 'Off') =>
   `/FT /Btn /T (${name}) /V /${now} /AS /${now} /AP << /N << /${state} ${LOOK} /Off ${LOOK} >> >>`
 const TAKES_ONE = 1 << 15
-/** The group comes first in its form, and then its buttons. */
 export const radioButtons = (
   name: string,
   states: readonly string[],
@@ -53,7 +51,6 @@ export const dropdown = (name: string, options: string, more = '', flags = 0) =>
 export const listBox = (name: string, options: string, more = '') =>
   `/FT /Ch /T (${name}) /Opt [${options}] ${more}`
 
-/** A text of a PDF in any language. */
 export const written = (words: string) =>
   `<feff${Buffer.from(words, 'utf16le').swap16().toString('hex')}>`
 
@@ -75,7 +72,6 @@ export const fieldOf = ({ fields }: PdfContent, name: string) =>
 export const valuesOf = ({ fields }: PdfContent) =>
   Object.fromEntries(fields.map(({ place, value }) => [place.field, value]))
 
-/** The objects of the fields, as another program finds them. */
 export async function objectsOf(file: Uint8Array): Promise<Map<number, PDFDict>> {
   const { context } = await PDFDocument.load(file, { updateMetadata: false })
   const objects = context.enumerateIndirectObjects()
@@ -89,9 +85,10 @@ export async function objectsOf(file: Uint8Array): Promise<Map<number, PDFDict>>
 export const entryOf = (object: PDFDict | undefined, name: string) =>
   object?.lookup(PDFName.of(name))?.toString()
 
-/** What is drawn in a field, and the fonts that it is drawn with. */
 export function lookOf(object: PDFDict): { drawing: string; fonts: string[] } {
-  const look = object.lookup(PDFName.of('AP'), PDFDict).lookup(PDFName.of('N')) as PDFRawStream
+  const looks = object.lookup(PDFName.of('AP'), PDFDict).lookup(PDFName.of('N'))
+  const now = object.lookupMaybe(PDFName.of('AS'), PDFName)
+  const look = (looks instanceof PDFDict ? looks.lookup(now!) : looks) as PDFRawStream
   const fonts = look.dict
     .lookupMaybe(PDFName.of('Resources'), PDFDict)
     ?.lookupMaybe(PDFName.of('Font'), PDFDict)

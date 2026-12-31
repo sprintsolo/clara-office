@@ -1,5 +1,6 @@
 import {
   PDFBool,
+  PDFDict,
   PDFDocument,
   PDFDropdown,
   PDFHexString,
@@ -7,8 +8,10 @@ import {
   PDFOptionList,
   PDFString,
   PDFTextField,
+  StandardFonts,
   type PDFField,
   type PDFFont,
+  type PDFForm,
   type PDFObject,
   type PDFWidgetAnnotation,
 } from 'pdf-lib'
@@ -26,6 +29,7 @@ type DrawWidget = (
 const LETTER_FIELDS = [PDFTextField, PDFDropdown, PDFOptionList]
 const DEFAULT_APPEARANCE = PDFName.of('DA')
 const NEEDS_APPEARANCES = PDFName.of('NeedAppearances')
+const [RESOURCES, FONTS, BASE_FONT] = [PDFName.of('DR'), PDFName.of('Font'), PDFName.of('BaseFont')]
 
 const AUTOMATIC_SIZE_OF_ACROBAT = 12
 const SMALLEST_SIZE = 4
@@ -35,7 +39,8 @@ const LINE_SPACING = 1.2
 function shownIn(field: LetterField): string[] {
   if (field instanceof PDFTextField) {
     const text = field.getText() ?? ''
-    return [field.isPassword() ? '*'.repeat(text.length) : lettersDrawnFor(text)]
+    const letters = lettersDrawnFor(text.replace(/\r\n?/g, '\n'))
+    return [field.isPassword() ? '*'.repeat(text.length) : letters]
   }
   const names = new Map(
     field.acroField
@@ -128,11 +133,23 @@ function appearanceGivenFor(field: LetterField, widget: PDFWidgetAnnotation): st
     .find((appearance) => appearance && hasFont(appearance))
 }
 
+/** pdf-lib draws in Helvetica, and a value that fits its field in the narrower font of the form is cut off in it. */
+function fontOfForm(field: LetterField, widget: PDFWidgetAnnotation): StandardFonts | undefined {
+  const name = /\/(\S+)\s+[\d.]+\s+Tf\b/.exec(appearanceGivenFor(field, widget) ?? '')?.[1]
+  const font = field.doc
+    .getForm()
+    .acroForm.dict.lookupMaybe(RESOURCES, PDFDict)
+    ?.lookupMaybe(FONTS, PDFDict)
+    ?.lookup(PDFName.of(name ?? ''))
+  const called = font instanceof PDFDict && font.lookup(BASE_FONT)
+  return Object.values(StandardFonts).find((each) => called === PDFName.of(each))
+}
+
 /**
  * pdf-lib makes the font and the size that it draws with those of the field. Another program that edits the field does
  * not find that font, or finds no more than the letters drawn here, and the next value is drawn in a size that fitted
  * this one. It also takes a field for one without a font when the form names the font for all fields, or when the name
- * is written with escapes.
+ * is written with escapes, and gives a new field an appearance without a font.
  */
 function keepingFontOfField(
   field: LetterField,
@@ -148,17 +165,23 @@ function keepingFontOfField(
   holders.forEach((holder, index) => {
     const drawnWith = decoded(holder.lookup(DEFAULT_APPEARANCE))
     const forNextValue = drawnWith?.replace(/\/\S+ [\d.]+ Tf/, `/${fontOfNewField} 0 Tf`)
-    const kept = given ? before[index] : forNextValue && PDFString.of(forNextValue)
+    const was = before[index]
+    const hasNoFont = was && !hasFont(decoded(field.doc.context.lookup(was)) ?? '')
+    const next = given ? hasNoFont && given : forNextValue
+    const kept = next ? PDFString.of(next) : given && was
     if (kept) holder.set(DEFAULT_APPEARANCE, kept)
     else holder.delete(DEFAULT_APPEARANCE)
   })
 }
 
-function isShownAfterRedraw(field: PDFField, font: PDFFont): boolean {
-  if (!LETTER_FIELDS.some((kind) => field instanceof kind)) return !field.needsAppearancesUpdate()
+const hasLetters = (field: PDFField) => LETTER_FIELDS.some((kind) => field instanceof kind)
+const asksForNewDrawings = (form: PDFForm) =>
+  form.acroForm.dict.lookup(NEEDS_APPEARANCES) === PDFBool.True
+
+function isRedrawn(field: PDFField, font: PDFFont): boolean {
   try {
     field.defaultUpdateAppearances(font)
-    return true
+    return !field.needsAppearancesUpdate()
   } catch (error) {
     console.warn(error)
     return false
@@ -166,11 +189,25 @@ function isShownAfterRedraw(field: PDFField, font: PDFFont): boolean {
 }
 
 /** A program that finds the flag draws each field with a font of its own, and the letters which that lacks are gone. */
-function drawAllInsteadOfAsking(document: PDFDocument): void {
+export function drawAllInsteadOfAsking(document: PDFDocument): PDFField[] {
   const form = document.getForm()
-  if (form.acroForm.dict.lookup(NEEDS_APPEARANCES) !== PDFBool.True) return
-  const isShown = form.getFields().map((field) => isShownAfterRedraw(field, form.getDefaultFont()))
-  if (isShown.every(Boolean)) form.acroForm.dict.delete(NEEDS_APPEARANCES)
+  if (!asksForNewDrawings(form)) return []
+  const notShown = form
+    .getFields()
+    .filter((field) => hasLetters(field) || field.needsAppearancesUpdate())
+    .filter((field) => !isRedrawn(field, form.getDefaultFont()))
+  if (!notShown.length) form.acroForm.dict.delete(NEEDS_APPEARANCES)
+  return notShown
+}
+
+export async function drawPresentValues(document: PDFDocument): Promise<void> {
+  if (!document.catalog.has(PDFName.of('AcroForm'))) return
+  const form = document.getForm()
+  const areAllOutdated = asksForNewDrawings(form)
+  for (const field of form.getFields())
+    if ((areAllOutdated && hasLetters(field)) || field.needsAppearancesUpdate())
+      isRedrawn(field, form.getDefaultFont())
+  await document.flush()
 }
 
 export function drawFieldsWithFonts(
@@ -179,6 +216,7 @@ export function drawFieldsWithFonts(
 ): void {
   const drawn = new WeakSet<PDFDocument>()
   const embedded = new WeakMap<PDFDocument, Map<Buffer, PDFFont>>()
+  const standard = new WeakMap<PDFDocument, Map<StandardFonts, PDFFont>>()
 
   function embeddedFont(document: PDFDocument, text: string): PDFFont {
     const face = isWrittenFromTheRight(text) ? null : fontFor(text)
@@ -190,6 +228,14 @@ export function drawFieldsWithFonts(
     return font
   }
 
+  function standardFont(document: PDFDocument, name: StandardFonts): PDFFont {
+    const fonts = standard.get(document) ?? new Map<StandardFonts, PDFFont>()
+    standard.set(document, fonts)
+    const font = fonts.get(name) ?? document.embedStandardFont(name)
+    fonts.set(name, font)
+    return font
+  }
+
   for (const { prototype } of LETTER_FIELDS) {
     const kind = prototype as unknown as { updateWidgetAppearance: DrawWidget }
     const draw = kind.updateWidgetAppearance
@@ -198,20 +244,25 @@ export function drawFieldsWithFonts(
       const shown = shownIn(this)
       const options = this instanceof PDFOptionList ? this.getOptions().map(lettersDrawnFor) : []
       const text = (this instanceof PDFOptionList ? options : shown).join('\n')
-      const own = canDraw(font, text) ? font : embeddedFont(this.doc, text)
+      const name = fontOfForm(this, widget)
+      const given = name && name !== font.name ? standardFont(this.doc, name) : font
+      const canGiven = canDraw(given, text)
+      const own = canGiven ? given : embeddedFont(this.doc, text)
       keepingFontOfField(this, widget, font.name, () => {
-        const isFitted = own !== font && this instanceof PDFTextField && this.isMultiline()
+        const isFitted = !canGiven && this instanceof PDFTextField && this.isMultiline()
         const fit = isFitted ? fitted(this, widget, own, text) : undefined
         if (fit) widget.setDefaultAppearance(fit.appearance)
         const asShown = Object.create(this, {
           getText: { value: () => fit?.text ?? text },
           getSelected: { value: () => shown },
           getOptions: { value: () => options },
+          isSorted: { value: () => false },
           isMultiline: { value: () => fit?.isMultiline ?? (this as PDFTextField).isMultiline() },
         }) as LetterField
-        const spaced = fit?.isMultiline
-          ? (Object.create(own, { heightAtSize: { value: () => fit.heightOfLetters } }) as PDFFont)
-          : own
+        const spaced = Object.create(own, {
+          ...(fit?.isMultiline && { heightAtSize: { value: () => fit.heightOfLetters } }),
+          ...(this instanceof PDFOptionList && { widthOfTextAtSize: { value: () => 0 } }),
+        }) as PDFFont
         draw.call(asShown, widget, spaced, provider)
       })
     }

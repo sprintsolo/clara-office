@@ -22,7 +22,6 @@ export type CloseLook = {
 export type Look = {
   content: PdfContent
   widgets: readonly Widget[]
-  /** All pictures of each page, also the small ones that the content leaves out. */
   pictures: readonly (readonly PdfRect[])[]
   closely: ReadonlyMap<number, CloseLook>
   opensWithoutPassword: boolean
@@ -88,7 +87,7 @@ function unreadableOn(pdfium: Pdfium, page: number): PdfRect[] {
   return all
 }
 
-function pictureWithoutAnnotations(pdfium: Pdfium, page: number): Picture {
+export function pageAsDrawn(pdfium: Pdfium, page: number): Picture {
   const [wide, high] = [pdfium.FPDF_GetPageWidthF(page), pdfium.FPDF_GetPageHeightF(page)]
   const scale = LONGEST_SIDE / Math.max(wide, high)
   const [width, height] = [wide, high].map((side) => Math.max(1, Math.round(side * scale))) as [
@@ -154,7 +153,7 @@ export const lookAt = (
               letters: lettersIn(lines),
               unreadable: unreadableOn(pdfium, page),
               untagged: untaggedOn(pdfium, page),
-              picture: pictureWithoutAnnotations(pdfium, page),
+              picture: pageAsDrawn(pdfium, page),
             })
         },
       })

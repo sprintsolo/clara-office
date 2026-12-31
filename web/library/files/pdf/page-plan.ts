@@ -25,6 +25,7 @@ function pagesThatItNeeds(effect: Effect, other: Effect, file: PdfContent): read
     case 'properties':
     case 'attachment':
     case 'value':
+    case 'stamps':
       return []
     case 'bookmarks':
       return pagesOfBookmarks(effect.bookmarks)
@@ -47,14 +48,17 @@ function pagesThatItNeeds(effect: Effect, other: Effect, file: PdfContent): read
   }
 }
 
-const TAKING_PAGES = ['order', 'insertion', 'removal']
+const CHANGING_THE_PAGES = ['order', 'insertion', 'removal']
+
+const isOnEveryPage = (effect: Effect, other: Effect) =>
+  effect.kind === 'stamps' && CHANGING_THE_PAGES.includes(other.kind)
 
 function assertEachValueKeepsAPlace(all: readonly Expected[], file: PdfContent): void {
   const { edit: last, effect: now } = all.at(-1)!
-  const takesPages = TAKING_PAGES.includes(now.kind)
+  const takesPages = CHANGING_THE_PAGES.includes(now.kind)
   const changed = now.kind === 'value' || now.kind === 'widget' ? now.field : undefined
   if (!takesPages && changed === undefined) return
-  if (!all.some(({ effect }) => TAKING_PAGES.includes(effect.kind))) return
+  if (!all.some(({ effect }) => CHANGING_THE_PAGES.includes(effect.kind))) return
   const placesOf = new Map(file.fields.map(({ place, widgets }) => [place.field, widgets]))
   const removed = new Set(
     ofKind(all, 'widget').flatMap(({ effect: { field, index, change } }) =>
@@ -96,6 +100,11 @@ export function assertGoesWith(
   for (const { edit, effect: other } of earlier) {
     if (effect.kind === 'order' && other.kind === 'order')
       throw new WrongPlace(`Edit ${edit} already gives the pages an order.`, edit)
+    if (isOnEveryPage(effect, other) || isOnEveryPage(other, effect))
+      throw new WrongPlace(
+        `Edit ${edit} does not go with this one: a watermark, a header and a footer go on every page as the file has them. Change the pages first, and set these in the file that comes back.`,
+        edit,
+      )
     const taken = pagesThatItNeeds(effect, other, file).find((page) => leavesOut(other, page))
     if (taken !== undefined)
       throw new WrongPlace(`Edit ${edit} takes page ${taken} out of the file.`, edit)
