@@ -1,9 +1,7 @@
-import { PDFArray, PDFDocument, PDFName } from 'pdf-lib'
-import { flattenPrintableAnnotations } from '../../../apps/pdf/src/main/print-imposition'
 import * as original from '../../../apps/pdf/src/main/save-pdf'
 import { lockedAsBefore } from '../../apps/pdf-locked-again'
 import { loadPdfium } from '../../apps/pdf-pdfium'
-import { drawPresentValues } from '../../pdf/draw-fields'
+import { withDrawnAnnotations } from '../../pdf/drawn-annotations'
 import { assertOpensWith } from '../../pdf/lock'
 import { readFile, rename, rm } from '../node/fs-promises'
 
@@ -30,22 +28,6 @@ export const extractPagesBytes: typeof original.extractPagesBytes = (file, pages
 
 export const splitPagesBytes: typeof original.splitPagesBytes = (file, perPage) =>
   lockedAsBefore(file, (unlocked) => original.splitPagesBytes(unlocked, perPage))
-
-/** GenOffice adds the drawing to the list of contents, which pages can share. */
-function giveEachPageItsContents(document: PDFDocument): void {
-  for (const { node } of document.getPages()) {
-    const contents = node.Contents()
-    if (contents instanceof PDFArray) node.set(PDFName.Contents, contents.clone())
-  }
-}
-
-async function withDrawnAnnotations(file: Uint8Array): Promise<Uint8Array> {
-  const document = await PDFDocument.load(file, { updateMetadata: false })
-  await drawPresentValues(document)
-  giveEachPageItsContents(document)
-  flattenPrintableAnnotations(document)
-  return document.save({ useObjectStreams: false, updateFieldAppearances: false })
-}
 
 export const mergePagesBytes: typeof original.mergePagesBytes = (file, options) =>
   lockedAsBefore(file, async (unlocked) =>
