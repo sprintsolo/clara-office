@@ -125,8 +125,12 @@ export type Change = {
 
 /** What an edit takes away beside what it is asked for, because GenOffice can not keep it. */
 export type Loss = {
-  /** What the text is, for a screen reader, such as a heading. The text itself is there. */
-  what: 'tags'
+  /**
+   * `tags`: what the text is, for a screen reader, such as a heading. The text itself is there.
+   * `calculation`: the value of a form field that a script works out from other fields. An edit filled
+   * in another field, no script runs, and the field shows what it did before.
+   */
+  what: 'tags' | 'calculation'
   reason: string
   /** In the file as it was passed in. */
   places: readonly Place[]
@@ -484,6 +488,8 @@ export type PdfPage = {
   /** Comments, markings, drawings and stamps. */
   annotations: readonly PdfAnnotation[]
   links: readonly { place: Required<PagePlace>; target: PdfTarget }[]
+  /** Pictures that are part of the page. One of less than 3 points in width or height is left out. */
+  pictures: readonly { place: Required<PagePlace> }[]
 }
 export type PdfField = {
   place: { field: string }
@@ -495,15 +501,26 @@ export type PdfField = {
    */
   value: string | readonly string[] | boolean | null
   options?: readonly string[]
+  /** A choice that also takes a text which is none of the options. */
+  takesOtherText?: true
+  /** How a date has to be written in the field, such as `yyyy-mm-dd`. */
+  dateFormat?: string
+  /** A script of the file works its value out from other fields. No script runs here. */
+  isCalculated?: true
   required: boolean
   readOnly: boolean
-  /** Where it stands. `option` is what this radio button or checkbox chooses. */
-  widgets: readonly { place: Required<PagePlace>; option?: string }[]
+  /**
+   * Where it stands. `option` is what this radio button or checkbox chooses, and `widgetId` what
+   * `editFormWidget` takes.
+   */
+  widgets: readonly { place: Required<PagePlace>; option?: string; widgetId?: string }[]
 }
 export type PdfBookmark = {
   place: { bookmark: readonly number[] }
   title: string
   target?: PdfTarget
+  /** How far up the page the part that it shows begins, when the bookmark says so. */
+  top?: number
   children: readonly PdfBookmark[]
 }
 /** What a PDF holds, with its places. */
@@ -542,7 +559,8 @@ export type ReadAnswer =
  * `rowNumber` counts from 1 and `columnName` is letters, as in Excel. `rowEdge` and `columnEdge`
  * are how many rows or columns are before a border. `sheetPosition` is where that sheet of the
  * file is, from 1. `page` counts from 0 and `pageNumber` from 1. `annotation` is an `annot` of
- * the content. `formula`, `link` and `titles` are text in which every reference is a place.
+ * the content, `field` and `attachment` are names in it, and `widget` is a `widgetId`. `formula`,
+ * `link` and `titles` are text in which every reference is a place.
  */
 export type PlaceKind =
   | 'slide'
@@ -575,6 +593,9 @@ export type PlaceKind =
   | 'page'
   | 'pageNumber'
   | 'annotation'
+  | 'field'
+  | 'widget'
+  | 'attachment'
 
 /**
  * What a field takes, in the words of JSON Schema. Two words are not of JSON Schema: the type

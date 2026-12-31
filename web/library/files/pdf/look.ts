@@ -1,6 +1,7 @@
 import { withPdf, type OpenPdf } from '../../pdf/open'
 import { withPdfium, withRoom, type Pdfium } from '../../pdf/pdfium'
 import type { PdfContent, PdfRect } from '../contract'
+import type { Widget } from './fields'
 import { unsignedCodeOf, HIGHEST_LETTER, type Line } from './lines'
 import { around, rectFrom } from './rects'
 import { readContent } from './read'
@@ -20,8 +21,9 @@ export type CloseLook = {
 }
 export type Look = {
   content: PdfContent
-  /** How many pictures each page shows itself. */
-  pictures: readonly number[]
+  widgets: readonly Widget[]
+  /** All pictures of each page, also the small ones that the content leaves out. */
+  pictures: readonly (readonly PdfRect[])[]
   closely: ReadonlyMap<number, CloseLook>
   opensWithoutPassword: boolean
   /** Whether a program that knows XFA makes the pages, and those in the file only say so. */
@@ -33,7 +35,7 @@ const WHITE = 0xffffffff
 const FORMTYPE_XFA_FULL = 2
 const [NO_ALPHA, NO_FLAGS] = [0, 0]
 const BYTES_OF_A_PIXEL = 4
-const [FPDF_PAGEOBJ_TEXT, FPDF_PAGEOBJ_IMAGE] = [1, 3]
+const FPDF_PAGEOBJ_TEXT = 1
 
 const SPACE_OR_SECOND_HALF_OF_A_LETTER = /^[\s\udc00-\udfff]$/
 const lettersIn = (lines: readonly Line[]): LetterOnPage[] =>
@@ -138,15 +140,13 @@ export const lookAt = (
   withPdfium((pdfium) => {
     const opensWithoutPassword = !password || opens(pdfium, file)
     return withPdf(pdfium, file, password, (pdf: OpenPdf) => {
-      const pictures: number[] = []
+      const allWidgets: Widget[] = []
+      const allPictures: (readonly PdfRect[])[] = []
       const closely = new Map<number, CloseLook>()
       const content = readContent(pdfium, pdf, {
-        look: (page, index, lines) => {
-          pictures.push(
-            objectsOn(pdfium, page).filter(
-              (each) => pdfium.FPDFPageObj_GetType(each) === FPDF_PAGEOBJ_IMAGE,
-            ).length,
-          )
+        look: (page, index, { lines, widgets, pictures }) => {
+          allWidgets.push(...widgets)
+          allPictures.push(pictures)
           if (pagesToSeeClosely.has(index))
             closely.set(index, {
               letters: lettersIn(lines),
@@ -157,6 +157,13 @@ export const lookAt = (
         },
       })
       const isMadeByXfa = pdfium.FPDF_GetFormType(pdf.document) === FORMTYPE_XFA_FULL
-      return { content, pictures, closely, opensWithoutPassword, isMadeByXfa }
+      return {
+        content,
+        widgets: allWidgets,
+        pictures: allPictures,
+        closely,
+        opensWithoutPassword,
+        isMadeByXfa,
+      }
     })
   })
