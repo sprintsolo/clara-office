@@ -7,7 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - PDF editor. `pdf.html` opens, edits and saves PDF files in the browser: comments, highlights, drawings, shapes, stamps, form values and corrections of text. A save adds the changes behind the bytes of the file. The README lists what does not work yet.
-- Embedding: `editor: 'pdf'` puts the PDF editor on a page of an application. The version of the contract stays 1. The settings `mode`, `autoSave`, `showAutoSave`, `showHideFromAi` and `measurementUnit` do nothing in it yet, and it has no commands for agents. [The guide](docs/embedding.md#what-is-different-in-the-pdf-editor) says more.
+- Embedding: `editor: 'pdf'` puts the PDF editor on a page of an application. The version of the contract stays 1. The setting `mode: 'viewing'` does not stop edits in it yet, `autoSave`, `showAutoSave`, `showHideFromAi` and `measurementUnit` do nothing, and it has no commands for agents. [The guide](docs/embedding.md#what-is-different-in-the-pdf-editor) says more.
 
 ## [0.3.0] - 2026-12-31
 

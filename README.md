@@ -51,7 +51,7 @@ Open `http://localhost:5181` in Chrome. The demo is a folder of static files, `w
 npm run package
 ```
 
-`web/release/clara-office-0.3.0.tgz` then holds the four editors, the function that embeds them, and the command line. It is 44 MB, and 131 MB once installed. Beside it are the editors alone and the demo, each as a `.zip` file. Nothing is published.
+`web/release/clara-office-0.3.0.tgz` then holds the four editors, the function that embeds them, and the command line. It is 50 MB, and 144 MB once installed. Beside it are the editors alone and the demo, each as a `.zip` file. Nothing is published.
 
 ## Put an editor on your page
 
@@ -89,7 +89,7 @@ A page of your application can hold an editor. Your page hands over a document a
 
      const address = '/files/report.docx'
      const editor = embedEditor(document.querySelector('#editor'), {
-       editor: 'word', // or 'excel', 'powerpoint'
+       editor: 'word', // or 'excel', 'powerpoint', 'pdf'
        from: '/office/',
        document: { name: 'report.docx', bytes: await (await fetch(address)).arrayBuffer() },
        async onSave(saved) {
@@ -340,7 +340,8 @@ These are medians of two or three runs in Chrome 159 on a Mac with an M4 process
 - Recovery copies are lost when the tab closes, and the Word editor makes none. The page asks before it closes with unsaved changes.
 
 - In a PDF: adding new text to a page, because GenOffice draws it with a font file of the computer, and a page cannot read one. Correcting text that is there works when the font of the document has the letters.
-- In a PDF: signing with a certificate, and converting it to Word, Excel, PowerPoint, Markdown or HTML. The entries of `PDF Converter` for these do nothing yet. Exporting the pages as pictures works.
+- In a PDF: signing with a certificate, because GenOffice does it with the cryptography of Node.js, which the page does not have yet.
+- Converting a PDF to Word, Excel, PowerPoint, Markdown or HTML, because GenOffice does it in its shell, outside the editor. The entries of `PDF Converter` for these do nothing yet. Exporting the pages as pictures works.
 - PDF files with a password have not been tested.
 
 ## Not included

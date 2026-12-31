@@ -335,11 +335,12 @@ After an error the editor shows the reason and nothing else. An empty document i
 
 ## What is different in the PDF editor
 
-- **`mode: 'viewing'` has no effect yet.** The setting is accepted, and the person can still change and save the document. Do not rely on it.
+- **`mode: 'viewing'` does not stop edits yet.** The setting is accepted, and the person can still change and save the document. Do not rely on it.
 - **AutoSave cannot be switched.** `autoSave` and `showAutoSave` are accepted and do nothing yet. As in GenOffice, the editor saves by itself after the person saved once, and not before. So `onSave` can come without a click from then on.
 - **`measurementUnit` and `showHideFromAi` do nothing.** GenOffice's PDF editor does not ask for the unit, and has no entry that hides something from AI. `author`, `language` and `theme` work as in the other editors.
-- **A save adds to the file.** The changes come behind the bytes that you gave, as GenOffice writes them. A copy made with Save As leaves earlier versions out.
-- **A note that is being written counts as unsaved**, although it is in the document only when the person has finished it.
+- **A save adds to the file.** The changes come behind the bytes that you gave, as GenOffice writes them. As in GenOffice, a copy made with Save As leaves the earlier versions out when they take up more than a sixth of the file, unless the file is signed.
+- **Text that is being written counts as unsaved**, although a comment or a corrected line is in the document only when the person has finished it.
+- **Pages exported as pictures come one by one**, each with a call of `onSave`, and not as one set.
 - **Left out:** GenOffice's built-in AI with its search for and creation of pictures, the recognition of text in scanned pages, and signing with a certificate that the operating system keeps. The last two need programs of the operating system. [The README](../README.md#not-working-yet) lists what is not there yet.
 
 ## What your page needs

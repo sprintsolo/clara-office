@@ -43,7 +43,7 @@ npm run demo
 
 `npm ci` 가 오래된 패키지와 취약점에 대한 경고를 냅니다. GenOffice의 패키지 목록에서 온 것이고 빌드를 막지 않으니 그대로 두세요.
 
-Chrome에서 `http://localhost:5181` 을 여세요. 데모는 견본 문서 세 개가 든 정적 파일 폴더 `web/demo/dist` 입니다.
+Chrome에서 `http://localhost:5181` 을 여세요. 데모는 견본 문서 네 개가 든 정적 파일 폴더 `web/demo/dist` 입니다.
 
 `npm run build` 는 편집기를 `web/dist` 에, 명령줄을 `web/cli/dist` 에 만듭니다. 둘을 npm 패키지 하나로 묶으려면 데모를 끄고 다음을 실행하세요.
 
@@ -51,7 +51,7 @@ Chrome에서 `http://localhost:5181` 을 여세요. 데모는 견본 문서 세 
 npm run package
 ```
 
-`web/release/clara-office-0.3.0.tgz` 에 네 편집기와 붙이는 함수, 명령줄이 들어 있습니다. 크기는 44MB이고 설치하면 131MB입니다. 그 옆에 편집기만 담은 `.zip` 과 데모를 담은 `.zip` 이 생깁니다. 아무것도 게시하지 않습니다.
+`web/release/clara-office-0.3.0.tgz` 에 네 편집기와 붙이는 함수, 명령줄이 들어 있습니다. 크기는 50MB이고 설치하면 144MB입니다. 그 옆에 편집기만 담은 `.zip` 과 데모를 담은 `.zip` 이 생깁니다. 아무것도 게시하지 않습니다.
 
 ## 내 페이지에 붙이기
 
@@ -89,7 +89,7 @@ npm run package
 
      const address = '/files/report.docx'
      const editor = embedEditor(document.querySelector('#editor'), {
-       editor: 'word', // or 'excel', 'powerpoint'
+       editor: 'word', // or 'excel', 'powerpoint', 'pdf'
        from: '/office/',
        document: { name: 'report.docx', bytes: await (await fetch(address)).arrayBuffer() },
        async onSave(saved) {
@@ -339,7 +339,8 @@ Firefox와 Safari는 지원하지 않습니다. Linux에서 한 번 확인했을
 - 복구용 사본은 탭을 닫으면 사라지고, 워드는 사본을 만들지 않습니다. 저장하지 않은 수정이 있으면 닫기 전에 물어봅니다.
 
 - PDF에 새 글 넣기. GenOffice는 컴퓨터의 글꼴 파일로 글을 그리는데 페이지는 그 파일을 읽지 못합니다. 이미 있는 글은 문서의 글꼴에 그 글자가 있으면 고칠 수 있습니다.
-- PDF에 인증서로 서명하기, PDF를 워드 · 엑셀 · 파워포인트 · 마크다운 · HTML로 변환하기. `PDF 변환` 메뉴의 해당 항목은 아직 눌러도 아무 일도 하지 않습니다. 쪽을 그림으로 내보내기는 됩니다.
+- PDF에 인증서로 서명하기. GenOffice는 Node.js의 암호 기능으로 서명하는데 페이지에는 아직 그 기능이 없습니다.
+- PDF를 워드 · 엑셀 · 파워포인트 · 마크다운 · HTML로 변환하기. GenOffice는 편집기 밖의 셸에서 변환합니다. `PDF 변환` 메뉴의 해당 항목은 아직 눌러도 아무 일도 하지 않습니다. 쪽을 그림으로 내보내기는 됩니다.
 - 암호가 걸린 PDF는 아직 시험하지 않았습니다.
 
 ## 넣지 않은 것
