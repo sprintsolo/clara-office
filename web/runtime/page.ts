@@ -13,6 +13,7 @@ import {
   pickFiles,
   showMessage,
   coverPageForGood,
+  leaveEscapeToMessages,
   type Filter,
   type MessageOptions,
 } from './dialog'
@@ -113,6 +114,7 @@ const hasUnsavedEdits = (page: EditorPage) => unsaved || hasUndeliveredFile() ||
 export async function startPage(page: EditorPage): Promise<void> {
   if (!('process' in globalThis))
     Object.assign(globalThis, { process: { platform: onMac ? 'darwin' : 'linux', env: {} } })
+  leaveEscapeToMessages()
   const query = new URLSearchParams(location.search)
   if (isChildWindow(query)) {
     const labels = inChosenLanguage(LABELS)
