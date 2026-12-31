@@ -1,0 +1,71 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import type { Plugin } from 'vite'
+import type { BuiltInAi } from './without-built-in-ai'
+
+/** What only the PDF editor asks of Node stays out of the other editors, whose packages load these modules whole. */
+export const PDF_NODE: Record<string, string> = {
+  crypto: 'pdf-node/crypto.ts',
+  fs: 'pdf-node/fs.ts',
+  child_process: 'pdf-node/child_process.ts',
+  tls: 'pdf-node/tls.ts',
+}
+
+export const PDF_REPLACED_MODULES = [
+  ...['text-edit', 'font-subset'].map((name) => ({
+    id: './wasm-path',
+    importer: `apps/pdf/src/main/${name}.ts`,
+    stub: 'stub/pdf-wasm-path.ts',
+  })),
+  ...['atomic-write', 'incremental-save', 'pdf-main'].map((name) => ({
+    id: '@genoffice/electron-utils/atomic-write',
+    importer: `apps/pdf/src/main/${name}.ts`,
+    stub: 'stub/atomic-write.ts',
+  })),
+  {
+    id: './App',
+    importer: 'apps/pdf/src/renderer/main.tsx',
+    stub: 'stub/pdf-app.tsx',
+  },
+  {
+    id: './ocr-layer',
+    importer: 'apps/pdf/src/renderer/App.tsx',
+    stub: 'stub/pdf-ocr-layer.ts',
+  },
+  {
+    id: './useAutosave',
+    importer: 'apps/pdf/src/renderer/App.tsx',
+    stub: 'stub/pdf-autosave.ts',
+  },
+]
+
+export const PDF_BUILT_IN_AI: BuiltInAi = {
+  marks: {
+    classes: ['ai-dock', 'ai-entry', 'pdf-sel-ask', 'pdf-sel-popup-sep'],
+    components: ['RibbonAiButton', 'AiCard', 'AiAskPopover', 'AiRegionLayer'],
+    messages: ['aiRegionToolTip', 'aiRegionTool', 'ocrRecognizeTip'],
+  },
+  separators: ['ribbon-sep'],
+}
+
+/** PDF.js also publishes a sandbox for scripts in a document, which GenOffice does not run. */
+const SANDBOX = /^quickjs-/
+
+/** GenOffice reads these from `pdfjs/` next to the page. */
+export function pdfjsFiles(require: NodeJS.Require): Plugin {
+  const root = dirname(require.resolve('pdfjs-dist/package.json'))
+  return {
+    name: 'pdfjs-files',
+    apply: 'build',
+    buildStart() {
+      for (const folder of ['cmaps', 'standard_fonts', 'wasm'])
+        for (const name of readdirSync(resolve(root, folder)).filter((each) => !SANDBOX.test(each)))
+          this.emitFile({
+            type: 'asset',
+            fileName: `pdfjs/${folder}/${name}`,
+            originalFileName: resolve(root, folder, name),
+            source: readFileSync(resolve(root, folder, name)),
+          })
+    },
+  }
+}

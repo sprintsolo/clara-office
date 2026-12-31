@@ -1,6 +1,6 @@
 import type * as original from '@genoffice/electron-utils/atomic-write'
 import { isLeftOut } from '../left-out-writes'
-import { rename, rm, writeFile } from '../node/fs-promises'
+import { copyFile, rename, rm, writeFile } from '../node/fs-promises'
 
 export * from '@genoffice/electron-utils/atomic-write'
 
@@ -28,3 +28,6 @@ export const atomicWriteVia: typeof original.atomicWriteVia = async (path, write
 
 export const atomicWriteFile: typeof original.atomicWriteFile = (path, data) =>
   writeThenRename(path, (beside) => writeFile(beside, data))
+
+export const atomicCopyFile: typeof original.atomicCopyFile = (source, path) =>
+  writeThenRename(path, (beside) => copyFile(source, beside))

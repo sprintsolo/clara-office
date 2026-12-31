@@ -4,10 +4,12 @@ import type { Plugin } from 'vite'
 
 export const APP_NAME = 'Clara Office'
 
+type Editor = 'docs' | 'sheets' | 'slides' | 'pdf'
+
 interface Rule {
   match: (file: string) => boolean
   replace: (text: string) => string
-  editors: readonly ('docs' | 'sheets' | 'slides')[]
+  editors: readonly Editor[]
   label: string
 }
 
@@ -84,7 +86,19 @@ const RULES: readonly Rule[] = [
     label: 'application menu labels',
     match: (f) => f === 'packages/electron-utils/src/app-menu.ts',
     replace: replaceName,
-    editors: ['docs', 'sheets', 'slides'],
+    editors: ['docs', 'sheets', 'slides', 'pdf'],
+  },
+  {
+    label: 'pdf comments without an author',
+    match: (f) => f === 'apps/pdf/src/renderer/NoteMargin.tsx',
+    replace: replaceName,
+    editors: ['pdf'],
+  },
+  {
+    label: 'pdf author of new comments',
+    match: (f) => f === 'apps/pdf/src/main/save-pdf.ts',
+    replace: replaceName,
+    editors: ['pdf'],
   },
 ]
 
@@ -138,7 +152,7 @@ export function renameSource(
 
 const SPLIT_PREFIX = 'interface-text:'
 
-export function ownName(repo: string, editor?: 'docs' | 'sheets' | 'slides') {
+export function ownName(repo: string, editor?: Editor) {
   const expected = new Set(
     editor ? RULES.filter((rule) => rule.editors.includes(editor)).map((rule) => rule.label) : [],
   )

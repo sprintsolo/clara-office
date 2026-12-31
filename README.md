@@ -4,7 +4,7 @@
 
 clara-office is a web port of [GenOffice](https://github.com/genspark-ai/genoffice), the open-source office suite by Genspark (Mainfunc, Inc.). It is an independent project and is not affiliated with or endorsed by Genspark.
 
-It runs GenOffice's Word, Excel and PowerPoint editors in the browser as static files. There is no server: a document is opened, edited and saved inside the tab, and nothing is sent anywhere.
+It runs GenOffice's Word, Excel, PowerPoint and PDF editors in the browser as static files. There is no server: a document is opened, edited and saved inside the tab, and nothing is sent anywhere.
 
 <p>
   <img src="web/demo/pictures/word.png" alt="A report in the Word editor" width="32%" />
@@ -16,13 +16,13 @@ It runs GenOffice's Word, Excel and PowerPoint editors in the browser as static 
 >
 > The table lists only what has been verified. [Not working yet](#not-working-yet) lists what is missing.
 
-|                         | Word | Excel | PowerPoint |
-| ----------------------- | ---- | ----- | ---------- |
-| Opens in the browser    | yes  | yes   | yes        |
-| Edit one place and save | yes  | yes   | yes        |
-| Embedding API           | yes  | yes   | yes        |
-| Agents change files     | yes  | yes   | yes        |
-| Agents in an open page  | yes  | yes   | yes        |
+|                         | Word | Excel | PowerPoint | PDF     |
+| ----------------------- | ---- | ----- | ---------- | ------- |
+| Opens in the browser    | yes  | yes   | yes        | yes     |
+| Edit one place and save | yes  | yes   | yes        | yes     |
+| Embedding API           | yes  | yes   | yes        | yes     |
+| Agents change files     | yes  | yes   | yes        | not yet |
+| Agents in an open page  | yes  | yes   | yes        | not yet |
 
 ## Build and try it
 
@@ -43,7 +43,7 @@ npm run demo
 
 `npm ci` prints warnings about old packages and vulnerabilities. They come from GenOffice's own list of packages and do not stop the build, so leave them as they are.
 
-Open `http://localhost:5181` in Chrome. The demo is a folder of static files, `web/demo/dist`, with three sample documents.
+Open `http://localhost:5181` in Chrome. The demo is a folder of static files, `web/demo/dist`, with four sample documents.
 
 `npm run build` puts the editors into `web/dist` and the command line into `web/cli/dist`. To pack them into one npm package, stop the demo and run:
 
@@ -51,7 +51,7 @@ Open `http://localhost:5181` in Chrome. The demo is a folder of static files, `w
 npm run package
 ```
 
-`web/release/clara-office-0.3.0.tgz` then holds the three editors, the function that embeds them, and the command line. It is 44 MB, and 131 MB once installed. Beside it are the editors alone and the demo, each as a `.zip` file. Nothing is published.
+`web/release/clara-office-0.3.0.tgz` then holds the four editors, the function that embeds them, and the command line. It is 50 MB, and 144 MB once installed. Beside it are the editors alone and the demo, each as a `.zip` file. Nothing is published.
 
 ## Put an editor on your page
 
@@ -89,7 +89,7 @@ A page of your application can hold an editor. Your page hands over a document a
 
      const address = '/files/report.docx'
      const editor = embedEditor(document.querySelector('#editor'), {
-       editor: 'word', // or 'excel', 'powerpoint'
+       editor: 'word', // or 'excel', 'powerpoint', 'pdf'
        from: '/office/',
        document: { name: 'report.docx', bytes: await (await fetch(address)).arrayBuffer() },
        async onSave(saved) {
@@ -339,11 +339,17 @@ These are medians of two or three runs in Chrome 159 on a Mac with an M4 process
 - AutoSave in the stand-alone page, where every save is a download. In an embedded editor it saves to the application.
 - Recovery copies are lost when the tab closes, and the Word editor makes none. The page asks before it closes with unsaved changes.
 
+- In a PDF: adding new text to a page, because GenOffice draws it with a font file of the computer, and a page cannot read one. Correcting text that is there works when the font of the document has the letters.
+- In a PDF: signing with a certificate, because GenOffice does it with the cryptography of Node.js, which the page does not have yet.
+- Converting a PDF to Word, Excel, PowerPoint, Markdown or HTML, because GenOffice does it in its shell, outside the editor. The entries of `PDF Converter` for these do nothing yet. Exporting the pages as pictures works.
+- PDF files with a password have not been tested.
+
 ## Not included
 
-- PDF, Markdown and HTML editing, and Hancom (`.hwp`) documents. GenOffice has these; this port does not cover them.
+- Markdown and HTML editing, and Hancom (`.hwp`) documents. GenOffice has these; this port does not cover them.
 - Real-time co-editing.
 - GenOffice's built-in AI (including AI proofreading/grammar, thesaurus/synonyms and translation), account sign-in, usage statistics, updater and font downloads. They cannot work here, because the page and its worker reach no other site.
+- Recognizing the text of a scanned PDF, and signing with a certificate that the operating system keeps. GenOffice uses programs of the operating system for both, which a page cannot start.
 - Features that GenOffice itself does not build: inserting OLE objects, online pictures, dictation and Word screenshots.
 
 ## How it works
@@ -360,7 +366,7 @@ To switch a language off, right-click a marked word and choose **Language**. The
 
 ## Copy and paste
 
-Text, tables and pictures go between the three editors, other browser tabs and other applications. What was copied last is what is pasted. A range of cells becomes a table in Word and in PowerPoint, up to 75 rows and columns in PowerPoint; a larger range becomes text there. Text pasted on a slide becomes a text box without formatting, as in GenOffice; pasted into a text that you are editing, it keeps its formatting. Slides and shapes go from one presentation to another in another tab and stay editable.
+Text, tables and pictures go between the Word, Excel and PowerPoint editors, other browser tabs and other applications. What was copied last is what is pasted. A range of cells becomes a table in Word and in PowerPoint, up to 75 rows and columns in PowerPoint; a larger range becomes text there. Text pasted on a slide becomes a text box without formatting, as in GenOffice; pasted into a text that you are editing, it keeps its formatting. Slides and shapes go from one presentation to another in another tab and stay editable.
 
 The keyboard works without a permission. The Paste buttons and menu entries read the clipboard, for which the browser asks you once. If you refuse, the page says how to paste.
 

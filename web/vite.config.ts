@@ -8,6 +8,7 @@ import { chineseFontsOnDemand } from './chinese-fonts-on-demand'
 import { insertMenuButton } from './menu-button'
 import { jszipMessageChannel } from './jszip-message-channel'
 import { ownName } from './own-name'
+import { PDF_BUILT_IN_AI, PDF_NODE, PDF_REPLACED_MODULES, pdfjsFiles } from './pdf-build'
 import { singleCarlitoFonts } from './single-carlito-fonts'
 import { skipProseMirrorSelection } from './skip-prosemirror-selection'
 import { splitInterfaceText } from './split-interface-text'
@@ -391,6 +392,7 @@ const REPLACED_MODULES = [
     importer: 'apps/sheets/src/renderer/save-actions.ts',
     stub: 'stub/sheets-late-edits.ts',
   },
+  ...PDF_REPLACED_MODULES,
 ]
 
 /** Swaps what the desktop provides (Electron, Node) for ../runtime; the app sources stay as they are. */
@@ -411,6 +413,7 @@ function desktop(side: 'main' | 'renderer'): Plugin {
         const node = id.replace(/^node:/, '')
         if (node === 'buffer' || node === 'events')
           return resolve(here, `node_modules/${node}/${node === 'buffer' ? 'index' : 'events'}.js`)
+        if ((!app || app === 'pdf') && PDF_NODE[node]) return at(PDF_NODE[node])
         if (NODE[node]) return at(NODE[node])
         if (NODE_MISC.includes(node)) return at('node/misc.ts')
         if (id === 'jszip') return at('stub/jszip.ts')
@@ -492,6 +495,7 @@ const builtInAi = {
     buttonWrappers: ['rb-drop-wrap'],
     separators: ['ribbon-sep'],
   }),
+  pdf: withoutBuiltInAi(PDF_BUILT_IN_AI),
 }
 type Editor = keyof typeof builtInAi
 const AI_OUTSIDE_JSX = ['context-menu-items.ts', 'keyboard-actions.ts'].map(
@@ -518,6 +522,7 @@ const ROW_OF_TABS = [
   `${pageOf('docs')}components/Ribbon.tsx`,
   `${pageOf('sheets')}ExcelShell.tsx`,
   `${pageOf('slides')}components/Ribbon.tsx`,
+  `${pageOf('pdf')}ribbon/PdfRibbon.tsx`,
 ]
 const applicationMenuButton = insertMenuButton(at('menu-button.tsx'))
 const menuButtonIsPlaced = (): Plugin => ({
@@ -628,6 +633,7 @@ export default defineConfig({
       skipProseMirrorSelection(),
       jszipMessageChannel(repo),
     ],
+    app === 'pdf' && pdfjsFiles(require),
     listSources(),
   ],
   worker: {
@@ -654,10 +660,13 @@ export default defineConfig({
       input: app && { [app]: resolve(here, `apps/${app}.html`) },
       output: {
         // GenOffice reads the addresses of fonts out of a style sheet and fetches them from the page.
+        // Not every server knows that `.mjs`, the ending of the worker of PDF.js, is JavaScript.
         assetFileNames: ({ names }) =>
           names.some((name) => name.endsWith('.css'))
             ? '[name]-[hash][extname]'
-            : 'assets/[name]-[hash][extname]',
+            : names.some((name) => name.endsWith('.mjs'))
+              ? 'assets/[name]-[hash].js'
+              : 'assets/[name]-[hash][extname]',
       },
     },
   },

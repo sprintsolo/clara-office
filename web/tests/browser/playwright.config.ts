@@ -24,7 +24,7 @@ export default defineConfig({
   webServer: {
     command: `npx vite preview --port ${portOfThisCheckout} --strictPort`,
     cwd: web,
-    url: `${origin}/sheets.html`,
+    url: `${origin}/embed.js`,
     reuseExistingServer: false,
   },
 })

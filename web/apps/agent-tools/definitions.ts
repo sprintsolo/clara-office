@@ -13,4 +13,5 @@ export const agentTools = {
   powerpoint: definitionsOf(
     powerPointTools({ readDeck: never, applyOps: never, undo: never, inPage: never, save: never }),
   ),
+  pdf: [],
 }

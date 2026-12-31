@@ -38,7 +38,7 @@ cd web && npm run build:engine
 Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
 
 - **Missing runtime APIs or stub exports.** If the build reports a missing export on a module under `web/runtime` or `web/runtime/stub/`, or a test reports a missing Electron/Node property (such as a `session.defaultSession` event method or `process.platform` in a preload), add it in `web/runtime/`. When GenOffice adds identity checks across wrapped contexts (such as `editedBetween` in `apps/docs/src/renderer/file-actions.ts`), make sure wrappers under `web/runtime/stub/` preserve object identity for unchanged refs across `settleFontSettings()` calls.
-- **Built-in AI.** If the build says that nothing in an editor carries a mark of the built-in AI, or fails to strip a refactored AI component, inspect how GenOffice renders that control now and update `web/vite.config.ts` (and `web/without-built-in-ai.ts` if a new JSX shape appears). Also check `web/apps/{docs,sheets,slides}-menu.ts` when GenOffice moves an AI entry into an application menu, and run `web/tests/browser/without-ai.spec.ts` and `web/tests/browser/docs.spec.ts` (including collapsed ribbons) to catch any AI control that dropped its class mark.
+- **Built-in AI.** If the build says that nothing in an editor carries a mark of the built-in AI, or fails to strip a refactored AI component, inspect how GenOffice renders that control now and update `web/vite.config.ts`, or `web/pdf-build.ts` for the PDF editor (and `web/without-built-in-ai.ts` if a new JSX shape appears). Also check `web/apps/{docs,sheets,slides}-menu.ts` when GenOffice moves an AI entry into an application menu, compare `web/apps/pdf-menu.ts` with the PDF menu in `apps/shell/src/main/index.ts`, and run `web/tests/browser/without-ai.spec.ts` and `web/tests/browser/docs.spec.ts` (including collapsed ribbons) to catch any AI control that dropped its class mark.
 - **Interface text, fonts, and build guards.** If the build names a table of interface text, update `splitInterfaceText` in `web/vite.config.ts`. If it names a font declaration, compare `web/chinese-fonts-on-demand.ts` with GenOffice's file; when the Chinese fonts themselves changed, run `uv run web/scripts/chinese-font-parts.py`. If `skip-prosemirror-selection.ts` or `jszip-message-channel.ts` stops finding its pattern, inspect the updated dependency.
 - **The packages in `web/library`.** `npm run build:library` stops with "nothing imports ... any more" when a module of ours no longer takes the place of the one that it is meant for. Look for where GenOffice or the dependency does that work now, and change the entry in `web/library/files/build.mjs`, or remove it with our module when it is no longer needed.
 - **What GenOffice does not do for a PDF yet.** `web/library/files/tests/pdf-genoffice.test.ts` runs GenOffice's code without ours and expects each problem to be there. A test that fails means that GenOffice, or the PDFium that it brings, has solved it. Then remove ours, and the test with it:
@@ -58,6 +58,7 @@ Before merging the sync pull request, run GenOffice's own unit tests against the
 npm test -w @genoffice/docs            # Word editor unit tests (shard or raise memory if needed)
 RUSTUP_TOOLCHAIN=1.90.0 npm test -w @genoffice/sheets   # Rust engine tests, sidecar build, and Excel unit tests
 npm test -w @genoffice/slides          # PowerPoint editor unit tests
+npm test -w @genoffice/pdf             # PDF editor unit tests
 npm test -w @genoffice/docx-engine
 npm test -w @genoffice/doc2docx
 npm test -w @genoffice/compound-file
@@ -78,7 +79,7 @@ npm test -w @genoffice/pdf2docx
 npm test -w @genoffice/pipelines
 ```
 
-Next, check `git diff <old-base>..origin/upstream -- e2e/helpers.ts` and re-export or mirror any new helpers or launch options in `web/tests/upstream/helpers.ts`, then run GenOffice's screen tests across all three editors:
+Next, check `git diff <old-base>..origin/upstream -- e2e/helpers.ts` and re-export or mirror any new helpers or launch options in `web/tests/upstream/helpers.ts`, then run GenOffice's screen tests for Word, Excel and PowerPoint:
 
 ```bash
 cd web && npm run test:upstream        # GenOffice's screen tests for Word, Excel and PowerPoint

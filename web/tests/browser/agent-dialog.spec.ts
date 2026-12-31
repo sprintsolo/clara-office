@@ -1,8 +1,7 @@
 import { once } from 'node:events'
 import { createServer, type AddressInfo } from 'node:net'
 import { expect, type Page } from '@playwright/test'
-import type { EditorName } from '../../embed/embed'
-import { NAMES } from './application'
+import { NAMES, type OfficeEditor } from './application'
 import {
   agentDialog,
   askToConnectInAnyLanguage,
@@ -14,7 +13,7 @@ import { EDITORS, openIn, read, test } from './connected-editors'
 import { open, sample } from './editor'
 import { choose } from './menu'
 
-const SELECT: Record<EditorName, (page: Page) => Promise<unknown>> = {
+const SELECT: Record<OfficeEditor, (page: Page) => Promise<unknown>> = {
   word: (page) => page.locator('.doc-page p', { hasText: '작성 윤가온' }).click(),
   excel: async () => {},
   powerpoint: (page) =>

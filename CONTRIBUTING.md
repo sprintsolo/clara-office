@@ -6,7 +6,7 @@ Thank you for helping. This document is all you need to build, test and send a c
 
 clara-office is GenOffice plus a browser runtime. Most of this repository is GenOffice's code.
 
-- **How Word, Excel or PowerPoint files are read, edited and saved, and how the editors look** comes from GenOffice. If the desktop application has the same problem, report it to [GenOffice](https://github.com/genspark-ai/genoffice/issues). We take the fix with the next merge.
+- **How Word, Excel, PowerPoint or PDF files are read, edited and saved, and how the editors look** comes from GenOffice. If the desktop application has the same problem, report it to [GenOffice](https://github.com/genspark-ai/genoffice/issues). We take the fix with the next merge.
 - **Anything that only happens in the browser** belongs here, and the code goes in `web/`.
 - We do not add editor features that GenOffice does not have. Korean spelling in Word is the one exception.
 

@@ -156,7 +156,12 @@ function copiedComponent({ files, note, text, ...entry }) {
   return {
     ...entry,
     details: [text && note, here.length && `In clara-office: ${here.join(', ')}`].filter(Boolean),
-    text: text ? read(text).trim() : note,
+    text: text
+      ? [text]
+          .flat()
+          .map((file) => read(file).trim())
+          .join('\n\n')
+      : note,
   }
 }
 

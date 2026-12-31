@@ -88,7 +88,7 @@ export interface EditorPage {
   isEdited(): boolean
   finishTyping?(): Promise<void>
   showViewing?(viewing: boolean): Promise<void>
-  answersToAgent(): AnswersToAgent
+  answersToAgent?(): AnswersToAgent
   childWindows?: ChildWindowCallbacks
   openableExtensions: readonly string[]
   refusals: ReturnType<typeof refusalsIn>
@@ -157,7 +157,8 @@ async function startOf(
   }
 }
 
-const connectsAgents = !isEmbedded && window.parent === window
+const connectsAgents = (page: EditorPage) =>
+  !!page.answersToAgent && !isEmbedded && window.parent === window
 
 function letPersonConnectAgent({ editor }: EditorPage): void {
   offerDocument({
@@ -363,7 +364,7 @@ async function openPage(
       async agent(options) {
         const { command, input } = options as { command: CommandInPage; input: unknown }
         try {
-          return { value: await page.answersToAgent()[command]!(input) }
+          return { value: await page.answersToAgent!()[command]!(input) }
         } catch (error) {
           return { error: error instanceof Error ? error.message : String(error) }
         }
@@ -375,7 +376,7 @@ async function openPage(
       language,
       systemLocale: navigator.language,
       embedded: isEmbedded,
-      connectsAgents,
+      connectsAgents: connectsAgents(page),
       kept,
       recentFiles,
     },
@@ -390,7 +391,7 @@ async function openPage(
   for (const [name, text] of Object.entries(readTextsOfWorker()))
     if (text !== kept[name]) tellWorker(name, text)
   ipcRenderer.on(FORGET, () => void askToForgetEverything())
-  if (connectsAgents) letPersonConnectAgent(page)
+  if (connectsAgents(page)) letPersonConnectAgent(page)
   if (settings)
     await applySettings(settings, async (viewing) => {
       if (viewing) lockDocument()

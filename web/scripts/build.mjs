@@ -18,7 +18,7 @@ const vite = join(dirname(require.resolve('vite/package.json')), 'bin/vite.js')
 const lists = mkdtempSync(join(tmpdir(), 'clara-office-'))
 const sources = {}
 rmSync(dist, { recursive: true, force: true })
-for (const app of (process.env.WEB_APPS ?? 'docs,sheets,slides').split(',')) {
+for (const app of (process.env.WEB_APPS ?? 'docs,sheets,slides,pdf').split(',')) {
   const list = join(lists, `${app}.json`)
   const { status } = spawnSync(process.execPath, ['--max-old-space-size=4096', vite, 'build'], {
     cwd: web,

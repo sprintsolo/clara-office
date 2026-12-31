@@ -146,13 +146,14 @@ test('a build with copied work that has no entry stops and names the file', () =
     )
 })
 
-test('every entry names its license, its source and a license text that exists', () => {
+const isInPackage = (file) => file.startsWith('node_modules/')
+
+test('every entry names its license, its source and a license text that exists here or in a package', () => {
   for (const { name, license, url, note, text } of COPIED) {
     assert.ok(license && /^https:/.test(url), name)
-    assert.ok(
-      text ? existsSync(fileURLToPath(new URL(`../../${text}`, import.meta.url))) : note,
-      name,
-    )
+    assert.ok(text || note, name)
+    for (const file of [text ?? []].flat().filter((file) => !isInPackage(file)))
+      assert.ok(existsSync(fileURLToPath(new URL(`../../${file}`, import.meta.url))), file)
   }
 })
 

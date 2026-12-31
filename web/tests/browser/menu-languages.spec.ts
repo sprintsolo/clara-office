@@ -6,6 +6,7 @@ const READY = {
   docs: ['report.docx', '.ProseMirror.doc-page'],
   sheets: ['sales.xlsx', 'canvas[id^=univer-sheet-main-canvas]'],
   slides: ['plan.pptx', '.thumb'],
+  pdf: ['guide.pdf', '.pdf-page-content canvas'],
 } as const
 for (const [editor, [file, ready]] of Object.entries(READY))
   test(`${editor}: the menu has the same entries in every language`, async ({ context }) => {
