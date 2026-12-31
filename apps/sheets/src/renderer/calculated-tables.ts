@@ -25,7 +25,8 @@ export function tablesToCalculate(
           inUniver?.sheetId === sheetId &&
           isSameArea(inUniver.range, range) &&
           columns?.length === range.endColumn - range.startColumn + 1 &&
-          new Set(columns).size === columns.length
+          new Set(columns).size === columns.length &&
+          !UNREAD_TABLE.test(tableName)
           ? [[tableName, columns] as const]
           : []
       },
@@ -41,6 +42,8 @@ const TEXT_SHEET_OR_NAME = new RegExp(
 )
 const COLUMNS =
   /^(?:\[#(?<part>Data|This Row)\],)?\[(?<first>[^[\]]+)\](?<more>:\[(?<last>[^[\]]+)\])?$/
+/// Univer takes no table with such a name for one, also when table-tracking.ts gives it `_` and `.`.
+const UNREAD_TABLE = /[\\?・]/u
 /// Univer finds the end of such a name in another place.
 const MISREAD_COLUMN = /['#@(){}[\]",:\p{Cc}]|^\s|\s$/u
 /// Univer loses the sheet of a table here, and takes the cells of the formula's own sheet.
