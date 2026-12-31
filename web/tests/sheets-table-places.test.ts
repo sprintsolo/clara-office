@@ -9,7 +9,11 @@ import {
   updateTableAdd,
   type StructuralJournalOp,
 } from '../../apps/sheets/src/renderer/edit-journal'
-import { canSaveTables, recordTablePlace } from '../../apps/sheets/src/renderer/table-places'
+import {
+  canSaveTables,
+  fileTablePlace,
+  recordTablePlace,
+} from '../../apps/sheets/src/renderer/table-places'
 
 type LineOp = Extract<StructuralJournalOp, { index: number }>
 const area = { startRow: 2, endRow: 8, startColumn: 3, endColumn: 5 }
@@ -100,75 +104,313 @@ test('a save has to wait until a row that was moved out of a table is back', () 
   expect(saved().area).toEqual(area)
 })
 
-test('any order of new sizes, moved rows and columns, and undo', () => {
+type Place = Parameters<typeof recordTablePlace>[2]
+function withHistory() {
+  const { journal, move } = withTables()
+  const table = { range: { ...area }, columns: names, headerRowCount: 1, totalsRowCount: 1 }
+  const place = () => fileTablePlace(journal, 'data', table)
+  const change = (patch: Partial<Place>) => {
+    const next = { ...(place() as Place), ...patch }
+    recordTablePlace(journal, 'data', next, table.range)
+    table.range = next.area
+    const { area, hasHeader, hasTotals, names } = next
+    recordTableEdit(journal, {
+      sheetId: 'data',
+      tableName: 'Stock',
+      area,
+      ...(patch.names && { columnNames: [...names] }),
+      ...('hasHeader' in patch && { headerRow: hasHeader }),
+      ...('hasTotals' in patch && { totalsRow: hasTotals }),
+    })
+  }
+  const rename = (name: string) =>
+    recordTableEdit(journal, { sheetId: 'data', tableName: 'Stock', name })
+  const undone: { op: LineOp; range: object }[] = []
+  const done: { op: LineOp; range: object }[] = []
+  return {
+    place,
+    change,
+    rename,
+    saved: () => toSaveTableEdits(journal)[0],
+    edit: (op: LineOp) => {
+      const step = { op, range: {} }
+      move(op, step.range)
+      done.push(step)
+      undone.length = 0
+    },
+    undo: () => {
+      const { op, range } = done.at(-1)!
+      const [action, lines] = op.kind.split('-')
+      const kind = `${action === 'insert' ? 'remove' : 'insert'}-${lines}`
+      move({ ...op, kind } as LineOp, range)
+      undone.push(done.pop()!)
+    },
+    redo: () => {
+      const { op, range } = undone.at(-1)!
+      move({ ...op }, range)
+      done.push(undone.pop()!)
+    },
+  }
+}
+const removeColumn = (index: number): LineOp => ({ kind: 'remove-cols', index, count: 1 })
+const FILE_PLACE = { area, hasHeader: true, hasTotals: true, names }
+const withoutTotals = { hasTotals: false, area: { ...area, endRow: 7 } }
+
+for (const [title, column] of Object.entries({ first: 3, inner: 4, last: 5 }))
+  test(`undo brings back the ${title} column with its name, also after another change`, () => {
+    const { place, change, edit, undo, redo } = withHistory()
+    edit(removeColumn(column))
+    change({ hasTotals: false, area: { ...area, endRow: 7, endColumn: 4 } })
+    undo()
+    expect(place()).toEqual({ ...FILE_PLACE, ...withoutTotals })
+    redo()
+    expect(place()).toEqual({
+      ...withoutTotals,
+      area: { ...area, endRow: 7, endColumn: 4 },
+      hasHeader: true,
+      names: names.filter((_, at) => at !== column - 3),
+    })
+  })
+
+test('undo brings back the totals row as the one of the table', () => {
+  const { place, change, edit, undo } = withHistory()
+  edit(removeRows(8))
+  change({ hasTotals: true, area })
+  undo()
+  expect(place()).toEqual(FILE_PLACE)
+})
+
+test('undo leaves a table without a column that it never had', () => {
+  const { place, change, edit, undo } = withHistory()
+  edit(removeColumn(6))
+  change({ area: { ...area, endColumn: 6 }, names: [...names, 'Note'] })
+  undo()
+  expect(place()).toEqual(FILE_PLACE)
+})
+
+class Lines {
+  #lastId = 0
+  readonly #gone = new Set<number>()
+  #ids: number[] = []
+  constructor(count: number) {
+    this.add(0, count)
+  }
+  get ids() {
+    return this.#ids.filter((id) => !this.#gone.has(id))
+  }
+  add(at: number, count: number): number[] {
+    const added = Array.from({ length: count }, () => (this.#lastId += 1))
+    const next = this.ids[at]
+    this.#ids.splice(next ? this.#ids.indexOf(next) : this.#ids.length, 0, ...added)
+    return added
+  }
+  hide(ids: readonly number[]) {
+    for (const id of ids) this.#gone.add(id)
+  }
+  show(ids: readonly number[]) {
+    for (const id of ids) this.#gone.delete(id)
+  }
+  between(from: number, to: number): number[] {
+    return this.#ids.slice(this.#ids.indexOf(from), this.#ids.indexOf(to) + 1)
+  }
+  isBefore(one: number, other: number) {
+    return this.#ids.indexOf(one) < this.#ids.indexOf(other)
+  }
+}
+
+class PlainTable {
+  readonly rows = new Lines(40)
+  readonly columns = new Lines(30)
+  #ofTable = {
+    rows: new Set(this.rows.ids.slice(2, 9)),
+    columns: new Set(this.columns.ids.slice(3, 6)),
+  }
+  readonly #headers = new Set([this.rows.ids[2]!])
+  readonly #totals = new Set([this.rows.ids[8]!])
+  readonly #names = new Map(this.columns.ids.slice(3, 6).map((id, at) => [id, names[at]!]))
+
+  #edges(axis: 'rows' | 'columns'): [number, number] {
+    const lines = this[axis].ids
+    const own = lines.filter((id) => this.#ofTable[axis].has(id))
+    const isOfRows = axis === 'rows'
+    return [
+      (isOfRows && lines.findLast((id) => this.#headers.has(id))) || own[0]!,
+      (isOfRows && lines.find((id) => this.#totals.has(id))) || own.at(-1)!,
+    ]
+  }
+  get isGone(): boolean {
+    return [...this.#edges('rows'), ...this.#edges('columns')].includes(undefined!)
+  }
+  get place(): Place {
+    const { rows, columns } = this
+    const [[top, bottom], [left, right]] = [this.#edges('rows'), this.#edges('columns')]
+    const [startColumn, endColumn] = [columns.ids.indexOf(left), columns.ids.indexOf(right)]
+    return {
+      area: {
+        startRow: rows.ids.indexOf(top),
+        endRow: rows.ids.indexOf(bottom),
+        startColumn,
+        endColumn,
+      },
+      hasHeader: this.#headers.has(top),
+      hasTotals: this.#totals.has(bottom),
+      names: columns.ids.slice(startColumn, endColumn + 1).map((id) => this.#names.get(id)!),
+    }
+  }
+  insert(axis: 'rows' | 'columns', at: number, count: number): number[] {
+    const { area, names: taken } = this.place
+    const [start, end] =
+      axis === 'rows' ? [area.startRow, area.endRow] : [area.startColumn, area.endColumn]
+    const added = this[axis].add(at, count)
+    if (at <= start || at > end) return added
+    let number = 1
+    for (const id of added) {
+      this.#ofTable[axis].add(id)
+      while (taken.includes(`Column${number}`)) number += 1
+      if (axis === 'columns') this.#names.set(id, `Column${number++}`)
+    }
+    return added
+  }
+  resize({ endRow, startColumn, endColumn }: Place['area'], nameOf: () => string) {
+    const [top, bottom] = this.#edges('rows')
+    const [left, right] = this.#edges('columns')
+    const { hasTotals } = this.place
+    const newBottom = this.rows.ids[endRow]!
+    if (newBottom !== bottom) {
+      for (const id of this.#ofTable.rows)
+        if (this.rows.isBefore(newBottom, id)) this.#ofTable.rows.delete(id)
+      for (const id of this.rows.between(top, newBottom)) this.#ofTable.rows.add(id)
+      if (hasTotals) this.#totals.delete(bottom)
+      if (hasTotals) this.#totals.add(newBottom)
+    }
+    const [newLeft, newRight] = [this.columns.ids[startColumn]!, this.columns.ids[endColumn]!]
+    for (const id of this.#ofTable.columns)
+      if (
+        (newLeft !== left && this.columns.isBefore(id, newLeft)) ||
+        (newRight !== right && this.columns.isBefore(newRight, id))
+      )
+        this.#ofTable.columns.delete(id)
+    for (const id of this.columns.between(newLeft, newRight)) {
+      this.#ofTable.columns.add(id)
+      if (this.columns.ids.includes(id) && !this.#names.has(id)) this.#names.set(id, nameOf())
+    }
+  }
+  switch(row: 'header' | 'totals') {
+    const { area, hasHeader, hasTotals } = this.place
+    const [isOn, ids] = row === 'header' ? [hasHeader, this.#headers] : [hasTotals, this.#totals]
+    if (isOn) {
+      for (const id of ids) this.#ofTable.rows.delete(id)
+      ids.clear()
+      return
+    }
+    const id = this.rows.ids[row === 'header' ? area.startRow - 1 : area.endRow + 1]!
+    this.#ofTable.rows.add(id)
+    ids.add(id)
+  }
+}
+
+test('any order of changes to a table, moved rows and columns, undo and redo', () => {
   let seed = 7
   const random = (below: number) => {
     seed = (seed * 1103515245 + 12345) % 2147483648
     return Math.floor((seed / 2147483648) * below)
   }
-  for (let round = 0; round < 400; round += 1) {
-    const { resize, move, saved } = withTables()
-    let lastLineId = 0
-    let [rows, columns] = [30, 20].map((count) =>
-      Array.from({ length: count }, () => (lastLineId += 1)),
-    )
-    let edgeLineIds = { rows: [rows![2]!, rows![8]!], columns: [columns![3]!, columns![5]!] }
-    const done: { op: LineOp; range: object; before: [number[], number[], typeof edgeLineIds] }[] =
-      []
-    const where = () => ({
-      startRow: rows!.indexOf(edgeLineIds.rows[0]!),
-      endRow: rows!.indexOf(edgeLineIds.rows[1]!),
-      startColumn: columns!.indexOf(edgeLineIds.columns[0]!),
-      endColumn: columns!.indexOf(edgeLineIds.columns[1]!),
-    })
-    resize(where(), false)
+  for (let round = 0; round < 3000; round += 1) {
+    const { place, saved, change, rename, edit, undo, redo } = withHistory()
+    const table = new PlainTable()
+    let name: string | undefined
+    type Step = { undo(): void; redo(): void }
+    const done: Step[] = []
+    const undone: Step[] = []
     const steps: string[] = []
-    for (let step = 0; step < 12; step += 1) {
-      const isOfRows = random(2) === 0
-      const lines = isOfRows ? rows! : columns!
-      const [from, to] = isOfRows ? edgeLineIds.rows : edgeLineIds.columns
-      const [index, count] = [random(12), 1 + random(3)]
-      const choice = random(10)
+    let lastName = 0
+    const nameOf = () => `New${(lastName += 1)}`
+    for (let step = 0; step < 16; step += 1) {
+      const axis = random(2) === 0 ? 'rows' : 'columns'
+      const lines = table[axis]
+      const { area, hasHeader, hasTotals } = table.place
+      const [index, count, choice] = [random(12), 1 + random(3), random(21)]
+      const kindOf = (action: string) => `${action}-${axis === 'rows' ? 'rows' : 'cols'}`
       if (choice < 4) {
-        const op: LineOp = { kind: isOfRows ? 'insert-rows' : 'insert-cols', index, count }
-        const range = {}
-        done.push({ op, range, before: [[...rows!], [...columns!], edgeLineIds] })
-        lines.splice(index, 0, ...Array.from({ length: count }, () => (lastLineId += 1)))
-        move(op, range)
-        steps.push(`${op.kind} ${index} ${count}`)
-      } else if (choice < 7) {
-        const left = lines
-          .slice(lines.indexOf(from!), lines.indexOf(to!) + 1)
-          .filter((id) => !lines.slice(index, index + count).includes(id))
-        if (left.length < 2 || left[0] !== from) continue
-        const op: LineOp = { kind: isOfRows ? 'remove-rows' : 'remove-cols', index, count }
-        const range = {}
-        done.push({ op, range, before: [[...rows!], [...columns!], edgeLineIds] })
-        lines.splice(index, count)
-        edgeLineIds = { ...edgeLineIds, [isOfRows ? 'rows' : 'columns']: [left[0]!, left.at(-1)!] }
-        move(op, range)
-        steps.push(`${op.kind} ${index} ${count}`)
+        const ids = table.insert(axis, index, count)
+        edit({ kind: kindOf('insert'), index, count } as LineOp)
+        done.push({ undo: () => lines.hide(ids), redo: () => lines.show(ids) })
+        undone.length = 0
+        steps.push(`insert ${axis} ${index} ${count}`)
       } else if (choice < 9) {
+        const ids = lines.ids.slice(index, index + count)
+        const [start, end] =
+          axis === 'rows'
+            ? [area.startRow + Number(hasHeader), area.endRow - Number(hasTotals)]
+            : [area.startColumn, area.endColumn]
+        if (lines.ids.slice(start, end + 1).every((id) => ids.includes(id))) continue
+        lines.hide(ids)
+        edit({ kind: kindOf('remove'), index, count } as LineOp)
+        done.push({ undo: () => lines.show(ids), redo: () => lines.hide(ids) })
+        undone.length = 0
+        steps.push(`remove ${axis} ${index} ${count}`)
+      } else if (choice < 13) {
         const last = done.pop()
         if (!last) continue
-        ;[rows, columns, edgeLineIds] = last.before
-        const { kind, ...at } = last.op
-        const inverse = kind.startsWith('insert')
-          ? kind.replace('insert', 'remove')
-          : kind.replace('remove', 'insert')
-        move({ ...at, kind: inverse } as LineOp, last.range)
+        last.undo()
+        undone.push(last)
+        undo()
         steps.push('undo')
+        if (table.isGone || table.place.names.includes(undefined!)) break
+      } else if (choice < 15) {
+        const last = undone.pop()
+        if (!last) continue
+        last.redo()
+        done.push(last)
+        redo()
+        steps.push('redo')
+      } else if (choice === 20) {
+        name = `Stock_${step}`
+        rename(name)
+        undone.length = 0
+        steps.push('rename')
       } else {
-        const { endRow, endColumn } = where()
-        edgeLineIds = {
-          rows: [edgeLineIds.rows[0]!, rows![endRow + 1]!],
-          columns: [edgeLineIds.columns[0]!, columns![endColumn + random(2)]!],
+        if (choice < 17) {
+          const startColumn = Math.max(0, area.startColumn - 1 + random(3))
+          const next = {
+            ...area,
+            endRow: Math.max(area.startRow + 2, area.endRow - 2 + random(5)),
+            startColumn: Math.min(startColumn, area.endColumn),
+            endColumn: Math.max(area.startColumn, area.endColumn - 1 + random(3)),
+          }
+          table.resize(next, nameOf)
+          const { area: resized, names } = table.place
+          change({ area: resized, names })
+          steps.push('resize')
+        } else {
+          const row = random(2) === 0 ? 'header' : 'totals'
+          if (row === 'header' && !hasHeader && area.startRow === 0) continue
+          table.switch(row)
+          const { names, ...now } = table.place
+          change({
+            area: now.area,
+            ...(row === 'totals'
+              ? { hasTotals: now.hasTotals }
+              : { hasHeader: now.hasHeader, names }),
+          })
+          steps.push(`switch ${row}`)
         }
-        resize(where(), false)
-        done.length = 0
-        steps.push('resize')
+        undone.length = 0
       }
-      expect(saved().area, `${round}: ${steps.join(', ')}`).toEqual(where())
+      const title = `${round}: ${steps.join(', ')}`
+      expect(place(), title).toEqual(table.place)
+      const inFile = saved()
+      if (!inFile) continue
+      expect(inFile.name, title).toBe(name)
+      if (!inFile.area) continue
+      const { area: areaNow, names, hasHeader: header, hasTotals: totals } = table.place
+      expect(inFile, title).toEqual({
+        ...inFile,
+        area: areaNow,
+        ...(inFile.columnNames && { columnNames: names }),
+        ...(inFile.headerRow !== undefined && { headerRow: header }),
+        ...(inFile.totalsRow !== undefined && { totalsRow: totals }),
+      })
     }
   }
 })
