@@ -17,8 +17,7 @@ const addressOf = new Map(
 export type FontStyle = 'Regular' | 'Bold' | 'Italic' | 'BoldItalic'
 export const KOREAN_FONT = 'Clara Sans KR'
 
-/** Each has letters as wide as the font whose place it takes. */
-const STAND_INS: Record<string, string[]> = {
+const SAME_WIDTH_STAND_INS: Record<string, string[]> = {
   LiberationSans: ['arial', 'helvetica', 'liberationsans'],
   LiberationSerif: ['timesnewroman', 'timesroman', 'times', 'liberationserif'],
   LiberationMono: ['couriernew', 'courier', 'liberationmono'],
@@ -27,36 +26,50 @@ const STAND_INS: Record<string, string[]> = {
 }
 
 const loaded = new Map<string, Buffer>()
-let failure: unknown
+let failuresInSave: unknown[] | null = null
 
 /** A server may send a `.gz` file with `Content-Encoding: gzip`, and the browser then unpacks it. */
 const isGzip = (file: Buffer) => file[0] === 0x1f && file[1] === 0x8b
 
+export function noticingFailure<T>(fetch: () => T): T {
+  try {
+    return fetch()
+  } catch (error) {
+    failuresInSave?.push(error)
+    throw error
+  }
+}
+
 function load(url: string): Buffer {
   const known = loaded.get(url)
   if (known) return known
-  try {
+  const font = noticingFailure(() => {
     const file = Buffer.from(fetchSync(url))
-    const font = isGzip(file) ? gunzipSync(file) : file
-    loaded.set(url, font)
-    return font
-  } catch (error) {
-    failure = error
-    throw error
-  }
+    return isGzip(file) ? gunzipSync(file) : file
+  })
+  loaded.set(url, font)
+  return font
 }
 
 export const loadKoreanFont = (): Buffer => load(koreanUrl)
 
 export function loadStandIn(family: string, style: FontStyle): Buffer | null {
-  const file = Object.keys(STAND_INS).find((each) => STAND_INS[each]!.includes(family))
+  const file = Object.keys(SAME_WIDTH_STAND_INS).find((each) =>
+    SAME_WIDTH_STAND_INS[each]!.includes(family),
+  )
   return file ? load(addressOf.get(`${file}-${style}.ttf`)!) : null
 }
 
 /** GenOffice leaves out text whose font failed, and saves the rest. A font that did not arrive has to stop the save instead. */
-export const forgetFailedFonts = (): void => {
-  failure = undefined
-}
 export function stopIfFontFailed(): void {
-  if (failure) throw failure
+  if (failuresInSave?.length) throw failuresInSave[0]
+}
+
+export async function noticingFailedFonts<T>(save: () => Promise<T>): Promise<T> {
+  failuresInSave = []
+  try {
+    return await save()
+  } finally {
+    failuresInSave = null
+  }
 }

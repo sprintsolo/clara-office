@@ -29,7 +29,6 @@ async function drawn(bytes: Uint8Array, name: string) {
   return { appearance, content: contentOf(appearance) }
 }
 
-/** The lines that a program shows which draws what the file has for a field and has no font of its own. */
 export async function linesIn(bytes: Uint8Array, name: string): Promise<string[]> {
   const field = await drawn(bytes, name)
   if (!field) return []
@@ -47,8 +46,10 @@ export async function linesIn(bytes: Uint8Array, name: string): Promise<string[]
   )
 }
 
-/** How far its last line stands above the lower edge of what is shown of a field, in sizes of its letters. */
-export async function roomBelowText(bytes: Uint8Array, name: string): Promise<number> {
+export const contentOfField = async (bytes: Uint8Array, name: string) =>
+  (await drawn(bytes, name))?.content
+
+export async function roomBelowTextInSizes(bytes: Uint8Array, name: string): Promise<number> {
   const { content } = (await drawn(bytes, name))!
   const corners = content.split('\nW\n')[0]!.split('\n').slice(-5, -1)
   const edges = corners.map((corner) => Number(corner.split(' ')[1]))

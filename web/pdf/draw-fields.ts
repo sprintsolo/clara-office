@@ -1,14 +1,18 @@
 import {
   PDFBool,
+  PDFDict,
   PDFDocument,
   PDFDropdown,
+  PDFHexString,
   PDFName,
   PDFOptionList,
+  PDFString,
   PDFTextField,
   type PDFField,
   type PDFFont,
   type PDFWidgetAnnotation,
 } from 'pdf-lib'
+import { lettersDrawnFor } from './drawn-letters'
 import { embedFieldFont } from './field-font'
 
 type LetterField = PDFTextField | PDFDropdown | PDFOptionList
@@ -21,22 +25,36 @@ type DrawWidget = (
 
 const LETTER_FIELDS = [PDFTextField, PDFDropdown, PDFOptionList]
 const DEFAULT_APPEARANCE = PDFName.of('DA')
+const ACTIONS = PDFName.of('AA')
+const FORMAT_ACTION = PDFName.of('F')
 const NEEDS_APPEARANCES = PDFName.of('NeedAppearances')
 
 /** What Acrobat gives a field of several lines whose size is automatic. */
 const LARGEST_AUTOMATIC_SIZE = 12
 const SMALLEST_SIZE = 4
-const LINE_HEIGHT = 1.2
+const LINE_SPACING = 1.2
 
-function textIn(field: LetterField): string {
-  if (field instanceof PDFTextField) return field.getText() ?? ''
-  return (field instanceof PDFDropdown ? field.getSelected() : field.getOptions()).join('\n')
+/** pdf-lib draws the characters of a password, and the code of a choice instead of its name. */
+function shownIn(field: LetterField): string[] {
+  if (field instanceof PDFTextField) {
+    const text = field.getText() ?? ''
+    return [field.isPassword() ? '*'.repeat(text.length) : lettersDrawnFor(text)]
+  }
+  const names = new Map(
+    field.acroField
+      .getOptions()
+      .map(({ value, display }) => [value.decodeText(), (display ?? value).decodeText()]),
+  )
+  return field.getSelected().map((choice) => lettersDrawnFor(names.get(choice) ?? choice))
 }
 
 function canDraw(font: PDFFont, text: string): boolean {
   const characters = new Set(font.getCharacterSet())
-  return [...text].every((each) => /\s/.test(each) || characters.has(each.codePointAt(0)!))
+  return [...text].every((each) => /[\n\r]/.test(each) || characters.has(each.codePointAt(0)!))
 }
+
+/** pdf-lib draws every text from the left. */
+const isWrittenFromTheRight = (text: string) => /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(text)
 
 const hasFont = (appearance: string) => /\sTf\b/.test(appearance)
 const fontSizeIn = (appearance: string) => Number(/([\d.]+)\s+Tf\b/.exec(appearance)?.[1] ?? 0)
@@ -63,43 +81,54 @@ function wrap(text: string, isWithin: (line: string) => boolean): string[] {
 }
 
 /**
- * pdf-lib breaks lines at spaces alone, lets text of an automatic size grow wider than its field, and puts the first of
- * several lines so low that a field with room for one line cuts its letters off.
+ * pdf-lib breaks lines at spaces alone, lets text of an automatic size grow wider than its field, and spaces lines so
+ * widely that a field with room for one or two of them cuts the letters of the last one off.
  */
-function fitted(field: PDFTextField, widget: PDFWidgetAnnotation, font: PDFFont) {
-  const text = textIn(field)
+function fitted(field: PDFTextField, widget: PDFWidgetAnnotation, font: PDFFont, text: string) {
   const rectangle = widget.getRectangle()
   const isOnItsSide = (widget.getAppearanceCharacteristics()?.getRotation() ?? 0) % 180 !== 0
   const edge = 2 * ((widget.getBorderStyle()?.getWidth() ?? 0) + 1)
   const width = (isOnItsSide ? rectangle.height : rectangle.width) - edge
   const height = (isOnItsSide ? rectangle.width : rectangle.height) - edge
   const linesAt = (size: number) => wrap(text, (line) => font.widthOfTextAtSize(line, size) < width)
+  const roomAt = (size: number) =>
+    height - font.heightAtSize(size) + font.heightAtSize(size, { descender: false })
 
   const appearance = widget.getDefaultAppearance() ?? field.acroField.getDefaultAppearance() ?? ''
   const given = fontSizeIn(appearance)
-  if (given) {
-    const isMultiline = height >= 2 * given * LINE_HEIGHT
-    return { text: isMultiline ? linesAt(given).join('\n') : text, appearance, isMultiline }
-  }
-  const belowLine = (size: number) =>
-    font.heightAtSize(size) - font.heightAtSize(size, { descender: false })
-  let size = LARGEST_AUTOMATIC_SIZE
+  let size = given || LARGEST_AUTOMATIC_SIZE
   while (
+    !given &&
     size > SMALLEST_SIZE &&
-    linesAt(size).length * font.heightAtSize(size) * LINE_HEIGHT + belowLine(size) > height
+    linesAt(size).length * font.heightAtSize(size) * LINE_SPACING > roomAt(size)
   )
     size -= 0.5
+
+  const lines = linesAt(size)
+  const letters = font.heightAtSize(size)
+  const spacing = Math.min(LINE_SPACING, roomAt(size) / lines.length / letters)
+  const isMultiline = roomAt(size) >= 2 * letters
   return {
-    text: linesAt(size).join('\n'),
-    appearance: `${appearance} /F ${size} Tf`,
-    isMultiline: true,
+    text: isMultiline ? lines.join('\n') : text,
+    isMultiline,
+    appearance: given ? appearance : `${appearance} /F ${size} Tf`,
+    heightOfLetters: (letters * Math.max(1, spacing)) / LINE_SPACING,
   }
+}
+
+function inheritedAppearance(field: LetterField): string | undefined {
+  const form = field.doc.getForm().acroForm.dict
+  const given =
+    field.acroField.getInheritableAttribute(DEFAULT_APPEARANCE) ?? form.get(DEFAULT_APPEARANCE)
+  const appearance = field.doc.context.lookup(given)
+  if (!(appearance instanceof PDFString || appearance instanceof PDFHexString)) return undefined
+  return hasFont(appearance.decodeText()) ? appearance.decodeText() : undefined
 }
 
 /**
  * pdf-lib makes the font and the size that it draws with those of the field. Another program that edits the field does
  * not find that font, or finds no more than the letters drawn here, and the next value is drawn in a size that fitted
- * this one.
+ * this one. It also takes a field whose form names the font for all fields for one without a font.
  */
 function keepingFontOfField(
   field: LetterField,
@@ -108,43 +137,50 @@ function keepingFontOfField(
   draw: () => void,
 ): void {
   const holders = [widget, field.acroField]
-  const before = holders.map((holder) => holder.getDefaultAppearance() ?? '')
-  const isNew = before.every((appearance) => !hasFont(appearance))
+  const before = holders.map((holder) => holder.getDefaultAppearance())
+  const hasOwn = before.some((appearance) => appearance && hasFont(appearance))
+  const inherited = hasOwn ? undefined : inheritedAppearance(field)
+  if (inherited) widget.setDefaultAppearance(inherited)
   draw()
   holders.forEach((holder, index) => {
-    const own = isNew
-      ? holder.getDefaultAppearance()?.replace(/\/\S+ [\d.]+ Tf/, `/${fontOfNewField} 0 Tf`)
-      : before[index]
+    const drawnWith = holder.getDefaultAppearance()
+    const own = hasOwn
+      ? before[index]
+      : inherited
+        ? undefined
+        : drawnWith?.replace(/\/\S+ [\d.]+ Tf/, `/${fontOfNewField} 0 Tf`)
     if (own) holder.setDefaultAppearance(own)
     else holder.dict.delete(DEFAULT_APPEARANCE)
   })
 }
 
-/** Whether the file shows the field. One that cannot be drawn again shows what it did, unless its value is a new one. */
-function drawnAgain(field: PDFField, font: PDFFont): boolean {
+function isShownByItsScript(field: PDFField): boolean {
+  const dicts = [field.acroField.dict, ...field.acroField.getWidgets().map(({ dict }) => dict)]
+  const hasFormat = dicts.some((dict) => dict.lookupMaybe(ACTIONS, PDFDict)?.has(FORMAT_ACTION))
+  return hasFormat && !field.needsAppearancesUpdate()
+}
+
+function isShownAfterRedraw(field: PDFField, font: PDFFont): boolean {
+  if (!LETTER_FIELDS.some((kind) => field instanceof kind)) return !field.needsAppearancesUpdate()
+  if (isShownByItsScript(field)) return true
   try {
-    if (LETTER_FIELDS.some((kind) => field instanceof kind)) field.defaultUpdateAppearances(font)
+    field.defaultUpdateAppearances(font)
+    return true
   } catch (error) {
     console.warn(error)
+    return false
   }
-  return !field.needsAppearancesUpdate()
 }
 
 /** A program that finds the flag draws each field with a font of its own, and the letters which that lacks are gone. */
 function drawAllInsteadOfAsking(document: PDFDocument): void {
   const form = document.getForm()
   if (form.acroForm.dict.lookup(NEEDS_APPEARANCES) !== PDFBool.True) return
-  const isShown = form.getFields().map((field) => drawnAgain(field, form.getDefaultFont()))
+  const isShown = form.getFields().map((field) => isShownAfterRedraw(field, form.getDefaultFont()))
   if (isShown.every(Boolean)) form.acroForm.dict.delete(NEEDS_APPEARANCES)
 }
 
-/**
- * GenOffice draws the letters of a form with pdf-lib, which has a font for western letters alone. With this, a value of
- * other letters is drawn with the font that `fontFor` gives, and a document whose fields were drawn asks no other
- * program to draw them again.
- *
- * `beforeWriting` is called with every document that is about to be written, and may throw to stop that.
- */
+/** Changes how pdf-lib draws the fields of every document. `beforeWriting` may throw to keep a document from being written. */
 export function drawFieldsWithFonts(
   fontFor: (text: string) => Buffer | null,
   beforeWriting: () => void,
@@ -153,8 +189,8 @@ export function drawFieldsWithFonts(
   const embedded = new WeakMap<PDFDocument, Map<Buffer, PDFFont>>()
 
   function embeddedFont(document: PDFDocument, text: string): PDFFont {
-    const face = fontFor(text)
-    if (!face) throw new Error(`No font has all the letters of ${text}`)
+    const face = isWrittenFromTheRight(text) ? null : fontFor(text)
+    if (!face) throw new Error(`${text} cannot be drawn`)
     const fonts = embedded.get(document) ?? new Map<Buffer, PDFFont>()
     embedded.set(document, fonts)
     const font = fonts.get(face) ?? embedFieldFont(document, face)
@@ -167,18 +203,24 @@ export function drawFieldsWithFonts(
     const draw = kind.updateWidgetAppearance
     kind.updateWidgetAppearance = function (widget, font, provider) {
       drawn.add(this.doc)
-      const text = textIn(this)
+      const shown = shownIn(this)
+      const options = this instanceof PDFOptionList ? this.getOptions().map(lettersDrawnFor) : []
+      const text = (this instanceof PDFOptionList ? options : shown).join('\n')
       const own = canDraw(font, text) ? font : embeddedFont(this.doc, text)
       keepingFontOfField(this, widget, font.name, () => {
-        if (own === font || !(this instanceof PDFTextField) || !this.isMultiline())
-          return draw.call(this, widget, own, provider)
-        const { text: lines, appearance, isMultiline } = fitted(this, widget, own)
-        widget.setDefaultAppearance(appearance)
-        const shown = Object.create(this, {
-          getText: { value: () => lines },
-          isMultiline: { value: () => isMultiline },
-        }) as PDFTextField
-        draw.call(shown, widget, own, provider)
+        const isFitted = own !== font && this instanceof PDFTextField && this.isMultiline()
+        const fit = isFitted ? fitted(this, widget, own, text) : undefined
+        if (fit) widget.setDefaultAppearance(fit.appearance)
+        const asShown = Object.create(this, {
+          getText: { value: () => fit?.text ?? text },
+          getSelected: { value: () => shown },
+          getOptions: { value: () => options },
+          isMultiline: { value: () => fit?.isMultiline ?? (this as PDFTextField).isMultiline() },
+        }) as LetterField
+        const spaced = fit?.isMultiline
+          ? (Object.create(own, { heightAtSize: { value: () => fit.heightOfLetters } }) as PDFFont)
+          : own
+        draw.call(asShown, widget, spaced, provider)
       })
     }
   }
@@ -186,6 +228,7 @@ export function drawFieldsWithFonts(
   const { flush } = PDFDocument.prototype
   PDFDocument.prototype.flush = async function () {
     if (drawn.has(this)) drawAllInsteadOfAsking(this)
+    drawn.delete(this)
     beforeWriting()
     return flush.call(this)
   }

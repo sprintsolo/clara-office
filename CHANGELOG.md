@@ -7,7 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - PDF editor. `pdf.html` opens, edits and saves PDF files in the browser: comments, highlights, drawings, shapes, stamps, form fields and their values, new text and corrections of text. A save adds the changes behind the bytes of the file. The README lists what does not work yet.
-- Korean in a PDF. Text that you add, lines that you correct and values of form fields are saved with a font inside the file, so that other programs show the same letters. The font has all 11,172 modern syllables, the symbols of KS X 1001 and its common Chinese characters. The page downloads it (2 MB) when the first Korean letter needs it.
+- Korean in a PDF. Text that you add with `Edit > Insert text`, lines that you correct and values of form fields are saved with a font inside the file, so that other programs show the same letters. The font has all 11,172 modern syllables, the symbols of KS X 1001 and its common Chinese characters. The page downloads it (2 MB) when the first Korean letter needs it.
 - Embedding: `editor: 'pdf'` puts the PDF editor on a page of an application. The version of the contract stays 1. The setting `mode: 'viewing'` does not stop edits in it yet, `autoSave`, `showAutoSave`, `showHideFromAi` and `measurementUnit` do nothing, and it has no commands for agents. [The guide](docs/embedding.md#what-is-different-in-the-pdf-editor) says more.
 
 ## [0.3.0] - 2026-12-31

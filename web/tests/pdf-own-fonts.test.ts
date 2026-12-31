@@ -16,13 +16,12 @@ vi.mock('../runtime/network', () => ({
         : new URL(`..${url}`, import.meta.url),
     ),
 }))
-/** A browser has none of the folders in which GenOffice looks for fonts. */
 vi.mock('node:fs', async (load) => {
   const fs = await load<typeof import('node:fs')>()
-  const isInFontFolder = (path: unknown) =>
+  const isInFolderMissingInBrowser = (path: unknown) =>
     /^(\/System|\/usr\/share|C:\\Windows)/.test(String(path))
   const readFileSync = ((path, options) => {
-    if (isInFontFolder(path)) throw new Error(`ENOENT: ${String(path)}`)
+    if (isInFolderMissingInBrowser(path)) throw new Error(`ENOENT: ${String(path)}`)
     return fs.readFileSync(path, options)
   }) as typeof fs.readFileSync
   return { ...fs, readFileSync }
@@ -55,8 +54,7 @@ const TEXTS: [string | undefined, string][] = [
   ['times', 'LiberationSerif'],
 ]
 
-/** docs/upstream.md says what to remove when this fails. */
-describe('GenOffice alone', () => {
+describe('GenOffice alone (docs/upstream.md says what to remove when it fails)', () => {
   test('draws a new Latin text in the font of a Korean one that is saved with it', async () => {
     expect(await fontsAfter([insert('Paid'), insert('완료')])).toEqual(['ClaraSansKR-Regular'])
   })
@@ -79,7 +77,9 @@ test.each([
   ['CourierNewPS-BoldMT', '', 'Liberation Mono', 700],
   ['Calibri', 'Calibri', 'Carlito', 400],
   ['Cambria-Bold', 'Cambria', 'Caladea', 700],
-])('%s is replaced by a font of the same width and weight', (psName, family, name, weight) => {
+  ['Georgia-Bold', 'Georgia', 'Liberation Serif', 700],
+  ['Verdana-Bold', 'Verdana', 'Liberation Sans', 700],
+])('%s is replaced by a font of the same kind and weight', (psName, family, name, weight) => {
   const font = findSystemFont(psName, family)!
   expect(familyName(font)).toContain(name)
   const table = [...Array(font.readUInt16BE(4)).keys()]

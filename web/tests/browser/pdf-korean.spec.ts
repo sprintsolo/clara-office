@@ -2,7 +2,17 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { PDFArray, PDFDocument, PDFName, PDFString, StandardFonts, rgb } from 'pdf-lib'
 import { asksForAppearances, linesIn } from '../pdf-fields'
 import { collectDownloads, compose, open } from './editor'
-import { correct, goTo, GUIDE, isReady, tab, textOf, tool, valuesIn } from './pdf'
+import {
+  correct,
+  goTo,
+  GUIDE,
+  isReady,
+  kindsOfChangedObjects,
+  tab,
+  textOf,
+  tool,
+  valuesIn,
+} from './pdf'
 
 const HONG: Parameters<typeof compose>[1] = [
   [['ㅎ', '호', '홍'], '홍'],
@@ -37,7 +47,6 @@ function saver(page: Page) {
   }
 }
 
-/** A form of paper: a table with room for answers, and lines to write on. */
 async function paperForm(): Promise<Uint8Array> {
   const pdf = await PDFDocument.create()
   const page = pdf.addPage([595, 842])
@@ -70,6 +79,7 @@ test('a form is filled in in Korean, and its values are in the file after each s
   const problems = await openPdf(page)
   await goTo(page, 4)
   await field(page, 'name').click()
+  await page.waitForLoadState('networkidle')
   expect(fonts).toEqual([])
 
   await compose(page, HONG)
@@ -78,6 +88,13 @@ test('a form is filled in in Korean, and its values are in the file after each s
   expect(fonts).toContain('ClaraSansKR-Regular')
   await page.locator('.pdf-form-checkbox').click()
   const second = await save()
+  for (const [before, after] of [
+    [GUIDE.bytes, first],
+    [first, second],
+  ] as const) {
+    expect(after.subarray(0, before.length).equals(before)).toBe(true)
+    expect(await kindsOfChangedObjects(before, after)).toEqual(['with /FT /Kids /T /DA', 'Widget'])
+  }
   for (const saved of [first, second]) {
     expect((await valuesIn(saved)).name).toBe('홍길동')
     expect(await linesIn(saved, 'name')).toEqual(['홍길동'])
@@ -113,7 +130,16 @@ test('the fields of GenOffice still cover the text of their page', async ({ page
       [x + 5, y + height / 2],
     )
   expect(await layerAt()).toContain('textLayer')
-  await page.addStyleTag({ content: '.pdf-form-layer { pointer-events: auto !important }' })
+  const removed = await page.evaluate(() => {
+    const isOurs = (rule: CSSRule) =>
+      /^\.pdf-form-layer( > \*)? \{ pointer-events: (none|auto); \}$/.test(rule.cssText)
+    return [...document.styleSheets].reduce((count, sheet) => {
+      const ours = [...sheet.cssRules].flatMap((rule, index) => (isOurs(rule) ? [index] : []))
+      for (const index of ours.reverse()) sheet.deleteRule(index)
+      return count + ours.length
+    }, 0)
+  })
+  expect(removed).toBe(2)
   expect(await layerAt()).toBe('pdf-form-layer')
 })
 
@@ -143,6 +169,50 @@ test('a font that does not arrive stops the save, and the next one succeeds', as
   expect(downloads).toHaveLength(0)
   await page.unroute(/ClaraSansKR/)
   expect(await linesIn(await save(), 'name')).toEqual(['홍길동'])
+})
+
+test('a letter without a font in a corrected line is refused, and the line stays', async ({
+  page,
+}) => {
+  const save = saver(page)
+  await openPdf(page)
+  await goTo(page, 4)
+  await correct(page, page, 'Fill in the form', '양식 😀')
+  const saved = await save()
+  await notice(page, /page 4 could not be applied.*no available font can draw/)
+  expect(await textOf(saved, 4)).toBe(await textOf(GUIDE.bytes, 4))
+})
+
+test('a part of the font tools that does not arrive stops the save', async ({ page }) => {
+  const save = saver(page)
+  const downloads = collectDownloads(page)
+  await openPdf(page)
+  await goTo(page, 4)
+  await field(page, 'name').fill('홍길동')
+  await page.route(/harfbuzz-subset/, (route) => route.abort())
+  await page.keyboard.press('ControlOrMeta+s')
+  await notice(page, /Save failed/)
+  expect(downloads).toHaveLength(0)
+  await page.unroute(/harfbuzz-subset/)
+  expect(await linesIn(await save(), 'name')).toEqual(['홍길동'])
+})
+
+test('a font that did not arrive for a refused text stops no later save', async ({ page }) => {
+  const save = saver(page)
+  await openPdf(page)
+  await page.route(/ClaraSansKR/, (route) => route.abort())
+  await tab(page, 'Edit')
+  await tool(page, 'Insert text')
+  const dialog = page.locator('.pdf-static-text-dialog')
+  await dialog.locator('textarea').fill('완료')
+  await dialog.locator('.btn-primary').click()
+  await expect(dialog).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await page.getByRole('menuitem', { name: 'File' }).click()
+  await page.getByRole('menuitem', { name: /^Save As/ }).click()
+  await page.locator('.co-dialog input').fill('copy')
+  await save(() => page.keyboard.press('Enter'))
 })
 
 test('fields are found on a form of paper, moved, changed, removed and filled in', async ({

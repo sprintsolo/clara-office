@@ -19,14 +19,19 @@ export const byName = (font: string | undefined) => {
   return family ? systemFontId(family) : font
 }
 
+/** The name of a file of a Mac has its syllables in parts, and so has text that is copied from it. */
+export const inWholeSyllables = (text: string) => text.normalize('NFC')
+
 export const editByName = (edit: TextEditInput): TextEditInput => ({
   ...edit,
+  newText: edit.styleRuns || edit.colorRuns ? edit.newText : inWholeSyllables(edit.newText),
   newFont: byName(edit.newFont),
   styleRuns: edit.styleRuns?.map((run) => ({ ...run, font: byName(run.font) })),
 })
 
 /** GenOffice draws all new texts of one font in the font that has the letters of every one. */
-export function insertByName(insert: TextInsertInput): TextInsertInput {
+export function insertByName(given: TextInsertInput): TextInsertInput {
+  const insert = { ...given, text: inWholeSyllables(given.text) }
   const family = insert.font ? familyOf.get(insert.font) : DEFAULT_FAMILY
   if (!family) return insert
   const font = findSystemFont('', family)

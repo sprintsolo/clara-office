@@ -7,18 +7,24 @@ import {
 import { drawFieldsWithFonts } from '../pdf/draw-fields'
 import { wrapHandler } from '../runtime/electron-main'
 import {
-  forgetFailedFonts,
   loadKoreanFont,
   loadStandIn,
+  noticingFailedFonts,
+  noticingFailure,
   stopIfFontFailed,
 } from '../runtime/pdf-fonts'
 import { pathOfWasm } from '../runtime/pdf-wasm'
-import { byName, editByName, insertByName, OFFERED_FONTS } from './pdf-font-choice'
+import {
+  byName,
+  editByName,
+  insertByName,
+  inWholeSyllables,
+  OFFERED_FONTS,
+} from './pdf-font-choice'
 
-/** The letters are those that GenOffice finds a font for in any other text. */
 function fontForField(text: string): Buffer | null {
-  pathOfWasm('harfbuzz')
-  const drawn = text.replace(/\s+/g, ' ')
+  noticingFailure(() => pathOfWasm('harfbuzz'))
+  const drawn = text.replace(/[\n\r]/g, ' ')
   const fonts = [loadKoreanFont, () => loadStandIn('arial', 'Regular')]
   for (const load of fonts) {
     const font = load()
@@ -27,7 +33,6 @@ function fontForField(text: string): Buffer | null {
   return null
 }
 
-/** Called once: it changes how pdf-lib draws in every document. */
 export function drawFieldsWithOwnFonts(): void {
   drawFieldsWithFonts(fontForField, stopIfFontFailed)
 }
@@ -38,7 +43,7 @@ export function writeTextWithOwnFonts(): void {
     PDF_CHANNELS.canDrawText,
     (answer) =>
       (event, text, font, ...style) =>
-        answer(event, text, byName(font as string | undefined), ...style),
+        answer(event, inWholeSyllables(text), byName(font as string | undefined), ...style),
   )
   wrapHandler(PDF_CHANNELS.validateTextEdits, (validate) => (event, given) => {
     const request = given as ValidateTextEditsRequest
@@ -46,13 +51,14 @@ export function writeTextWithOwnFonts(): void {
   })
   wrapHandler(PDF_CHANNELS.save, (save) => async (event, given) => {
     const request = given as SavePdfRequest
-    forgetFailedFonts()
     try {
-      return await save(event, {
-        ...request,
-        textEdits: request.textEdits?.map(editByName),
-        textInserts: request.textInserts?.map(insertByName),
-      })
+      return await noticingFailedFonts(() =>
+        save(event, {
+          ...request,
+          textEdits: request.textEdits?.map(editByName),
+          textInserts: request.textInserts?.map(insertByName),
+        }),
+      )
     } catch (error) {
       return { ok: false, error: String(error) }
     }

@@ -42,7 +42,10 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
 - **Interface text, fonts, and build guards.** If the build names a table of interface text, update `splitInterfaceText` in `web/vite.config.ts`. If it names a font declaration, compare `web/chinese-fonts-on-demand.ts` with GenOffice's file; when the Chinese fonts themselves changed, run `uv run web/scripts/chinese-font-parts.py`. If `skip-prosemirror-selection.ts` or `jszip-message-channel.ts` stops finding its pattern, inspect the updated dependency.
 - **Fonts and forms of the PDF editor.** Each test under `GenOffice alone` in `web/tests/pdf-korean-fields.test.ts` and `web/tests/pdf-own-fonts.test.ts`, and "the fields of GenOffice still cover the text of their page" in `web/tests/browser/pdf-korean.spec.ts`, shows a problem that GenOffice has and we prevent. One that fails says that GenOffice has solved it. Then remove our part and the test:
   - Korean values and lists: `web/pdf/`, except the font, and `drawFieldsWithOwnFonts`.
-  - Values without a font that are saved silently: `web/apps/pdf-letters-without-font.ts`.
+  - Other programs that are asked to draw values which the file shows: `drawAllInsteadOfAsking` in `web/pdf/draw-fields.ts`.
+  - The font of a form that is replaced, and the size of a new field: `keepingFontOfField` there.
+  - Letters cut off in a field of several lines: `fitted` there.
+  - Values that are left out silently: `web/apps/pdf-letters-without-font.ts`, and `noticingFailedFonts` and `stopIfFontFailed` in `web/runtime/pdf-fonts.ts`.
   - New texts that share a font: `insertByName` in `web/apps/pdf-font-choice.ts`.
   - The covered text: `web/apps/pdf-form-layer.css`.
 

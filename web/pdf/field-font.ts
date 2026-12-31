@@ -8,7 +8,6 @@ import { subsetTtf } from '../../apps/pdf/src/main/font-subset'
 type FontProgram = CustomFontEmbedder['font']
 type Glyph = ReturnType<FontProgram['glyphForCodePoint']>
 
-/** Reads the tables of TrueType, whose offsets are those of its specification. */
 function measuresOf(face: Buffer) {
   const [head, os2, hhea, hmtx] = ['head', 'OS/2', 'hhea', 'hmtx'].map((tag) =>
     tableOffset(face, tag),
@@ -24,7 +23,6 @@ function measuresOf(face: Buffer) {
   }
 }
 
-/** pdf-lib embeds a font through fontkit. This numbers the characters as they are drawn, and embeds only their glyphs. */
 class FieldFontEmbedder extends CustomFontEmbedder {
   private readonly glyphs: Map<number, Glyph>
 
