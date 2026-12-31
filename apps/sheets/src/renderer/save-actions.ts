@@ -13,6 +13,7 @@ import {
   commitJournalFlush,
   journalSize,
   snapshotJournalCells,
+  withoutCells,
   type JournalCellSnapshot,
   toSaveChartEdits,
   toSaveBulkConstantFills,
@@ -623,6 +624,18 @@ export async function handleSave(
     ...tableEdits.filter((edit) => !heldTableEdits.includes(edit)),
     ...hiddenHeaders,
   ]
+  const isHeadingOfHeldTable = ({ sheetId, row, column, formula }: (typeof edits)[number]) =>
+    formula === undefined &&
+    [...heldTables, ...heldTableEdits].some(
+      (table) =>
+        table.sheetId === sheetId &&
+        table.headerRow !== false &&
+        table.area?.startRow === row &&
+        containsCell(table.area, row, column),
+    )
+  const headingsOfSecondStep = new Set(
+    mode === 'recovery' ? [] : edits.filter(isHeadingOfHeldTable),
+  )
   const filtersOfHeldTables = filterStates.filter(({ sheetId, filter }) =>
     [...heldTables, ...heldTableEdits].some(
       (table) =>
@@ -781,7 +794,11 @@ export async function handleSave(
   // chunks first; the request then references the transfer instead.
   let staged: StagedEdits
   try {
-    staged = await stageEditsForSave(window.desktopApi, state.file.sessionId, edits)
+    staged = await stageEditsForSave(
+      window.desktopApi,
+      state.file.sessionId,
+      edits.filter((edit) => !headingsOfSecondStep.has(edit)),
+    )
   } catch (error: unknown) {
     if (mode === 'recovery') return { ok: false }
     const message = stripIpcErrorWrapper(error instanceof Error ? error.message : '')
@@ -959,6 +976,7 @@ export async function handleSave(
     // Two-phase saves reopen twice with structural entanglement; v1 does not
     // carry undo history across them (and clears any stale stash).
     stashUndoCarry(null)
+    const cellsOfFirstStep = withoutCells(cellsAtSave, headingsOfSecondStep)
     try {
       const second = await window.desktopApi.saveWorkbookEdits({
         sessionId: result.file.sessionId,
@@ -966,7 +984,7 @@ export async function handleSave(
         // an unsaved new workbook's quiet save writes its backing file in
         // place; without the flag the second phase would open Save As
         ...(quiet ? { quiet: true } : {}),
-        edits: [],
+        edits: [...headingsOfSecondStep],
         bulkConstantFills: [],
         structuralOps: [],
         chartEdits: [],
@@ -1005,7 +1023,7 @@ export async function handleSave(
       if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
       if (second.canceled) {
         ctx.stashViewRestore(viewAtSave)
-        if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file))) {
+        if (!(await reopenCarryingLateEdits(ctx, state, cellsOfFirstStep, result.file))) {
           return { ok: false }
         }
         ctx.setMessage(t('appSaveSecondCanceled'))
@@ -1023,7 +1041,7 @@ export async function handleSave(
     } catch (error: unknown) {
       if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
       ctx.stashViewRestore(viewAtSave)
-      if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file))) {
+      if (!(await reopenCarryingLateEdits(ctx, state, cellsOfFirstStep, result.file))) {
         return { ok: false }
       }
       const failed = t('appSaveSecondFailed', {

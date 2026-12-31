@@ -13,13 +13,30 @@ export interface TablePlace {
 }
 export type PlaceNow = TablePlace | 'deleted' | 'torn'
 
-const recorded = new WeakMap<Area, { place: TablePlace; before: readonly RowColumnJournalOp[] }>()
+interface TablePlaceChange {
+  readonly place: TablePlace
+  readonly ops: readonly RowColumnJournalOp[]
+  readonly previous?: { readonly change: TablePlaceChange; readonly place: TablePlace }
+}
+const recorded = new WeakMap<Area, TablePlaceChange>()
 
 const rowColumnOps = (journal: EditJournal, sheetId: string): RowColumnJournalOp[] =>
   (journal.structuralOps.get(sheetId) ?? []).filter((op) => 'index' in op)
 
-export function recordTablePlace(journal: EditJournal, sheetId: string, place: TablePlace): void {
-  recorded.set(place.area, { place, before: rowColumnOps(journal, sheetId) })
+export function recordTablePlace(
+  journal: EditJournal,
+  sheetId: string,
+  place: TablePlace,
+  areaBefore?: Area,
+): void {
+  const ops = rowColumnOps(journal, sheetId)
+  const change = areaBefore && recorded.get(areaBefore)
+  const placeBefore = change && placeAt(change, ops)
+  recorded.set(place.area, {
+    place,
+    ops,
+    ...(change && typeof placeBefore === 'object' && { previous: { change, place: placeBefore } }),
+  })
 }
 
 const INVERSE = {
@@ -70,17 +87,86 @@ function placeAfter(place: TablePlace, op: RowColumnJournalOp): PlaceNow {
   }
 }
 
+const placeAfterAll = (place: PlaceNow, ops: readonly RowColumnJournalOp[]): PlaceNow =>
+  ops.reduce<PlaceNow>((now, op) => (typeof now === 'string' ? now : placeAfter(now, op)), place)
+
+const isSameOp = (one: RowColumnJournalOp, other: RowColumnJournalOp | undefined): boolean =>
+  one.kind === other?.kind &&
+  one.index === other.index &&
+  one.count === other.count &&
+  (one.kind !== 'move-rows' || other.kind !== 'move-rows' || one.before === other.before)
+
+function placeAt(
+  { ops: made, previous, place }: TablePlaceChange,
+  ops: readonly RowColumnJournalOp[],
+): PlaceNow {
+  const firstUndone = made.findIndex((op, at) => !isSameOp(op, ops[at]))
+  if (firstUndone < 0) return placeAfterAll(place, ops.slice(made.length))
+  const back = made.slice(firstUndone).reverse().map(inverseOf)
+  const movedAfter = placeAfterAll(place, back)
+  const earlier = previous && placeAt(previous.change, ops.slice(0, firstUndone))
+  const start =
+    previous && typeof earlier === 'object'
+      ? reapplyChange({
+          earlier,
+          before: previous.place,
+          after: place,
+          movedBefore: placeAfterAll(previous.place, back),
+          movedAfter,
+        })
+      : movedAfter
+  return placeAfterAll(start, ops.slice(firstUndone))
+}
+
+function reapplyChange({
+  earlier,
+  before,
+  after,
+  movedBefore,
+  movedAfter,
+}: {
+  readonly earlier: TablePlace
+  readonly before: TablePlace
+  readonly after: TablePlace
+  readonly movedBefore: PlaceNow
+  readonly movedAfter: PlaceNow
+}): TablePlace {
+  if (typeof movedAfter === 'string' || typeof movedBefore === 'string') return earlier
+  const edge = (side: keyof Area): number =>
+    after.area[side] === before.area[side] ? earlier.area[side] : movedAfter.area[side]
+  const endOf = (side: 'startRow' | 'endRow', row: 'hasHeader' | 'hasTotals') => {
+    if (before[row] && !after[row])
+      return {
+        at: earlier.area[side] + (earlier[row] ? after.area[side] - before.area[side] : 0),
+        has: false,
+      }
+    const isBack = earlier[row] && earlier.area[side] !== movedBefore.area[side]
+    if (isBack || after.area[side] === before.area[side])
+      return { at: earlier.area[side], has: earlier[row] }
+    return { at: movedAfter.area[side], has: movedAfter[row] }
+  }
+  const [first, last] = [endOf('startRow', 'hasHeader'), endOf('endRow', 'hasTotals')]
+  const area = {
+    startRow: first.at,
+    endRow: last.at,
+    startColumn: edge('startColumn'),
+    endColumn: edge('endColumn'),
+  }
+  const names = Array.from({ length: area.endColumn - area.startColumn + 1 }, (_, at) => {
+    const column = area.startColumn + at
+    const name = movedAfter.names[column - movedAfter.area.startColumn]
+    return name !== undefined && after.names.includes(name)
+      ? name
+      : earlier.names[column - earlier.area.startColumn]
+  })
+  const known = names.filter((name) => name !== undefined)
+  const isWhole = new Set(known.map((name) => name.toLowerCase())).size === names.length
+  return isWhole ? { area, hasHeader: first.has, hasTotals: last.has, names: known } : earlier
+}
+
 function placeNow(journal: EditJournal, sheetId: string, area: Area): PlaceNow | undefined {
-  const start = recorded.get(area)
-  if (!start) return undefined
-  const { place, before } = start
-  const ops = rowColumnOps(journal, sheetId)
-  const undone = before.filter((op) => !ops.includes(op)).reverse()
-  const since = ops.filter((op) => !before.includes(op))
-  return [...undone.map(inverseOf), ...since].reduce<PlaceNow>(
-    (now, op) => (typeof now === 'string' ? now : placeAfter(now, op)),
-    place,
-  )
+  const change = recorded.get(area)
+  return change && placeAt(change, rowColumnOps(journal, sheetId))
 }
 
 interface FileTable {
@@ -100,18 +186,23 @@ export function fileTablePlace(journal: EditJournal, sheetId: string, table: Fil
       hasTotals: (table.totalsRowCount ?? 0) > 0,
       names: table.columns ?? [],
     },
-    before: [],
+    ops: [],
   })
   return placeNow(journal, sheetId, table.range)!
 }
 
-export function recordTableAddPlace(journal: EditJournal, add: WorkbookTableAdd): void {
-  recordTablePlace(journal, add.sheetId, {
+export function recordTableAddPlace(
+  journal: EditJournal,
+  add: WorkbookTableAdd,
+  areaBefore?: Area,
+): void {
+  const place = {
     area: add.area,
     hasHeader: add.headerRow ?? true,
     hasTotals: add.totalsRow ?? false,
     names: add.columnNames,
-  })
+  }
+  recordTablePlace(journal, add.sheetId, place, areaBefore)
 }
 
 export function tableAddPlace(journal: EditJournal, add: WorkbookTableAdd): PlaceNow {
