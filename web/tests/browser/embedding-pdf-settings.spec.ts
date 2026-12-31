@@ -110,8 +110,8 @@ test('the worker refuses changes of a PDF that is open for viewing until it may 
     const request = { path, ...pages, formValues: [] }
     return Promise.all(changes.map((name) => pdfApi[name]!(request)))
   }, CHANGES)
-  for (const answer of answers)
-    expect(answer).toEqual({ ok: false, error: expect.stringContaining('viewing only') })
+  const reason = expect.stringContaining('viewing only')
+  for (const answer of answers) expect(answer).toEqual({ ok: false, error: reason, reason })
   await expectUntouched(page)
 
   await set(page, { mode: 'editing' })
@@ -430,7 +430,7 @@ test('printing and exporting an edited PDF does not save it', async ({ page, bas
   const frame = await open(page, baseURL)
   await highlight(page, frame, 'How we run')
   await editPages(page, frame, 'Resizing')
-  await expect(undo(frame)).toBeEnabled()
+  await expect.poll(async () => (await pagesIn(await inWorker(page)))[0]!.size).toBe('420 x 595')
   const inner = innerFrame(page)
   await inner.evaluate(() => {
     window.print = () => document.body.setAttribute('data-printing', '')
