@@ -16,12 +16,11 @@ const SIGNED: EditRefusal = {
   status: 'signed',
   reason: 'The file is signed, and an edit would break the signature.',
 }
-const NEEDS_OWNER: EditRefusal = {
+const needsOwnerFor = (forbidden: 'changes' | 'comments'): EditRefusal => ({
   status: 'locked',
   password: 'owner',
-  reason:
-    'The owner of the file forbids this change. The edit needs the password of the owner, and not the one that only opens the file.',
-}
+  reason: `The owner of the file forbids ${forbidden}. The edit needs the password of the owner, and not the one that only opens the file.`,
+})
 const MADE_BY_XFA: EditRefusal = {
   status: 'unsupported',
   edit: null,
@@ -60,8 +59,9 @@ async function open(
   if (wasLocked && locksOnlyAttachments(source)) throw new EditRefused(ONLY_ATTACHMENTS)
   if (before.isMadeByXfa) throw new EditRefused(MADE_BY_XFA)
   const { change, annotate } = before.content.allowed
-  if (!change || (!annotate && edits.some((edit) => ruleOf(edit)!.annotates)))
-    throw new EditRefused(NEEDS_OWNER)
+  if (!change) throw new EditRefused(needsOwnerFor('changes'))
+  if (!annotate && edits.some((edit) => ruleOf(edit)!.annotates))
+    throw new EditRefused(needsOwnerFor('comments'))
   const { bytes, lockAsBefore } = orRefuse(await unlock(source, password ?? ''))
 
   const expected: Expected[] = []

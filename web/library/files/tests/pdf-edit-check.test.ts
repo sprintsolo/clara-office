@@ -25,6 +25,7 @@ import {
   rowOfCells,
   text,
   withFormattedNote,
+  withPageNumberInParts,
   withSmallDigitInName,
   withTags,
   withXfa,
@@ -208,6 +209,38 @@ describe('an edit that can not be done', () => {
   })
 })
 
+describe('a correction of a text', () => {
+  test('that loses a space is told', async () => {
+    const file = withPageNumberInParts()
+    for (const newText of ['Page 2', 'Page two'])
+      expect(await edits(file, replace(await read(file), 'Page 1', newText))).toMatchObject({
+        status: 'failed',
+        edit: 0,
+        step: 'check',
+        reason: expect.stringContaining('loses a space'),
+      })
+  })
+
+  test('can be much larger than the former one', async () => {
+    const file = pdfOf([{ drawing: text('Summary', 20, 200) }])
+    const larger = replace(await read(file), 'Summary', 'Summary', { newFontSize: 48 })
+    expect(await edits(file, larger)).toMatchObject({ status: 'done' })
+  })
+
+  test('that the edge already cut can be made shorter, and not longer', async () => {
+    const file = pdfOf([{ drawing: text('Summary of all', 20, -3) }])
+    const content = await read(file)
+    expect(await edits(file, replace(content, 'Summary of all', 'Summary'))).toMatchObject({
+      status: 'done',
+    })
+    const longer = 'Summary of all the prices '.repeat(4)
+    expect(await edits(file, replace(content, 'Summary of all', longer))).toMatchObject({
+      status: 'failed',
+      reason: expect.stringContaining('over the edge'),
+    })
+  })
+})
+
 describe('what an edit takes away beside what it changes', () => {
   test('tags of the changed text are named', async () => {
     const file = withTags()
@@ -222,6 +255,8 @@ describe('what an edit takes away beside what it changes', () => {
     expect(done(await edits(withMore, remove, insert('More'))).lost).toBeUndefined()
     const change = replace(content, 'The first paragraph', 'New')
     expect(done(await edits(withMore, remove, change)).lost).toHaveLength(1)
+    const correct = replace(content, 'A line without tags', 'Another line without them')
+    expect(done(await edits(withMore, correct)).lost).toBeUndefined()
   })
 
   test('a file that an older form makes the pages of is not edited', async () => {
@@ -261,7 +296,7 @@ describe('what no edit names is written as it was', () => {
   })
 })
 
-test('a changed comment does not keep its former words with their looks', async () => {
+test('a changed comment does not keep its former words with their looks or in its window', async () => {
   const file = withFormattedNote()
   const { annot } = (await read(file)).pages[0]!.annotations[0]!
   const change: Edit = { op: 'editSavedNote', annot: annot!, contents: 'New' }

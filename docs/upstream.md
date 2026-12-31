@@ -67,12 +67,12 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - "drops the commas of the keywords" and "leaves the old title in the metadata": `setPropertiesAsGiven` in `web/pdf/properties-in-xmp.ts`, and its call in `web/library/files/pdf/whole-file.ts`. The editor uses the rest of that module.
   - "changes a form with a new note", both tests: `FORM_WITHOUT_FIELDS` in `web/library/files/pdf/save.ts`. When it keeps the XFA of a form that makes the pages, `MADE_BY_XFA` in `editing.ts` stays all the same, because nobody sees the edit.
   - "writes a name with a small hexadecimal digit as another one": `web/pdf/names.ts`. It wraps a function of `pdf-lib`, so look there as well.
-  - "keeps the former words of a changed comment with their looks": `FORMATTED_CONTENTS` in `whole-file.ts`.
   - "loses the spaces of a changed text, and says nothing": `unreadable` in `look.ts` and `check.ts`.
+  - "puts the end of a changed text where its space was": `hasItsSpaces` in `letters.ts`.
   - "changes the colours of a page with a changed text": `pictures.ts`, and what `check.ts` and `look.ts` do with it.
   - "moves the other cells of a row with a changed text": the comparison stays, because it also shows that an edit did what it was asked for. Remove only the sentence about it in the README of the package.
   - "takes the tags from a changed text": `hasLostTags` and `lost` in `check.ts`. Make a loss of tags `failed` then.
-  - The maintainer keeps the test for `dropWhatIsGone` in `whole-file.ts`, and runs it against `origin/upstream`.
+  - The maintainer keeps the tests for `dropWhatIsGone` and `FORMATTED_CONTENTS` in `whole-file.ts`, and runs them against `origin/upstream`.
 - **What GenOffice does not do for a locked PDF in the editor yet.** `web/tests/pdf-lock-genoffice.test.ts` does the same for the PDF editor:
   - "saves no edit of a PDF whose trailer has the lock itself": `emptyPdfWith` in `web/pdf/lock.ts`.
   - "without an ID so that no password opens it": the line about the ID in `encryptDocumentWithOriginalProtection` there.

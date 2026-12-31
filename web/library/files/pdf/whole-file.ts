@@ -7,7 +7,7 @@ import { dropWhatNothingRefersTo } from '../../../pdf/unreferenced'
 const name = (text: string) => PDFName.of(text)
 const [ANNOTATIONS, SUBTYPE] = [name('Annots'), name('Subtype')]
 const [POPUP, PARENT] = [name('Popup'), name('Parent')]
-const FORMATTED_CONTENTS = name('RC')
+const [CONTENTS, FORMATTED_CONTENTS] = [name('Contents'), name('RC')]
 const COPIES_OF_THE_PAGE = [name('Thumb'), name('PieceInfo')]
 const WITHOUT_LIMIT = Infinity
 
@@ -37,8 +37,11 @@ function dropWhatIsGone(
   const listed = new Set(listsOfAnnotations(document).flatMap((list) => list.asArray()))
   const changed = new Set(noteEdits.map(({ objNum }) => objNum))
   for (const ref of listed)
-    if (ref instanceof PDFRef && changed.has(ref.objectNumber))
-      context.lookup(ref, PDFDict).delete(FORMATTED_CONTENTS)
+    if (ref instanceof PDFRef && changed.has(ref.objectNumber)) {
+      const comment = context.lookup(ref, PDFDict)
+      comment.delete(FORMATTED_CONTENTS)
+      comment.lookupMaybe(POPUP, PDFDict)?.delete(CONTENTS)
+    }
   for (const { pageIndex } of textEdits)
     for (const copy of COPIES_OF_THE_PAGE) document.getPage(pageIndex).node.delete(copy)
   const deleted = new Set(annotDeletes.map(({ objNum }) => objNum))

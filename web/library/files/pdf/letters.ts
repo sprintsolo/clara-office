@@ -6,8 +6,12 @@ import { around, rounded } from './rects'
 
 const POINTS_THAT_A_LETTER_DRAWN_AGAIN_CAN_BE_OFF = 0.6
 const ROUNDING = 0.01
+const NARROWEST_SPACE = 0.1
+const OVERLAP_OF_TILTED_LETTERS = 0.2
 
 const plain = (text: string) => foldRadicals(text).normalize('NFKC').replace(/\s+/g, '')
+const letterOfEachCharacter = (letters: readonly LetterOnPage[]) =>
+  letters.flatMap((letter) => Array.from({ length: plain(letter.text).length }, () => letter))
 const spelled = (letters: readonly LetterOnPage[]) =>
   letters.map(({ text }) => plain(text)).join('')
 
@@ -42,7 +46,7 @@ class Letters {
 type TextEffect = EffectOf<'text'>
 type LettersOfEdits = {
   lost: readonly LetterOnPage[]
-  replaced: readonly LetterOnPage[]
+  replaced: ReadonlyMap<TextEffect, readonly LetterOnPage[]>
   added: readonly LetterOnPage[]
 }
 
@@ -51,9 +55,7 @@ function rowThatSpells(
   text: string,
   [x, y]: TextEffect['near'],
 ): LetterOnPage[] {
-  const each = letters.flatMap((letter) =>
-    Array.from({ length: plain(letter.text).length }, () => letter),
-  )
+  const each = letterOfEachCharacter(letters)
   const all = spelled(letters)
   let [nearest, least]: [LetterOnPage[], number] = [[], Infinity]
   for (let at = all.indexOf(text); text && at >= 0; at = all.indexOf(text, at + 1)) {
@@ -78,25 +80,53 @@ export function lettersOfEdits(
   after: readonly LetterOnPage[],
   effects: readonly TextEffect[],
 ): LettersOfEdits {
-  const replaced = new Set<LetterOnPage>()
-  for (const { replaces } of effects) {
+  const replaced = new Map<TextEffect, readonly LetterOnPage[]>()
+  let left = before
+  for (const effect of effects) {
+    const { replaces } = effect
     if (!replaces) continue
-    const there = before.filter(
-      (letter) => !replaced.has(letter) && isWithin(letter.rect, replaces.rect),
-    )
+    const there = left.filter(({ rect }) => isWithin(rect, replaces.rect))
     const text = plain(replaces.text)
-    const [left, bottom] = replaces.rect
-    const row = rowThatSpells(there, text, [left, bottom])
-    for (const letter of row.length ? row : lettersInAnyOrder(there, text)) replaced.add(letter)
+    const [x, y] = replaces.rect
+    const row = rowThatSpells(there, text, [x, y])
+    const letters = row.length ? row : lettersInAnyOrder(there, text)
+    replaced.set(effect, letters)
+    left = left.filter((letter) => !letters.includes(letter))
   }
   const found = new Letters(after)
-  const lost = before.filter((letter) => !replaced.has(letter) && !found.takeSame(letter))
+  const lost = left.filter((letter) => !found.takeSame(letter))
   const rest = found.rest()
   return {
     lost,
-    replaced: [...replaced],
+    replaced,
     added: after.filter((letter) => rest.has(letter)),
   }
+}
+
+const sizeOf = ({ rect }: LetterOnPage) => Math.max(rect[2] - rect[0], rect[3] - rect[1])
+const gapBetween = ({ rect: a }: LetterOnPage, { rect: b }: LetterOnPage) =>
+  Math.max(b[0] - a[2], a[0] - b[2], b[1] - a[3], a[1] - b[3])
+
+export function hasItsSpaces(letters: readonly LetterOnPage[], text: string): boolean {
+  if (spelled(letters) !== plain(text)) return true
+  const each = letterOfEachCharacter(letters)
+  const starts = new Set<LetterOnPage>()
+  let at = 0
+  for (const word of text.trim().split(/\s+/)) {
+    starts.add(each[at]!)
+    at += plain(word).length
+  }
+  const pairs = letters.slice(1).map((letter, index) => ({
+    gap: gapBetween(letters[index]!, letter),
+    isSpace: starts.has(letter),
+    size: Math.max(sizeOf(letters[index]!), sizeOf(letter)),
+  }))
+  const inWords = pairs
+    .flatMap(({ gap, isSpace, size }) => (isSpace ? [] : gap / size))
+    .sort((a, b) => a - b)
+  const usual = inWords[inWords.length >> 1] ?? 0
+  if (usual < -OVERLAP_OF_TILTED_LETTERS) return true
+  return pairs.every(({ gap, isSpace, size }) => !isSpace || gap / size - usual > NARROWEST_SPACE)
 }
 
 export const areaOf = (letters: readonly LetterOnPage[]) =>

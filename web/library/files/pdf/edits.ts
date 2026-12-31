@@ -43,7 +43,6 @@ type PdfRule<Given = Edit> = Omit<Rule, 'problem'> & {
   problem?(edit: Given): string | false | undefined
   /** GenOffice writes the content of the page again, and can harm what no edit names. */
   rewritesPage?: true
-  /** The owner of a locked file can forbid it apart from other changes. */
   annotates?: true
   placesOf(edit: Given): Place[]
   /** Throws a WrongPlace when the file does not have what the edit names. */

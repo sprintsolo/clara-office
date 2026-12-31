@@ -10,7 +10,7 @@ const AUTHOR = 'Clara Office'
 const FORM_WITHOUT_FIELDS = { getFields: () => [] } as Partial<PDFForm> as PDFForm
 /**
  * GenOffice draws each field without a picture of its own at every save, in another font, and pdf-lib drops the XFA of a
- * form that it opens. No edit of this package changes a field.
+ * form that it opens.
  */
 PDFDocument.prototype.getForm = () => FORM_WITHOUT_FIELDS
 
@@ -75,7 +75,7 @@ async function editOf(
     const earlier = onPage.find((other) => other.edit < edit && overlap(other.input, input))
     if (earlier) return { edit, earlierEdit: earlier.edit }
   }
-  return { edit: possible.at(-1)!.edit, earlierEdit: null }
+  return { edit: possible.at(-1)!.edit, earlierEdit: possible.at(-2)?.edit ?? null }
 }
 
 async function failureIn(

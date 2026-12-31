@@ -14,9 +14,7 @@ export type Picture = {
 }
 export type CloseLook = {
   letters: readonly LetterOnPage[]
-  /** What is drawn without saying which letter it is, such as the box for a letter that a font lacks. */
   unreadable: readonly PdfRect[]
-  /** What no accessibility tag stands for. Null on a page without tags. */
   untagged: { letters: readonly PdfRect[]; others: number } | null
   picture: Picture
 }

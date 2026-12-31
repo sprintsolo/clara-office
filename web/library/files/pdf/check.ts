@@ -11,10 +11,10 @@ import type {
 import type { Problem } from '../editing'
 import { PROPERTIES } from './edits'
 import { ofKind, type EffectOf, type Expected } from './effect'
-import { areaOf, isAt, isWithin, lettersOfEach, lettersOfEdits } from './letters'
+import { areaOf, hasItsSpaces, isAt, isWithin, lettersOfEach, lettersOfEdits } from './letters'
 import type { CloseLook, LetterOnPage, Look } from './look'
 import { looksOtherwise } from './pictures'
-import { rounded } from './rects'
+import { around, rounded } from './rects'
 
 export type Comparison = { problem?: Problem; changes: Change[]; lost: Loss[] }
 
@@ -43,10 +43,19 @@ const withOverhang = ([left, bottom, right, top]: PdfRect): PdfRect => {
   return [left - more, bottom - more, right + more, top + more]
 }
 
-function placeOfNew({ near, replaces }: EffectOf<'text'>): PdfRect {
-  const [left, bottom, right, top] = replaces!.rect
-  const [x, y] = [near[0] - left, near[1] - bottom]
-  return [left + x, bottom + y, right + x, top + y]
+function movedWith({ near, replaces }: EffectOf<'text'>, rect: PdfRect): PdfRect {
+  const [x, y] = [near[0] - replaces!.rect[0], near[1] - replaces!.rect[1]]
+  return [rect[0] + x, rect[1] + y, rect[2] + x, rect[3] + y]
+}
+
+function standsInItsPlace(
+  effect: EffectOf<'text'>,
+  [first]: readonly LetterOnPage[],
+  [former]: readonly LetterOnPage[],
+): boolean {
+  if (!first || !effect.replaces) return true
+  if (isWithin(first.rect, withOverhang(movedWith(effect, effect.replaces.rect)))) return true
+  return !!former && isWithin(movedWith(effect, former.rect), withOverhang(first.rect))
 }
 
 const SHARE_WITHOUT_INK = 0.25
@@ -110,19 +119,28 @@ function compareTexts(
   const box = after.content.pages[page]!.box
   for (const { edit, effect } of expected) {
     const letters = lettersOf.get(effect)!
-    if (letters.some(({ rect }) => isCut(rect, box)))
+    const room = around([box, ...(replaced.get(effect) ?? []).map(({ rect }) => rect)])
+    if (letters.some(({ rect }) => isCut(rect, room)))
       differ(`The new text runs over the edge of page ${page}.`, edit, {
         page,
         rect: areaOf(letters),
       })
   }
   for (const { edit, effect } of expected) {
-    const [first] = lettersOf.get(effect)!
-    if (first && effect.replaces && !isWithin(first.rect, withOverhang(placeOfNew(effect))))
+    if (!standsInItsPlace(effect, lettersOf.get(effect)!, replaced.get(effect) ?? []))
       differ(cannotChange(page, 'the new text does not stand in the place of the old one'), edit, {
         page,
-        rect: effect.replaces.rect,
+        rect: effect.replaces!.rect,
       })
+  }
+  for (const { edit, effect } of expected) {
+    const letters = lettersOf.get(effect)!
+    if (!hasItsSpaces(letters, effect.text))
+      differ(
+        `The new text on page ${page} loses a space between its words. Pass "newFont" to write the text in another font. If that loses it as well, leave this text as it is, and say the change in a comment.`,
+        edit,
+        { page, rect: areaOf(letters) },
+      )
   }
   const gap = is.unreadable.find((rect) => !was.unreadable.some((other) => isAt(other, rect)))
   if (gap) {
@@ -136,7 +154,8 @@ function compareTexts(
       { page, rect: rounded(gap) },
     )
   }
-  const areas = [...replaced, ...added].map(({ rect }) => withOverhang(rect))
+  const allReplaced = [...replaced.values()].flat()
+  const areas = [...allReplaced, ...added].map(({ rect }) => withOverhang(rect))
   if (looksOtherwise(was.picture, is.picture, areas))
     differ(
       cannotChange(page, 'elsewhere on the page a colour, a line or a picture becomes another one'),
@@ -151,20 +170,31 @@ function compareTexts(
       after: letters.length ? { page, rect: areaOf(letters) } : null,
     }
   })
-  const inserted = effects.flatMap((effect) => (effect.replaces ? [] : lettersOf.get(effect)!))
-  return { changes, hasLostTags: hasLostTags(was.untagged, is.untagged, { inserted, replaced }) }
+  const hadNoTags = ({ rect }: LetterOnPage) =>
+    !!was.untagged?.letters.some((letter) => isWithin(letter, rect))
+  const newWithoutTags = effects.flatMap((effect) =>
+    (replaced.get(effect) ?? []).every(hadNoTags) ? lettersOf.get(effect)! : [],
+  )
+  return {
+    changes,
+    hasLostTags: hasLostTags(was.untagged, is.untagged, { newWithoutTags, allReplaced }),
+  }
 }
 
 type TextWithoutTags = CloseLook['untagged']
 function hasLostTags(
   was: TextWithoutTags,
   is: TextWithoutTags,
-  { inserted, replaced }: Record<'inserted' | 'replaced', readonly LetterOnPage[]>,
+  {
+    newWithoutTags,
+    allReplaced,
+  }: Record<'newWithoutTags' | 'allReplaced', readonly LetterOnPage[]>,
 ): boolean {
   if (!was) return false
-  const isReplaced = (letter: PdfRect) => replaced.some(({ rect }) => isWithin(letter, rect))
-  const left = was.letters.filter((letter) => !isReplaced(letter)).length
-  return !is || is.others > was.others || is.letters.length - inserted.length > left
+  const countBeside = (letters: readonly PdfRect[], named: readonly LetterOnPage[]) =>
+    letters.filter((letter) => !named.some(({ rect }) => isWithin(letter, rect))).length
+  if (!is || is.others > was.others) return true
+  return countBeside(is.letters, newWithoutTags) > countBeside(was.letters, allReplaced)
 }
 
 const shown = ({ kind, text }: { kind: string; text?: string }) =>

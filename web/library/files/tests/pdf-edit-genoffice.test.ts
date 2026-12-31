@@ -1,17 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  decodePDFRawStream,
-  PDFArray,
-  PDFDict,
-  PDFDocument,
-  PDFHexString,
-  PDFName,
-  PDFRawStream,
-  PDFRef,
-  PDFString,
-} from 'pdf-lib'
+import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { afterAll, describe, expect, test } from 'vitest'
 import { savePdfToPath } from '../../../../apps/pdf/src/main/save-pdf'
@@ -22,7 +12,7 @@ import {
   onCalibratedGrey,
   pdfOf,
   rowOfCells,
-  withFormattedNote,
+  withPageNumberInParts,
   withSmallDigitInName,
   withTags,
   withXfa,
@@ -287,21 +277,6 @@ test('GenOffice writes a name with a small hexadecimal digit as another one', as
   expect(Buffer.from(bytes).toString('latin1')).toContain('/Ink#23e9')
 })
 
-test('GenOffice keeps the former words of a changed comment with their looks', async () => {
-  const { bytes } = await savedAlone(withFormattedNote(), {
-    noteEdits: [
-      {
-        ...{ pageIndex: 0, objNum: 100, rect: [20, 100, 40, 120] },
-        ...{ oldContents: 'Old', contents: 'New' },
-      },
-    ],
-  })
-  const { context } = await PDFDocument.load(bytes)
-  const comment = context.lookup(PDFRef.of(100), PDFDict)
-  expect(comment.lookup(PDFName.of('Contents'), PDFHexString).decodeText()).toBe('New')
-  expect(comment.lookup(PDFName.of('RC'), PDFString).decodeText()).toContain('Old')
-})
-
 test('GenOffice loses the spaces of a changed text, and says nothing', async () => {
   const { skipped, bytes } = await savedAlone(contract, {
     ...replaced([62.83, 751.89, 212.83, 772.67], '물품 공급 계약서', '물품 계약서'),
@@ -310,6 +285,15 @@ test('GenOffice loses the spaces of a changed text, and says nothing', async () 
   const words = await wordsOf(bytes)
   expect(words).toContain('계약서')
   expect(words).not.toContain('물품 계약서')
+})
+
+test('GenOffice puts the end of a changed text where its space was', async () => {
+  const { skipped, bytes } = await savedAlone(
+    withPageNumberInParts(),
+    replaced([493.9, 197, 526, 208], 'Page 1', 'Page 2'),
+  )
+  expect(skipped).toEqual([])
+  expect(await wordsOf(bytes)).toContain('Page2')
 })
 
 async function wordsOf(file: Uint8Array): Promise<string> {

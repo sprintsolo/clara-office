@@ -166,11 +166,20 @@ export const withSmallDigitInName = () =>
 
 export const withFormattedNote = () =>
   pdfOf(
-    [{ entries: '/Annots [100 0 R]' }],
+    [{ entries: '/Annots [100 0 R 101 0 R]' }],
     [
-      '<< /Type /Annot /Subtype /Text /Rect [20 100 40 120] /Contents (Old) /RC (<body><p>Old</p></body>) /P 3 0 R >>',
+      '<< /Type /Annot /Subtype /Text /Rect [20 100 40 120] /Contents (Old) /RC (<body><p>Old</p></body>) /Popup 101 0 R /P 3 0 R >>',
+      '<< /Type /Annot /Subtype /Popup /Rect [60 100 200 200] /Contents (Old) /Parent 100 0 R /P 3 0 R >>',
     ],
   )
 
 export const rowOfCells = (...cells: string[]) =>
   pdfOf([{ drawing: text(cells.join(' '.repeat(25)), 20, 200) }])
+
+export const withPageNumberInParts = () =>
+  pdfOf([
+    {
+      size: [576, 300],
+      drawing: `BT /F 10 Tf 1 0 0 1 493.9 200 Tm (Page ) Tj 1 0 0 1 520 200 Tm (1) Tj ET\n${text('Page', 60, 50)}`,
+    },
+  ])
