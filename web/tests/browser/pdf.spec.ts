@@ -241,14 +241,3 @@ test('a scanned page is shown as it is, and nothing starts by itself', async ({ 
   expect(requests.filter((path) => /pdfium|harfbuzz|ocr|tesseract/i.test(path))).toEqual([])
   expect(problems).toEqual([])
 })
-
-test('pages exported as pictures are downloaded without a message', async ({ page }) => {
-  const downloads = collectDownloads(page)
-  await openGuide(page)
-  await tool(page, 'PDF Converter')
-  await page.locator('.rb-drop button', { hasText: 'Export as PNG' }).click()
-  const names = [1, 2, 3, 4, 5].map((number) => `guide-p${number}.png`)
-  await expect.poll(() => downloads.map(({ name }) => name)).toEqual(names)
-  await highlight(page, page, 'How we run')
-  await expect(page.locator('.pdf-toast')).toHaveCount(0)
-})

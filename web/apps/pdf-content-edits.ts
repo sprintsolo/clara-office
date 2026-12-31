@@ -8,7 +8,6 @@ const READ_CONTENT = [
   PDF_CHANNELS.validateTextEdits,
   PDF_CHANNELS.listPageImages,
   PDF_CHANNELS.savedStampPicture,
-  PDF_CHANNELS.compareReadPdf,
   PDF_CHANNELS.compareReadOpen,
 ]
 const DRAW_PICTURES = [PDF_CHANNELS.pageImagePng, PDF_CHANNELS.pagePreviewPng]
