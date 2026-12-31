@@ -15,6 +15,8 @@ const COMPOSE_PAGES: string[] = [
 const tell = (parts: readonly LostPart[]): void =>
   post({ type: 'event', channel: PARTS_LEFT_OUT, args: [parts] })
 
+const tellThatAllIsBack = (): void => tell([])
+
 export function tellWhatPageEditsLeaveOut(): void {
   wrapHandlers(
     (channel) => COMPOSE_PAGES.includes(channel),
@@ -28,7 +30,7 @@ export function tellWhatPageEditsLeaveOut(): void {
   )
   wrapHandler(PDF_CHANNELS.restoreFile, (restore) => async (...args) => {
     const result = (await restore(...args)) as { ok: boolean }
-    if (result.ok) tell([])
+    if (result.ok) tellThatAllIsBack()
     return result
   })
 }

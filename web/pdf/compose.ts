@@ -25,7 +25,6 @@ import { hasPackedObjects, versionOf, writeLike } from './write'
 export { hasXfaForm, PagesMadeByXfa, type LostPart }
 
 export type PagePick = { input: number; page: number }
-/** How many pages each input has is known only once it is read. */
 export type ChoosePages = (pagesIn: readonly number[]) => readonly PagePick[]
 export type Renamed = {
   input: number

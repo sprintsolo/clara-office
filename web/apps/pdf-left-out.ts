@@ -19,7 +19,6 @@ export function onPartsLeftOut(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-/** The parts are empty when the file is again as it was before an edit. */
 ipcRenderer.on(PARTS_LEFT_OUT, (_event: unknown, parts: readonly LostPart[]) => {
   latest = [...new Set([...latest, ...parts])]
   change(parts.length ? [...new Set([...unread, ...parts])] : [])
