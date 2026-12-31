@@ -285,15 +285,15 @@ describe('a section ends with the second half of its last paragraph after', () =
           const { editor, enter, place, saveOn } = opened
           const outlineWith = (halves: string) => `¶First ${all.replace('#', halves)} ¶Next`
           for (let line = 0; line < lines; line++) enter(place('Next') - 2)
-          expect(outline(await saveOn())).toBe(
-            outlineWith(`¶OneTwo ${'¶ '.repeat(lines)}`.trimEnd() + '§'),
-          )
+          const withLines = outlineWith(`¶OneTwo${' ¶'.repeat(lines)}§`)
+          expect(outline(await saveOn())).toBe(withLines)
+          editor.view.dispatch(closeHistory(editor.state.tr))
           for (let line = 0; line < lines; line++) removeLine(opened)
           const removed = await saveOn()
           expect(outline(removed)).toBe(outlineWith('¶OneTwo§'))
           expect(removed).toContain(END)
           editor.commands.undo()
-          expect(outline(await saveOn())).toContain('§')
+          expect(outline(await saveOn())).toBe(withLines)
         }
   })
 
