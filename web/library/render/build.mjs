@@ -53,7 +53,12 @@ function copyPages(out) {
 }
 
 export async function buildRender(out) {
-  const entryPoints = { index: ours('index.ts'), child: ours('child.ts'), guard: ours('guard.ts') }
+  const entryPoints = {
+    index: ours('index.ts'),
+    child: ours('child.ts'),
+    guard: ours('guard.ts'),
+    'pdf-child': ours('pdf-child.ts'),
+  }
   const used = await bundle(entryPoints, out, {
     external: [DRIVER],
     plugins: [workbooksInMemory(), damageIsNoWrongPassword()],
@@ -61,11 +66,13 @@ export async function buildRender(out) {
   const pages = copyPages(out)
   const pdfium = require.resolve('@embedpdf/pdfium/pdfium.wasm')
   copyFileSync(pdfium, join(out, 'pdfium.wasm'))
+  const koreanFont = ours('../pdf/korean-font.ttf.gz')
+  copyFileSync(koreanFont, join(out, 'korean-font.ttf.gz'))
   copyFileSync(ours('../../engine/dist/xlsx-engine.wasm'), join(out, 'xlsx-engine.wasm'))
   const driver = dirname(require.resolve(`${DRIVER}/package.json`))
   cpSync(driver, join(out, 'node_modules', DRIVER), { recursive: true })
   const notices = writeNotices(
-    [...used, ...pages.sources, pdfium, join(driver, 'package.json')],
+    [...used, ...pages.sources, pdfium, koreanFont, join(driver, 'package.json')],
     out,
     { withEngine: pages.files.some((name) => name.endsWith('.wasm')) },
   )
@@ -82,7 +89,7 @@ export async function buildRender(out) {
     version,
     private: true,
     description:
-      'Makes a PDF or pictures of PowerPoint, Word and Excel files from a Node.js program, with a Chromium that is installed on the server. A port of GenOffice (https://github.com/genspark-ai/genoffice).',
+      'Makes a PDF or pictures of PowerPoint, Word and Excel files from a Node.js program, with a Chromium that is installed on the server, and pictures of PDFs without one. A port of GenOffice (https://github.com/genspark-ai/genoffice).',
     license,
     repository: 'github:sprintsolo/clara-office',
     exports: { '.': { types: './index.d.ts', default: './index.cjs' } },

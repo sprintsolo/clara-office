@@ -8,11 +8,13 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { LIMITS_OF_RENDER } from '../files/limits'
+import { inOwnProcess, OUT_OF_MEMORY } from '../files/own-process'
+import { recognise } from '../files/recognise'
 import type { RenderAnswer, RenderOptions, RenderRequest } from './contract'
 import type { FromChild } from './child'
 import { failed } from './printed'
 import { Family } from './processes'
-import { assertOptions, assertRequest } from './request'
+import { assertChromium, assertLimits, assertRequest } from './request'
 import { PROCESSES, whyTooLarge } from './size'
 
 export type * from './contract'
@@ -125,7 +127,7 @@ async function renderIn(
     const ending = await settled.promise
     if (message && 'answer' in message) return message.answer
     if (message) throw new Error(`Chromium at "${chromium}" did not start. ${message.notStarted}`)
-    if (!reached && /out of memory/i.test(errors)) reached = 'memory'
+    if (!reached && OUT_OF_MEMORY.test(errors)) reached = 'memory'
     if (reached === 'time') return tooLarge('time', `${timeMs} ms`)
     if (reached === 'memory') return tooLarge('memory', `${memoryMb} MB`)
     const reason = `The process ended with ${ending}. ${errors}`.trim()
@@ -138,22 +140,32 @@ async function renderIn(
   }
 }
 
+function isPdf(source: Uint8Array): boolean {
+  const found = recognise(source)
+  return 'format' in found && found.format === 'pdf'
+}
+
 /**
- * Makes a PDF of the file, or pictures of its pages, with the Chromium at `options.chromium`. The
- * work is done in a process of its own. It and the browser have ended, and their temporary folder
- * is gone, when the answer arrives.
+ * Makes a PDF of the file, or pictures of its pages, with the Chromium at `options.chromium`. A
+ * PDF needs none. The work is done in a process of its own. It and the browser have ended, and
+ * their temporary folder is gone, when the answer arrives.
  */
 export async function render(
   request: RenderRequest,
-  options: RenderOptions,
+  options: RenderOptions = {},
 ): Promise<RenderAnswer> {
   assertRequest(request)
   const {
     chromium,
     timeMs = LIMITS_OF_RENDER.timeMs,
     memoryMb = LIMITS_OF_RENDER.memoryMb,
-  } = options ?? {}
-  assertOptions({ chromium, timeMs, memoryMb })
+  } = options
+  assertLimits({ timeMs, memoryMb })
+  if (isPdf(request.source)) {
+    const { source, password, as } = request
+    return inOwnProcess('pdf-child.cjs', { source, password, as }, { timeMs, memoryMb })
+  }
+  assertChromium(chromium)
   const answer = whyTooLarge(request.source, memoryMb)
   if (answer) return answer
   const program = resolve(chromium)

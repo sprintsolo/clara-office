@@ -2,7 +2,7 @@ import { PDFDocument } from 'pdf-lib'
 import { NotStarted, type Office } from './browser'
 import type { Place, RenderAnswer, RenderRequest } from './contract'
 import { printDocument } from './docx'
-import { drawPages } from './pictures'
+import { drawPages } from '../pdf/draw'
 import { printDeck } from './pptx'
 import {
   allDifferent,
@@ -36,6 +36,7 @@ export async function draw(
   const found = recognise(source)
   if ('reason' in found) return unsupported(found.reason)
   const { format } = found
+  if (format === 'pdf') throw new Error('A PDF is drawn without a browser.')
   const places = as === 'pdf' || as.pictures === 'all' ? [] : as.pictures
   const created = places.filter(namesSomethingCreated)
   if (created.length) return failed('address', ONLY_IN_A_LIST_OF_EDITS, created)
@@ -53,7 +54,7 @@ export async function draw(
     }
     const pagesOfPlaces = pagesOfEach(places, pagesOf)
     const wanted = as.pictures === 'all' ? [...shows.keys()] : allDifferentPages(pagesOfPlaces)
-    const pictures = await drawPages(pdf, wanted)
+    const pictures = await drawPages(pdf, undefined, () => wanted)
     const files = pictures.map(({ page, bytes }) => ({ bytes, page, shows: shows[page]! }))
     const heldByNoPage = places
       .filter((place, index) => 'part' in place && !pagesOfPlaces[index]!.length)
