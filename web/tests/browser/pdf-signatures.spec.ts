@@ -2,19 +2,10 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { TRUSTED_ROOTS } from '../../pdf/trusted-roots'
-import {
-  AUTHORITY,
-  certificateFile,
-  contract,
-  fingerprintOf,
-  issue,
-  overwritten,
-  PASSWORD,
-  PERSON,
-  signedBy,
-} from '../signed-pdfs'
+import { AUTHORITY, certificateFile, fingerprintOf, issue, PERSON } from '../certificates'
+import { contract, overwrittenInPlace, signedBy } from '../signed-pdfs'
 import { collectDownloads, open, sample } from './editor'
-import { isReady, tab, tool } from './pdf'
+import { checkCertificate, chooseCertificate, isReady, signAs, signing, startSigning } from './pdf'
 
 const root = issue('Test Root', null, AUTHORITY)
 const alice = issue('Alice Example', root, PERSON)
@@ -22,8 +13,7 @@ const bob = issue('Bob Example', root, PERSON)
 const NAME = 'contract.pdf'
 
 const [aRootOfTheList] = TRUSTED_ROOTS.keys()
-/** The list that comes with the editor cannot hold a root that is made for a test. */
-const trustTestRoot = (page: Page) =>
+const putTestRootInPlaceOfOneOnTheList = (page: Page) =>
   page.context().route(/\/assets\/pdf\.worker-.*\.js$/, async (route) => {
     const response = await route.fetch()
     const code = await response.text()
@@ -37,34 +27,7 @@ async function openPdf(page: Page, bytes: Uint8Array, name = NAME) {
   return problems
 }
 
-const signing = (page: Page) => page.locator('.pdf-cert-dialog')
 const question = (page: Page) => page.locator('.co-dialog')
-async function startSigning(page: Page) {
-  await tab(page, 'Annotate')
-  await tool(page, 'Certificate sign')
-  await expect(signing(page)).toBeVisible()
-}
-async function choose(page: Page, name: string, buffer: Buffer) {
-  const [chooser] = await Promise.all([
-    page.waitForEvent('filechooser'),
-    signing(page)
-      .getByRole('button', { name: /Choose certificate/ })
-      .click(),
-  ])
-  await chooser.setFiles({ name, mimeType: 'application/x-pkcs12', buffer })
-}
-async function check(page: Page, password = PASSWORD) {
-  await signing(page).locator('input[type=password]').fill(password)
-  await signing(page).getByRole('button', { name: 'Check certificate' }).click()
-}
-async function signAs(page: Page, name: string) {
-  await signing(page)
-    .getByRole('button', { name: /Sign and save/ })
-    .click()
-  await question(page).locator('input').fill(name)
-  await question(page).getByRole('button', { name: 'Save', exact: true }).click()
-}
-
 const banner = (page: Page) => page.locator('.pdf-sig-banner')
 async function cards(page: Page) {
   await banner(page).getByRole('button', { name: 'View signatures' }).click()
@@ -74,7 +37,7 @@ async function cards(page: Page) {
 }
 
 test('two people sign, one with a visible signature, and both stay valid', async ({ page }) => {
-  await trustTestRoot(page)
+  await putTestRootInPlaceOfOneOnTheList(page)
   const sent: string[] = []
   page.on('request', (request) => {
     if (request.postData() !== null) sent.push(request.url())
@@ -86,18 +49,18 @@ test('two people sign, one with a visible signature, and both stay valid', async
 
   await startSigning(page)
   await expect(signing(page).getByText('System certificate store')).toHaveCount(0)
-  await choose(page, 'alice.p12', certificateFile(alice))
-  await check(page, 'not the password')
+  await chooseCertificate(page, page, 'alice.p12', certificateFile(alice))
+  await checkCertificate(page, 'not the password')
   await expect(signing(page).getByRole('alert')).toContainText('The certificate password is wrong')
-  await check(page)
+  await checkCertificate(page)
   await expect(signing(page).getByText('Alice Example')).toBeVisible()
   await signAs(page, 'signed')
   await expect(signing(page)).toHaveCount(0)
   await expect(banner(page)).toContainText('Signature is valid')
 
   await startSigning(page)
-  await choose(page, 'bob.pfx', certificateFile(bob))
-  await check(page)
+  await chooseCertificate(page, page, 'bob.pfx', certificateFile(bob))
+  await checkCertificate(page)
   await signing(page).getByLabel('Show the signature on a page').uncheck()
   await signAs(page, 'signed twice')
   await expect(signing(page)).toHaveCount(0)
@@ -124,7 +87,7 @@ test('two people sign, one with a visible signature, and both stay valid', async
 })
 
 test('a good, a changed and a damaged signature are told apart', async ({ page }) => {
-  await trustTestRoot(page)
+  await putTestRootInPlaceOfOneOnTheList(page)
   const good = await signedBy(alice)
   const verdict = async (name: string, bytes: Buffer) => {
     await openPdf(page, bytes, name)
@@ -133,15 +96,18 @@ test('a good, a changed and a damaged signature are told apart', async ({ page }
     return list.innerText()
   }
   expect(await verdict('good.pdf', good)).toMatch(/Signed by Alice Example[^]*\nValid\n[^]*reaches/)
-  const changed = await verdict('changed.pdf', overwritten(good, '[ 0 0 400', '[ 0 0 401'))
+  const changed = await verdict('changed.pdf', overwrittenInPlace(good, '[ 0 0 400', '[ 0 0 401'))
   expect(changed).toMatch(/\nInvalid\n[^]*The document was changed after signing/)
   const later = await verdict('later.pdf', Buffer.concat([good, Buffer.from('% a note\n')]))
   expect(later).toMatch(/\nNeeds your attention\n[^]*the signed part is unchanged/)
-  const damaged = await verdict('damaged.pdf', overwritten(good, '/Contents <30', '/Contents <31'))
+  const damaged = await verdict(
+    'damaged.pdf',
+    overwrittenInPlace(good, '/Contents <30', '/Contents <31'),
+  )
   expect(damaged).toMatch(/\nInvalid\n[^]*damaged or malformed/)
   const unknown = await verdict(
     'unknown.pdf',
-    overwritten(good, 'adbe.pkcs7.detached', 'adbe.pkcs7.detachex'),
+    overwrittenInPlace(good, 'adbe.pkcs7.detached', 'adbe.pkcs7.detachex'),
   )
   expect(unknown).toMatch(/\nNeeds your attention\n[^]*cannot be checked here/)
 })
@@ -153,7 +119,7 @@ test('a signer below no root of the list is not trusted', async ({ page }) => {
 })
 
 test('a filled form is signed', async ({ page }) => {
-  await trustTestRoot(page)
+  await putTestRootInPlaceOfOneOnTheList(page)
   await openPdf(
     page,
     await contract((pdf) => {
@@ -163,8 +129,8 @@ test('a filled form is signed', async ({ page }) => {
     }),
   )
   await startSigning(page)
-  await choose(page, 'alice.p12', certificateFile(alice))
-  await check(page)
+  await chooseCertificate(page, page, 'alice.p12', certificateFile(alice))
+  await checkCertificate(page)
   await expect(signing(page).getByText('Alice Example')).toBeVisible()
   await signAs(page, 'signed')
   await expect(banner(page)).toContainText('Signature is valid')
@@ -173,8 +139,8 @@ test('a filled form is signed', async ({ page }) => {
 test('what cannot sign says why', async ({ page }, info) => {
   await openPdf(page, await contract())
   await startSigning(page)
-  await choose(page, 'broken.p12', Buffer.from('not a certificate'))
-  await check(page)
+  await chooseCertificate(page, page, 'broken.p12', Buffer.from('not a certificate'))
+  await checkCertificate(page)
   await expect(signing(page).getByRole('alert')).toContainText('is not a valid PKCS#12 certificate')
 
   const openssl = (...args: string[]) => execFileSync('openssl', args, { stdio: 'pipe' })
@@ -187,8 +153,8 @@ test('what cannot sign says why', async ({ page }, info) => {
     ...['pkcs12', '-export', '-inkey', key, '-in', certificate, '-out', file],
     ...['-passout', `pass:${PASSWORD}`],
   )
-  await choose(page, 'curve.p12', readFileSync(file))
-  await check(page)
+  await chooseCertificate(page, page, 'curve.p12', readFileSync(file))
+  await checkCertificate(page)
   await expect(signing(page).getByRole('alert')).toContainText(
     'Only RSA certificates are supported',
   )
@@ -199,8 +165,8 @@ test('a PDF that only its owner may change is refused, and stays as it was', asy
   const downloads = collectDownloads(page)
   await openPdf(page, sample('owner-password.pdf'))
   await startSigning(page)
-  await choose(page, 'alice.p12', certificateFile(alice))
-  await check(page)
+  await chooseCertificate(page, page, 'alice.p12', certificateFile(alice))
+  await checkCertificate(page)
   await expect(signing(page).getByText('Alice Example')).toBeVisible()
   await signAs(page, 'signed')
   await expect(signing(page).getByRole('alert')).toContainText('Encrypted PDFs cannot be signed')

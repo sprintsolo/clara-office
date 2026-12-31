@@ -1,17 +1,19 @@
-import type { PDFDocument } from 'pdf-lib'
+import { X509Certificate } from 'node:crypto'
+import forge from 'node-forge'
+import { PDFName, type PDFDocument } from 'pdf-lib'
 import { beforeAll, describe, expect, test, vi } from 'vitest'
+import { pathToTrustedRoot } from '../pdf/certificate-chain'
 import { collectSignatureFields, readPdfSignatures } from '../pdf/signatures'
 import {
   AUTHORITY,
-  contract,
   daysFromNow,
   fingerprintOf,
   issue,
-  overwritten,
   PERSON,
-  signedBy,
+  reissued,
   type Identity,
-} from './signed-pdfs'
+} from './certificates'
+import { contract, overwrittenInPlace, signedBy } from './signed-pdfs'
 
 const roots = vi.hoisted(() => new Map<string, string>())
 vi.mock('../pdf/trusted-roots', () => ({ TRUSTED_ROOTS: roots }))
@@ -76,7 +78,7 @@ describe('what was signed', () => {
 
   test('a changed byte inside is no valid signature', async () => {
     expect(
-      await judged(overwritten(signed, '/MediaBox [ 0 0 400', '/MediaBox [ 0 0 401')),
+      await judged(overwrittenInPlace(signed, '/MediaBox [ 0 0 400', '/MediaBox [ 0 0 401')),
     ).toMatchObject({
       status: 'invalid',
       problems: ['digest-mismatch'],
@@ -88,17 +90,19 @@ describe('what was signed', () => {
     const [, end] = rangeIn(signed)
     const value = signed.subarray(Number(end), Number(rangeIn(signed)[2]))
     const middle = Number(end) + value.length - 200
-    const changed = overwritten(signed, '0'.repeat(20), '> /Reason (More) <00', middle)
+    const changed = overwrittenInPlace(signed, '0'.repeat(20), '> /Reason (More) <00', middle)
     expect(await judged(changed)).toMatchObject({ ...DAMAGED, coversWholeDocument: false })
   })
 })
 
 describe('what cannot be read or checked is listed', () => {
   const inSecond = (old: string, next: string) =>
-    overwritten(signedTwice, old, next, signedTwice.lastIndexOf('/ByteRange'))
+    overwrittenInPlace(signedTwice, old, next, signedTwice.lastIndexOf('/ByteRange'))
 
   test('a damaged range', async () => {
-    expect(await judged(overwritten(signed, '/ByteRange', '/ByteRangX'))).toMatchObject(DAMAGED)
+    expect(await judged(overwrittenInPlace(signed, '/ByteRange', '/ByteRangX'))).toMatchObject(
+      DAMAGED,
+    )
   })
 
   test('a damaged value, next to a good one', async () => {
@@ -131,10 +135,21 @@ describe('what cannot be read or checked is listed', () => {
     expect(listed.map(({ status }) => status)).not.toContain('valid')
   })
 
+  test('one that its field no longer names', async () => {
+    const left = overwrittenInPlace(signed, '/V ', '/X ')
+    expect(await readPdfSignatures(left)).toMatchObject([NOT_CHECKED])
+  })
+
+  test('one whose field is written again behind the end of the file', async () => {
+    const field = /(\d+) 0 obj\s*<<(?:(?!endobj)[^])*\/FT \/Sig/.exec(signed.toString('latin1'))![1]
+    const late = Buffer.from(`${field} 0 obj\n<< /FT /Tx /T (Signature1) >>\nendobj\n`)
+    expect(await readPdfSignatures(Buffer.concat([signed, late]))).toMatchObject([NOT_CHECKED])
+  })
+
   test.each(['adbe.pkcs7.detachex', 'adbe.x509.rsa.sha1x'])(
     'the unknown method %s',
     async (name) => {
-      expect(await judged(overwritten(signed, 'adbe.pkcs7.detached', name))).toMatchObject(
+      expect(await judged(overwrittenInPlace(signed, 'adbe.pkcs7.detached', name))).toMatchObject(
         NOT_CHECKED,
       )
     },
@@ -143,8 +158,8 @@ describe('what cannot be read or checked is listed', () => {
   test('an unknown digest', async () => {
     const sha256 = '0609608648016503040201'
     const sha3 = '0609608648016503040208'
-    const once = overwritten(signed, sha256, sha3)
-    const everywhere = overwritten(once, sha256, sha3)
+    const once = overwrittenInPlace(signed, sha256, sha3)
+    const everywhere = overwrittenInPlace(once, sha256, sha3)
     expect(await judged(everywhere)).toMatchObject(NOT_CHECKED)
   })
 
@@ -158,7 +173,9 @@ describe('what cannot be read or checked is listed', () => {
   })
 
   test('one that only a page has', async () => {
-    expect(await readPdfSignatures(overwritten(signed, '/Fields', '/Fieldz'))).toHaveLength(1)
+    expect(await readPdfSignatures(overwrittenInPlace(signed, '/Fields', '/Fieldz'))).toHaveLength(
+      1,
+    )
   })
 
   test('the ones of a file with a password, without its texts', async () => {
@@ -172,6 +189,16 @@ describe('what cannot be read or checked is listed', () => {
     expect(await readPdfSignatures(encrypted)).toMatchObject([
       { fieldName: 'Signature 1', reason: undefined, problems: ['document-changed-after-signing'] },
     ])
+  })
+
+  test('no rights that a form gives to its readers', async () => {
+    const form = contract((pdf) =>
+      pdf.catalog.set(
+        PDFName.of('Perms'),
+        pdf.context.obj({ UR3: { ByteRange: [0, 1, 2, 3], Filter: 'Adobe.PPKLite' } }),
+      ),
+    )
+    expect(await readPdfSignatures(await form)).toEqual([])
   })
 
   test('nothing, when nothing is signed', async () => {
@@ -240,11 +267,31 @@ describe('who is trusted', () => {
     expect(await verdictOn(issue('Mallory', issuer(), PERSON))).toMatchObject(NOT_TRUSTED)
   })
 
-  test('a certificate for e-mail, and none for web sites alone', async () => {
-    const withUse = (use: object) =>
-      issue('Dave', root, [...PERSON, { name: 'extKeyUsage', ...use }])
-    expect(await verdictOn(withUse({ emailProtection: true }))).toMatchObject(VALID)
-    expect(await verdictOn(withUse({ serverAuth: true }))).toMatchObject(NOT_TRUSTED)
+  const withUse = (use: string) =>
+    issue('Dave', root, [...PERSON, { name: 'extKeyUsage', [use]: true }])
+  test.each([
+    ['e-mail', 'emailProtection'],
+    ['signing documents (RFC 9336)', '1.3.6.1.5.5.7.3.36'],
+    ['signing documents, by Adobe', '1.2.840.113583.1.1.5'],
+    ['signing documents, by Microsoft', '1.3.6.1.4.1.311.10.3.12'],
+  ])('a certificate for %s', async (_name, use) => {
+    expect(await verdictOn(withUse(use))).toMatchObject(VALID)
+  })
+  test('no certificate for web sites alone', async () => {
+    expect(await verdictOn(withUse('serverAuth'))).toMatchObject(NOT_TRUSTED)
+  })
+
+  test('the short way up, when a longer one breaks a limit', () => {
+    const office = issue('Regional', root, authority({ cA: true, pathLenConstraint: 2 }))
+    const middle = issue('Middle', office, AUTHORITY)
+    const branch = issue('Branch', middle, AUTHORITY)
+    const longWay = issue('Desk', branch, AUTHORITY)
+    const shortWay = reissued(longWay, middle)
+    const person = issue('Frank', longWay, PERSON)
+    const [signer, ...others] = [person, longWay, shortWay, branch, middle, office, root].map(
+      ({ certificate }) => new X509Certificate(forge.pki.certificateToPem(certificate)),
+    )
+    expect(pathToTrustedRoot(signer!, others, roots, new Date())).toHaveLength(5)
   })
 
   test('nobody past the end of the certificate, whatever time the signature claims', async () => {
@@ -253,6 +300,15 @@ describe('who is trusted', () => {
     expect(await judged(pdf)).toMatchObject({
       status: 'warning',
       problems: ['certificate-expired'],
+      trusted: false,
+    })
+  })
+  test('nobody before the certificate begins, whatever time the signature claims', async () => {
+    const early = issue('Grace', root, PERSON, [daysFromNow(30), daysFromNow(60)])
+    const pdf = await signedBy(early, contract(), { signingTime: daysFromNow(40) })
+    expect(await judged(pdf)).toMatchObject({
+      status: 'warning',
+      problems: ['certificate-not-yet-valid'],
       trusted: false,
     })
   })

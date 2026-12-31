@@ -264,14 +264,16 @@ test('only the roots that Mozilla trusts for e-mail, and did not give an end, ar
   const root = (
     name,
     index,
-    { email = 'CKT_NSS_TRUSTED_DELEGATOR', end = 'CK_BBOOL CK_FALSE' },
+    {
+      email = 'CKT_NSS_TRUSTED_DELEGATOR',
+      end = 'CKA_NSS_EMAIL_DISTRUST_AFTER CK_BBOOL CK_FALSE\n',
+    },
   ) => {
     const der = Buffer.from(rootCertificates[index].replace(/-----.*?-----/g, ''), 'base64')
     const identity = `CKA_ISSUER ${octal('issuer')}CKA_SERIAL_NUMBER ${octal(name)}`
     return `CKA_CLASS CK_OBJECT_CLASS CKO_CERTIFICATE
 CKA_LABEL UTF8 "${name}"
-${identity}CKA_VALUE ${octal(der.toString('latin1'))}CKA_NSS_EMAIL_DISTRUST_AFTER ${end}
-CKA_CLASS CK_OBJECT_CLASS CKO_NSS_TRUST
+${identity}CKA_VALUE ${octal(der.toString('latin1'))}${end}CKA_CLASS CK_OBJECT_CLASS CKO_NSS_TRUST
 ${identity}CKA_TRUST_SERVER_AUTH CK_TRUST CKT_NSS_TRUSTED_DELEGATOR
 CKA_TRUST_EMAIL_PROTECTION CK_TRUST ${email}
 `
@@ -279,9 +281,15 @@ CKA_TRUST_EMAIL_PROTECTION CK_TRUST ${email}
   const list = [
     root('People', 0, {}),
     root('Web sites', 1, { email: 'CKT_NSS_MUST_VERIFY_TRUST' }),
-    root('Ended', 2, { end: octal('260101000000Z').trimEnd() }),
+    root('Ended', 2, { end: `CKA_NSS_EMAIL_DISTRUST_AFTER ${octal('260101000000Z')}` }),
+    root('People, without a word about an end', 3, { end: '' }),
   ].join('')
-  assert.deepEqual(rootsForPeople(list), [
-    { name: 'People', fingerprint: new X509Certificate(rootCertificates[0]).fingerprint256 },
-  ])
+  const named = (name, index) => ({
+    name,
+    fingerprint: new X509Certificate(rootCertificates[index]).fingerprint256,
+  })
+  assert.deepEqual(
+    rootsForPeople(list).sort((a, b) => a.name.length - b.name.length),
+    [named('People', 0), named('People, without a word about an end', 3)],
+  )
 })

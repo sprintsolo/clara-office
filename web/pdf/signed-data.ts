@@ -97,6 +97,12 @@ function attributesOf(node: Asn1): Map<string, Asn1> {
   return attributes
 }
 
+function required(attributes: Map<string, Asn1>, oid: string): Parts {
+  const attribute = attributes.get(oid)
+  if (!attribute) throw new Error('an attribute is missing')
+  return new Parts(attribute)
+}
+
 function isNamedBy(attributes: Map<string, Asn1>, certificate: X509Certificate): boolean {
   const newer = attributes.get(SIGNING_CERTIFICATE_V2)
   const named = newer ?? attributes.get(SIGNING_CERTIFICATE)
@@ -122,12 +128,10 @@ function certificatesIn(node: Asn1 | undefined): X509Certificate[] {
 }
 
 export interface SignedData {
-  /** Missing when no certificate is the one that the signature names. */
   signer: X509Certificate | undefined
   certificates: X509Certificate[]
 }
 
-/** The frame around a signature (RFC 5652). Nothing signs it, so it has to be exactly what the standard says. */
 export function readSignedData(contents: Buffer): SignedData {
   const length = elementLength(contents)
   if (contents.subarray(length).some((byte) => byte !== 0)) throw new Error('more than one value')
@@ -169,9 +173,9 @@ export function readSignedData(contents: Buffer): SignedData {
 
   const attributes = signedAttributes ? attributesOf(signedAttributes) : new Map<string, Asn1>()
   if (signedAttributes) {
-    const type = new Parts(attributes.get(CONTENT_TYPE)!)
-    if (type.oid() !== contentType) throw new Error('another type of content was signed')
-    new Parts(attributes.get(MESSAGE_DIGEST)!).take(OCTETS)
+    if (required(attributes, CONTENT_TYPE).oid() !== contentType)
+      throw new Error('another type of content was signed')
+    required(attributes, MESSAGE_DIGEST).take(OCTETS)
   }
   const signer = certificates.find((certificate) => {
     const facts = factsOf(certificate)

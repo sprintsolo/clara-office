@@ -8,7 +8,10 @@ const LONGEST_SEARCH = 64
 const DIGITAL_SIGNATURE = 0
 const NON_REPUDIATION = 1
 const KEY_CERT_SIGN = 5
-const FOR_PEOPLE = new Set(['1.3.6.1.5.5.7.3.4', '2.5.29.37.0'])
+const ANY_USE = '2.5.29.37.0'
+const EMAIL_PROTECTION = '1.3.6.1.5.5.7.3.4'
+const DOCUMENT_SIGNING = ['1.3.6.1.5.5.7.3.36', '1.2.840.113583.1.1.5', '1.3.6.1.4.1.311.10.3.12']
+const FOR_PEOPLE = new Set([ANY_USE, EMAIL_PROTECTION, ...DOCUMENT_SIGNING])
 const UNDERSTOOD = new Set(['2.5.29.15', '2.5.29.19', '2.5.29.32', '2.5.29.37'])
 const NAME_CONSTRAINTS = '2.5.29.30'
 
@@ -60,7 +63,10 @@ const hasOnlyUnderstoodLimits = ({ extensions }: CertificateFacts): boolean =>
 function mayBeUsedTo(facts: CertificateFacts, ...uses: number[]): boolean {
   const extension = facts.extensions.get('2.5.29.15')
   if (!extension) return true
-  const bits = bytesOf(asn1.fromDer(extension.value)).charCodeAt(1)
+  const value = asn1.fromDer(extension.value)
+  if (Number(value.type) !== asn1.Type.BITSTRING) return false
+  const [unused = 0, first = 0] = Buffer.from(bytesOf(value), 'latin1')
+  const bits = first & (0xff << unused)
   return uses.some((use) => (bits & (0x80 >> use)) !== 0)
 }
 
@@ -78,7 +84,8 @@ function mayIssueAbove(facts: CertificateFacts, authoritiesBelow: number): boole
   const extension = facts.extensions.get('2.5.29.19')
   if (!extension) return false
   const [isAuthority, longestPath] = childrenOf(asn1.fromDer(extension.value))
-  if (Number(isAuthority?.type) !== asn1.Type.BOOLEAN || bytesOf(isAuthority) === '\0') return false
+  if (Number(isAuthority?.type) !== asn1.Type.BOOLEAN || bytesOf(isAuthority) !== '\xff')
+    return false
   return (
     !longestPath ||
     authoritiesBelow <= asn1.derToInteger(forge.util.createBuffer(bytesOf(longestPath)))
@@ -96,10 +103,6 @@ const isIssuedBy = (certificate: X509Certificate, issuer: X509Certificate): bool
   }
 }
 
-/**
- * The certificates from `signer` up to one of `roots`, when each of them may issue the one below it for signing by
- * people and is within its dates. The dates of `signer` itself are left to the caller.
- */
 export function pathToTrustedRoot(
   signer: X509Certificate,
   others: readonly X509Certificate[],
@@ -113,7 +116,7 @@ export function pathToTrustedRoot(
       return []
     }
   })
-  const visited = new Set<X509Certificate>()
+  const fewestBelow = new Map<X509Certificate, number>()
 
   const climb = (
     certificate: X509Certificate,
@@ -123,7 +126,8 @@ export function pathToTrustedRoot(
     if (roots.has(certificate.fingerprint256)) return [certificate]
     if (!hasOnlyUnderstoodLimits(facts) || !isForPeople(facts)) return undefined
     for (const issuer of readable) {
-      if (visited.has(issuer.certificate) || issuer.facts.subject !== facts.issuer) continue
+      if (issuer.facts.subject !== facts.issuer) continue
+      if (authoritiesBelow >= (fewestBelow.get(issuer.certificate) ?? Infinity)) continue
       if (
         !mayIssueAbove(issuer.facts, authoritiesBelow) ||
         !mayBeUsedTo(issuer.facts, KEY_CERT_SIGN) ||
@@ -131,7 +135,7 @@ export function pathToTrustedRoot(
         !isIssuedBy(certificate, issuer.certificate)
       )
         continue
-      visited.add(issuer.certificate)
+      fewestBelow.set(issuer.certificate, authoritiesBelow)
       const isReissued = issuer.facts.subject === issuer.facts.issuer
       const rest = climb(issuer.certificate, issuer.facts, authoritiesBelow + (isReissued ? 0 : 1))
       if (rest) return [certificate, ...rest]

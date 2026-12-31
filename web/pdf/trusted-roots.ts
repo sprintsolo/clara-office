@@ -297,6 +297,10 @@ export const TRUSTED_ROOTS: ReadonlyMap<string, string> = new Map([
     'OISTE Client Root ECC G1',
   ],
   [
+    'DB:35:17:D1:F6:73:2A:2D:5A:B9:7C:53:3E:C7:07:79:EE:32:70:A6:2F:B4:AC:42:38:37:24:60:E6:F0:1E:88',
+    'Entrust Root Certification Authority - G4',
+  ],
+  [
     'DB:A8:4D:D7:EF:62:2D:48:54:63:A9:01:37:EA:4D:57:4D:F8:55:09:28:F6:AF:A0:3B:4D:8B:11:41:E6:36:CC',
     'D-Trust SBR Root CA 2 2022',
   ],

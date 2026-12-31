@@ -13,10 +13,12 @@ import {
   visit,
 } from './application'
 import type { EditorSettings } from '../../embed/embed'
-import { certificateFile, issue, PASSWORD, PERSON } from '../signed-pdfs'
+import { certificateFile, issue, PERSON } from '../certificates'
 import { collectDownloads } from './editor'
 import {
   annotationsIn,
+  checkCertificate,
+  chooseCertificate,
   kindsOfChangedObjects,
   commentsIn,
   correct,
@@ -27,10 +29,12 @@ import {
   highlight,
   isReady,
   note,
+  signAs,
+  signing,
   stamp,
+  startSigning,
   tab,
   textOf,
-  tool,
   valuesIn,
 } from './pdf'
 
@@ -411,35 +415,19 @@ test('a signed copy goes to the application, and a refused one leaves the docume
   await visit(page)
   const signer = issue('Alice Example', null, PERSON)
   const frame = await open(page, baseURL)
-  const signing = frame.locator('.pdf-cert-dialog')
-  const sign = async () => {
-    await signing.getByRole('button', { name: /Sign and save/ }).click()
-    await frame.locator('.co-dialog input').fill('signed')
-    await frame.locator('.co-dialog').getByRole('button', { name: 'Save', exact: true }).click()
-  }
-  await tab(frame, 'Annotate')
-  await tool(frame, 'Certificate sign')
-  const [chooser] = await Promise.all([
-    page.waitForEvent('filechooser'),
-    signing.getByRole('button', { name: /Choose certificate/ }).click(),
-  ])
-  await chooser.setFiles({
-    name: 'alice.p12',
-    mimeType: 'application/x-pkcs12',
-    buffer: certificateFile(signer),
-  })
-  await signing.locator('input[type=password]').fill(PASSWORD)
-  await signing.getByRole('button', { name: 'Check certificate' }).click()
-  await expect(signing.getByText('Alice Example').first()).toBeVisible()
+  await startSigning(frame)
+  await chooseCertificate(page, frame, 'alice.p12', certificateFile(signer))
+  await checkCertificate(frame)
+  await expect(signing(frame).getByText('Alice Example').first()).toBeVisible()
 
   await refuseWith(page, 'The shelf is full')
-  await sign()
-  await expect(signing.getByRole('alert')).toContainText('stays as it was')
+  await signAs(frame, 'signed')
+  await expect(signing(frame).getByRole('alert')).toContainText('stays as it was')
   await expect(frame.locator('.pdf-sig-banner')).toHaveCount(0)
 
   await accept(page)
-  await sign()
-  await expect(signing).toHaveCount(0)
+  await signAs(frame, 'signed')
+  await expect(signing(frame)).toHaveCount(0)
   await expect(frame.locator('.pdf-sig-banner')).toContainText('Signature intact')
   const signed = (await received(page)).at(-1)!
   expect(signed).toMatchObject({ kind: 'document', name: 'signed.pdf' })

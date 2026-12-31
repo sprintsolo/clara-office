@@ -117,14 +117,14 @@ export const collectSignatureFields = (pdf: PDFDocument): SignatureField[] => pl
 const rangeOf = (value: PDFDict): number[] =>
   itemsAt(value, 'ByteRange').map((each) => (each instanceof PDFNumber ? each.asNumber() : NaN))
 
-function leavesOutOnlyItsValue(bytes: Buffer, value: PDFDict): boolean {
+function valueThatFillsTheGap(bytes: Buffer, value: PDFDict): Buffer | undefined {
   const contents = at(value, 'Contents')
   const [, length, next] = rangeOf(value)
-  return (
+  const isWholeGap =
     contents instanceof PDFHexString &&
     /^[\da-f\s]*$/i.test(contents.asString()) &&
     bytes.subarray(length, next).equals(Buffer.from(`<${contents.asString()}>`, 'latin1'))
-  )
+  return isWholeGap ? Buffer.from(contents.asBytes()) : undefined
 }
 
 function withLateBytesAsChange(info: PdfSignatureInfo, bytes: Buffer, value: PDFDict) {
@@ -149,9 +149,8 @@ const damaged = ({ signer: _, ...info }: PdfSignatureInfo): PdfSignatureInfo => 
   coversWholeDocument: false,
 })
 
-function judgeSigner(info: PdfSignatureInfo, value: PDFDict, now: Date): PdfSignatureInfo {
-  const contents = at(value, 'Contents') as PDFHexString
-  const { signer, certificates } = readSignedData(Buffer.from(contents.asBytes()))
+function judgeSigner(info: PdfSignatureInfo, contents: Buffer, now: Date): PdfSignatureInfo {
+  const { signer, certificates } = readSignedData(contents)
   if (!signer || signer.fingerprint256 !== info.signer?.fingerprint)
     return unproven(info, 'invalid', 'signer-certificate-missing')
 
@@ -161,6 +160,8 @@ function judgeSigner(info: PdfSignatureInfo, value: PDFDict, now: Date): PdfSign
   )
   if (now > new Date(signer.validTo) && !problems.includes('certificate-expired'))
     problems.push('certificate-expired')
+  if (now < new Date(signer.validFrom) && !problems.includes('certificate-not-yet-valid'))
+    problems.push('certificate-not-yet-valid')
   const isWeakened = problems.length > 0
   if (!path) problems.push(info.signer.selfSigned ? 'self-signed' : 'untrusted-issuer')
   return {
@@ -176,14 +177,14 @@ function judge(bytes: Buffer, field: PlacedField, now: Date): PdfSignatureInfo {
   const { value, pageIndex } = field
   try {
     const info = withLateBytesAsChange(verifyOne(bytes, field, pageIndex), bytes, value)
-    if (info.problems.includes('malformed') || !leavesOutOnlyItsValue(bytes, value))
-      return damaged(info)
+    const contents = valueThatFillsTheGap(bytes, value)
+    if (!contents || info.problems.includes('malformed')) return damaged(info)
     if (info.kind === 'signature' && !CHECKED_METHODS.has(info.subFilter))
       return unproven(info, 'warning', 'unsupported-algorithm')
     if (info.status === 'invalid') return unproven(info, 'invalid', info.problems[0]!)
     if (info.problems.includes('unsupported-algorithm'))
       return unproven(info, 'warning', 'unsupported-algorithm')
-    return judgeSigner(info, value, now)
+    return judgeSigner(info, contents, now)
   } catch {
     return damaged(verifyOne(bytes, { ...field, value: value.context.obj({}) }, pageIndex))
   }
@@ -223,9 +224,14 @@ function countWritten(bytes: Buffer): number {
   return count
 }
 
-function countRead(pdf: PDFDocument, fields: readonly SignatureField[]): number {
-  const values = new Set<PDFObject>(fields.map(({ value }) => value))
-  for (const [, object] of pdf.context.enumerateIndirectObjects()) values.add(object)
+/** Adobe's programs sign the rights that a form gives to its readers (ISO 32000-1, 12.8.2.3). Nobody signs the document with it. */
+const usageRightsOf = (pdf: PDFDocument): PDFObject[] => {
+  const permissions = dictAt(pdf.catalog, 'Perms')
+  return ['UR', 'UR3'].flatMap((key) => (permissions && dictAt(permissions, key)) ?? [])
+}
+
+function countFound(pdf: PDFDocument, fields: readonly SignatureField[]): number {
+  const values = new Set<PDFObject>([...fields.map(({ value }) => value), ...usageRightsOf(pdf)])
   const withRange = Array.from(values).filter(
     (value) => value instanceof PDFDict && at(value, 'ByteRange') instanceof PDFArray,
   )
@@ -233,10 +239,6 @@ function countRead(pdf: PDFDocument, fields: readonly SignatureField[]): number 
   return withRange.length + withoutValue.length
 }
 
-/**
- * Every signature of a PDF, each judged for itself and by the roots of trusted-roots.ts alone. When the file has
- * signatures that cannot be read, more entries say so.
- */
 export async function readPdfSignatures(input: Uint8Array): Promise<PdfSignatureInfo[]> {
   const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength)
   if (!isMarked(bytes)) return []
@@ -251,9 +253,7 @@ export async function readPdfSignatures(input: Uint8Array): Promise<PdfSignature
     const fields = placedFields(pdf)
     const judged = fields.map((field) => judge(bytes, field, now))
     const signatures = pdf.isEncrypted ? judged.map(withoutEncryptedText) : judged
-    const areFieldsHidden = pdf.isEncrypted && fields.length === 0
-    const missing = written - (areFieldsHidden ? 0 : countRead(pdf, fields))
-    return [...signatures, ...unreadable(missing, signatures.length)]
+    return [...signatures, ...unreadable(written - countFound(pdf, fields), signatures.length)]
   } catch {
     return unreadable(written, 0)
   }

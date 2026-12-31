@@ -110,7 +110,7 @@ const rsaCertificate = (parts: Partial<Parts> = {}) =>
   })
 
 const web = (bytes: Uint8Array | string) => new webCrypto.X509Certificate(bytes)
-const node = (bytes: Uint8Array | string) => new nodeCrypto.X509Certificate(bytes as Buffer)
+const node = (bytes: Uint8Array | string) => new nodeCrypto.X509Certificate(bytes)
 const seen = (one: ReturnType<typeof web> | nodeCrypto.X509Certificate) => ({
   raw: Buffer.from(one.raw).toString('hex'),
   subject: one.subject,
@@ -322,10 +322,9 @@ test('a compressed point is the same key', () => {
   const compressed = [2 + (spki.at(-1)! & 1), ...spki.subarray(-64, -32)]
   const algorithm = sequence(oid('1.2.840.10045.2.1'), oid('1.2.840.10045.3.1.7'))
   const bytes = certificate({ key: sequence(algorithm, bits(compressed)) })
-  expect([web(bytes), node(bytes)].map((one) => one.verify(one.publicKey as never))).toEqual([
-    true,
-    true,
-  ])
+  const [ours, theirs] = [web(bytes), node(bytes)]
+  expect(ours.verify(ours.publicKey)).toBe(true)
+  expect(theirs.verify(theirs.publicKey)).toBe(true)
 })
 
 test('the algorithm outside a certificate has to be the one inside', () => {
