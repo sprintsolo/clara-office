@@ -62,10 +62,16 @@ const BLIP = /<a:blip\b[^>]*?(?:\/>|>[\s\S]*?<\/a:blip>)/g
 const NAMES_PICTURE = /\sr:(?:embed|link)=["'][^"']/
 const PICTURE_FILL = /<a:blipFill\b[\s\S]*?<\/a:blipFill>/g
 const LETTERS = /<a:(rPr|defRPr)\b[^>]*(?<!\/)>[\s\S]*?<\/a:\1>/g
+const PIE = /<c:(pie|pie3D|ofPie|doughnut)Chart>[\s\S]*?<\/c:\1Chart>/g
 const SERIES = /<c:ser>[\s\S]*?<\/c:ser>/g
 const POINT_OR_PICTURE_FILL = new RegExp(`<c:dPt>[\\s\\S]*?</c:dPt>|${PICTURE_FILL.source}`, 'g')
 const USER_SHAPES = /<c:userShapes\b[\s\S]*<\/c:userShapes>/g
 const USER_PICTURE = /<cdr:pic>[\s\S]*?<\/cdr:pic>/g
+const TABLE = /<a:tblPr\b[^>]*(?<!\/)>([\s\S]*?)<\/a:tblPr>[\s\S]*?(?=<\/a:tbl>)/g
+const VERTICAL_TEXT =
+  /<(?:p:txBody>\s*<a:bodyPr|a:tc>(?:(?!<\/a:tc>)[\s\S])*<a:tcPr)\b[^>]*\svert=["'](?:ea|wordArt)Vert["'][\s\S]*?<\/(?:p:txBody|a:tc)>/g
+const BULLET_COLOR = /<a:buClr>[\s\S]*?<\/a:buClr>/g
+const PICTURE_BULLET = /<a:buBlip>[\s\S]*?<\/a:buBlip>/g
 
 /**
  * The deck as it would be with every picture in the file. Each picture has a name of its own there, and what GenOffice
@@ -103,6 +109,21 @@ function withAllPictures({ archive }: OpenedPptx) {
     const isKnown = new Set(relationships.map(({ id }) => id))
     const xml = before
       .replace(LETTERS, colorAll)
+      .replace(VERTICAL_TEXT, (text) =>
+        text
+          .replace(BULLET_COLOR, '')
+          .replace(
+            PICTURE_BULLET,
+            (bullet) => `${color(bullet).replaceAll('a:solidFill', 'a:buClr')}<a:buChar char="•"/>`,
+          ),
+      )
+      .replace(TABLE, (table, look: string) => {
+        const [behindCells] = look.match(PICTURE_FILL) ?? []
+        return behindCells
+          ? `${table}<a:tr h="1"><a:tc><a:tcPr>${color(behindCells)}</a:tcPr></a:tc></a:tr>`
+          : table
+      })
+      .replace(PIE, colorAll)
       .replace(SERIES, (series) =>
         series.replace(POINT_OR_PICTURE_FILL, (each) =>
           each.startsWith('<c:dPt') ? each : color(each),
