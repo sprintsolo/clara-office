@@ -1,4 +1,5 @@
 import { excelTools } from './excel'
+import { pdfTools } from './pdf'
 import { powerPointTools } from './powerpoint'
 import { definitionsOf } from './tool'
 import { wordTools } from './word'
@@ -13,5 +14,7 @@ export const agentTools = {
   powerpoint: definitionsOf(
     powerPointTools({ readDeck: never, applyOps: never, undo: never, inPage: never, save: never }),
   ),
-  pdf: [],
+  pdf: definitionsOf(
+    pdfTools({ runTool: never, overview: never, selection: never, undo: never, save: never }),
+  ),
 }

@@ -1,7 +1,6 @@
-import { deflateSync } from 'node:zlib'
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
-import { PDFDocument, PDFName } from 'pdf-lib'
+import { PDFDocument } from 'pdf-lib'
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { encryptDocument } from '../../../apps/pdf/src/main/pdf-crypt'
 import { withLayers } from '../../library/files/tests/pdfs'
@@ -17,6 +16,7 @@ import {
   textOf,
   tool,
   valuesIn,
+  withRoomToShrink,
 } from './pdf'
 
 const PASSWORDS = { userPassword: 'open', ownerPassword: 'owner' }
@@ -25,13 +25,6 @@ const question = (page: Page) => page.locator('.co-dialog')
 const passwordOf = (page: Page) => page.getByRole('dialog', { name: 'This PDF is encrypted' })
 const isPng = (bytes: Uint8Array) => strFromU8(bytes.slice(1, 4)) === 'PNG'
 
-async function withRoomToShrink(file: Uint8Array) {
-  const document = await PDFDocument.load(file)
-  const contents = deflateSync('words that repeat '.repeat(20_000), { level: 0 })
-  const stream = document.context.stream(contents, { Filter: 'FlateDecode' })
-  document.catalog.set(PDFName.of('Notes'), document.context.register(stream))
-  return document
-}
 async function locked(
   document: PDFDocument,
   rights: { copying?: boolean } = {},
