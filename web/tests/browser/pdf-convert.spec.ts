@@ -5,7 +5,6 @@ import { embed, outcome, received, refuseWith, visit } from './application'
 import { collectDownloads, open, sample } from './editor'
 import { correct, draw, isReady, note, tab, textOf, tool } from './pdf'
 
-/** Four pages in Korean and English, with a table on the first, a picture on the third, and the last one turned. */
 const CONTRACT = sample('contract.pdf')
 const WORDS = [
   '물품 공급 계약서',
@@ -14,7 +13,6 @@ const WORDS = [
   '의자',
   'Signatures',
 ]
-/** Its owner forbids copying. */
 const FORBIDDEN = { file: sample('contract-locked.pdf'), user: '열려라 café', owner: 'owner' }
 const LOCKED = { file: sample('form-locked.pdf'), user: 'open' }
 
@@ -151,6 +149,14 @@ test('a font that few computers have becomes the one of the same width that most
   const downloads = collectDownloads(page)
   await openPdf(page, letter, 'letter.pdf')
   await isReady(page)
+  const widths = '**/LiberationSerif-*.ttf'
+  await page.context().route(widths, (route) => route.fulfill({ status: 404, body: '' }))
+  await convert(page, 'Word')
+  await expect(dialog(page)).toContainText('could not be loaded')
+  await press(page, 'OK')
+  expect(downloads).toEqual([])
+
+  await page.context().unroute(widths)
   await convert(page, 'Word')
   await expect.poll(() => downloads.length).toBe(1)
   const { markup } = officeFile(await downloads[0]!.bytes)
@@ -261,10 +267,10 @@ for (const [part, file, format] of [
     await page.context().route(file, (route) => route.fulfill({ status: 404, body: '' }))
     await convert(page, format)
     await expect(dialog(page)).toContainText('could not be loaded', { timeout: 20_000 })
+    await expect(progress(page)).toHaveCount(0)
+    expect(page.frames()).toHaveLength(1)
     await press(page, 'OK')
     expect(downloads).toEqual([])
-    expect(page.frames()).toHaveLength(1)
-    await expect(progress(page)).toHaveCount(0)
 
     await page.context().unroute(file)
     await convert(page, format)

@@ -13,7 +13,6 @@ const startWorker = () =>
     name: workerName,
   })
 
-/** A worker of its own can be stopped at any point, and the open PDF goes on in the other one. */
 export async function convertInWorker(
   job: ConverterJob,
   onProgress: (done: number) => void,

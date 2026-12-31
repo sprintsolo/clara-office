@@ -136,21 +136,24 @@ async function convertFile(path: string, format: PdfConvertFormat): Promise<void
     if (!target) return
     show('working')
     const isText = isTextFormat(format)
-    const converted = await convertInWorker({ pdf, format: isText ? 'docx' : format }, show)
+    const converted = await convertInWorker({ pdf, format: isText ? 'docx' : format }, (done) =>
+      show({ done }),
+    )
     show('working')
-    const name = basename(target, `.${format}`)
+    const title = basename(target, `.${format}`)
     const files = isText
       ? await exportFromWord({
           docx: converted.file,
-          source: basename(path).replace(/\.pdf$/i, ''),
-          name,
+          pdfTitle: basename(path).replace(/\.pdf$/i, ''),
+          title,
           format,
         })
       : [{ name: basename(target), bytes: converted.file }]
-    await handOver(files, name)
+    await handOver(files, title)
     show('idle')
     await sayWhatIsNoText(format, converted)
   } catch (error) {
+    show('idle')
     await dialog.showMessageBox({
       type: 'error',
       message: labelsNow()[WORDINGS[format].failed],
@@ -168,7 +171,6 @@ export async function convertPdf(format: PdfConvertFormat): Promise<void> {
     if (await flushPdfSave(shownPdf().view, true)) await convertFile(shownPdf().path, format)
   } finally {
     isConverting = false
-    show('idle')
   }
 }
 

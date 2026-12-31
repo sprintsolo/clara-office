@@ -6,8 +6,7 @@ export type TextFormat = Exclude<PdfConvertFormat, OfficeFormat>
 export const isTextFormat = (format: PdfConvertFormat): format is TextFormat =>
   format === 'md' || format === 'html'
 
-/** A number is the part of the pages that is done. */
-export type ConversionState = 'idle' | 'working' | number
+export type ConversionState = 'idle' | 'working' | { done: number }
 
 export type FailureReason = 'damaged' | 'unsupported-lock' | 'not-loaded' | 'too-long' | 'other'
 export interface Failure {
@@ -26,7 +25,6 @@ export const asFailure = (error: unknown, reason: FailureReason = 'other'): Fail
   message: error instanceof Error ? error.message : String(error),
 })
 
-/** GenOffice gives an export without a window this long. */
 export const LONGEST_WAIT_MS = 300_000
 
 export interface ConverterJob {
@@ -44,10 +42,8 @@ export type FromConverter =
 
 export interface WordExport {
   docx: Uint8Array
-  /** Of the PDF, without an extension. */
-  source: string
-  /** Of the new file, without an extension. */
-  name: string
+  pdfTitle: string
+  title: string
   format: TextFormat
 }
 export interface ExportedFile {

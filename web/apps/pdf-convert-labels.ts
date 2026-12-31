@@ -1,4 +1,4 @@
-/** From the table of GenOffice's shell, which cannot be imported by itself. The last three are ours. */
+/** The texts of GenOffice's shell, which cannot be imported by itself, and three of ours. */
 import type { Lang } from '@genoffice/i18n'
 
 interface ConvertLabels {

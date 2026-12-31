@@ -15,14 +15,13 @@ const subscribe = (tell: () => void) => {
   return () => void listeners.delete(tell)
 }
 
-/** The desktop shows this on the icon of the program. */
 export function ConversionProgress({ text }: { text: string }) {
   const present = useSyncExternalStore(subscribe, () => state)
   if (present === 'idle') return null
   return (
     <div className="pdf-toast co-conversion" role="status">
       <span>{text}</span>
-      <progress aria-label={text} {...(typeof present === 'number' && { value: present })} />
+      <progress aria-label={text} {...(present !== 'working' && { value: present.done })} />
     </div>
   )
 }

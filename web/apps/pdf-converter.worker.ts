@@ -8,6 +8,7 @@ import {
   type ConvertOptions,
   type PdfiumModule,
 } from '../../packages/pdf2docx/src'
+import { NotLoadedError } from '../runtime/fetch-sync'
 import { readFileSync } from '../runtime/node/fs'
 import { pathOfWasm } from '../runtime/pdf-wasm'
 import {
@@ -47,6 +48,7 @@ async function loadPdfium(): Promise<PdfiumModule> {
 
 const tell = (message: FromConverter) => postMessage(message)
 const reasonOf = (error: unknown) => {
+  if (error instanceof NotLoadedError) return 'not-loaded'
   if (!(error instanceof PdfLoadError)) return 'other'
   return error.code === 'unsupported' ? 'unsupported-lock' : 'damaged'
 }

@@ -18,8 +18,7 @@ type Target = NonNullable<Awaited<ReturnType<DesktopApi['consumeHeadlessExport']
 type Report = Parameters<DesktopApi['headlessExportDone']>[0]
 type WordWindow = Window & { desktop?: DesktopApi }
 
-/** Gives GenOffice's export without a window its orders, in the place of the command line. */
-function order(word: WordWindow, target: Target, done: (report: Report) => void) {
+function giveExportOrder(word: WordWindow, target: Target, done: (report: Report) => void) {
   let orders: Target | null = target
   let desktop: DesktopApi | undefined
   Object.defineProperty(word, 'desktop', {
@@ -49,7 +48,12 @@ const asConversionError = (error: unknown) => {
  * The browser lays out and draws a frame that is `visibility: hidden` as if it were seen, which Word needs to number
  * its pages. In a frame that is not displayed or is out of sight it stops.
  */
-async function exportFromWord({ docx, source, name, format }: WordExport): Promise<ExportedFile[]> {
+async function exportFromWord({
+  docx,
+  pdfTitle,
+  title,
+  format,
+}: WordExport): Promise<ExportedFile[]> {
   const files: ExportedFile[] = []
   const box = document.createElement('div')
   box.className = 'co-hidden-word'
@@ -59,23 +63,27 @@ async function exportFromWord({ docx, source, name, format }: WordExport): Promi
   const word = embedEditor(box, {
     editor: 'word',
     from: './',
-    document: { name: `${source}.docx`, bytes: docx },
+    document: { name: `${pdfTitle}.docx`, bytes: docx },
     settings: { language, autoSave: false },
     personal: { items: {}, onChange() {} },
     onSave: (saved) => void files.push(...filesIn(saved)),
   })
   let limit: ReturnType<typeof setTimeout> | undefined
-  let greeted: ((message: MessageEvent) => void) | undefined
+  let onHello: ((message: MessageEvent) => void) | undefined
   let endTimers = () => {}
   try {
     const { ok, error } = await new Promise<Report>((resolve, reject) => {
       const { contentWindow } = word.frame
-      greeted = ({ source, data }) => {
+      onHello = ({ source, data }) => {
         if (source !== contentWindow || data?.type !== 'clara-office:hello') return
         endTimers = keepTimersSteady(contentWindow!)
-        order(contentWindow as WordWindow, { outPath: `/work/${name}.${format}`, format }, resolve)
+        giveExportOrder(
+          contentWindow as WordWindow,
+          { outPath: `/work/${title}.${format}`, format },
+          resolve,
+        )
       }
-      window.addEventListener('message', greeted)
+      window.addEventListener('message', onHello)
       word.opened.catch((error: unknown) => reject(asConversionError(error)))
       limit = setTimeout(
         () => reject(new ConversionError({ reason: 'too-long', message: 'Word did not answer' })),
@@ -87,7 +95,7 @@ async function exportFromWord({ docx, source, name, format }: WordExport): Promi
   } finally {
     clearTimeout(limit)
     endTimers()
-    window.removeEventListener('message', greeted!)
+    window.removeEventListener('message', onHello!)
     word.remove()
     box.remove()
   }

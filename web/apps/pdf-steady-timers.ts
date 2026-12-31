@@ -4,16 +4,16 @@ export interface Timer {
 }
 type Callback = (...args: unknown[]) => void
 const FRAME_MS = 16
+const ABOVE_IDS_OF_BROWSER = 2 ** 30
 
 /**
  * A tab behind another one gets a timer once in a second, after some minutes once in a minute, and no animation frame.
- * A worker gets its timers on time. `window` has to be new, before a script of its own took a timer.
+ * A worker gets its timers on time.
  */
 export function keepTimersSteady(window: Window): () => void {
   const clock = new Worker(new URL('./pdf-timers.worker.ts', import.meta.url), { type: 'module' })
   const waiting = new Map<number, () => void>()
-  /** Out of the reach of the numbers that the browser gives. */
-  let lastId = 2 ** 30
+  let lastId = ABOVE_IDS_OF_BROWSER
   clock.onmessage = ({ data: id }: MessageEvent<number>) => waiting.get(id)?.()
   const start = (id: number, delay: number, run: () => void) => {
     waiting.set(id, run)

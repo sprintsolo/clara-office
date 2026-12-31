@@ -33,10 +33,6 @@ async function mayLosePassword(goOn: string): Promise<boolean> {
   return response === 1
 }
 
-/**
- * The contents of the shown PDF for a new file without its password, or `null` when the owner forbids copying or the
- * person decides against it. `goOn` is the text of the button that makes the file.
- */
 export async function unlockedForNewFile(
   pdf: Uint8Array,
   goOn: string,
