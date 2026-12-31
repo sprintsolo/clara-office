@@ -78,6 +78,8 @@ test('an agent reads the text, comments, fields and pages, with what is not save
   await goTo(frame, 4)
   await tab(frame, 'Form Design')
   await frame.locator('.pdf-formdesign-field[title="name"]').click()
+  await expect(frame.locator('.pdf-formdesign-props')).toBeVisible()
+  expect(await refusal(page, 'save_pdf')).toContain('setting up a form field')
   await page.keyboard.press('Delete')
   await expect.poll(() => told(page, 'list_form_fields')).toContain('name: removed, not saved yet')
 })
@@ -443,6 +445,7 @@ test('an agent marks what looks private, and nothing is called redacted', async 
   await expect.poll(marks).toBe(1)
   const crop = { pages: '1', left: 0, top: 0, right: 1, bottom: 0.5 }
   expect(await refusal(page, 'crop_pages', crop)).toContain('marks for redaction')
+  expect(await ask(page, 'save_pdf')).toMatchObject({ note: expect.stringContaining('redaction') })
   await ask(page, 'undo_pdf')
   await expect.poll(marks).toBe(0)
   expect(await told(page, 'read_pages', { start: 5 })).toContain('dana@example.com')

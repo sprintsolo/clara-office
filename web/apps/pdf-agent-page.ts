@@ -24,7 +24,7 @@ import {
   untilOpen,
 } from './pdf-editor-for-agent'
 import { presentSaving, savePdf } from './pdf-hand-over'
-import { isTextUnfinished } from './pdf-typing'
+import { isSettingUpField, isTextUnfinished } from './pdf-typing'
 
 type Input = Record<string, unknown>
 
@@ -39,6 +39,10 @@ const NOT_WHILE_LOCKED =
 const MARKED_FOR_REDACTION =
   'the PDF has marks for redaction, and its pages can be changed as a whole only without them. ' +
   'The user applies or removes the marks, and undo_pdf takes back yours. Nothing was changed.'
+const USER_ADDS_A_FIELD =
+  'the user is setting up a form field, which would not be saved. Retry in a moment.'
+const MARKS_ARE_LEFT =
+  'the marks for redaction are not in the file. They wait until the user applies or removes them.'
 const NOT_SAVED = 'the PDF was not saved: the editor asks the user for something first'
 
 const texts = inChosenLanguage({
@@ -221,12 +225,15 @@ async function undo(): Promise<unknown> {
 
 async function save(): Promise<unknown> {
   assertNothingIsTyped()
+  if (isSettingUpField()) throw new Error(USER_ADDS_A_FIELD)
   const { value: isSaved, error, leftOut } = await hearingOfSave(savePdf)
   await untilDrawn()
   if (error) throw new Error(error)
   if (!isSaved) throw new Error(presentSaving().error || NOT_SAVED)
   if (leftOut) throw new Error(`the PDF was saved, but without these changes: ${leftOut}`)
-  return { ok: true, path: present().api.fileName() }
+  const { api, ribbon } = present()
+  const note = ribbon.redactions.length > 0 && { note: MARKS_ARE_LEFT }
+  return { ok: true, path: api.fileName(), ...note }
 }
 
 const tools = pdfTools({ runTool: runToolOfGenOffice, overview, selection, undo, save })

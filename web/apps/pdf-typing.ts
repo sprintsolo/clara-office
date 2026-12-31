@@ -19,7 +19,9 @@ const textAtFirst = new Map<Box, string>()
 export const isTextUnfinished = (): boolean =>
   [...textAtFirst].some(([box, text]) => box.isConnected && box.value !== text)
 
-const OK_OF_FORM_FIELD = '.pdf-formdesign-props .primary'
+const CARD_OF_FORM_FIELD = '.pdf-formdesign-props'
+const OK_OF_FORM_FIELD = `${CARD_OF_FORM_FIELD} .primary`
+export const isSettingUpField = (): boolean => document.querySelector(CARD_OF_FORM_FIELD) !== null
 
 const untilShown = () => new Promise((resolve) => setTimeout(resolve))
 

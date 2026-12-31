@@ -38,7 +38,7 @@ export async function afterEarlierChanges(run: () => Promise<Done>): Promise<Don
     return { ...done, output: done.output + alsoLost() }
   } catch (error) {
     const { message } = error as Error
-    const isToldAlready = message.includes('had already been saved')
+    const isToldAlready = message.includes('became part of the document')
     const before =
       (written as SavePdfResult | null)?.ok && !isToldAlready ? ` ${WRITTEN_BEFORE}` : ''
     throw new Error(message + before + alsoLost(), { cause: error })
