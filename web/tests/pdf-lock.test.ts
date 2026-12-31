@@ -14,7 +14,7 @@ import {
   REFUSED,
   sample,
   streamOf,
-  unlockedByAnotherProgram,
+  unlockedByPdfiumOnly,
   withAttachment,
   withCompressedMetadata,
 } from './locked-pdfs'
@@ -196,7 +196,7 @@ test('an unlocked PDF that contains a locked one is not taken for locked', async
 })
 
 test('a PDF that lost its lock keeps no trace of it, though its former trailers name one', async () => {
-  const file = await unlockedByAnotherProgram(sample('form-lock-web-view.pdf'), 'open')
+  const file = await unlockedByPdfiumOnly(sample('form-lock-web-view.pdf'), 'open')
   expect(Buffer.from(file).includes('/Encrypt')).toBe(true)
   expect(await isLocked(file)).toBe(false)
   expect((await decryptDocument(file, 'new')).bytes).toBe(file)
