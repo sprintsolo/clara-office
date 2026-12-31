@@ -27,6 +27,11 @@ export const PDF_REPLACED_MODULES = [
     importer: `apps/pdf/src/main/${name}.ts`,
     stub: 'stub/pdf-crypt.ts',
   })),
+  ...['text-edit', 'image-edit'].map((name) => ({
+    id: `./${name}`,
+    importer: 'apps/pdf/src/main/save-pdf.ts',
+    stub: `stub/pdf-${name}.ts`,
+  })),
   {
     id: './save-pdf',
     importer: 'apps/pdf/src/main/pdf-main.ts',
@@ -62,6 +67,11 @@ export const PDF_REPLACED_MODULES = [
     importer: `apps/pdf/src/renderer/${name}`,
     stub: 'stub/pdf-modal-open.ts',
   })),
+  {
+    id: './ai/AiPanel',
+    importer: 'apps/pdf/src/renderer/App.tsx',
+    stub: 'stub/pdf-ai-panel.tsx',
+  },
   {
     id: './ribbon/PdfRibbon',
     importer: 'apps/pdf/src/renderer/App.tsx',
@@ -106,7 +116,7 @@ export const PDF_REPLACED_MODULES = [
 
 export const PDF_BUILT_IN_AI: BuiltInAi = {
   marks: {
-    classes: ['ai-dock', 'ai-entry', 'pdf-sel-ask', 'pdf-sel-popup-sep'],
+    classes: ['ai-entry', 'pdf-sel-ask', 'pdf-sel-popup-sep'],
     components: ['RibbonAiButton', 'AiCard', 'AiAskPopover', 'AiRegionLayer'],
     messages: ['aiRegionToolTip', 'aiRegionTool', 'ocrRecognizeTip'],
   },

@@ -22,3 +22,17 @@ export const isClosedToPrinting = (): boolean =>
   lock === 'closed' || (isOpenedByUser() && !opened()!.permissions.printing)
 export const isClosedToChanges = (): boolean =>
   lock === 'closed' || (isOpenedByUser() && !opened()!.permissions.modifying)
+
+/** The words are those of `allowed` in the content that the library reads. */
+const PERMISSIONS = {
+  change: 'modifying',
+  annotate: 'annotating',
+  copy: 'copying',
+  print: 'printing',
+} as const
+export const forbiddenByOwner = (): string[] =>
+  isOpenedByUser()
+    ? Object.entries(PERMISSIONS)
+        .filter(([, permission]) => !opened()!.permissions[permission])
+        .map(([action]) => action)
+    : []

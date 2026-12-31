@@ -22,7 +22,7 @@ GenOffice의 워드 · 엑셀 · 파워포인트 · PDF 편집기를 정적 파�
 | 한 곳 고쳐 저장             | 됨   | 됨   | 됨         | 됨         |
 | 다른 앱에 붙이는 API        | 됨   | 됨   | 됨         | 됨         |
 | 에이전트가 파일 고침        | 됨   | 됨   | 됨         | 아직 안 됨 |
-| 에이전트가 열린 문서를 고침 | 됨   | 됨   | 됨         | 아직 안 됨 |
+| 에이전트가 열린 문서를 고침 | 됨   | 됨   | 됨         | 됨         |
 
 ## 빌드하고 써 보기
 
@@ -259,11 +259,11 @@ Claude Code처럼 브라우저 밖에 있는 에이전트는 페이지에 닿을
 
 페이지를 먼저 연 탭이 닫힐 때까지 연결을 가집니다. `serveAgent` 의 검사가 다른 사이트를 막고, `server.mjs` 의 `127.0.0.1` 이 다른 컴퓨터를 막습니다. 사용자나 에이전트가 누구인지는 묻지 않습니다. 네트워크에 두는 애플리케이션은 둘 다 확인해야 합니다.
 
-[`web/examples/agent`](web/examples/agent) 는 한 페이지의 워드, 엑셀, 파워포인트 문서에서 같은 일을 합니다. `npm run build` 뒤에 내 파일로 실행할 수 있습니다.
+[`web/examples/agent`](web/examples/agent) 는 한 페이지의 워드, 엑셀, 파워포인트, PDF 문서에서 같은 일을 합니다. `npm run build` 뒤에 내 파일로 실행할 수 있습니다.
 
 ```bash
 cd web
-node examples/agent/server.mjs ~/report.docx ~/budget.xlsx ~/plan.pptx
+node examples/agent/server.mjs ~/report.docx ~/budget.xlsx ~/plan.pptx ~/guide.pdf
 ```
 
 출력된 주소를 열고, 페이지에서 에이전트를 허용하는 칸에 표시하고, 출력된 `claude mcp add` 명령을 실행하세요. 도구 목록과 에이전트가 할 수 있는 일은 [docs/embedding.md](docs/embedding.md#agents)(영어)에 있습니다.

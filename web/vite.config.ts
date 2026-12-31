@@ -447,9 +447,9 @@ function desktop(side: 'main' | 'renderer'): Plugin {
       for (const { id, importer, stub } of REPLACED_MODULES) {
         const from = resolve(repo, importer)
         if (!existsSync(from)) this.error(`${stub} is not used: ${importer} is gone`)
-        const imported = this.getModuleInfo(from)?.importedIds
-        if (!imported) continue
-        if (!imported.includes(at(stub)))
+        const module = this.getModuleInfo(from)
+        if (!module) continue
+        if (![...module.importedIds, ...module.dynamicallyImportedIds].includes(at(stub)))
           this.error(`${stub} is not used: ${importer} no longer imports ${id}`)
         const original = await this.resolve(id, from)
         const exported = this.getModuleInfo(original!.id)?.exports

@@ -16,6 +16,7 @@ import {
   writePendingWith,
 } from '../../apps/pdf-hand-over'
 import { ConversionProgress } from '../../apps/pdf-conversion-progress'
+import { showRibbon } from '../../apps/pdf-editor-for-agent'
 import type { MayExportPictures } from '../../apps/pdf-pictures'
 import { finishTyping, isTextUnfinished } from '../../apps/pdf-typing'
 import { ipcRenderer } from '../electron-renderer'
@@ -96,7 +97,10 @@ const NOTHING_TO_CHANGE = {
 /** GenOffice counts an edit as saved when it is in the file on the in-memory disk. */
 export function PdfRibbon({ h }: { h: Host }) {
   const { isAheadOfApplication, state, error } = useSyncExternalStore(onSavingChange, presentSaving)
-  useLayoutEffect(() => writePendingWith(h.save, h.saveState === 'saving'))
+  useLayoutEffect(() => {
+    writePendingWith(h.save, h.saveState === 'saving')
+    showRibbon(h)
+  })
   const dirty = h.dirty || isAheadOfApplication
   const isOfEditor = state === 'idle' || h.saveState === 'saving' || h.saveState === 'error'
   const latest = isOfEditor ? h.saveState : state

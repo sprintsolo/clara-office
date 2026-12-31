@@ -44,6 +44,9 @@ function bringLetters(): Promise<void> {
   return letters
 }
 
+export const bringLettersFor = async (words: string): Promise<void> =>
+  KOREAN.test(words) ? bringLetters() : undefined
+
 /** GenOffice has one dialog for the text that it draws on a form and the text that it saves with a font. */
 const isSavedWithFont = (dialog: Element) =>
   (['insertTextTitle', 'editInsertedText'] as const).some(
