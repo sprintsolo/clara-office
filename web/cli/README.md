@@ -59,7 +59,7 @@ The tools change files on the disk. They do not reach a document that is open in
 
 ## Work on the documents that are open in the browser
 
-With `clara-office connect` Claude Code reads the document that you are looking at, changes it, takes its own changes back, knows what you have selected, shows you a place, and saves. This works in the Word, Excel, PowerPoint and PDF editors. The editor has to be open in its own tab, not inside another application, and the browser has to run on the same computer.
+With `clara-office connect` Claude Code reads the document that you are looking at, changes it, takes its own changes back, knows what you have selected, shows you a place, and saves. This works in the Word, Excel, PowerPoint and PDF editors. For a PDF, the command has to be newer than 0.3.0. The editor has to be open in its own tab, not inside another application, and the browser has to run on the same computer.
 
 Set it up once, with the address of the site that shows the editors:
 

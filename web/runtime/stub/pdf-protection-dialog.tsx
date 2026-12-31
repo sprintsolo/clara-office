@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type ComponentProps } from 'react'
 import * as original from '../../../apps/pdf/src/renderer/ProtectionDialog'
 import { isFileChanging, onFileChanging } from '../../apps/pdf-file-changes'
+import { noteProtection } from '../../apps/pdf-editor-for-agent'
 import { isKeptWhole } from '../../pdf/password-length'
 import { ipcRenderer } from '../electron-renderer'
 import { PASSWORD_IS_TOO_LONG } from '../pdf-channels'
@@ -29,10 +30,18 @@ export function ProtectionDialog(props: Props) {
       {...props}
       onApply={(protection) =>
         isKeptWhole(protection.userPassword) && isKeptWhole(protection.ownerPassword)
-          ? changeOnceFileRests(({ onApply }) => onApply(protection))
+          ? changeOnceFileRests(({ onApply }) => {
+              onApply(protection)
+              noteProtection(true)
+            })
           : ipcRenderer.send(PASSWORD_IS_TOO_LONG)
       }
-      onRemove={() => changeOnceFileRests(({ onRemove }) => onRemove())}
+      onRemove={() =>
+        changeOnceFileRests(({ onRemove }) => {
+          onRemove()
+          noteProtection(false)
+        })
+      }
     />
   )
 }

@@ -65,7 +65,7 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - "takes no page out of a locked PDF": `web/runtime/stub/pdf-save-pdf.ts`.
   - "opens no locked PDF for printing": `openPdfFile` in `web/runtime/stub/pdf-open-document.ts`.
   - "finds no pictures and checks no text in a locked PDF": `readUnlockedCopies` in `web/apps/pdf-lock.ts`.
-  - "cannot check its own save of a PDF whose texts are not locked": `asPdfiumTakesIt` in `web/pdf/lock.ts`, with `web/runtime/stub/pdf-text-edit.ts` and `pdf-image-edit.ts`.
+  - "cannot check its own save of a PDF whose texts are not locked": `unlockedIfPdfiumRefusesLock` in `web/pdf/lock.ts`, with `web/runtime/stub/pdf-text-edit.ts` and `pdf-image-edit.ts`.
   - When GenOffice's `pdf-crypt.ts` changed, compare it with `web/pdf/lock.ts` and remove what is no longer needed there. When GenOffice asks for the password of the owner while a document is open, use its way and remove `askForOwnerPassword` in `web/apps/pdf-open.ts` with the question in `web/runtime/stub/pdf-app.tsx`. The maintainer keeps the tests for the other rules about protection in `web/pdf/lock.ts` and `web/runtime/stub/pdf-protection-dialog.tsx`, and runs them against `origin/upstream`.
 - **The Korean font for PDFs.** When GenOffice's own Korean font changed, run `uv run web/scripts/korean-font.py`.
 - **Command line.** If `npm run build:cli` says that a GenOffice file "no longer says" something, read the new text and update `web/cli/text.mjs`; also check for new commands and conversions in `web/cli/commands.ts`.

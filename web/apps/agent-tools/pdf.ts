@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { AGENT_TOOLS } from '../../../apps/pdf/src/renderer/ai/tools'
-import { PDF_COMMANDS_THAT_READ } from './pdf-reading'
 import { saveTool, undoTool, type AgentTool } from './tool'
 
 export interface PdfControl {
@@ -44,7 +43,11 @@ const DESCRIBED_FOR_A_DESKTOP: readonly (readonly [string, string])[] = [
   ],
   [
     'IRREVERSIBLE FILE OPERATION: the user is asked to confirm in a card first; on confirm every unsaved edit is saved to disk (cannot be undone) and the result is written as a NEW file in the default save folder and opened in a new tab; the current document keeps its pages.',
-    `${ASKS_FIRST}. The result is a new file, which the application receives or the browser downloads; the open document keeps its pages.`,
+    `${ASKS_FIRST}. The result is a new file, which the user receives; the open document keeps its pages.`,
+  ],
+  [
+    ' Scanned pages are covered only after OCR.',
+    ' It finds nothing on scanned pages, which have no text, nor in text edits and new text before they are saved.',
   ],
   [
     'A native folder picker opens for the user to choose where the files go; the current document keeps its pages. ',
@@ -81,7 +84,7 @@ function describedForAPage(): Omit<AgentTool, 'run'>[] {
 }
 
 export function pdfTools(control: PdfControl): AgentTool[] {
-  const tools: AgentTool[] = [
+  return [
     {
       name: 'get_pdf_overview',
       description:
@@ -107,7 +110,4 @@ export function pdfTools(control: PdfControl): AgentTool[] {
     },
     saveTool('save_pdf', 'PDF', () => control.save()),
   ]
-  return tools.map((tool) =>
-    PDF_COMMANDS_THAT_READ.includes(tool.name) ? { ...tool, worksWhileViewing: true } : tool,
-  )
 }

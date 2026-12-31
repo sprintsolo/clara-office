@@ -6,14 +6,23 @@ import {
   type PdfAiDeps,
 } from '../../apps/pdf/src/renderer/ai/tools'
 import { t } from '../../apps/pdf/src/renderer/i18n/locale'
-import type { SavePdfResult } from '../../apps/pdf/src/shared/ipc'
 import { showMessage } from '../runtime/dialog'
 import { inChosenLanguage, onMac } from '../runtime/language'
 import { pdfTools, withNamesOfThisList } from './agent-tools/pdf'
 import { PDF_COMMANDS_THAT_READ } from './agent-tools/pdf-reading'
 import { runTool } from './agent-tools/tool'
-import { noteChange, undoLatestChange } from './pdf-agent-changes'
-import { present, untilDrawn, untilFileRests, untilOpen } from './pdf-editor-for-agent'
+import { withFieldsNotSaved, withPagesNotSaved } from './pdf-agent-not-saved'
+import { afterEarlierChanges, hearingOfSave } from './pdf-agent-saves'
+import { NOT_CHANGEABLE, TOLD_FOR_A_DESKTOP } from './pdf-agent-answers'
+import { noteChange, undoLatestChange, type Done } from './pdf-agent-changes'
+import {
+  commentsAreCounted,
+  isLockedOnceSaved,
+  present,
+  untilDrawn,
+  untilFileRests,
+  untilOpen,
+} from './pdf-editor-for-agent'
 import { presentSaving, savePdf } from './pdf-hand-over'
 import { isTextUnfinished } from './pdf-typing'
 
@@ -25,8 +34,11 @@ const USER_IS_TYPING =
 const PICTURE_NOT_READ =
   'the picture could not be read; pass a png, jpg or gif picture as a base64 data:image/ address. ' +
   'The page loads no picture from another site.'
-const NOT_CHANGEABLE =
-  'the PDF cannot be changed: it is open for viewing only, or its password does not allow changes'
+const NOT_WHILE_LOCKED =
+  'the editor cannot do this yet with a PDF that is protected with a password. Nothing was changed'
+const MARKED_FOR_REDACTION =
+  'the PDF has marks for redaction, and its pages can be changed as a whole only without them. ' +
+  'The user applies or removes the marks, and undo_pdf takes back yours. Nothing was changed.'
 const NOT_SAVED = 'the PDF was not saved: the editor asks the user for something first'
 
 const texts = inChosenLanguage({
@@ -45,6 +57,8 @@ const texts = inChosenLanguage({
 })
 const MAKES_A_NEW_FILE = ['extract_pages', 'split_pdf', 'split_pages', 'merge_pages']
 const ASKS_THE_USER = [...MAKES_A_NEW_FILE, 'set_page_size', 'crop_pages', 'replace_pages']
+/** GenOffice reads the file without its password for all but this one. */
+const TAKES_LOCKED_PDFS = 'extract_pages'
 
 async function askUser(name: string, { summary }: FileOpConfirm): Promise<boolean> {
   const detail = [
@@ -61,8 +75,11 @@ async function askUser(name: string, { summary }: FileOpConfirm): Promise<boolea
     defaultId: 1,
     cancelId: 0,
   })
+  if (response === 1 && present().api.readOnly()) throw new Error(NOT_CHANGEABLE)
   return response === 1
 }
+
+const READS_PAGES = ['read_pages', 'search_text', 'list_form_fields']
 
 const PICTURE = /^data:(image\/(?:png|jpe?g|gif));base64,/i
 /** GenOffice's tools take the address of a picture on the web, which a page cannot fetch. */
@@ -72,9 +89,15 @@ window.pdfApi.fetchImage = async (picture) => {
   return start && mime ? { mime, base64: picture.slice(start.length) } : null
 }
 
+/** GenOffice takes the page that is left out of the window, with the caret in a form field and the selection. */
+const isUserAtWork = (): boolean =>
+  document.activeElement?.matches('.pdf-scroll :is(input, textarea, select)') === true ||
+  Boolean(present().api.selection()?.text)
+
 type Markup = Parameters<PdfAiDeps['addMarkup']>
-function depsFor(name: string, input: Input): { deps: PdfAiDeps; markups: Markup[] } {
+function depsFor(name: string, input: Input) {
   const markups: Markup[] = []
+  const marked: Done['marked'] = []
   const own: Partial<PdfAiDeps> = {
     confirmFileOp: (request) => askUser(name, request),
     async fetchImage() {
@@ -82,12 +105,21 @@ function depsFor(name: string, input: Input): { deps: PdfAiDeps; markups: Markup
       if (!picture) throw new Error(PICTURE_NOT_READ)
       return picture
     },
+    ...(name !== 'goto_page' && {
+      gotoPage: (page: number) => isUserAtWork() || present().api.gotoPage(page),
+    }),
     addMarkup: (...markup) => void markups.push(markup),
+    addRedactions(marks) {
+      const { api } = present()
+      if (api.readOnly()) throw new Error(NOT_CHANGEABLE)
+      api.addRedactions(marks)
+      marked.push(...marks.map(({ rect }) => rect))
+    },
   }
   const deps = new Proxy({} as PdfAiDeps, {
     get: (_, key) => Reflect.get(own, key) ?? Reflect.get(present().api, key),
   })
-  return { deps, markups }
+  return { deps, markups, marked }
 }
 
 /** GenOffice makes each hit of one command a step of its own in Undo. */
@@ -117,19 +149,6 @@ function markTogether(markups: readonly Markup[]): void {
   if (failures[0]) throw new Error(failures[0].error)
 }
 
-const TOLD_FOR_A_DESKTOP: readonly (readonly [RegExp, string])[] = [
-  [
-    /The file was saved, rewritten on disk \(cannot be undone\) and reloaded; it/,
-    'Earlier changes are part of the document now and cannot be undone; undo_pdf takes back this one. The document',
-  ],
-  [/ saved at \S.* and opened in a new tab\./, ' given to the user as a new file.'],
-  [/ into \/\S*\. The current/, ', which the user receives. The current'],
-  [/The current document was saved and (keeps|is)/, 'The current document $1'],
-  [
-    /The document is encrypted and read-only; it cannot be modified\.( Inform the user\.)?/,
-    NOT_CHANGEABLE,
-  ],
-]
 function toldForAPage(output: string): string {
   const withKeysOfSystem = output.replace(/\(unsaved;[^()]*\)/g, (hint) =>
     onMac ? hint : hint.replaceAll('⌘', 'Ctrl+'),
@@ -142,48 +161,48 @@ function toldForAPage(output: string): string {
   )
 }
 
-async function untilNothingInterrupts(): Promise<void> {
-  await untilFileRests()
+function assertNothingIsTyped(): void {
   if (isTextUnfinished()) throw new Error(USER_IS_TYPING)
+}
+
+async function assertCanBeDone(name: string): Promise<void> {
+  if (present().ribbon.redactions.length > 0) throw new Error(MARKED_FOR_REDACTION)
+  if (name !== TAKES_LOCKED_PDFS && (await isLockedOnceSaved())) throw new Error(NOT_WHILE_LOCKED)
 }
 
 async function runToolOfGenOffice(name: string, input: Input): Promise<unknown> {
   const isReading = PDF_COMMANDS_THAT_READ.includes(name) && input.mark !== true
-  if (!isReading || name === 'goto_page') await untilNothingInterrupts()
-  const run = async () => {
-    const { deps, markups } = depsFor(name, input)
+  if (!isReading || name === 'goto_page') assertNothingIsTyped()
+  const asksTheUser = ASKS_THE_USER.includes(name)
+  if (asksTheUser) await assertCanBeDone(name)
+  const run = async (): Promise<Done> => {
+    const { deps, markups, marked } = depsFor(name, input)
     const given = 'url' in input ? { ...input, url: ADDRESS_THAT_TOOLS_TAKE } : input
     const result = await executePdfTool(deps, { id: name, name, input: given })
-    const wasRefused = ASKS_THE_USER.includes(name) && !result.mutated
-    if (result.isError || wasRefused) throw new Error(toldForAPage(result.output))
+    const wasRefused = asksTheUser && !result.mutated
+    const reason = READS_PAGES.includes(name) ? withPagesNotSaved(result.output) : result.output
+    if (result.isError || wasRefused) throw new Error(toldForAPage(reason))
     markTogether(markups)
-    return result.output
+    const isChange = result.mutated === true && !MAKES_A_NEW_FILE.includes(name)
+    return { output: result.output, isChange, marked }
   }
-  if (!isReading) return { output: toldForAPage(await noteChange(run)) }
-  const output = await run()
-  return { output: name === 'list_form_fields' ? withFieldsNotSaved(output) : output }
-}
-
-/** GenOffice lists the fields of the file with what was filled in since, but no field that was added since. */
-function withFieldsNotSaved(listed: string): string {
-  const added = present().ribbon.formFields.map(({ input }) => {
-    const { name, kind, pageIndex, options = [], value, checked, exportValue } = input
-    const choices = options.length > 0 ? ` options[${options.join(', ')}]` : ''
-    const now = kind === 'checkbox' ? String(!!checked) : (value ?? (checked ? exportValue : ''))
-    return `${name} (${kind}, page ${pageIndex + 1}, not saved yet)${choices} current value: ${now || '(empty)'}`
-  })
-  if (added.length === 0) return listed
-  const isEmpty = listed === 'The document has no form fields'
-  return [...(isEmpty ? [] : [listed]), ...added].join('\n')
+  if (!isReading)
+    return {
+      output: toldForAPage(await noteChange(asksTheUser ? () => afterEarlierChanges(run) : run)),
+    }
+  const { output: read } = await run()
+  const output = name === 'list_form_fields' ? withFieldsNotSaved(read) : read
+  return { output: READS_PAGES.includes(name) ? withPagesNotSaved(output) : output }
 }
 
 async function overview(): Promise<unknown> {
+  await commentsAreCounted()
   const { api } = present()
   const order = api.pageOrder().map((page) => page + 1)
   const isMoved = order.length !== api.pageCount() || order.some((page, i) => page !== i + 1)
   const told = [toldForAPage(String(createPdfSkill(depsFor('', {}).deps).buildContext?.()))]
   if (isMoved) told.push(`Pages in their present order, by original number: ${order.join(', ')}.`)
-  return { output: told.join('\n') }
+  return { output: withPagesNotSaved(told.join('\n')) }
 }
 
 async function selection(): Promise<unknown> {
@@ -195,31 +214,18 @@ async function selection(): Promise<unknown> {
 }
 
 async function undo(): Promise<unknown> {
-  await untilNothingInterrupts()
+  assertNothingIsTyped()
   await undoLatestChange()
   return { undone: true }
 }
 
-let written: SavePdfResult | null = null
-const { save: write } = window.pdfApi
-window.pdfApi.save = async (request) => (written = await write(request))
-
 async function save(): Promise<unknown> {
-  await untilNothingInterrupts()
-  written = null
-  const isSaved = await savePdf()
+  assertNothingIsTyped()
+  const { value: isSaved, error, leftOut } = await hearingOfSave(savePdf)
   await untilDrawn()
-  const result = written as SavePdfResult | null
-  if (result && !result.ok) throw new Error(result.error)
+  if (error) throw new Error(error)
   if (!isSaved) throw new Error(presentSaving().error || NOT_SAVED)
-  const leftOut = [
-    ...(result?.skippedTextEdits ?? []),
-    ...(result?.skippedTextInserts ?? []),
-    ...(result?.skippedImageEdits ?? []),
-    ...(result?.skippedStampMoves ?? []),
-  ].map(({ pageIndex, reason }) => `page ${pageIndex + 1}: ${reason}`)
-  if (leftOut.length > 0)
-    throw new Error(`the PDF was saved, but without these changes: ${leftOut.join('; ')}`)
+  if (leftOut) throw new Error(`the PDF was saved, but without these changes: ${leftOut}`)
   return { ok: true, path: present().api.fileName() }
 }
 
@@ -228,5 +234,6 @@ const tools = pdfTools({ runTool: runToolOfGenOffice, overview, selection, undo,
 export async function runInEditor(command: unknown): Promise<unknown> {
   const { name, input } = command as { name: string; input: unknown }
   await untilOpen()
+  await untilFileRests()
   return runTool(tools, name, input)
 }

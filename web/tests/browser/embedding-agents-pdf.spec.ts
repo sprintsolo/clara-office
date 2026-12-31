@@ -14,6 +14,7 @@ import {
   note,
   select,
   sheet,
+  tab,
   textOf,
   valuesIn,
 } from './pdf'
@@ -52,7 +53,7 @@ test('an agent reads the text, comments, fields and pages, with what is not save
   expect(text).toContain('Feed the starter at six in the evening.')
   expect(await told(page, 'read_annotations')).toContain('Does this hold in winter?')
   expect(await told(page, 'list_form_fields')).toContain('name (text, page 4)')
-  expect(await told(page, 'get_pdf_overview')).toContain('5 pages')
+  expect(await told(page, 'get_pdf_overview')).toMatch(/5 pages.*note thread/s)
 
   await note(page, frame, [0.3, 0.3], 'Ask the mill')
   await fillForm(page, frame, 'Kim')
@@ -67,7 +68,18 @@ test('an agent reads the text, comments, fields and pages, with what is not save
   expect(await told(page, 'read_pages', { start: 2 })).toContain('nine weeks')
   expect(await told(page, 'list_inserted_text')).toContain(BY_AGENT)
   expect(await told(page, 'get_pdf_overview')).toMatch(/6 pages.*by original number: 1, 6, 2, 3/s)
+  expect(await told(page, 'read_pages', { start: 2 })).toContain('New blank page, not saved yet: 6')
+  await ask(page, 'apply_pdf_ops', { ops: [{ op: 'deletePage', page: 3 }] })
+  expect(await told(page, 'search_text', { query: 'morning' })).toContain(
+    'Deleted, not saved yet: page 3',
+  )
   expect(await received(page)).toEqual([])
+
+  await goTo(frame, 4)
+  await tab(frame, 'Form Design')
+  await frame.locator('.pdf-formdesign-field[title="name"]').click()
+  await page.keyboard.press('Delete')
+  await expect.poll(() => told(page, 'list_form_fields')).toContain('name: removed, not saved yet')
 })
 
 test('every command that changes something is undone by one undo of the agent', async ({
@@ -121,7 +133,6 @@ test('every command that changes something is undone by one undo of the agent', 
     ...(await everythingRead(page, PAGES)),
     (await told(page, 'get_pdf_overview')).replace(/viewing page \d+/, ''),
   ]
-  await state()
   const before = await state()
   for (const [name, input] of changes) {
     await ask(page, name, input)
@@ -202,9 +213,68 @@ test('what changes the file at once is asked of the person first, and is undone'
 
   await whileAsked(frame, 'Confirm', ask(page, 'crop_pages', crop))
   await expect.poll(heightOfPage).toBeCloseTo(tall / 2, 1)
+  const choose = async <T>(command: Promise<T>, buffer: Buffer) => {
+    const picker = page.waitForEvent('filechooser')
+    const replaced = whileAsked(frame, 'Confirm', command)
+    await (await picker).setFiles({ name: 'new.pdf', mimeType: 'application/pdf', buffer })
+    return replaced
+  }
+  const replacing = { pages: '2' }
+  const noPdf = refusal(page, 'replace_pages', replacing)
+  expect(await choose(noPdf, Buffer.from('no PDF'))).not.toBe('not refused')
   await ask(page, 'undo_pdf')
   await expect.poll(heightOfPage).toBeCloseTo(tall, 1)
   expect(await told(page, 'read_pages', { start: 5 })).toContain(BY_AGENT)
+
+  await whileAsked(frame, 'Confirm', ask(page, 'set_page_size', { preset: 'Letter' }))
+  await expect.poll(heightOfPage).toBeCloseTo(11 / 8.5, 1)
+  await choose(ask(page, 'replace_pages', replacing), Buffer.from(sample('form.pdf')))
+  expect(await told(page, 'read_pages', { start: 2 })).toContain('City')
+})
+
+test('a file is still chosen when the save before it took too long for the browser', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await openGuide(page, baseURL!)
+  await innerFrame(page).evaluate(() =>
+    Object.defineProperty(navigator, 'userActivation', { value: { isActive: false } }),
+  )
+  const replaced = whileAsked(frame, 'Confirm', ask(page, 'replace_pages', { pages: '2' }))
+  const picker = page.waitForEvent('filechooser')
+  await frame.getByRole('button', { name: 'Choose File…' }).click()
+  const buffer = Buffer.from(sample('form.pdf'))
+  await (await picker).setFiles({ name: 'new.pdf', mimeType: 'application/pdf', buffer })
+  await replaced
+  expect(await told(page, 'read_pages', { start: 2 })).toContain('City')
+})
+
+test('a command that ends the undo history says so when it fails, and names what was lost', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await openGuide(page, baseURL!)
+  await ask(page, 'insert_text', { ...insertion, text: 'Bread 🍞 of the day' })
+  const crop = told(page, 'crop_pages', { pages: '1', left: 0, top: 0, right: 1, bottom: 0.5 })
+  expect(await whileAsked(frame, 'Confirm', crop)).toMatch(/are gone: page 5/)
+  await ask(page, 'insert_text', insertion)
+  await refuseWith(page, 'The shelf is full')
+  const refused = whileAsked(frame, 'Confirm', refusal(page, 'extract_pages', { pages: '1' }))
+  expect(await refused).toMatch(/The shelf is full.*undo_pdf no longer reaches them/)
+  expect(await told(page, 'read_pages', { start: 5 })).toContain(BY_AGENT)
+})
+
+test('the caret of the person stays in the form while an agent changes another page', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await openGuide(page, baseURL!)
+  await goTo(frame, 4)
+  await frame.getByTitle('name', { exact: true }).click()
+  await page.keyboard.type('Kim')
+  await ask(page, 'insert_text', { page: 1, text: BY_AGENT, x: 100, y: 500 })
+  await page.keyboard.type(' Dana')
+  await expect.poll(() => told(page, 'list_form_fields')).toContain('current value: Kim Dana')
 })
 
 test('pages that an agent takes out reach the application as a file of their own', async ({
@@ -220,6 +290,17 @@ test('pages that an agent takes out reach the application as a file of their own
   expect(files.map(({ kind }) => kind)).toEqual(['export'])
   expect(await textOf(files[0]!.bytes, 1)).toContain(BY_AGENT)
   expect(await page.evaluate(() => window.unsaved)).toEqual([true])
+
+  for (const [name, input] of [
+    ['split_pdf', { pages_per_file: 3 }],
+    ['split_pages', { per_page: 2 }],
+    ['merge_pages', { per_sheet: 2 }],
+  ] as const)
+    await whileAsked(frame, 'Confirm', ask(page, name, input))
+  const made = (await received(page)).slice(1).map(({ bytes }) => PDFDocument.load(bytes))
+  const pages = (await Promise.all(made)).map((pdf) => pdf.getPageCount())
+  expect(pages).toEqual([3, 2, 10, 3])
+  expect(await told(page, 'get_pdf_overview')).toContain('5 pages')
 })
 
 test('an agent saves the PDF, and hears when the application refuses the file', async ({
@@ -264,6 +345,36 @@ test('while the PDF is only viewed, an agent reads and changes nothing', async (
   expect(await everythingRead(page, PAGES)).toEqual(before)
   await page.evaluate(() => window.editor.set({ mode: 'editing' }))
   await expect.poll(() => refusal(page, 'undo_pdf')).toBe('not refused')
+})
+
+test('an agent marks nothing in a PDF that is only viewed since the command began', async ({
+  page,
+  baseURL,
+}) => {
+  const pdf = await PDFDocument.create()
+  for (let i = 0; i < 150; i++) pdf.addPage().drawText(`person${i}@example.com`, { x: 50, y: 500 })
+  const bytes = Buffer.from(await pdf.save())
+  await isReady(await openForAgent(page, baseURL!, { name: 'addresses.pdf', bytes }))
+  const answer = refusal(page, 'find_sensitive_info', { mark: true })
+  await page.waitForTimeout(30)
+  await page.evaluate(() => window.editor.set({ mode: 'viewing' }))
+  expect(await answer).toContain('cannot be changed')
+  expect(await page.evaluate(() => window.unsaved)).toEqual([])
+})
+
+test('what the person agrees to is not done once the PDF is only viewed, and undo still works', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await openGuide(page, baseURL!)
+  await ask(page, 'insert_text', insertion)
+  const crop = refusal(page, 'crop_pages', { pages: '1', left: 0, top: 0, right: 1, bottom: 0.5 })
+  await expect(question(frame)).toBeVisible()
+  await page.evaluate(() => window.editor.set({ mode: 'viewing' }))
+  expect(await whileAsked(frame, 'Confirm', crop)).toContain('cannot be changed')
+  await page.evaluate(() => window.editor.set({ mode: 'editing' }))
+  await ask(page, 'undo_pdf')
+  expect(await told(page, 'list_inserted_text')).not.toContain(BY_AGENT)
 })
 
 test('every command is refused until the application allows agents', async ({ page, baseURL }) => {
@@ -330,6 +441,8 @@ test('an agent marks what looks private, and nothing is called redacted', async 
   expect(answer).not.toMatch(/\bredacted\b|removed/i)
   await ask(page, 'goto_page', { page: 5 })
   await expect.poll(marks).toBe(1)
+  const crop = { pages: '1', left: 0, top: 0, right: 1, bottom: 0.5 }
+  expect(await refusal(page, 'crop_pages', crop)).toContain('marks for redaction')
   await ask(page, 'undo_pdf')
   await expect.poll(marks).toBe(0)
   expect(await told(page, 'read_pages', { start: 5 })).toContain('dana@example.com')

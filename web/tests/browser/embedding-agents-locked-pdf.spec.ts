@@ -3,7 +3,7 @@ import { PDFDocument } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { innerFrame, received } from './application'
 import { sample } from './editor'
-import { isReady } from './pdf'
+import { isReady, tab, tool } from './pdf'
 import { ask, openForAgent, question, refusal, told, whileAsked } from './pdf-agent'
 
 const LOCKED_FORMS = [
@@ -96,6 +96,7 @@ for (const [name, password] of [
     await openLocked(page, baseURL!, name, password)
     const before = await told(page, 'read_pages', { start: 1 })
     expect(before.length).toBeGreaterThan(20)
+    expect(await told(page, 'get_pdf_overview')).toMatch(/does not allow this .*: change/)
     for (const [command, input] of [
       ['insert_text', { page: 1, text: 'no', x: 100, y: 100 }],
       ['add_note', { page: 1, text: 'no', x: 100, y: 100 }],
@@ -117,6 +118,7 @@ test('the owner opens what is forbidden to its readers, and an agent edits it', 
   baseURL,
 }) => {
   const frame = await openLocked(page, baseURL!, 'contract-locked.pdf', CONTRACT.owner)
+  expect(await told(page, 'get_pdf_overview')).not.toContain('does not allow')
   await ask(page, 'insert_text', { page: 1, text: 'from the agent', x: 100, y: 100 })
   const copied = ask(page, 'extract_pages', { pages: '1' })
   await whileAsked(frame, 'Confirm', copied)
@@ -152,13 +154,36 @@ test('what the editor cannot do with a locked PDF is refused before the person i
   await ask(page, 'undo_pdf')
 })
 
+test('a password that the person removes or sets counts for an agent before it is saved', async ({
+  page,
+  baseURL,
+}) => {
+  const frame = await openLocked(page, baseURL!, 'form-locked.pdf', FORM.owner)
+  const protection = frame.locator('.pdf-protect-dialog')
+  await tab(frame, 'Annotate')
+  await tool(frame, 'Protect')
+  await protection.getByRole('button', { name: 'Remove' }).click()
+  await whileAsked(frame, 'Confirm', ask(page, 'set_page_size', { preset: 'A5' }))
+
+  await ask(page, 'apply_pdf_ops', setName('Kim'))
+  await tool(frame, 'Protect')
+  for (const field of await protection.locator('input[type=password]').all())
+    await field.fill('new')
+  await protection.getByRole('button', { name: 'Apply' }).click()
+  await expect(protection).toHaveCount(0)
+  expect(await refusal(page, 'split_pages', { per_page: 2 })).toContain('protected with a password')
+  await expect(question(frame)).toHaveCount(0)
+  await ask(page, 'undo_pdf')
+  expect(await told(page, 'list_form_fields')).toContain('current value: 홍길동 Hong')
+})
+
 test('an agent never learns the password, and waits for the person to enter it', async ({
   page,
   baseURL,
 }) => {
   const plain = await PDFDocument.load(sample('form.pdf'))
   const { encryptDocument } = await import('../../../apps/pdf/src/main/pdf-crypt')
-  const permissions = { printing: true, modifying: true, copying: true, annotating: true }
+  const permissions = { printing: true, modifying: true, copying: false, annotating: true }
   encryptDocument(plain, { userPassword: 'READER-pw', ownerPassword: 'OWNER-pw', permissions })
   const bytes = Buffer.from(await plain.save({ useObjectStreams: false }))
   const said: string[] = []
@@ -182,7 +207,7 @@ test('an agent never learns the password, and waits for the person to enter it',
   await enter('WRONG-pw')
   await expect(passwordQuestion(frame).getByRole('alert')).toBeVisible()
   await enter('READER-pw')
-  expect(await waiting).toContain('secret.pdf')
+  expect(await waiting).toMatch(/secret\.pdf.*password that the user entered: copy\./)
 
   for (const [name, input] of [
     ['get_pdf_overview', {}],

@@ -236,8 +236,7 @@ export async function decryptDocument(
   }
 }
 
-/** Without its lock when PDFium refuses that lock, and as it is otherwise. */
-export async function asPdfiumTakesIt(
+export async function unlockedIfPdfiumRefusesLock(
   bytes: Uint8Array,
   password: string | undefined,
   load = loadPdfiumOfGenOffice,

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -117,4 +117,14 @@ test('the commands of the editors fit in one list of tools', () => {
     expect(inputSchema.properties).not.toHaveProperty('document')
   }
   expect(JSON.parse(JSON.stringify(agentTools))).toEqual(agentTools)
+})
+
+test('each answer for a desktop that is told in other words is still in GenOffice', async () => {
+  const { TOLD_FOR_A_DESKTOP } = await import('../apps/pdf-agent-answers')
+  const code = await readFile(
+    new URL('../../apps/pdf/src/renderer/ai/tools.ts', import.meta.url),
+    'utf8',
+  )
+  const answers = code.replace(/\$\{[^{}]*\}/g, '/value')
+  for (const [original] of TOLD_FOR_A_DESKTOP) expect(answers).toMatch(original)
 })

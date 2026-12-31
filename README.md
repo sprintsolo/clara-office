@@ -260,11 +260,11 @@ An agent outside the browser, such as Claude Code, needs a way to the page. Thes
 
 The first tab that opens the page has the connection until it is closed. The check in `serveAgent` keeps other sites out, and `127.0.0.1` in `server.mjs` keeps other computers out. Nothing here asks who a person or an agent is. An application on a network has to check both.
 
-[`web/examples/agent`](web/examples/agent) does the same for a Word, an Excel and a PowerPoint document on one page. After `npm run build` you can run it with files of your own:
+[`web/examples/agent`](web/examples/agent) does the same for a Word, an Excel, a PowerPoint and a PDF document on one page. After `npm run build` you can run it with files of your own:
 
 ```bash
 cd web
-node examples/agent/server.mjs ~/report.docx ~/budget.xlsx ~/plan.pptx
+node examples/agent/server.mjs ~/report.docx ~/budget.xlsx ~/plan.pptx ~/guide.pdf
 ```
 
 Open the address that it prints, tick the box on the page that allows agents, and run the `claude mcp add` command that it prints. [docs/embedding.md](docs/embedding.md#agents) lists the tools and what an agent may do.

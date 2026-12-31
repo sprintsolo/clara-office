@@ -1,0 +1,46 @@
+import type { SavePdfResult } from '../../apps/pdf/src/shared/ipc'
+import type { Done } from './pdf-agent-changes'
+
+const WRITTEN_BEFORE =
+  'Earlier changes became part of the document before that: undo_pdf no longer reaches them, and page numbers follow ' +
+  'the present order. Read the PDF again.'
+
+let written: SavePdfResult | null = null
+const { save } = window.pdfApi
+window.pdfApi.save = async (request) => (written = await save(request))
+
+function leftOut(): string {
+  if (!written?.ok) return ''
+  const { skippedTextEdits, skippedTextInserts, skippedImageEdits, skippedStampMoves } = written
+  return [skippedTextEdits, skippedTextInserts, skippedImageEdits, skippedStampMoves]
+    .flatMap((skipped) => skipped ?? [])
+    .map(({ pageIndex, reason }) => `page ${pageIndex + 1}: ${reason}`)
+    .join('; ')
+}
+
+export async function hearingOfSave<T>(
+  run: () => Promise<T>,
+): Promise<{ value: T; error?: string; leftOut: string }> {
+  written = null
+  const value = await run()
+  const result = written as SavePdfResult | null
+  return { value, leftOut: leftOut(), ...(result && !result.ok && { error: result.error }) }
+}
+
+const alsoLost = (): string =>
+  leftOut() && ` These earlier changes could not be written and are gone: ${leftOut()}.`
+
+/** GenOffice writes the earlier changes into the file before it does what the user agreed to. */
+export async function afterEarlierChanges(run: () => Promise<Done>): Promise<Done> {
+  written = null
+  try {
+    const done = await run()
+    return { ...done, output: done.output + alsoLost() }
+  } catch (error) {
+    const { message } = error as Error
+    const isToldAlready = message.includes('had already been saved')
+    const before =
+      (written as SavePdfResult | null)?.ok && !isToldAlready ? ` ${WRITTEN_BEFORE}` : ''
+    throw new Error(message + before + alsoLost(), { cause: error })
+  }
+}

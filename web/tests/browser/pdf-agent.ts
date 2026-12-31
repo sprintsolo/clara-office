@@ -22,12 +22,7 @@ export async function openForAgent(
   settings: Partial<EditorSettings> = {},
 ): Promise<FrameLocator> {
   await visit(page)
-  const frame = await embed(page, baseURL, 'pdf', document, {
-    agents: true,
-    language: 'en',
-    ...settings,
-  })
-  return frame
+  return embed(page, baseURL, 'pdf', document, { agents: true, language: 'en', ...settings })
 }
 
 export const everythingRead = async (page: Page, pages: number) =>

@@ -2,6 +2,6 @@
 .pdf-sel-popup:empty {
   display: none;
 }
-.ai-dock {
+.app-main > .ai-dock {
   display: none;
 }
