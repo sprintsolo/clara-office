@@ -1,12 +1,12 @@
 import { accessSync, constants } from 'node:fs'
-import { isUint8Array } from 'node:util/types'
+import { assertFile } from '../files/request'
 import type { RenderOptions, RenderRequest } from './contract'
 
 const LONGEST_TIMER_MS = 2 ** 31 - 1
 const MOST_MEMORY_MB = 2 ** 20
 
-export function assertRequest({ source, as }: RenderRequest): void {
-  if (!isUint8Array(source)) throw new TypeError('"source" must be a Uint8Array')
+export function assertRequest({ as, ...file }: RenderRequest): void {
+  assertFile(file)
   if (as === 'pdf') return
   const pictures = as?.pictures
   const isPlace = (each: unknown) => typeof each === 'object' && each !== null

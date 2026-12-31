@@ -17,6 +17,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { expect } from '@playwright/test'
 import { PDFDocument } from 'pdf-lib'
 import { PNG } from 'pngjs'
+import { encryptOoxml } from '../../../packages/electron-utils/src/ooxml-encryption'
 import { buildFiles, pack } from '../../library/files/build.mjs'
 import type { EditAnswer, EditRequest } from '../../library/files/contract'
 import type { Place, RenderAnswer } from '../../library/render/contract'
@@ -734,6 +735,103 @@ test('a file that can not be printed says why', async ({ library }) => {
     expect(await library.answer({ source, as: 'pdf' })).toMatchObject(expected)
 })
 
+const PASSWORD = 'Aé 한글-7#pass'
+const locked = (file: Uint8Array) =>
+  new Uint8Array(encryptOoxml(Buffer.from(file.buffer, file.byteOffset, file.length), PASSWORD))
+
+for (const name of ['report.docx', 'sales.xlsx'])
+  test(`${name} with a password prints as without one, and nothing names the password`, async ({
+    library,
+  }) => {
+    const toAHundredth = (_: string, value: unknown) =>
+      typeof value === 'number' ? Math.round(value * 100) / 100 : value
+    const printed = async ({ files }: { files: readonly { bytes: Uint8Array }[] }) =>
+      JSON.parse(JSON.stringify(await read(Buffer.from(files[0]!.bytes)), toAHundredth)) as unknown
+    const open = await library.rendered({ source: sample(name), as: 'pdf' })
+    const { outcome } = library.start({
+      source: locked(sample(name)),
+      password: PASSWORD,
+      as: 'pdf',
+    })
+    const seen: string[] = []
+    let isRunning = true
+    const looking = (async () => {
+      while (isRunning) {
+        seen.push(...processesAndFilesOf(library))
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
+    })()
+    const { answer } = await outcome
+    isRunning = false
+    await looking
+    if (answer?.status !== 'done') throw new Error(JSON.stringify(answer))
+    expect(await printed(answer)).toEqual(await printed(open))
+    expect({ ...answer, files: null }).toEqual({ ...open, files: null })
+    expect(seen.join('\n')).toContain('--type=renderer')
+    for (const encoding of ['latin1', 'utf16le'] as const)
+      expect(seen.join('\n')).not.toContain(
+        Buffer.from(PASSWORD, encoding === 'latin1' ? 'utf8' : encoding).toString('latin1'),
+      )
+  })
+
+function processesAndFilesOf({ temporary, installed }: Library): string[] {
+  const all = execFileSync('ps', ['axeww', '-o', 'command='], {
+    encoding: 'latin1',
+    maxBuffer: 1 << 26,
+  })
+  const processes = all
+    .split('\n')
+    .filter((line) => line.includes(installed) || line.includes(temporary))
+  const files = readdirSync(temporary, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .flatMap((entry) => {
+      try {
+        return readFileSync(join(entry.parentPath, entry.name), 'latin1')
+      } catch {
+        return []
+      }
+    })
+  return [...processes, ...files]
+}
+
+test('a file with a password says what is wrong before the browser starts', async ({ library }) => {
+  const answer = (source: Uint8Array, password?: string, options = {}) =>
+    library.answer({ source, password, as: 'pdf' }, { ...notABrowser(library), ...options })
+  for (const name of ['report.docx', 'sales.xlsx']) {
+    const source = locked(sample(name))
+    const reason = expect.any(String)
+    expect(await answer(source)).toEqual({ status: 'locked', password: 'missing', reason })
+    expect(await answer(source, 'another')).toEqual({ status: 'locked', password: 'wrong', reason })
+  }
+  expect(await answer(locked(sample('plan.pptx')), PASSWORD)).toEqual({
+    status: 'unsupported',
+    edit: null,
+    reason: 'The file is protected with a password.',
+  })
+  const { error } = await library.start({
+    source: sample('report.docx'),
+    password: 7 as unknown as string,
+    as: 'pdf',
+  }).outcome
+  expect(error).toBe('TypeError: "password" must be a string')
+})
+
+test('a file with a password has the limits of the same file without one', async ({ library }) => {
+  const text = { 'word/document2.xml': new Uint8Array(96 * 2 ** 20) }
+  const picture = { 'word/media/image99.png': new Uint8Array(75 * 2 ** 20) }
+  const report = unzipSync(sample('report.docx'))
+  for (const [file, limit] of [
+    [zipSync({ ...report, ...text }), 'memory'],
+    [zipSync({ ...report, ...picture }, { level: 0 }), 'size'],
+  ] as const) {
+    const options = { ...notABrowser(library), memoryMb: limit === 'memory' ? 900 : 4096 }
+    const open = await library.answer({ source: file, as: 'pdf' }, options)
+    expect(open).toMatchObject({ status: 'tooLarge', limit })
+    const request = { source: locked(file), password: PASSWORD, as: 'pdf' } as const
+    expect(await library.answer(request, options)).toEqual(open)
+  }
+})
+
 test('the packages have the same version, and only this one has pages', async ({ library }) => {
   const manifest = (folder: string) =>
     JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as Record<string, unknown>
@@ -763,6 +861,8 @@ test('the licenses are in the package', async ({ library }) => {
   const notices = text('THIRD-PARTY-NOTICES.txt')
   for (const name of ['playwright-core', '@embedpdf/pdfium', 'pdf-lib', 'react-dom', 'Carlito'])
     expect(notices).toContain(name)
+  for (const name of ['officecrypto-tool', 'cfb', 'crypto-js', 'xml2js', 'sax', 'xmlbuilder'])
+    expect(notices).toMatch(new RegExp(`^${name} `, 'm'))
   expect(notices).not.toContain('hunspell-dict-ko')
   expect(text('node_modules/playwright-core/LICENSE')).toContain('Apache License')
   const pages = readdirSync(join(library.installed, 'pages'))

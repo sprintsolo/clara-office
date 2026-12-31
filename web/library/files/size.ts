@@ -1,5 +1,6 @@
 import { assertDeclaredSizesWithinLimits } from '@genoffice/zip-gate'
 import { unzipSync, type UnzipFileInfo } from 'fflate'
+import type { TooLarge } from './contract'
 import { LEAST_BYTES_OF_MEMORY, TEXT_PARTS } from './limits'
 import { recognise } from './recognise'
 
@@ -32,3 +33,9 @@ export function leastMemoryMb(
     return 0
   }
 }
+
+export const tooMuchText = (memoryMb: number, what = 'The process'): TooLarge => ({
+  status: 'tooLarge',
+  limit: 'memory',
+  reason: `${what} would need more than ${memoryMb} MB for the text in the file.`,
+})

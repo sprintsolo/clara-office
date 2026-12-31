@@ -106,6 +106,43 @@ if (answer.status === 'done')
 
 `read` gives every sheet with its cells that hold something or have a format, each with its value, its formula and what its format has beyond the usual one. It also gives the merged cells, links, notes and comments, tables, pivot tables, charts, pictures, shapes, sparklines, filter, conditional formats, validations, hidden and resized rows and columns, and the names of the workbook. The value of a formula is the one that the file has. When it has none, GenOffice's engine calculates it.
 
+## Open a file that has a password
+
+Pass the password of a Word or Excel file beside its bytes, to `read` and to `edit`:
+
+```js
+const source = await readFile('salaries.xlsx')
+const password = process.env.SALARIES_PASSWORD
+
+const salaries = await read({ source, password })
+if (salaries.status === 'locked') throw new Error(`The password is ${salaries.password}.`)
+if (salaries.status !== 'done') throw new Error(salaries.reason)
+
+const answer = await edit({
+  source,
+  password,
+  edits: [{ op: 'set_cell', sheet: salaries.content.activeSheet, address: 'B2', value: 4200 }],
+})
+
+if (answer.status === 'done') await writeFile('salaries-2.xlsx', answer.bytes)
+else console.error(answer.status, answer.reason)
+```
+
+- **The new file has the same password.** It is opened with it once more before you get it. No option gives you the edited file without its password.
+- **`locked` is the answer when the password does not open the file.** Its field `password` is `missing` when the request has none or an empty one, and `wrong` when it has another one. Do not look for these words in `reason`.
+- **A password for a file that has none changes nothing.** The file is read and edited, and the new one has no password either.
+- **The password is taken as it is**, with its spaces and capitals. It is not trimmed or normalized.
+- **Only the process that does the work gets the password**, in the message that also holds the file. It is in no answer, no error, no file, and no argument or variable of a process.
+- **The new file is locked as current versions of Office do it**, with AES and 256 bits, also when the first one was locked in the way of Office 2007.
+
+These files are still refused:
+
+- Presentations. A locked file does not show what it is, so a presentation is `locked` until you pass its password, and `unsupported` then.
+- `.doc`, `.xls` and OpenDocument files, with every password.
+- A second file for `append_document` that has a password. Its edit is `unsupported`.
+- Files that are locked in a way that GenOffice does not open, such as with RC4, or by the rights management of a company, which has no password. They are `unsupported`, and never `wrong`.
+- A password of more than 255 characters opens a file, and `edit` cannot set it again.
+
 ## Places
 
 A place in a deck is `{ slide, el, group, row, col }`, of which an edit takes what it needs.
@@ -188,6 +225,7 @@ Every file that comes back also asks the program that opens it to calculate it a
 | `unsupported` | `edit`: the number of the edit, or `null` for the file itself. `reason`                                                                                            |
 | `failed`      | `edit`, `step`, `reason`, `places`: the places in your file that were meant, and `earlierEdit`: the edit that is in the way, or `null`                             |
 | `tooLarge`    | `limit`: `size`, `time` or `memory`. `reason`                                                                                                                      |
+| `locked`      | `password`: `missing` or `wrong`. `reason`. [Open a file that has a password](#open-a-file-that-has-a-password) says more                                          |
 
 Only `done` carries bytes, and the types do not let you take them from another answer. Either every edit is in the file, or no file comes back. Edits are counted from 0.
 
@@ -195,7 +233,7 @@ In `changes`, `before` is `null` for what is new, and `after` for what is gone. 
 
 The steps are `open`, `address` (the place was left out, is not in the file, or is gone), `apply` (a field is wrong, or the edit changed nothing), `recalculate` (a formula that depends on an edit could not be calculated), `save`, `check` (the new file is not what the edits should have made of it) and `crash` (the process ended without an answer).
 
-Files with a password, `.doc`, `.xls` and `.ppt` files, and files of any other kind are `unsupported`, and so are archives in the ZIP64 format. `size` is reached by a file with more than 10,000 parts, a part of more than 512 MB, or more than 1.5 GB in all when it is unpacked. [How large a file can be](#how-large-a-file-can-be) has the numbers for `time` and `memory`.
+Presentations with a password, `.doc`, `.xls` and `.ppt` files, and files of any other kind are `unsupported`, and so are archives in the ZIP64 format. `size` is reached by a file with more than 10,000 parts, a part of more than 512 MB, or more than 1.5 GB in all when it is unpacked. [How large a file can be](#how-large-a-file-can-be) has the numbers for `time` and `memory`.
 
 A call throws only for a wrong argument, or when the process cannot be started or measured.
 
@@ -474,7 +512,7 @@ await edit({ source, edits }, { timeMs: 10_000, memoryMb: 512 })
 | `timeMs`   | 60,000  | From the start of the process to its answer                                                                                                                   |
 | `memoryMb` | 2,048   | The resident memory of the process, including what is outside the JavaScript heap. Checked ten times a second, so a fast rise can pass the limit for a moment |
 
-A file that reaches a limit is `tooLarge`, and `limit` says which. A file whose text cannot fit is `tooLarge` before a process starts. That is told from its list of parts: an edit needs at least ten bytes of memory for each byte in the XML of the sheets, shared texts, slides or the document, and reading needs four. Most files need far more, so one that passes can still reach the limit.
+A file that reaches a limit is `tooLarge`, and `limit` says which. A file whose text cannot fit is `tooLarge` before a process starts. A file with a password is unlocked in the process first, and then has the same limits. That is told from its list of parts: an edit needs at least ten bytes of memory for each byte in the XML of the sheets, shared texts, slides or the document, and reading needs four. Most files need far more, so one that passes can still reach the limit.
 
 Your own program keeps the limits, so they are late while it is busy with something else. It also holds the file and the answer in its own memory, which `memoryMb` does not count. An answer can be much larger than its file, though not larger than `memoryMb`.
 
@@ -500,6 +538,7 @@ What an edit takes depends on the number of cells, paragraphs and slides more th
 - **Formulas take more than numbers, and an inserted row more than a changed cell.** In 200,000 formulas a row takes 10 seconds, and in 1,480,000 numbers 48 seconds and 3.2 GB.
 - **The default limits hold every edit of a workbook of 500,000 cells**, which takes at most 25 seconds and 1.5 GB here. Raise both for a larger workbook.
 - **Pictures add 6 to 13 times their size** to what the file takes without them, whatever the edit is. Those of both files count when one is appended.
+- **A password adds about a second to an edit and 0.3 seconds to reading**, for the unlocking and the locking. For a large file it adds more: 1.6 seconds and 320 MB to an edit of a document of 50 MB, and 5.4 seconds and 590 MB for one of 150 MB. These are the middle values of three runs.
 
 In a Linux container with two processors, the same edits took up to half as long again and 30 to 120 MB less. `web/scripts/measure-library.mjs` in the repository makes these files and measures them on your own server.
 

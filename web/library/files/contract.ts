@@ -59,8 +59,7 @@ export type Place = Places[Format]
  */
 export type Edit = { op: string; as?: string; [field: string]: unknown }
 
-export type EditRequest = {
-  source: Uint8Array
+export type EditRequest = ReadRequest & {
   edits: readonly Edit[]
   /**
    * Excel: take a file in which formulas that depend on an edit still show their old value, or
@@ -68,7 +67,11 @@ export type EditRequest = {
    */
   allowStaleFormulas?: boolean
 }
-export type ReadRequest = { source: Uint8Array }
+export type ReadRequest = {
+  source: Uint8Array
+  /** Of a Word or Excel file that is locked. A file that `edit` makes of it has the same one. */
+  password?: string
+}
 
 export type Limits = {
   /** From the start of the process to its answer. Default: 60,000, and 120,000 to render. */
@@ -124,7 +127,10 @@ export type Failed = {
 
 export type TooLarge = { status: 'tooLarge'; limit: 'size' | 'time' | 'memory'; reason: string }
 
-export type Refusal = Unsupported | Failed | TooLarge
+/** The file has a password, and the request has none, or an empty one, or another one. */
+export type Locked = { status: 'locked'; password: 'missing' | 'wrong'; reason: string }
+
+export type Refusal = Unsupported | Failed | TooLarge | Locked
 export type EditAnswer = Done | Refusal
 
 /** A number of a drawing: 914,400 are an inch. */

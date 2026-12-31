@@ -34,6 +34,7 @@ export async function use(source: Uint8Array): Promise<Uint8Array | string> {
     case 'unsupported': return answer.reason + answer.edit
     case 'failed': return answer.step + answer.reason + answer.places.length
     case 'tooLarge': return answer.limit
+    case 'locked': return answer.password
   }
 }
 export const word: Places['docx'][] = [{ block: 3 }, { block: 3, row: 0, col: 1 }, { part: 'word/header1.xml' }]
@@ -71,14 +72,17 @@ test('the package adds no names to the program', () => {
   ])
 })
 
-test.each(['unsupported', 'failed', 'tooLarge'])('the types refuse bytes from "%s"', (status) => {
-  const program = `
+test.each(['unsupported', 'failed', 'tooLarge', 'locked'])(
+  'the types refuse bytes from "%s"',
+  (status) => {
+    const program = `
 declare const answer: Extract<EditAnswer, { status: '${status}' }>
 export const bytes = answer.bytes`
-  expect(errorsIn(status, program)).toEqual([
-    expect.stringContaining("Property 'bytes' does not exist"),
-  ])
-})
+    expect(errorsIn(status, program)).toEqual([
+      expect.stringContaining("Property 'bytes' does not exist"),
+    ])
+  },
+)
 
 test('the types refuse bytes before the answer was looked at, and an answer that carries them', () => {
   const unseen = 'declare const answer: EditAnswer\nexport const bytes = answer.bytes'

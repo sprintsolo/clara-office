@@ -7,14 +7,13 @@ import { mkdir, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { LARGEST_FILE_TO_RENDER_MB, LIMITS_OF_RENDER } from '../files/limits'
-import { recognise } from '../files/recognise'
-import { leastMemoryMb } from '../files/size'
+import { LIMITS_OF_RENDER } from '../files/limits'
 import type { RenderAnswer, RenderOptions, RenderRequest } from './contract'
 import type { FromChild } from './child'
 import { failed } from './printed'
 import { Family } from './processes'
 import { assertOptions, assertRequest } from './request'
+import { PROCESSES, whyTooLarge } from './size'
 
 export type * from './contract'
 
@@ -24,10 +23,10 @@ const KEPT_ERROR_TEXT = 1 << 16
 const READ_BY_PLAYWRIGHT = ['/proc/sys/fs/binfmt_misc/WSLInterop', '/run/WSL']
 const PASSED_ON = ['PATH', 'HOME', 'TZ', 'XDG_DATA_HOME', 'FONTCONFIG_FILE', 'FONTCONFIG_PATH']
 
-const tooLarge = (limit: 'time' | 'memory', most: string, needed = 'needed'): RenderAnswer => ({
+const tooLarge = (limit: 'time' | 'memory', most: string): RenderAnswer => ({
   status: 'tooLarge',
   limit,
-  reason: `The process and its browser ${needed} more than ${most}.`,
+  reason: `${PROCESSES} needed more than ${most}.`,
 })
 
 const environment = (temporary: string) => ({
@@ -85,7 +84,7 @@ function startLocked(chromium: string, memoryMb: number, temporary: string) {
 
 async function renderIn(
   temporary: string,
-  { source, as }: RenderRequest,
+  { source, password, as }: RenderRequest,
   family: Family,
   { chromium, timeMs, memoryMb }: Required<RenderOptions>,
 ): Promise<RenderAnswer> {
@@ -120,7 +119,7 @@ async function renderIn(
   const watching = watchMemory().catch(settled.reject)
 
   try {
-    child.send({ source, as, chromium }, (error) => {
+    child.send({ source, password, as, chromium, memoryMb }, (error) => {
       if (error) errors += error.message
     })
     const ending = await settled.promise
@@ -155,15 +154,8 @@ export async function render(
     memoryMb = LIMITS_OF_RENDER.memoryMb,
   } = options ?? {}
   assertOptions({ chromium, timeMs, memoryMb })
-  const isTooLong = request.source.length > LARGEST_FILE_TO_RENDER_MB * 2 ** 20
-  if (isTooLong && 'format' in recognise(request.source))
-    return {
-      status: 'tooLarge',
-      limit: 'size',
-      reason: `The file has more than ${LARGEST_FILE_TO_RENDER_MB} MB, which the browser does not take.`,
-    }
-  if (leastMemoryMb([request.source], 'render') > memoryMb)
-    return tooLarge('memory', `${memoryMb} MB for the text in the file`, 'would need')
+  const answer = whyTooLarge(request.source, memoryMb)
+  if (answer) return answer
   const program = resolve(chromium)
   const name = `clara-${randomBytes(4).toString('base64url')}`
   const temporary = join(await realpath(tmpdir()), name)
