@@ -75,6 +75,14 @@ export const COPIED = [
     text: 'web/licenses/MPL-2.0.txt',
   },
   {
+    name: 'The root certificates of Mozilla',
+    license: 'MPL-2.0',
+    url: 'https://github.com/mozilla-firefox/firefox/blob/release/security/nss/lib/ckfw/builtins/certdata.txt',
+    files: ['web/pdf/trusted-roots.ts'],
+    note: 'The names and fingerprints of the certificates that are trusted for e-mail, taken out by web/scripts/trusted-roots.mjs.',
+    text: 'web/licenses/MPL-2.0.txt',
+  },
+  {
     name: 'HarfBuzz, inside harfbuzzjs',
     license: 'MIT-Modern-Variant AND Unicode-3.0',
     url: 'https://github.com/harfbuzz/harfbuzz',

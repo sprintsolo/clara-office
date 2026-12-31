@@ -1,3 +1,4 @@
+// Modified by clara-office: exports verifyOne, with which web/pdf/signatures.ts judges each signature.
 import { X509Certificate, createHash, verify as cryptoVerify } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -405,7 +406,11 @@ const statusOf = (problems: PdfSignatureProblem[]): PdfSignatureInfo['status'] =
     : 'valid'
 }
 
-function verifyOne(bytes: Buffer, field: FieldWithValue, pageIndex: number): PdfSignatureInfo {
+export function verifyOne(
+  bytes: Buffer,
+  field: FieldWithValue,
+  pageIndex: number,
+): PdfSignatureInfo {
   const { value } = field
   const subFilterName = value.lookup(PDFName.of('SubFilter'))
   const subFilter = subFilterName instanceof PDFName ? subFilterName.decodeText() : ''

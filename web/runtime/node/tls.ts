@@ -1,7 +1,2 @@
-import { unavailable } from '../unavailable'
-
-export default {
-  get rootCertificates(): never {
-    return unavailable('tls.rootCertificates')()
-  },
-}
+/** Only the roots of web/pdf/trusted-roots.ts are trusted. */
+export default { rootCertificates: [] as string[] }
