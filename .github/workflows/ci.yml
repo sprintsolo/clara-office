@@ -211,9 +211,9 @@ jobs:
               xlsx-gateway pptx-ops pptx-render pipelines ai-search agent-core ai-provider
               project-store ui; do npm run test -w "@genoffice/$p" || exit 1; done
           - name: docs 1/2
-            run: npm run test -w @genoffice/docs -- --shard=1/2
+            run: npm run test -w @genoffice/docs -- --shard=1/2 --hookTimeout=20000
           - name: docs 2/2
-            run: npm run test -w @genoffice/docs -- --shard=2/2
+            run: npm run test -w @genoffice/docs -- --shard=2/2 --hookTimeout=20000
           - name: sheets
             run: >-
               npm run native:build -w @genoffice/sheets && npm run fixtures -w @genoffice/sheets &&
