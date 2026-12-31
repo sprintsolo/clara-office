@@ -170,17 +170,18 @@ export type Failed = {
 
 export type TooLarge = { status: 'tooLarge'; limit: 'size' | 'time' | 'memory'; reason: string }
 
-/**
- * The file has a password, and the request has none, or an empty one, or another one. `owner`: the
- * PDF opens, and forbids changes to everyone but its owner, whose password the edit needs.
- */
-export type Locked = { status: 'locked'; password: 'missing' | 'wrong' | 'owner'; reason: string }
+/** The file has a password, and the request has none, or an empty one, or another one. */
+export type Locked = { status: 'locked'; password: 'missing' | 'wrong'; reason: string }
+
+/** The PDF opens, and forbids changes to everyone but its owner, whose password the edit needs. */
+export type LockedForEdits = { status: 'locked'; password: 'owner'; reason: string }
 
 /** A PDF that somebody signed. An edit would break the signature, and the file was not touched. */
 export type Signed = { status: 'signed'; reason: string }
 
-export type Refusal = Unsupported | Failed | TooLarge | Locked | Signed
-export type EditAnswer = Done | Refusal
+export type Refusal = Unsupported | Failed | TooLarge | Locked
+export type EditRefusal = Refusal | LockedForEdits | Signed
+export type EditAnswer = Done | EditRefusal
 
 /** A number of a drawing: 914,400 are an inch. */
 type Emu = number

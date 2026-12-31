@@ -1,13 +1,13 @@
 import { WrongPasswordError } from '../../../../apps/pdf/src/main/pdf-crypt'
 import { decryptDocument, isLocked, lockAgain } from '../../../pdf/lock'
-import type { Locked, Unsupported } from '../contract'
+import type { LockedForEdits, Unsupported } from '../contract'
 
 export type UnlockedPdf = {
   bytes: Uint8Array
   lockAsBefore(edited: Uint8Array): Promise<Uint8Array>
 }
 
-const NEEDS_OWNER: Locked = {
+const NEEDS_OWNER: LockedForEdits = {
   status: 'locked',
   password: 'owner',
   reason:
@@ -32,7 +32,7 @@ async function decrypted(bytes: Uint8Array, password: string) {
 export async function unlock(
   source: Uint8Array,
   password: string,
-): Promise<UnlockedPdf | Locked | Unsupported> {
+): Promise<UnlockedPdf | LockedForEdits | Unsupported> {
   if (!(await isLocked(source))) return { bytes: source, lockAsBefore: async (edited) => edited }
   try {
     const { bytes, protection, unlockedAs, permissions } = await decrypted(source, password)

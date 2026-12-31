@@ -1,4 +1,13 @@
-import type { Change, Edit, EditAnswer, Failed, Format, Place, Refusal } from './contract'
+import type {
+  Change,
+  Edit,
+  EditAnswer,
+  EditRefusal,
+  Failed,
+  Format,
+  Place,
+  Refusal,
+} from './contract'
 
 export type Problem = { reason: string; edit: number | null; places: Place[] }
 
@@ -23,7 +32,7 @@ export class EditFailure extends Error {
 }
 
 export class EditRefused extends Error {
-  constructor(readonly answer: Refusal) {
+  constructor(readonly answer: EditRefusal) {
     super(answer.reason)
   }
 }

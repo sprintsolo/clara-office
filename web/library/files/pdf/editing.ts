@@ -1,7 +1,7 @@
 import { mayCarrySignature } from '../../../../apps/pdf/src/main/pdf-signatures'
 import { isLocked } from '../../../pdf/lock'
 import { refusalOf } from '../../pdf/refusal'
-import type { Edit, EditAnswer, Refusal } from '../contract'
+import type { Edit, EditAnswer, EditRefusal } from '../contract'
 import { EditFailure, editFile, EditRefused, type EditableFormat, type Editing } from '../editing'
 import { problemWith } from '../fields'
 import { compare, type Comparison } from './check'
@@ -13,11 +13,11 @@ import { combined, savedByGenOffice } from './save'
 import { unlock } from './unlock'
 import { writtenWhole } from './whole-file'
 
-const SIGNED: Refusal = {
+const SIGNED: EditRefusal = {
   status: 'signed',
   reason: 'The file is signed, and an edit would break the signature.',
 }
-const MADE_BY_XFA: Refusal = {
+const MADE_BY_XFA: EditRefusal = {
   status: 'unsupported',
   edit: null,
   reason: 'The pages are a form of the older kind XFA, which only its own programs show.',
@@ -30,7 +30,7 @@ function assertShape(edit: Edit, index: number): void {
   if (problem) throw new EditFailure('apply', index, `${edit.op}: ${problem}`)
 }
 
-const orRefuse = <T extends object>(answer: T | Refusal): T => {
+const orRefuse = <T extends object>(answer: T | EditRefusal): T => {
   if ('status' in answer) throw new EditRefused(answer)
   return answer
 }
