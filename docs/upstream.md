@@ -45,6 +45,11 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - "does not say that a PDF needs more memory" and "draws nothing, and says nothing": `assertEnoughMemory` and what it listens to in `web/library/pdf/pdfium.ts`. Only when both fail.
   - "draws no Korean text": `web/library/pdf/fonts.ts`, `korean-font.ttf.gz` beside it and `web/scripts/korean-font.py`.
   - "of which only the attachments are locked": `locksOnlyAttachments` in `web/library/files/pdf/index.ts`.
+- **What GenOffice does not do for a locked PDF in the editor yet.** `web/tests/pdf-lock-genoffice.test.ts` does the same for the PDF editor:
+  - "saves no edit of a PDF whose trailer has the lock itself": `lockOf` and `emptyPdfWith` in `web/pdf/lock.ts`.
+  - "without an ID so that no password opens it": the line about the ID in `encryptDocumentWithOriginalProtection` there.
+  - "does not unlock a PDF with an attachment that it has saved": `unlockedByPdfium` and `withReadableMetadata` there.
+  - "takes no page out of a locked PDF, and does not look into it": `web/runtime/stub/pdf-save-pdf.ts`, and `readUnlockedCopies` in `web/apps/pdf-lock.ts`.
 - **The Korean font for PDFs.** When GenOffice's own Korean font changed, run `uv run web/scripts/korean-font.py`.
 - **Command line.** If `npm run build:cli` says that a GenOffice file "no longer says" something, read the new text and update `web/cli/text.mjs`; also check for new commands and conversions in `web/cli/commands.ts`.
 - **Third-party notices.** If a build stops at other people's work without an entry, inspect the file: add genuinely third-party code or generated assets to `COPIED` in `web/scripts/copied.mjs` (with license and source), or add a targeted exemption to `NOT_COPIED` if it is only a comment or URL.
