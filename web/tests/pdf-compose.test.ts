@@ -1,6 +1,7 @@
 import { decodePDFRawStream, PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { describe, expect, test } from 'vitest'
+import { readStaticFormFills } from '../../apps/pdf/src/main/save-pdf'
 import { pdfOf, stream, text, withTags, withXfa } from '../library/files/tests/pdfs'
 import { composePdf, type PagePick } from '../pdf/compose'
 import { asksForAppearances } from './pdf-fields'
@@ -144,6 +145,20 @@ describe('some pages of a file', () => {
     const written = await writtenIn((await composePdf([file], of(0, 0))).bytes)
     expect(written).toContain('% the first')
     expect(written).not.toContain('% the second')
+  })
+
+  test('come with their fills of a form without fields, and not with those of the others', async () => {
+    const fillOf = (text: string, pageIndex: number) => ({
+      ...{ id: text, kind: 'text' as const, pageIndex, rect: [20, 20, 90, 40], text },
+    })
+    const filled = (name: string) => {
+      const fills = JSON.stringify([fillOf(`${name} 1`, 0), fillOf(`${name} 2`, 1)])
+      const written = Buffer.from(fills).toString('hex')
+      return pdfOf([{}, {}], [], `/GenOfficeStaticFormFills <${written}>`)
+    }
+    const picks = [...of(1, 1), ...of(0, 1)]
+    const { bytes } = await composePdf([filled('Kim'), filled('Lee')], picks)
+    expect(await readStaticFormFills(bytes)).toEqual([fillOf('Lee 2', 0), fillOf('Kim 2', 1)])
   })
 
   test('come without a look of tags that only theirs have', async () => {

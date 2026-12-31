@@ -74,14 +74,14 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - "takes the tags from a changed text": `hasLostTags` and `lost` in `check.ts`. Make a loss of tags `failed` then.
   - The maintainer keeps the tests for `dropWhatIsGone` and `FORMATTED_CONTENTS` in `whole-file.ts`, and runs them against `origin/upstream`.
 - **What GenOffice does not do for the pages of a PDF yet.** `web/tests/pdf-compose-genoffice.test.ts` joins and divides files with GenOffice's code without `composePdf` in `web/pdf/compose.ts`. A test that fails means that GenOffice has solved it, for one of the ways to change pages. When it has for all of them, remove ours, and the test with it. When nothing is left, GenOffice's own functions take the place of `composePdf`:
-  - "without its bookmarks", "without what belongs to them" and "leaves a bookmark that leads to another place": `outline.ts` in `web/pdf/compose`.
+  - "without its bookmarks", "without what belongs to them" and "has bookmarks that lead to the wrong place": `outline.ts` in `web/pdf/compose`.
   - "without its fields in the form": `form.ts` there.
   - "without the files that are attached to it": `attachments.ts` there.
   - "with links that lead to pages of the first file" and "with links that lead to the wrong page": `destinations.ts` there. "without the first part of the addresses of its links": `completeAddresses` in it.
   - "without the list of layers, which hides one of them": `layers.ts` there.
   - "without its page labels", "gives the pages behind it the labels of others" and "gives a page that it moves the label of another": `labels.ts` there.
   - "says nothing about the older form that it leaves out": `dropXfa` in `form.ts` there, once GenOffice names it in its answer.
-  - The maintainer keeps the tests for `reduce.ts`, `shown.ts` and `tags.ts` there, and runs them against `origin/upstream`.
+  - The maintainer keeps the tests for `reduce.ts`, `shown.ts`, `tags.ts` and `fill-records.ts` there, and runs them against `origin/upstream`.
 - **What GenOffice does not do for a locked PDF in the editor yet.** `web/tests/pdf-lock-genoffice.test.ts` does the same for the PDF editor:
   - "saves no edit of a PDF whose trailer has the lock itself": `emptyPdfWith` in `web/pdf/lock.ts`.
   - "without an ID so that no password opens it": the line about the ID in `encryptDocumentWithOriginalProtection` there.

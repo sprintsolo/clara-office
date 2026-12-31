@@ -2,11 +2,11 @@ import type { PdfContent, Place } from '../contract'
 import { WrongPlace } from '../editing'
 import { bytes, list, number, oneOf, orNull } from '../fields'
 import type { Effect } from './effect'
-import { page, pageOf, rule, type PdfRule } from './rule'
+import { LONGEST_SIDE_OF_A_PAGE, page, pageOf, rule, type PdfRule } from './rule'
 
 const pages = list(page, 1)
 /** ISO 32000-1, C.2: the least and the most that a side of a page has. */
-const side = number(3, 14_400)
+const side = number(3, LONGEST_SIDE_OF_A_PAGE)
 
 const COMES_ALONG =
   'Bookmarks, links, fields with their values, attached files, layers and page labels come with the pages. A name that both files use gets a number in the second one, and "renamed" of the answer has it. "lost" of the answer has what does not come: scripts, accessibility tags, articles and the older form of the kind XFA. The properties of the second file stay behind. A second file with a password or a signature is "unsupported".'

@@ -24,7 +24,7 @@ export type PdfRule<Given = Edit> = Omit<Rule, 'problem'> & {
   brings?(edit: Given): { file: unknown } | { emptyPage: readonly [width: number, height: number] }
 }
 
-const LONGEST_SIDE_OF_A_PAGE = 14_400
+export const LONGEST_SIDE_OF_A_PAGE = 14_400
 
 export const page = place('page')
 export const coordinate = number(-LONGEST_SIDE_OF_A_PAGE, LONGEST_SIDE_OF_A_PAGE)

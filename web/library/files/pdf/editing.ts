@@ -12,9 +12,9 @@ import {
   type Problem,
 } from '../editing'
 import { problemWith } from '../fields'
-import { MADE_BY_XFA_REASON, openAdded, type AddedPdf } from './added'
+import { MADE_BY_XFA_REASON, openAdded } from './added'
 import { compare, type Comparison } from './check'
-import { changesOfPages, lossesOf, NewPlaces, problemWithPages } from './check-pages'
+import { changesOfPages, lossesOf, NewPlaces, problemWithPages, type Input } from './check-pages'
 import { ruleOf, whyNotSupported } from './edits'
 import { ofKind, type Expected } from './effect'
 import { locksOnlyAttachments, ONLY_ATTACHMENTS } from './lock-kinds'
@@ -25,7 +25,7 @@ import type { Request } from './rule'
 import { savedByGenOffice } from './save'
 import { unlock } from './unlock'
 
-type PagesOf = AddedPdf & { edit: number | null }
+type InputFile = Input & { bytes: Uint8Array }
 
 const SIGNED: EditRefusal = {
   status: 'signed',
@@ -82,7 +82,7 @@ async function open(
 
   const expected: Expected[] = []
   const requests: Request[] = []
-  const inputs: [PagesOf, ...PagesOf[]] = [{ look: before, edit: null, bytes }]
+  const inputs: [InputFile, ...InputFile[]] = [{ look: before, edit: null, bytes }]
   let plan: PagePick[] | undefined
   let composed: Composed | undefined
   let contentOnly = source

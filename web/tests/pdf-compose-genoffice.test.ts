@@ -88,9 +88,9 @@ const withoutPage = async (source: Uint8Array, page: number) =>
   applySaveRequest(source, edited({ markups: [], deletedPages: [page] }))
 
 describe('GenOffice alone deletes a page', () => {
-  test('and leaves a bookmark that leads to another place', async () => {
+  test('and has bookmarks that lead to the wrong place', async () => {
     const { bookmarks } = await partsOf((await withoutPage(contract, 1)).bytes)
-    expect(bookmarks.map((bookmark) => bookmark.split(' → ')[0])).toContain('Contract 2')
+    expect(bookmarks).not.toEqual(['Contract 1 → 0', 'Contract 3 → 1'])
   })
 
   test('and gives the pages behind it the labels of others', async () => {

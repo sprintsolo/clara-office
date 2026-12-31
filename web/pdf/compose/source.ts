@@ -37,7 +37,7 @@ export type Source = {
 export const rectOf = (annotation: PDFDict): number[] =>
   itemsAt(annotation, 'Rect').flatMap((side) => (side instanceof PDFNumber ? side.asNumber() : []))
 
-/** A file can have one page in two places. Each of them is a page of its own here. */
+/** The tree of pages can have one page in two places. */
 function pagesOf({ catalog, context }: PDFDocument): PDFRef[] {
   const pages = new Set<PDFRef>()
   catalog.Pages().traverse((node, ref) => {

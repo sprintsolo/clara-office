@@ -129,6 +129,16 @@ export type Loss = {
    * `tags`: what the text is, for a screen reader, such as a heading. The text itself is there.
    * `calculation`: the value of a form field that a script works out from other fields. An edit filled
    * in another field, no script runs, and the field shows what it did before.
+   *
+   * The others are of files whose pages were added or taken out:
+   * `links`: a link on `places` leads to a page that is not in the new file. It is there, and leads nowhere.
+   * `scripts`: scripts that act on the form or on the whole file.
+   * `xfa`: the form in its older kind XFA. The fields and their values are there.
+   * `articles`: the order in which a viewer leads a reader through columns.
+   * `templates`: hidden pages from which scripts make new ones.
+   * `applicationData`: what a program kept for itself of the pages that it made.
+   * `colorProfile`: what the added pages were meant to be printed with.
+   * `looksOfFields`: viewers draw the fields again, because another file asks for that. The values are there.
    */
   what:
     | 'tags'
