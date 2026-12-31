@@ -2,7 +2,7 @@ import { mayCarrySignature } from '../../../../apps/pdf/src/main/pdf-signatures'
 import { composePdf, type Composed, type PagePick } from '../../../pdf/compose'
 import { isLocked } from '../../../pdf/lock'
 import { refusalOf } from '../../pdf/refusal'
-import type { Edit, EditAnswer, EditRefusal, PdfContent } from '../contract'
+import type { Edit, EditAnswer, EditRefusal, Loss, PdfContent } from '../contract'
 import {
   EditFailure,
   editFile,
@@ -193,7 +193,7 @@ async function open(
               }
             : change,
         ),
-        lost: [...comparison.lost, ...lossesOf(composed!, files)],
+        lost: [...stillThere(comparison.lost, after.content), ...lossesOf(composed!, files)],
       }
       return problemWithPages(files, after, now, composed!.renamed)
     },
@@ -205,6 +205,14 @@ async function open(
         ...name,
       })),
   }
+}
+
+function stillThere(lost: readonly Loss[], { fields }: PdfContent): Loss[] {
+  const names = new Set(fields.map(({ place }) => place.field))
+  return lost.flatMap((loss) => {
+    const places = loss.places.filter((place) => !('field' in place) || names.has(place.field))
+    return places.length || !loss.places.length ? { ...loss, places } : []
+  })
 }
 
 export function editPdf(

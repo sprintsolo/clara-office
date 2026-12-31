@@ -82,11 +82,19 @@ export const meaningOf = (key: PDFName | Text): string =>
   isText(key) && isWide(key.asBytes()) ? key.decodeText() : keyOf(key)
 export const plainText = (text: string): Text =>
   isPlain(text) ? ofBytes(text) : PDFHexString.fromText(text)
-export const withEnding = (key: Text, ending: string): Text =>
-  isWide(key.asBytes()) ? plainText(key.decodeText() + ending) : ofBytes(keyOf(key) + ending)
+export const isPlainText = (key: Text) => isPlain(meaningOf(key))
+export const isWideText = (key: Text) => isWide(key.asBytes())
+export const withEnding = (key: Text, ending: string, isAllPlain: boolean): Text => {
+  if (!isAllPlain && (isWideText(key) || isPlainText(key)))
+    return PDFHexString.fromText(key.decodeText() + ending)
+  return isWideText(key) ? plainText(key.decodeText() + ending) : ofBytes(keyOf(key) + ending)
+}
 
 export function* containersIn({ context }: PDFDocument): Generator<PDFDict | PDFArray> {
-  const left: PDFObject[] = context.enumerateIndirectObjects().map(([, object]) => object)
+  const left: PDFObject[] = [
+    ...context.enumerateIndirectObjects().map(([, object]) => object),
+    ...Object.values(context.trailerInfo).filter((object) => object !== undefined),
+  ]
   while (left.length > 0) {
     const next = left.pop()!
     const container = next instanceof PDFArray ? next : dictOf(next)

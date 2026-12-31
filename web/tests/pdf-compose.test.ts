@@ -1,4 +1,14 @@
-import { decodePDFRawStream, PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
+import {
+  decodePDFRawStream,
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFHexString,
+  PDFName,
+  PDFNull,
+  PDFRawStream,
+  PDFRef,
+} from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { describe, expect, test } from 'vitest'
 import { readStaticFormFills } from '../../apps/pdf/src/main/save-pdf'
@@ -121,6 +131,27 @@ describe('two files with the same names in one', () => {
     }
   })
 
+  test('keep their links when the names are in Korean and in Latin letters', async () => {
+    const wide = (words: string) => PDFHexString.fromText(words).toString()
+    const names = ['1_개요', 'intro', 'sum'].map((words) => `${wide(words)} [3 0 R /Fit]`)
+    const file = pdfOf(
+      [{ entries: `/Annots [<< /Subtype /Link /Rect [9 9 40 40] /Dest ${wide('1_개요')} >>]` }],
+      [],
+      `/Names << /Dests << /Names [${names.join(' ')}] >> >>`,
+    )
+    const { bytes } = await composePdf([file, contract], [...of(0, 0), ...of(1, 0)])
+    const { catalog } = await PDFDocument.load(bytes)
+    const written = catalog
+      .lookup(PDFName.of('Names'), PDFDict)
+      .lookup(PDFName.of('Dests'), PDFDict)
+      .lookup(PDFName.of('Names'), PDFArray)
+      .asArray()
+      .filter((item) => item instanceof PDFHexString)
+      .map((item) => item.decodeText())
+    expect(written).toEqual([...written].sort())
+    expect(written).toContain('1_개요')
+  })
+
   test('list the layers of both when only one of them has an order for them', async () => {
     const layered = (layer: string, more: string) =>
       pdfOf(
@@ -189,6 +220,21 @@ describe('some pages of a file', () => {
     const written = await writtenIn(bytes)
     expect(written).toContain('Contract 3')
     expect(written).not.toMatch(/Contract [12]|draft/)
+  })
+
+  test('come with a bookmark to a web page, also when those under it go', async () => {
+    const file = pdfOf(
+      [{}, {}],
+      [
+        '<< /First 101 0 R /Last 101 0 R /Count 1 >>',
+        '<< /Title (Website) /Parent 100 0 R /A << /S /URI /URI (https://example.com/) >> /First 102 0 R /Last 102 0 R /Count 1 >>',
+        '<< /Title (Details) /Parent 101 0 R /Dest [5 0 R /Fit] >>',
+      ],
+      '/Outlines 100 0 R',
+    )
+    const { bookmarks } = await partsOf((await composePdf([file], of(0, 0))).bytes)
+    expect(bookmarks).toHaveLength(1)
+    expect(bookmarks[0]).toContain('Website')
   })
 
   test('come without a picture that is only listed with theirs', async () => {
@@ -568,6 +614,22 @@ describe('the pages of a form', () => {
     expect((await PDFDocument.load(bytes)).getForm().getFields()).toHaveLength(1)
   })
 
+  test('keep a field that says it is on a page that goes, when it has a place on another', async () => {
+    const file = pdfOf(
+      [{ entries: '/Annots [101 0 R]' }, { entries: '/Annots [102 0 R]' }],
+      [
+        '<< /FT /Tx /T (name) /V (Kim) /P 3 0 R /Kids [101 0 R 102 0 R] >>',
+        ...[3, 5].map(
+          (page) => `<< /Subtype /Widget /Rect [9 9 90 30] /Parent 100 0 R /P ${page} 0 R >>`,
+        ),
+      ],
+      '/AcroForm << /Fields [100 0 R] >>',
+    )
+    expect((await partsOf((await composePdf([file], of(0, 1))).bytes)).fields).toEqual([
+      'name = Kim on 0',
+    ])
+  })
+
   test('do not ask viewers to draw fields that are not there any more', async () => {
     const asking = pdfOf(
       [{ entries: '/Annots [100 0 R]' }, {}],
@@ -585,6 +647,58 @@ test('the objects of a small file have low numbers', async () => {
   const { context } = await PDFDocument.load(bytes)
   expect(context.largestObjectNumber).toBe(context.enumerateIndirectObjects().length)
   expect((await partsOf(bytes)).texts).toEqual(['Kept', 'Contract 1'])
+})
+
+test('what leads to nothing in a file does not lead to something in the new one', async () => {
+  const file = pdfOf(
+    [{ entries: '/Thumb 5 0 R /Annots [100 0 R 6 0 R]' }],
+    ['<< /Type /Annot /Subtype /Text /Rect [20 20 40 40] /Contents (Note) /Popup 7 0 R >>'],
+  )
+  const { bytes } = await composePdf([file, annex], [...of(0, 0), ...ANNEX])
+  const page = (await PDFDocument.load(bytes)).getPage(0).node
+  const annotations = page.lookup(PDFName.of('Annots'), PDFArray)
+  expect(page.lookup(PDFName.of('Thumb'))).toBeUndefined()
+  expect(annotations.lookup(0, PDFDict).lookup(PDFName.of('Popup'))).toBeUndefined()
+  expect(annotations.lookup(1)).toBe(PDFNull)
+})
+
+test('what only the end of a file or another reference leads to is still found', async () => {
+  const file = pdfOf(
+    [{ entries: '/Annots 101 0 R' }, {}],
+    [
+      '(Annual report)',
+      '102 0 R',
+      '[103 0 R]',
+      '<< /Type /Annot /Subtype /Text /Contents (Note) >>',
+    ],
+  )
+  const withInfo = Buffer.from(
+    Buffer.from(file)
+      .toString('latin1')
+      .replace('/Root 1 0 R', '/Root 1 0 R /Info << /Title 100 0 R >>'),
+    'latin1',
+  )
+  const { bytes } = await composePdf([withInfo], of(0, 0))
+  const document = await PDFDocument.load(bytes, { updateMetadata: false })
+  expect(document.getTitle()).toBe('Annual report')
+  const { context } = document
+  let annotations = document.getPage(0).node.get(PDFName.of('Annots'))
+  while (annotations instanceof PDFRef) annotations = context.lookup(annotations)
+  expect((annotations as PDFArray).lookup(0, PDFDict).toString()).toContain('(Note)')
+})
+
+test('a color profile that pages share is found by each of them', async () => {
+  const page = { drawing: '/Own cs 0 0 1 sc 20 20 50 50 re f', resources: '/ColorSpace 100 0 R' }
+  const file = pdfOf([page, page, {}], ['<< /Own [/ICCBased 101 0 R] >>', stream('', '/N 3')])
+  const { bytes } = await composePdf([file], of(0, 0, 1))
+  const pages = (await PDFDocument.load(bytes)).getPages()
+  for (const { node } of pages) {
+    const color = node
+      .Resources()!
+      .lookup(PDFName.of('ColorSpace'), PDFDict)
+      .lookup(PDFName.of('Own'), PDFArray)
+    expect(String(color.lookup(1, PDFRawStream).dict)).toContain('/N 3')
+  }
 })
 
 test('a packed file does not grow when it is added to one that is not', async () => {
