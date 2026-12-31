@@ -396,6 +396,19 @@ test('Excel: a formula follows a table that got another heading and then another
   expect(problems).toEqual([])
 })
 
+test('Excel: a new column on the left with a heading that the table has changes no saved name', async ({
+  page,
+}) => {
+  await openTables(page)
+  await typeInto(page, 'G2', '수량')
+  await resizeTo(page, 'I3', 'G2:J5')
+  await focusGrid(page)
+  const saved = await save(page)
+  expect(tableRefs(saved)[1]).toBe('G2:J5')
+  const cells = await shown(page, 'Data', ['G2', 'H2', 'I2', 'J2'])
+  expect(tableColumns(saved)[1]).toEqual(Object.values(cells))
+})
+
 test('Excel: a typed heading stays when its table can not get another size', async ({ page }) => {
   await openTables(page)
   await page.evaluate(() => {
