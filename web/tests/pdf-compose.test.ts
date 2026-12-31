@@ -1,7 +1,9 @@
 import { decodePDFRawStream, PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { describe, expect, test } from 'vitest'
 import { pdfOf, stream, text, withTags, withXfa } from '../library/files/tests/pdfs'
 import { composePdf, type PagePick } from '../pdf/compose'
+import { asksForAppearances } from './pdf-fields'
 import { fileWithParts, partsOf } from './pdf-parts'
 
 const contract = fileWithParts({
@@ -169,8 +171,8 @@ describe('some pages of a file', () => {
 
 const fontNamed = (font: string) =>
   `<< /Type /Font /Subtype /TrueType /BaseFont /${font} /FontDescriptor << /FontName /${font} >> >>`
-/** A form as OpenOffice writes it: the page, the form and the field have the same list of fonts. */
-const formOfOpenOffice = (font: string) =>
+/** As OpenOffice writes it: the page and the form have the same list of fonts. */
+const formOfOpenOffice = (font: string, more = '') =>
   pdfOf(
     [
       {
@@ -182,34 +184,49 @@ const formOfOpenOffice = (font: string) =>
       '<< /Own 101 0 R >>',
       fontNamed(font),
       `<< /Type /Annot /Subtype /Widget /FT /Tx /T (${font}) /V (Lee) /DA (/Own 11 Tf)
-          /DR << /Font 100 0 R >> /Rect [20 100 200 120] /P 3 0 R >>`,
+          /Rect [20 100 200 120] /P 3 0 R >>`,
     ],
-    '/AcroForm << /Fields [102 0 R] /DR << /Font 100 0 R >> /NeedAppearances true >>',
+    `/AcroForm << /Fields [102 0 R] /DR << /Font 100 0 R >> ${more} >>`,
   )
 
 test('the fonts of two forms that are called the same are both found', async () => {
   const files = [formOfOpenOffice('First'), formOfOpenOffice('Second')]
   const { bytes } = await composePdf(files, [...of(0, 0), ...of(1, 0)])
   const document = await PDFDocument.load(bytes)
-  const dictAt = (dict: PDFDict, ...path: string[]) =>
-    path.reduce((found, key) => found.lookup(PDFName.of(key), PDFDict), dict)
-  const nameOf = (fonts: PDFDict, key: string) =>
-    String(dictAt(fonts, key).get(PDFName.of('BaseFont')))
-  const fields = document.getForm().getFields()
-  const fontsOfFields = fields.map(({ acroField }) => {
-    const key = /\/(\S+) 11 Tf/.exec(acroField.getDefaultAppearance()!)![1]!
-    return [acroField.dict, dictAt(document.catalog, 'AcroForm')].map((owner) =>
-      nameOf(dictAt(owner, 'DR', 'Font'), key),
+  const fontIn = (resources: PDFDict, key: string) =>
+    [key, 'BaseFont'].reduce<unknown>(
+      (found, each) => (found as PDFDict).lookup(PDFName.of(each)),
+      resources.lookup(PDFName.of('Font')),
     )
-  })
-  expect(fontsOfFields).toEqual([
+  const loading = getDocument({ data: new Uint8Array(bytes), verbosity: 0 })
+  const pdf = await loading.promise
+  const form = document.getForm().acroForm.dict.lookup(PDFName.of('DR'), PDFDict)
+  const fonts = await Promise.all(
+    document.getPages().map(async ({ node }, index) => {
+      const [field] = await (await pdf.getPage(index + 1)).getAnnotations()
+      return [node.Resources()!, form].map((resources, place) =>
+        String(fontIn(resources, place ? field.defaultAppearanceData.fontName : 'Own')),
+      )
+    }),
+  )
+  await loading.destroy()
+  expect(fonts).toEqual([
     ['/First', '/First'],
     ['/Second', '/Second'],
   ])
-  const fontsOfPages = document
-    .getPages()
-    .map(({ node }) => nameOf(dictAt(node, 'Resources', 'Font'), 'Own'))
-  expect(fontsOfPages).toEqual(['/First', '/Second'])
+})
+
+test('a form that asks viewers to draw its fields asks for all of the new file', async () => {
+  const asks = formOfOpenOffice('First', '/NeedAppearances true')
+  const lostIn = async (...files: Uint8Array[]) => {
+    const { bytes, lost } = await composePdf(files, [...of(0, 0), ...of(1, 0)])
+    expect(await asksForAppearances(bytes)).toBe(true)
+    return lost
+  }
+  const looks = { what: 'looksOfFields', places: [] }
+  expect(await lostIn(asks, formOfOpenOffice('Second'))).toEqual([{ input: 1, ...looks }])
+  expect(await lostIn(formOfOpenOffice('Second'), asks)).toEqual([{ input: 0, ...looks }])
+  expect(await lostIn(asks, asks)).toEqual([])
 })
 
 test('what the new file can not have is named', async () => {

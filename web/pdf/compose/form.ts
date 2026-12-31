@@ -15,6 +15,7 @@ import {
   freeName,
   isText,
   itemsAt,
+  keyOf,
   name,
   ownDictAt,
   setItems,
@@ -69,6 +70,11 @@ export function dropFields(document: PDFDocument, gone: Set<PDFRef>): void {
 }
 
 const USED_BY_FIELDS = ['Font', 'Encoding']
+/** How a field is written is a list of operators, in bytes (ISO 32000-2, 12.7.4.3). */
+const lookAt = (field: PDFDict) => {
+  const look = at(field, 'DA')
+  return isText(look) ? keyOf(look) : undefined
+}
 const FONT = /\/([^\s()<>[\]{}/%]+)(?=\s+[-+.\d]+\s+Tf\b)/g
 const hasFile = (font: PDFDict) => font.has(name('FontDescriptor')) || font.has(name('ToUnicode'))
 
@@ -79,7 +85,7 @@ export function keepOnlyFontsInUse(document: PDFDocument): void {
   if (!form || !resources) return
   const used = new Set<PDFName>()
   for (const dict of dictsIn(document))
-    for (const [, font] of textAt(dict, 'DA')?.matchAll(FONT) ?? []) used.add(name(font!))
+    for (const [, font] of lookAt(dict)?.matchAll(FONT) ?? []) used.add(name(font!))
   const kept = document.context.obj({})
   for (const kind of USED_BY_FIELDS) {
     const items = dictAt(resources, kind)?.entries() ?? []
@@ -106,25 +112,15 @@ const isSameFont = (one: PDFObject | undefined, other: PDFObject | undefined): b
     !hasFile(other) &&
     written(one) === written(other))
 
-/** The lists of a form, or of a field, as its own ones: a page can have the same list. */
-function unsharedResources(owner: PDFDict): PDFDict {
-  const resources = dictAt(owner, 'DR')?.clone() ?? owner.context.obj({})
+/** The lists of the form as its own ones. A page can have the same list, and finds its fonts there. */
+function unsharedResources(form: PDFDict): PDFDict {
+  const resources = dictAt(form, 'DR')?.clone() ?? form.context.obj({})
   for (const [kind, value] of resources.entries()) {
-    const list = owner.context.lookup(value)
+    const list = form.context.lookup(value)
     if (list instanceof PDFDict) resources.set(kind, list.clone())
   }
-  owner.set(name('DR'), resources)
+  form.set(name('DR'), resources)
   return resources
-}
-
-/** OpenOffice gives each field a list of fonts as well, where a viewer looks first. */
-function renameInField(field: PDFDict, renamed: ReadonlyMap<string, PDFName>): void {
-  if (!dictAt(field, 'DR')) return
-  const fonts = ownDictAt(unsharedResources(field), 'Font')
-  for (const [before, after] of renamed) {
-    const font = fonts.get(name(before))
-    if (font) fonts.set(after, font)
-  }
 }
 
 /** The fonts by which fields are written, such as `/Helv 12 Tf` in a `DA`, are names in the form. */
@@ -144,14 +140,13 @@ function renameFonts(document: PDFDocument, base: PDFDict | undefined): void {
   }
   if (!renamed.size) return
   for (const dict of dictsIn(document)) {
-    const look = textAt(dict, 'DA')
+    const look = lookAt(dict)
     const after = look?.replace(
       FONT,
       (all, font: string) => renamed.get(name(font).decodeText())?.asString() ?? all,
     )
-    if (after === undefined || after === look) continue
-    dict.set(name('DA'), PDFHexString.fromText(after))
-    renameInField(dict, renamed)
+    if (after !== undefined && after !== look)
+      dict.set(name('DA'), PDFHexString.of(Buffer.from(after, 'latin1').toString('hex')))
   }
 }
 
@@ -187,6 +182,11 @@ export function separateForm(
   }
   return Array.from(renamed, ([before, after]) => ({ before, after }))
 }
+
+const hasFields = (form: PDFDict | undefined) => itemsAt(form, 'Fields').length > 0
+export const asksForNewLooks = (form: PDFDict | undefined) =>
+  hasFields(form) && at(form, 'NeedAppearances') === PDFBool.True
+export const hasLooks = (form: PDFDict | undefined) => hasFields(form) && !asksForNewLooks(form)
 
 export function addForm({ catalog, context }: PDFDocument, added: PDFDict | undefined): void {
   if (!added) return

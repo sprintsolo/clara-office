@@ -20,6 +20,7 @@ export type LostPart =
   | 'templates'
   | 'applicationData'
   | 'colorProfile'
+  | 'looksOfFields'
 export type LostPlace = { page: number; rect?: readonly number[] }
 
 /** One of the files that a new one is made of, and what is chosen of it. */
