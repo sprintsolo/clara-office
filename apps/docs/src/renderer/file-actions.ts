@@ -2055,6 +2055,7 @@ async function saveOnce(
           ...pmDocOptions(reparsed),
           anchorEpoch: previousEpoch,
         }),
+        reparsed.blocks,
       ),
     )
     let unchanged = false

@@ -1,3 +1,4 @@
+import type { Block } from '@genoffice/docx-engine'
 import { Extension } from '@tiptap/core'
 import { Plugin, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { ReplaceStep } from '@tiptap/pm/transform'
@@ -105,14 +106,11 @@ export function keepSectionEnds(
     })
   }
   const parts = partsOfParagraphs(transactions, !!activeTracking(state))
-  const endsAgain = ({ pos, joinedTo }: Part) =>
-    joinedTo !== undefined && tr.doc.nodeAt(pos)?.attrs.endsSection
-  const isBeforeEnd = new Set(parts.filter(endsAgain).map(({ joinedTo }) => joinedTo))
   for (const { pos, end, isFirst, joinedTo } of parts) {
-    if (isBeforeEnd.has(pos)) continue
     const node = tr.doc.nodeAt(pos)
     if (!node?.isTextblock) continue
     if (joinedTo !== undefined) {
+      if (tr.doc.nodeAt(joinedTo)?.attrs.docxIndex != null) continue
       if (!end.sdtShell || node.attrs.sdtShell || !node.attrs.endsSection) continue
       give(joinedTo, end)
       give(pos, { ...end, sdtShell: null })
@@ -129,7 +127,11 @@ export function keepSectionEnds(
  * A save reads the file back, where an empty paragraph that ends a section is a protected block.
  * `next` (the file as read) with the paragraph that `prev` (the editor) has, for more text.
  */
-export function keepEmptySectionEnds(prev: JsonNode, next: JsonNode): JsonNode {
+export function keepEmptySectionEnds(
+  prev: JsonNode,
+  next: JsonNode,
+  blocks: readonly Block[],
+): JsonNode {
   const [before, after] = [prev.content ?? [], next.content ?? []]
   if (before.length !== after.length) return next
   const content = after.map((read, at) => {
@@ -137,7 +139,9 @@ export function keepEmptySectionEnds(prev: JsonNode, next: JsonNode): JsonNode {
     const isEmptyEnd = node.attrs?.endsSection && !node.content?.length
     if (!isEmptyEnd || read.type !== 'docProtected') return read
     const { docxIndex, docxEpoch } = read.attrs ?? {}
-    return { ...node, attrs: { ...node.attrs, docxIndex, docxEpoch, isPutBefore: false } }
+    const shell = blocks.find((block) => block.docxIndex === docxIndex)?.sdtShell
+    const sdtShell = shell ? JSON.stringify(shell) : null
+    return { ...node, attrs: { ...node.attrs, docxIndex, docxEpoch, sdtShell, isPutBefore: false } }
   })
   return { ...next, content }
 }
