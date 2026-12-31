@@ -99,7 +99,7 @@ const toolsOfOpenDocuments = {
     onResolve({ filter: /^agent-tools$/ }, ({ path }) => ({ path, namespace: 'made-here' }))
     onLoad({ filter: /.*/, namespace: 'made-here' }, async () => {
       const tools = await agentTools()
-      for (const [editor, list] of Object.entries(tools)) {
+      for (const [editor, list] of Object.entries(tools).filter(([, list]) => list.length)) {
         const save = list.find(({ name }) => name.startsWith('save_'))
         if (!save?.description.includes(APPLICATION_RECEIVES))
           throw new Error(`the save tool of ${editor} says something else about its file now`)
