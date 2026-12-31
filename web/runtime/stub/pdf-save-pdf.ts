@@ -1,8 +1,8 @@
 import * as original from '../../../apps/pdf/src/main/save-pdf'
 import { passwordOfShownPdf } from '../../apps/pdf-password'
+import { loadPdfium } from '../../apps/pdf-pdfium'
 import { assertOpensWith, lockAgain } from '../../pdf/lock'
 import { readFile, rename, rm } from '../node/fs-promises'
-import { loadPdfium } from '../pdf-wasm'
 import { decryptDocument } from './pdf-crypt'
 
 export * from '../../../apps/pdf/src/main/save-pdf'

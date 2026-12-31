@@ -28,6 +28,7 @@ type PdfiumThatUnlocks = Pdfium & {
 }
 const FPDF_REMOVE_SECURITY = 3
 /** ISO 32000-2, table 22. */
+const MAY_PRINT = 1 << 2
 const MAY_MODIFY = 1 << 3
 
 const name = (text: string) => PDFName.of(text)
@@ -43,20 +44,42 @@ const loaded = (bytes: Uint8Array) =>
 
 const HEAD_OF_OBJECT = /^\s*\d+\s+\d+\s+obj\b/
 
-function newestTrailer(bytes: Uint8Array, context: PDFContext): PDFDict | undefined {
-  const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const textAt = (at: number) => file.toString('latin1', at, at + 40)
-  const start = Number(/^startxref\s+(\d+)/.exec(textAt(file.lastIndexOf('startxref')))?.[1])
-  if (Number.isNaN(start)) return undefined
-  const head = HEAD_OF_OBJECT.exec(textAt(start))
-  const at = head ? start + head[0].length : file.indexOf('trailer', start) + 'trailer'.length
+const WHERE_A_PDF_MAY_BEGIN = 1024
+
+function dictAt(at: number, file: Buffer, context: PDFContext): PDFDict | undefined {
+  const head = HEAD_OF_OBJECT.exec(file.toString('latin1', at, at + 40))
+  const start = head ? at + head[0].length : file.indexOf('trailer', at) + 'trailer'.length
   try {
-    const found = PDFObjectParser.forBytes(bytes.subarray(at), context).parseObject()
+    const found = PDFObjectParser.forBytes(file.subarray(start), context).parseObject()
     if (found instanceof PDFStream) return found.dict
     return found instanceof PDFDict ? found : undefined
   } catch {
     return undefined
   }
+}
+
+/** Newest first. Places in a PDF count from `%PDF-`, before which a file may have other bytes. */
+function trailersOf(bytes: Uint8Array, context: PDFContext): PDFDict[] {
+  const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const last = file.lastIndexOf('startxref')
+  const before = Math.max(0, file.subarray(0, WHERE_A_PDF_MAY_BEGIN).indexOf('%PDF-'))
+  const trailers = new Map<number, PDFDict>()
+  let named = Number(/^startxref\s+(\d+)/.exec(file.toString('latin1', last, last + 40))?.[1])
+  while (!Number.isNaN(named) && !trailers.has(named)) {
+    const trailer = [named, before + named]
+      .map((at) => dictAt(at, file, context))
+      .find((dict) => dict?.has(name('Size')))
+    if (!trailer) break
+    trailers.set(named, trailer)
+    const previous = trailer.get(name('Prev'))
+    named = previous instanceof PDFNumber ? previous.asNumber() : NaN
+  }
+  return [...trailers.values()]
+}
+
+const hexOf = (value: PDFObject): string => {
+  if (value instanceof PDFHexString) return value.asString().replace(/\s/g, '')
+  return value instanceof PDFString ? Buffer.from(value.asBytes()).toString('hex') : ''
 }
 
 /** A lock may name objects of the document, which a small file with that lock does not have. */
@@ -65,6 +88,7 @@ function inOnePiece(value: PDFObject, document: PDFContext): PDFObject {
     const named = document.lookup(value)
     return named ? inOnePiece(named, document) : PDFNull
   }
+  if (value instanceof PDFString) return PDFHexString.of(hexOf(value))
   if (!(value instanceof PDFDict)) return value
   const whole = PDFDict.withContext(document)
   for (const [key, part] of value.entries()) whole.set(key, inOnePiece(part, document))
@@ -72,23 +96,22 @@ function inOnePiece(value: PDFObject, document: PDFContext): PDFObject {
 }
 
 /** pdf-lib keeps the last trailer in the file, which is not the newest one in a file for fast web view. */
-async function lockOf(bytes: Uint8Array): Promise<Lock | undefined> {
+async function lockOf(bytes: Uint8Array): Promise<Lock | 'none' | 'not found'> {
   const { context: document } = await loaded(bytes)
-  const trailer = newestTrailer(bytes, document)
-  const encrypt = document.lookup(trailer?.get(name('Encrypt')) ?? document.trailerInfo.Encrypt)
-  const fileId = document.lookup(trailer?.get(name('ID')) ?? document.trailerInfo.ID)
-  if (!(encrypt instanceof PDFDict)) return undefined
+  const trailers = trailersOf(bytes, document)
+  const { Encrypt, ID } = document.trailerInfo
+  const namedIn = (key: 'Encrypt' | 'ID') =>
+    trailers.find((trailer) => trailer.has(name(key)))?.get(name(key))
+  const areAllRead = trailers.at(-1)?.has(name('Prev')) === false
+  const encrypt = document.lookup(namedIn('Encrypt') ?? (areAllRead ? undefined : Encrypt))
+  const fileId = document.lookup(namedIn('ID') ?? ID)
+  if (!(encrypt instanceof PDFDict)) return areAllRead && !encrypt ? 'none' : 'not found'
   const whole = inOnePiece(encrypt, document) as PDFDict
   return { document, encrypt: whole, fileId: fileId instanceof PDFArray ? fileId : undefined }
 }
 
 export const isLocked = async (bytes: Uint8Array): Promise<boolean> =>
-  (await lockOf(bytes)) !== undefined
-
-const hexOf = (value: PDFObject): string => {
-  if (value instanceof PDFHexString) return value.asString().replace(/\s/g, '')
-  return value instanceof PDFString ? Buffer.from(value.asBytes()).toString('hex') : ''
-}
+  typeof (await lockOf(bytes)) === 'object'
 
 /** GenOffice reads a lock only where and how most programs write it, and a small file with that lock has it so. */
 function emptyPdfWith({ encrypt, fileId }: Lock): Uint8Array {
@@ -118,16 +141,17 @@ function sayWhatMetadataSays({ context }: PDFDocument, original: PDFContext): bo
   for (const [ref, stream] of context.enumerateIndirectObjects()) {
     const before = original.lookup(ref)
     if (!isMetadata(stream) || !isMetadata(before)) continue
-    const filter = before.dict.get(name('Filter'))
+    const filter = before.dict.lookup(name('Filter'))
     if (!filter || stream.dict.has(name('Filter')) || String(filter).includes('/Crypt')) continue
+    hasChanged = true
     for (const key of HOW_IT_IS_COMPRESSED) {
-      const value = before.dict.get(key)
+      const value = before.dict.lookup(key)
       if (value) stream.dict.set(key, value)
     }
+    if (String(stream.dict.get(name('DecodeParms'))).includes('/Predictor')) continue
     const contents = decodePDFRawStream(stream).decode()
     HOW_IT_IS_COMPRESSED.forEach((key) => stream.dict.delete(key))
     context.assign(ref, PDFRawStream.of(stream.dict, contents))
-    hasChanged = true
   }
   return hasChanged
 }
@@ -179,13 +203,22 @@ async function contentsWithoutLock(
 const openLock = (lock: Lock, password: string) =>
   genOffice.decryptDocument(emptyPdfWith(lock), password)
 
+const EVERY_RIGHT = -1
+const unlockedAlready = (bytes: Uint8Array): genOffice.DecryptedPdf => ({
+  bytes,
+  permissions: genOffice.permissionsFromP(EVERY_RIGHT),
+  neededPassword: false,
+  unlockedAs: 'user',
+})
+
 export async function decryptDocument(
   bytes: Uint8Array,
   password: string,
   load = loadPdfiumOfGenOffice,
 ): Promise<genOffice.DecryptedPdf> {
   const lock = await lockOf(bytes)
-  if (!lock) return genOffice.decryptDocument(bytes, password)
+  if (lock === 'not found') return genOffice.decryptDocument(bytes, password)
+  if (lock === 'none') return unlockedAlready(bytes)
   const opened = await openLock(lock, password)
   const attachments = filterOf(lock, 'EFF')
   if (attachments && attachments !== filterOf(lock, 'StmF'))
@@ -196,7 +229,11 @@ export async function decryptDocument(
   return {
     ...opened,
     bytes: unlocked,
-    permissions: { ...opened.permissions, modifying: (rights & MAY_MODIFY) !== 0 },
+    permissions: {
+      ...opened.permissions,
+      printing: (rights & MAY_PRINT) !== 0,
+      modifying: (rights & MAY_MODIFY) !== 0,
+    },
   }
 }
 
@@ -213,7 +250,7 @@ export async function assertOpensWith(
   load = loadPdfiumOfGenOffice,
 ): Promise<void> {
   const lock = await lockOf(bytes)
-  if (!lock) throw new Error('the file that was to be locked has no lock')
+  if (typeof lock !== 'object') throw new Error('the file that was to be locked has no lock')
   if (!isKnownToPdfium(lock)) return void (await genOffice.decryptDocument(bytes, password))
   const { chainPdfium, withDocument } = await pdfiumOfGenOffice()
   await chainPdfium(async () => withDocument(await load(), bytes, async () => {}, password))
@@ -230,7 +267,7 @@ export function encryptDocumentWithOriginalProtection(
 
 export async function isPasswordOfOwner(bytes: Uint8Array, password: string): Promise<boolean> {
   const lock = await lockOf(bytes)
-  if (!lock) return false
+  if (typeof lock !== 'object') return false
   try {
     return (await openLock(lock, password)).unlockedAs === 'owner'
   } catch (error) {

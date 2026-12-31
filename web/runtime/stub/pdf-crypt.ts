@@ -1,5 +1,5 @@
+import { loadPdfium } from '../../apps/pdf-pdfium'
 import { decryptDocument as unlock } from '../../pdf/lock'
-import { loadPdfium } from '../pdf-wasm'
 
 export * from '../../../apps/pdf/src/main/pdf-crypt'
 export { encryptDocument, encryptDocumentWithOriginalProtection } from '../../pdf/lock'

@@ -1,4 +1,5 @@
 import { flushSync } from 'react-dom'
+import { followChangesOfFile } from './pdf-file-changes'
 import { refuseFieldsWithoutFont } from './pdf-letters-without-font'
 import { answerWhetherPdfCanBeRead } from './pdf-readable'
 import { tellWorkerOfUnfinishedText } from './pdf-typing'
@@ -16,6 +17,7 @@ window.pdfApi.pickCertificate = async () => {
 }
 
 answerWhetherPdfCanBeRead()
+followChangesOfFile()
 tellWorkerOfUnfinishedText()
 refuseFieldsWithoutFont()
 await import('../../apps/pdf/src/renderer/main')

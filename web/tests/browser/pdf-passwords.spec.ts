@@ -313,6 +313,48 @@ test('a password that is set while a save runs is in the next save', async ({ pa
   })
 })
 
+test('a password that is set while the pages change is in the next save', async ({ page }) => {
+  const downloads = collectDownloads(page)
+  await openLocked(page, { file: sample('form.pdf') })
+  await isReady(page)
+  await tab(page, 'Pages')
+  await tool(page, 'Page size')
+  await page.evaluate(() => {
+    const { pdfApi } = window as unknown as {
+      pdfApi: Record<string, (...args: unknown[]) => Promise<unknown>>
+    }
+    const mayRead = new Promise((resolve) => addEventListener('may-read', resolve, { once: true }))
+    for (const name of ['readFile', 'readFileChunk']) {
+      const read = pdfApi[name]!
+      pdfApi[name] = async (...args) => {
+        document.body.dataset.isRead = 'true'
+        await mayRead
+        return read(...args)
+      }
+    }
+  })
+  await page.getByRole('button', { name: 'A3', exact: true }).click()
+  await expect(page.locator('body')).toHaveAttribute('data-is-read', 'true')
+  await openProtection(page)
+  const passwords = protection(page).locator('input[type=password]')
+  await passwords.nth(0).fill('first')
+  await passwords.nth(1).fill('first')
+  await protection(page).getByRole('button', { name: 'Apply' }).click()
+  await page.evaluate(() => dispatchEvent(new Event('may-read')))
+  const heightOfPage = () =>
+    page
+      .locator('.pdf-page')
+      .first()
+      .evaluate(({ clientHeight, clientWidth }) => clientHeight / clientWidth)
+  await expect.poll(heightOfPage).toBeCloseTo(420 / 297, 1)
+  await expect(protection(page)).toHaveCount(0)
+  await save(page)
+  await expect.poll(() => downloads.length).toBe(1)
+  const saved = await downloads[0]!.bytes
+  expect(await lockOf(saved)).toBe(REFUSED)
+  expect(await lockOf(saved, 'first')).toMatchObject({ pages: 1 })
+})
+
 test('a field that is changed in the form designer is saved with the lock', async ({ page }) => {
   const downloads = collectDownloads(page)
   await openLocked(page, CHANGEABLE)
@@ -331,6 +373,29 @@ test('a field that is changed in the form designer is saved with the lock', asyn
   expect(await lockOf(saved)).toBe(REFUSED)
   for (const password of [CHANGEABLE.user, CHANGEABLE.owner])
     expect(await lockOf(saved, password)).toMatchObject({ required: [] })
+})
+
+test('edits that went into an extracted page are given up, too', async ({ page }) => {
+  const downloads = collectDownloads(page)
+  await openLocked(page, CHANGEABLE)
+  await answer(page, CHANGEABLE.user)
+  await isReady(page)
+  await drawBox(page)
+  await tab(page, 'Pages')
+  await tool(page, 'Extract page')
+  await page.getByRole('dialog').getByRole('button', { name: 'OK' }).click()
+  await page.locator('.co-dialog').getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => downloads.length).toBe(1)
+  await chooseFromFile(page, /^Enter Owner Password/)
+  await answer(page, CHANGEABLE.owner)
+  await page.locator('.co-dialog').getByRole('button', { name: "Don't Save" }).click()
+  await expect(page.getByText('Unsaved', { exact: true })).toHaveCount(0)
+  await isReady(page)
+  await chooseFromFile(page, /^Save As/)
+  await page.locator('.co-dialog input').fill('copy')
+  await page.locator('.co-dialog').getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => downloads.length).toBe(2)
+  expect(Buffer.compare(await downloads[1]!.bytes, CHANGEABLE.file)).toBe(0)
 })
 
 test('the password of the owner is asked for before edits are given up', async ({ page }) => {
