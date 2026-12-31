@@ -268,11 +268,11 @@ describe('an edit that does not end with a file says nothing of the password', (
 })
 
 test.each([
-  ['has another password', '.encrypt($1, { password: password + "x" })'],
-  ['is damaged', '.encrypt($1, { password }).fill(0, 9000)'],
+  ['has another password', '.encrypt($1, { password: "another" })'],
+  ['is damaged', '.encrypt($1, { password$2 }).fill(0, 9000)'],
 ])('an edited file whose lock %s is not handed out', async (_, spoiled) => {
   const program = readFileSync(join(installed, 'in-process.cjs'), 'utf8')
-  const locks = /\.encrypt\((\w+), \{ password \}\)/g
+  const locks = /\.encrypt\((\w+), \{ password(: \w+)? \}\)/g
   expect(program.match(locks)).toHaveLength(1)
   const folder = copyOfPackageWith({ 'in-process.cjs': program.replace(locks, spoiled) })
   const request = { source: lock(report), edits: [bold], password: PASSWORD }
