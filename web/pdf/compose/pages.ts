@@ -27,7 +27,7 @@ export function keepInheritedOn(document: PDFDocument, pages: Iterable<PDFRef>):
   }
 }
 
-/** Programs that join files leave copies of pages there to which only links lead. */
+/** Programs that join files leave copies of pages to which only links lead. */
 export function pagesOutside({ context }: PDFDocument, pages: readonly PDFRef[]): PDFRef[] {
   const listed = new Set(pages)
   return context

@@ -384,6 +384,14 @@ test('a form that asks viewers to draw its fields asks for all of the new file',
   expect(await lostIn(asks, formOfOpenOffice('Second'))).toEqual([{ input: 1, ...looks }])
   expect(await lostIn(formOfOpenOffice('Second'), asks)).toEqual([{ input: 0, ...looks }])
   expect(await lostIn(asks, asks)).toEqual([])
+  const noFields = pdfOf([{}], [], '/AcroForm << /Fields [] /NeedAppearances true >>')
+  for (const files of [
+    [noFields, formOfOpenOffice('Second')],
+    [formOfOpenOffice('Second'), noFields],
+  ]) {
+    const { bytes } = await composePdf(files, [...of(0, 0), ...of(1, 0)])
+    expect(await asksForAppearances(bytes)).toBe(false)
+  }
   const { lost } = await composePdf(
     [pdfOf([{}]), formOfOpenOffice('Second'), asks],
     [0, 1, 2].flatMap((input) => of(input, 0)),
@@ -566,6 +574,27 @@ describe('the pages of a form', () => {
     const { bytes } = await composePdf([asking, contract], [...of(0, 1), ...ANNEX])
     expect(await asksForAppearances(bytes)).toBe(false)
   })
+})
+
+test('the objects of a small file have low numbers', async () => {
+  const file = pdfOf([{ drawing: text('Kept', 20, 200) }, {}], Array(5000).fill('null'))
+  const { bytes } = await composePdf([file, contract], [...of(0, 0), ...of(1, 0)])
+  const { context } = await PDFDocument.load(bytes)
+  expect(context.largestObjectNumber).toBe(context.enumerateIndirectObjects().length)
+  expect((await partsOf(bytes)).texts).toEqual(['Kept', 'Contract 1'])
+})
+
+test('a packed file does not grow when it is added to one that is not', async () => {
+  const document = await PDFDocument.create()
+  document.addPage()
+  for (let index = 0; index < 2000; index++)
+    document.addPage().node.set(PDFName.of('Own'), PDFName.of('Entry'))
+  const packed = await document.save()
+  const { bytes } = await composePdf(
+    [contract, packed],
+    [...CONTRACT, ...of(1, ...document.getPageIndices())],
+  )
+  expect(bytes.length).toBeLessThan(2 * (contract.length + packed.length))
 })
 
 test('what all pages take from above is written once', async () => {

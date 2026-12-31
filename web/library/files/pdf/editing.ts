@@ -15,7 +15,7 @@ import { problemWith } from '../fields'
 import { MADE_BY_XFA_REASON, openAdded } from './added'
 import { compare, type Comparison } from './check'
 import {
-  bookmarkNow,
+  placeOfSameBookmark,
   changesOfPages,
   lossesOf,
   NewPlaces,
@@ -170,7 +170,10 @@ async function open(
       comparison = {
         changes: changes.map((change) =>
           change.after && 'bookmark' in change.after
-            ? { ...change, after: bookmarkNow(change.after, content.content, after.content, now) }
+            ? {
+                ...change,
+                after: placeOfSameBookmark(change.after, content.content, after.content, now),
+              }
             : change,
         ),
         lost: [...comparison.lost, ...lossesOf(composed!, files)],

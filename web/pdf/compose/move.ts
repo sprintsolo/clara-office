@@ -11,7 +11,10 @@ import {
 } from 'pdf-lib'
 
 /** pdf-lib keeps the bytes of an object that it can not read, and writes them as they are. */
-function withRefs(object: PDFInvalidObject, refs: ReadonlyMap<PDFRef, PDFRef>): PDFInvalidObject {
+export function withRefs(
+  object: PDFInvalidObject,
+  refs: ReadonlyMap<PDFRef, PDFRef>,
+): PDFInvalidObject {
   const bytes = Buffer.alloc(object.sizeInBytes())
   object.copyBytesInto(bytes, 0)
   const written = bytes

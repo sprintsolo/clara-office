@@ -49,8 +49,7 @@ function pagesThatItNeeds(effect: Effect, other: Effect, file: PdfContent): read
 
 const TAKING_PAGES = ['order', 'insertion', 'removal']
 
-/** A field can be on several pages, and a button of it stands for one value. */
-function assertValuesStay(all: readonly Expected[], file: PdfContent): void {
+function assertEachValueKeepsAPlace(all: readonly Expected[], file: PdfContent): void {
   const { edit: last, effect: now } = all.at(-1)!
   const takesPages = TAKING_PAGES.includes(now.kind)
   const changed = now.kind === 'value' || now.kind === 'widget' ? now.field : undefined
@@ -93,7 +92,7 @@ export function assertGoesWith(
   file: PdfContent,
 ): void {
   const { effect } = now
-  assertValuesStay([...earlier, now], file)
+  assertEachValueKeepsAPlace([...earlier, now], file)
   for (const { edit, effect: other } of earlier) {
     if (effect.kind === 'order' && other.kind === 'order')
       throw new WrongPlace(`Edit ${edit} already gives the pages an order.`, edit)

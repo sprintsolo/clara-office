@@ -130,7 +130,6 @@ function fieldNow(field: PdfField, input: number, now: NewPlaces, nameNow: NameN
   }
 }
 
-/** A checkbox that is left alone of a group has no options any more. */
 const isSameChoice = (due: PdfField['value'], is: PdfField['value'] | undefined) =>
   same(due, is) || (due === null && is === false) || (typeof due === 'string' && is === true)
 
@@ -140,7 +139,6 @@ const isOwnValue = ({ kind, value }: PdfField, own: readonly string[]) =>
     ? own.includes(String(value))
     : own.some((each) => NOT_CHOSEN.includes(each) !== Boolean(value))
 
-/** In which order the buttons of a group stand is up to their pages. */
 const inAnyOrder = ({ kind, options }: PdfField) =>
   kind === 'choice' || !options ? options : [...options].sort()
 
@@ -252,8 +250,7 @@ export async function problemWithPages(
   }
 }
 
-/** The bookmarks of another file can stand before those of this one. */
-export function bookmarkNow(
+export function placeOfSameBookmark(
   { bookmark }: { bookmark: readonly number[] },
   before: PdfContent,
   after: PdfContent,

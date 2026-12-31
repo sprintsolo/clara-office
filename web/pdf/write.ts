@@ -5,6 +5,9 @@ const VERSION = /^%PDF-(\d\.\d)/
 export const versionOf = ({ context }: PDFDocument): string | undefined =>
   VERSION.exec(String(context.header))?.[1]
 
+export const hasPackedObjects = (file: Uint8Array): boolean =>
+  Buffer.from(file.buffer, file.byteOffset, file.length).includes('/ObjStm')
+
 export async function writeLike(
   source: Uint8Array,
   document: PDFDocument,
@@ -13,11 +16,8 @@ export async function writeLike(
   const { context } = document
   const { trailerInfo } = context
   if (trailerInfo.Info instanceof PDFDict) trailerInfo.Info = context.register(trailerInfo.Info)
-  const hasPackedObjects = Buffer.from(source.buffer, source.byteOffset, source.length).includes(
-    '/ObjStm',
-  )
   const written = await document.save({
-    useObjectStreams: hasPackedObjects,
+    useObjectStreams: hasPackedObjects(source),
     updateFieldAppearances: false,
     addDefaultPage: false,
     objectsPerTick: Infinity,

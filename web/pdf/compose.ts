@@ -8,10 +8,11 @@ import { insertBookmarks, movedTo, withoutPages, writeOutline } from './compose/
 import { readFillRecords, writeFillRecords } from './compose/fill-records'
 import { keepInheritedOn, writePages } from './compose/pages'
 import { reduce } from './compose/reduce'
+import { numberFromOne } from './compose/renumber'
 import { openSource, type LostPart, type LostPlace, type Source } from './compose/source'
 import './names'
 import { dropWhatNothingRefersTo } from './unreferenced'
-import { versionOf, writeLike } from './write'
+import { hasPackedObjects, versionOf, writeLike } from './write'
 
 export type { LostPart }
 
@@ -99,5 +100,7 @@ export async function composePdf(
   document.catalog.delete(name('Version'))
   cutReferencesTo(document, base.gone)
   dropWhatNothingRefersTo(document)
-  return { bytes: await writeLike(inputs[0]!, document, version), renamed, lost }
+  numberFromOne(document)
+  const like = inputs.find(hasPackedObjects) ?? inputs[0]!
+  return { bytes: await writeLike(like, document, version), renamed, lost }
 }

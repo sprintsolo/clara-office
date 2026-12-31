@@ -4,7 +4,7 @@ import { addAttachments } from './attachments'
 import {
   completeAddresses,
   dropActions,
-  renameDestinations,
+  rewriteDestinationNames,
   writeDestinations,
 } from './destinations'
 import { actsOnTheForm, addForm, separateForm } from './form'
@@ -41,10 +41,10 @@ export function join(
   dropApplicationData(added)
   if (catalog.has(name('OutputIntents'))) lose('colorProfile')
   rename('field', separateForm(document, base.document))
-  renameDestinations(base.document, base.destinations, () => false)
+  rewriteDestinationNames(base.document, base.destinations, () => false)
   rename(
     'destination',
-    renameDestinations(document, destinations, (key) => named.has(key)),
+    rewriteDestinationNames(document, destinations, (key) => named.has(key)),
   )
   writeDestinations(document, destinations.named)
   writeOutline(document, withoutPages(added.bookmarks, gone))

@@ -252,9 +252,11 @@ export const hasLooks = (form: PDFDict | undefined) => hasFields(form) && !asksF
 export function addForm({ catalog, context }: PDFDocument, added: PDFDict | undefined): void {
   if (!added) return
   const form = ownDictAt(catalog, FORM)
+  const asks = [form, added].some(asksForNewLooks)
   form.set(name('Fields'), context.obj([...itemsAt(form, 'Fields'), ...itemsAt(added, 'Fields')]))
   setItems(form, 'CO', [...itemsAt(form, 'CO'), ...itemsAt(added, 'CO')])
-  if (at(added, 'NeedAppearances') === PDFBool.True) form.set(name('NeedAppearances'), PDFBool.True)
+  if (asks) form.set(name('NeedAppearances'), PDFBool.True)
+  else form.delete(name('NeedAppearances'))
   const resources = unsharedResources(form)
   for (const kind of USED_BY_FIELDS) {
     const items = dictAt(dictAt(added, 'DR'), kind)?.entries() ?? []

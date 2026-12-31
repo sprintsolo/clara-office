@@ -86,7 +86,7 @@ export function writeDestinations({ catalog, context }: PDFDocument, named: Name
 }
 
 /** Programs look through the names in the order of their texts, which needs one way of writing for all of them. */
-export function renameDestinations(
+export function rewriteDestinationNames(
   document: PDFDocument,
   { named }: Destinations,
   isTaken: (meaning: string) => boolean,
