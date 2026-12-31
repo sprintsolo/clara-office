@@ -12,6 +12,7 @@ import {
 } from '../runtime/pdf-channels'
 import { filesOf } from './office-open'
 import { shownPdf, showPdf } from './pdf-document'
+import { handOverShownPdf } from './pdf-kept-writes'
 
 const pdfs = filesOf('PDF', ['pdf'])
 
@@ -41,7 +42,8 @@ const openPdf = oneAtATime(async (path: string) => {
   }
   await betweenCommandsOfAgents(async () => {
     const { mayGoOn, answer } = await askAboutEdits(() => requestPdfClose(shownPdf().view))
-    if (mayGoOn && !(answer === 'save' && isTextLeft)) return putInPlaceOfShown(path)
+    const isSaved = async () => !isTextLeft && (await handOverShownPdf())
+    if (mayGoOn && (answer !== 'save' || (await isSaved()))) return putInPlaceOfShown(path)
     if (answer === 'save') pdfs.sayNotSaved(path)
     discard(path)
   })

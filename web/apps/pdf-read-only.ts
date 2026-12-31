@@ -2,6 +2,7 @@ import { pdfIsDirty } from '../../apps/pdf/src/main/pdf-main'
 import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
 import { wrapHandlers } from '../runtime/electron-main'
 import { isViewing } from '../runtime/host'
+import { HAND_OVER } from '../runtime/pdf-channels'
 import { shownPdf } from './pdf-document'
 import { SAVE_COPY_AS_IT_IS } from './pdf-save'
 
@@ -46,6 +47,7 @@ const REQUESTS_THAT_READ: string[] = [
   PDF_CHANNELS.printerDuplex,
   PDF_CHANNELS.printerOptions,
   SAVE_COPY_AS_IT_IS,
+  HAND_OVER,
 ]
 const REFUSAL = 'the document is open for viewing only, so it cannot be changed or saved'
 

@@ -1,5 +1,6 @@
 import { ipcRenderer } from '../runtime/electron-renderer'
 import { IS_TEXT_LEFT } from '../runtime/pdf-channels'
+import { onSavingChange, presentSaving } from './pdf-hand-over'
 
 type Box = HTMLTextAreaElement | HTMLInputElement
 const LINE_OF_TEXT = '.pdf-textedit-input'
@@ -35,7 +36,8 @@ export async function finishTyping(): Promise<void> {
 export function tellWorkerOfUnfinishedText(): void {
   const { setDirty, sendCloseSaveResult } = window.pdfApi
   let isDocumentEdited = false
-  const tell = () => setDirty(isDocumentEdited || isTextUnfinished())
+  const tell = () => setDirty(isDocumentEdited || isTextUnfinished() || presentSaving().isAhead)
+  onSavingChange(tell)
   window.pdfApi.setDirty = (dirty) => {
     isDocumentEdited = dirty
     tell()

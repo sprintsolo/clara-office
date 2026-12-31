@@ -55,6 +55,8 @@ export interface Editor {
   hasUnsavedEdits?(webContentsId: number): boolean
   /** Whether this file is the document. Without it, that is what a save writes. The others are exports. */
   isDocument?(path: string): boolean
+  /** Whether the editor keeps what it writes here, and hands the file over when somebody saves. */
+  keepsUntilSaved?(path: string, copyBytes: () => Uint8Array<ArrayBuffer>): boolean
   drawMenu(webContentsId: number): void
   rename(webContentsId: number, path: string | null, to: (path: string) => string): string
   setViewing?(webContentsId: number, viewing: boolean): Promise<void>
@@ -227,6 +229,7 @@ export function serve({
   isOpenDocumentOutsideWork,
   hasUnsavedEdits,
   isDocument = isSavedDocument,
+  keepsUntilSaved,
   runAgentCommand,
   commandsThatRead,
   saysThatItTakesCommandsOn,
@@ -294,6 +297,7 @@ export function serve({
     if (kept) return keepFile(kept, copyBytes())
     if (writesNotHandedOver.delete(path)) return
     if (!sender || !(isWork(path) || isOpenDocumentOutsideWork?.(sender.id, path))) return
+    if (keepsUntilSaved?.(path, copyBytes)) return
     const kind: SavedFile['kind'] = isDocument(path) ? 'document' : 'export'
     if (together && kind === 'export') {
       const replaced = existsSync(path) ? (readFileSync(path) as Uint8Array) : null

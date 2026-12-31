@@ -11,6 +11,7 @@ import { untilSavesEnd } from '../runtime/host'
 import { rmSync } from '../runtime/node/fs'
 import { atomicCopyFile } from '../runtime/stub/atomic-write'
 import { moveShownPdf, shownPdf } from './pdf-document'
+import { applicationHasShownPdf } from './pdf-kept-writes'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
 
 export const SAVE_COPY_AS_IT_IS = 'pdf:save-as'
@@ -33,6 +34,7 @@ async function writeCopy(copy: Copy, request: SavePdfRequest): Promise<SavePdfRe
     const skipped = await savePdfToPath(copy.path, STAGE, request)
     await atomicCopyFile(STAGE, copy.path)
     copy.isWritten = true
+    applicationHasShownPdf()
     return { ok: true, ...skipped }
   } catch (error) {
     takeNameBack(copy)
@@ -42,10 +44,27 @@ async function writeCopy(copy: Copy, request: SavePdfRequest): Promise<SavePdfRe
   }
 }
 
+/** GenOffice removes what is redacted for good, and only after the person agreed to save that. */
+let redacted: string | null = null
+async function writeRedacted(target: string, write: () => unknown): Promise<unknown> {
+  redacted = target
+  try {
+    const result = (await write()) as SavePdfResult
+    if (result.ok) applicationHasShownPdf()
+    return result
+  } finally {
+    redacted = null
+  }
+}
+export const isHandedOverAtOnce = (path: string): boolean =>
+  path === redacted || path === copy?.path
+
 export function saveCopiesUnderTheirName(): void {
   wrapHandler(PDF_CHANNELS.save, (save) => async (event, given) => {
     const request = given as SavePdfRequest
-    return copy && request.path === copy.path ? writeCopy(copy, request) : save(event, request)
+    const write = () => save(event, request)
+    if (copy && request.path === copy.path) return writeCopy(copy, request)
+    return request.redactions ? writeRedacted(request.targetPath ?? request.path, write) : write()
   })
   ipcMain.handle(SAVE_COPY_AS_IT_IS, () =>
     writeCopy(copy!, {

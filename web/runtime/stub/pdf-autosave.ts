@@ -1,8 +1,6 @@
-import * as original from '../../../apps/pdf/src/renderer/useAutosave'
-import { isEmbedded } from '../embedded'
+import type * as original from '../../../apps/pdf/src/renderer/useAutosave'
 
 export * from '../../../apps/pdf/src/renderer/useAutosave'
 
-const useNoAutosave: typeof original.useAutosave = () => {}
-
-export const useAutosave = isEmbedded ? original.useAutosave : useNoAutosave
+/** GenOffice's own ends with its file. The ribbon's goes on to the application. */
+export const useAutosave: typeof original.useAutosave = () => {}

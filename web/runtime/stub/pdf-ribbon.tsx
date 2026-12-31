@@ -1,8 +1,75 @@
-import type { ComponentProps } from 'react'
+import { useLayoutEffect, useState, useSyncExternalStore, type ComponentProps } from 'react'
+import type { AutoSaveDefault, AutoSaveDefaultApi } from '@genoffice/ui'
 import * as original from '../../../apps/pdf/src/renderer/ribbon/PdfRibbon'
+import { useAutosave } from '../../../apps/pdf/src/renderer/useAutosave'
+import {
+  isSavingAs,
+  onSavingChange,
+  presentSaving,
+  savePdf,
+  writePendingWith,
+} from '../../apps/pdf-hand-over'
+import { ipcRenderer } from '../electron-renderer'
+import { useAutoSavePref } from './auto-save'
+
+type Host = ComponentProps<typeof original.PdfRibbon>['h']
+
+const autoSaveOfApplication: AutoSaveDefaultApi = {
+  getAutoSaveDefault: () =>
+    ipcRenderer.invoke('app:get-auto-save-default') as Promise<AutoSaveDefault>,
+  onAutoSaveDefaultChanged(handler) {
+    const listener = (_event: unknown, value: AutoSaveDefault) => handler(value)
+    ipcRenderer.on('app:auto-save-default-changed', listener)
+    return () => void ipcRenderer.removeListener('app:auto-save-default-changed', listener)
+  },
+}
+function useAutoSave(isUnsaved: boolean, isSaving: boolean): void {
+  const [isOn] = useAutoSavePref('aipdf.autoSave', autoSaveOfApplication)
+  useAutosave(
+    () => isOn && isUnsaved && !isSaving && !isSavingAs(),
+    () => void savePdf(true),
+  )
+}
+
+function SaveFailure({ t, reason }: { t: Host['t']; reason: string }) {
+  const [isRead, setRead] = useState(false)
+  if (isRead) return null
+  return (
+    <div className="pdf-toast pdf-toast-notice" role="status">
+      <span>{`${t('saveFailed')}: ${reason}`}</span>
+      <button type="button" onClick={() => setRead(true)}>
+        {t('ok')}
+      </button>
+    </div>
+  )
+}
 
 const NOTHING_TO_UNDO = { undoStack: [], redoStack: [], written: { undo: 0, redo: 0 } }
 
-export const PdfRibbon = ({ h }: ComponentProps<typeof original.PdfRibbon>) => (
-  <original.PdfRibbon h={h.readOnly ? { ...h, ...NOTHING_TO_UNDO } : h} />
-)
+/** GenOffice counts an edit as saved when it is in the file on the in-memory disk. */
+export function PdfRibbon({ h }: { h: Host }) {
+  const { isAhead, state, error } = useSyncExternalStore(onSavingChange, presentSaving)
+  useLayoutEffect(() => writePendingWith(h.save))
+  const dirty = h.dirty || isAhead
+  const ofEditor = h.saveState === 'saved' && isAhead ? 'idle' : h.saveState
+  const saveState = state === 'idle' ? ofEditor : state
+  useAutoSave(dirty, saveState === 'saving')
+  return (
+    <>
+      <original.PdfRibbon
+        h={{
+          ...h,
+          ...(h.readOnly && NOTHING_TO_UNDO),
+          ...(state === 'error' && { saveError: error }),
+          dirty,
+          saveState,
+          async save() {
+            await savePdf()
+            return true
+          },
+        }}
+      />
+      {state === 'error' && <SaveFailure t={h.t} reason={error} />}
+    </>
+  )
+}
