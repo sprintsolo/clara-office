@@ -57,7 +57,17 @@ function readPage(pdfium: Pdfium, pdf: OpenPdf, page: number, index: number, tur
 export function readContent(
   pdfium: Pdfium,
   pdf: OpenPdf,
-  { find, look, turns }: { find?: ReadRequest['find']; look?: LookAtPage; turns?: Turns } = {},
+  {
+    signatures,
+    find,
+    look,
+    turns,
+  }: {
+    signatures: PdfContent['signatures']
+    find?: ReadRequest['find']
+    look?: LookAtPage
+    turns?: Turns
+  },
 ): PdfContent {
   const findOn = find && finderOf(find)
   const pages = Array.from({ length: pdf.pages }, (_, index) =>
@@ -75,6 +85,7 @@ export function readContent(
     properties: readProperties(pdfium, pdf),
     allowed: readAllowed(pdfium, pdf),
     ...readKinds(pdfium, pdf),
+    signatures,
     ...(find && { matches: pages.flatMap(({ matches }) => matches) }),
   }
 }

@@ -1,5 +1,4 @@
 import { PDFDocument } from 'pdf-lib'
-import { mayCarrySignature } from '../../../../apps/pdf/src/main/pdf-signatures'
 import { isLocked } from '../../../pdf/lock'
 import { refusalOf } from '../../pdf/refusal'
 import { openSecond } from '../append/second'
@@ -7,6 +6,7 @@ import { EditRefused } from '../editing'
 import { HAS_PASSWORD } from '../recognise'
 import { lookAt, type Look } from './look'
 import type { PdfRule } from './rule'
+import { signedFile } from './signed'
 
 export const MADE_BY_XFA_REASON =
   'The pages are a form of the older kind XFA, which only its own programs show.'
@@ -34,11 +34,11 @@ export async function openAdded(
     const unsupported = (reason: string) =>
       new EditRefused({ status: 'unsupported', edit, reason: `The second file: ${reason}` })
     if (await isLocked(bytes)) throw unsupported(HAS_PASSWORD)
-    if (mayCarrySignature(bytes)) throw unsupported(SIGNED_REASON)
     const look = await lookAtAdded(bytes).catch((error: unknown) => {
       const refusal = refusalOf(error, undefined)
       throw new EditRefused('edit' in refusal ? { ...refusal, edit } : refusal)
     })
+    if (await signedFile(bytes, look.content.signatures)) throw unsupported(SIGNED_REASON)
     if (look.isMadeByXfa) throw unsupported(MADE_BY_XFA_REASON)
     return { bytes, look }
   })

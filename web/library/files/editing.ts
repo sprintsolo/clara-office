@@ -6,6 +6,7 @@ import type {
   Failed,
   Format,
   Loss,
+  PdfSignature,
   Place,
   Refusal,
   Renamed,
@@ -48,6 +49,7 @@ export type Editing = {
   changes(): Change[]
   lost?(): Loss[]
   renamed?(): Renamed[]
+  signatures?(): readonly PdfSignature[]
   close?(): void
 }
 
@@ -101,10 +103,12 @@ export async function editFile(
     if (problem) return { status: 'failed', step, earlierEdit: null, ...problem }
     const lost = editing.lost?.()
     const renamed = editing.renamed?.()
+    const signatures = editing.signatures?.()
     return {
       ...{ status: 'done', format, bytes, changes: editing.changes() },
       ...(lost?.length && { lost }),
       ...(renamed?.length && { renamed }),
+      ...(signatures?.length && { signatures }),
     }
   } catch (error) {
     if (error instanceof EditRefused) return error.answer

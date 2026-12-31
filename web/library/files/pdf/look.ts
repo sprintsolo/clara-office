@@ -5,6 +5,7 @@ import type { Widget } from './fields'
 import { unsignedCodeOf, HIGHEST_LETTER, type Line } from './lines'
 import { around, rectFrom } from './rects'
 import { readContent, type Turns } from './read'
+import { signaturesOf } from './signatures'
 
 export type LetterOnPage = { text: string; rect: PdfRect }
 export type Picture = {
@@ -131,19 +132,21 @@ function opens(pdfium: Pdfium, file: Uint8Array): boolean {
   }
 }
 
-export const lookAt = (
+export async function lookAt(
   file: Uint8Array,
   password: string | undefined,
   pagesToSeeClosely: ReadonlySet<number>,
   turns?: Turns,
-): Promise<Look> =>
-  withPdfium((pdfium) => {
+): Promise<Look> {
+  const signatures = await signaturesOf(file)
+  return withPdfium((pdfium) => {
     const opensWithoutPassword = !password || opens(pdfium, file)
     return withPdf(pdfium, file, password, (pdf: OpenPdf) => {
       const allWidgets: Widget[] = []
       const allPictures: (readonly PdfRect[])[] = []
       const closely = new Map<number, CloseLook>()
       const content = readContent(pdfium, pdf, {
+        signatures,
         turns,
         look: (page, index, { lines, widgets, pictures }) => {
           allWidgets.push(...widgets)
@@ -168,3 +171,4 @@ export const lookAt = (
       }
     })
   })
+}

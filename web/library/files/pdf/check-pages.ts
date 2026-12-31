@@ -209,8 +209,6 @@ async function compared(
   const [{ look: before }] = inputs as [Input]
   if (is.pages.length !== now.picks.length)
     differ(`The new file has ${is.pages.length} pages, and should have ${now.picks.length}.`, null)
-  if (!before.opensWithoutPassword && after.opensWithoutPassword)
-    differ('The new file opens without its password.', null)
   now.picks.forEach((pick, page) => {
     const { look, edit } = inputs[pick.input]!
     comparePage(look.content.pages[pick.page]!, is.pages[page]!, pick, now, edit)

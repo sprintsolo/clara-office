@@ -282,6 +282,58 @@ test('Save As copies a locked PDF with its lock', async ({ page }) => {
   expect(Buffer.compare(await downloads[0]!.bytes, CHANGEABLE.file)).toBe(0)
 })
 
+test('limits for the readers need a password of the owner that is another one', async ({
+  page,
+}) => {
+  const downloads = collectDownloads(page)
+  await openLocked(page, { file: sample('contract.pdf') })
+  await isReady(page)
+  await openProtection(page)
+  const passwords = protection(page).locator('input[type=password]')
+  const mayPrint = protection(page).getByRole('checkbox', { name: 'Print' })
+  const apply = protection(page).getByRole('button', { name: 'Apply' })
+  const refusal = page.locator('.co-dialog')
+  await passwords.nth(0).fill('reader')
+  await passwords.nth(1).fill('reader')
+  await mayPrint.uncheck()
+  for (const owner of ['', 'reader']) {
+    await passwords.nth(2).fill(owner)
+    await apply.click()
+    await expect(refusal).toContainText('These limits would stop nobody')
+    await refusal.getByRole('button').click()
+    await expect(passwords.nth(0)).toHaveValue('reader')
+    await expect(mayPrint).not.toBeChecked()
+  }
+  await passwords.nth(2).fill('owner')
+  await apply.click()
+  await expect(protection(page)).toHaveCount(0)
+  await save(page)
+  await expect.poll(() => downloads.length).toBe(1)
+  const saved = await downloads[0]!.bytes
+
+  await openLocked(page, { file: saved })
+  await answer(page, 'reader')
+  await isReady(page)
+  await page.keyboard.press('ControlOrMeta+p')
+  await expect(refusal).toContainText('This PDF cannot be printed')
+})
+
+test('a password that nobody could type again is not set', async ({ page }) => {
+  await openLocked(page, { file: sample('contract.pdf') })
+  await isReady(page)
+  await openProtection(page)
+  const passwords = protection(page).locator('input[type=password]')
+  const inParts = '암호'.normalize('NFD')
+  await passwords.nth(0).fill(inParts)
+  await passwords.nth(1).fill(inParts)
+  await protection(page).getByRole('button', { name: 'Apply' }).click()
+  const refusal = page.locator('.co-dialog')
+  await expect(refusal).toContainText('The password has letters that cannot be typed')
+  await expect(refusal).not.toContainText(inParts)
+  await refusal.getByRole('button').click()
+  await expect(passwords.nth(0)).toHaveValue(inParts)
+})
+
 test('a password that is set while a save runs is in the next save', async ({ page }) => {
   let release = () => {}
   const fontMayCome = new Promise<void>((resolve) => (release = resolve))

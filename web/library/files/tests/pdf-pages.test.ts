@@ -4,7 +4,7 @@ import { issue, PERSON } from '../../../tests/certificates'
 import { readWith, REFUSED } from '../../../tests/locked-pdfs'
 import { fileWithParts, partsOf } from '../../../tests/pdf-parts'
 import { signedBy } from '../../../tests/signed-pdfs'
-import type { Done, Edit } from '../contract'
+import type { Done, Edit, PdfContent } from '../contract'
 import { fill, formOf, textField, valuesOf } from './forms'
 import { answerTo, edits, editingProcesses, sample } from './library'
 import { done, insert, link, note, read, replace, textsOf } from './pdf-edits'
@@ -33,6 +33,7 @@ const emptyPage = (after: number | null): Edit => ({
   ...{ op: 'insertBlankPage', after, width: 300, height: 200 },
 })
 
+const wordsOf = (content: PdfContent) => content.pages.map((_, page) => textsOf(content, page))
 const pagesOf = async ({ bytes }: Done) =>
   (await partsOf(bytes)).texts.map((words) => words.split(' | ')[0])
 
@@ -435,6 +436,73 @@ test('a locked file stays locked in the same way', async () => {
   for (const password of ['open', 'owner'])
     expect(await readWith(bytes, password)).toMatchObject({ pages: before.pages.length + 3 })
   expect(await readWith(bytes, 'open')).toMatchObject({ rights })
+})
+
+describe('the password that a list sets or removes', () => {
+  const protect: Edit = { op: 'setProtection', userPassword: 'new', ownerPassword: 'of the owner' }
+
+  test.each<[string, Edit[]]>([
+    ['alone', [extract(1, 0), protect]],
+    ['and another edit', [protect, note('Seen', { pageIndex: 1 }), extract(1, 0)]],
+    ['and pages of another file', [remove(2), protect, append(annex), remove(0)]],
+  ])('locks the file with the pages that stay, %s', async (_, list) => {
+    const [open, answer] = await Promise.all([
+      edits(contract, ...list.filter((edit) => edit !== protect)),
+      edits(contract, ...list),
+    ])
+    const { bytes } = done(answer)
+    expect(await readWith(bytes)).toBe(REFUSED)
+    const pages = (await pagesOf(done(open))).length
+    for (const password of ['new', 'of the owner'])
+      expect(await readWith(bytes, password)).toMatchObject({ pages })
+    expect(wordsOf(await read(bytes, 'new'))).toEqual(wordsOf(await read(done(open).bytes)))
+  })
+
+  test('takes the place of the one that the file had, or leaves none', async () => {
+    const source = sample('form-lock-aes-256.pdf')
+    const as = (password: string, ...list: Edit[]) =>
+      answerTo({ request: { source, password, edits: list } })
+    const changed = done(await as('owner', append(annex), protect)).bytes
+    const { pages } = await read(source, 'open')
+    for (const password of [undefined, 'open', 'owner'])
+      expect(await readWith(changed, password)).toBe(REFUSED)
+    expect(await readWith(changed, 'new')).toMatchObject({ pages: pages.length + 3 })
+    const opened = done(await as('owner', append(annex), { op: 'removeProtection' })).bytes
+    expect(await readWith(opened)).toMatchObject({ pages: pages.length + 3 })
+    expect(await as('open', append(annex), protect)).toMatchObject({
+      ...{ status: 'locked', password: 'owner' },
+    })
+  })
+})
+
+test('a page is cropped and turned, and the pages change their order, in one list', async () => {
+  const crop: Edit = { op: 'cropPages', rect: [10, 20, 200, 250], pages: [0] }
+  const answer = done(await edits(contract, crop, rotate(90, 0), inOrder(2, 1, 0)))
+  const [first, , last] = (await read(answer.bytes)).pages
+  expect(last).toMatchObject({ box: [10, 20, 200, 250], rotation: 90 })
+  expect(first).toMatchObject({ box: (await read(contract)).pages[2]!.box, rotation: 0 })
+  expect(answer.changes).toContainEqual({
+    ...{ edit: 0, before: { page: 0, rect: (await read(contract)).pages[0]!.box } },
+    after: { page: 2, rect: [10, 20, 200, 250] },
+  })
+})
+
+test.each<Edit>([
+  { op: 'setPageSize', size: 'A5' },
+  { op: 'mergePages', perSheet: 2 },
+  { op: 'splitPages', perPage: 2 },
+  { op: 'reduceFileSize' },
+])('$op does not go with a change of the pages, in either order', async (alone) => {
+  const answers = await Promise.all([
+    edits(contract, remove(0), alone),
+    edits(contract, alone, remove(0)),
+  ])
+  expect(answers).toMatchObject([
+    { status: 'failed', step: 'address', edit: 1, earlierEdit: 0 },
+    { status: 'failed', step: 'address', edit: 0, earlierEdit: null },
+  ])
+  for (const answer of answers)
+    expect(answer).toMatchObject({ reason: expect.stringContaining('stands alone in its list') })
 })
 
 test('a file that forbids changes is arranged by its owner alone', async () => {

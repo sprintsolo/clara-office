@@ -26,6 +26,11 @@ function pagesThatItNeeds(effect: Effect, other: Effect, file: PdfContent): read
     case 'attachment':
     case 'value':
     case 'stamps':
+    case 'protection':
+    case 'size':
+    case 'sheets':
+    case 'parts':
+    case 'smaller':
       return []
     case 'bookmarks':
       return pagesOfBookmarks(effect.bookmarks)
