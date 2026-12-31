@@ -117,6 +117,32 @@ for (const editor of NAMES)
       expect(textIn((await received(page))[1]!.bytes)).toContain('Wombat')
     })
 
+for (const editor of NAMES)
+  test(`${editor}: an AutoSave that is switched off as it starts stores nothing`, async ({
+    page,
+    baseURL,
+  }) => {
+    await visit(page)
+    const { name, file, type } = EDITORS[editor]
+    const frame = await embed(page, baseURL!, editor, { name, bytes: file }, { autoSave: true })
+    expect(await outcome(page)).toBe('opened')
+    await type(page, frame, 'Quokka')
+    if (editor === 'powerpoint') await page.keyboard.press('Escape')
+    await expect.poll(async () => (await unsaved(page)).at(-1)).toBe(true)
+    await page
+      .frames()[1]!
+      .evaluate(() =>
+        new MutationObserver(() => window.dispatchEvent(new Event('blur'))).observe(
+          document.documentElement,
+          { attributeFilter: ['data-without-auto-save'] },
+        ),
+      )
+    await set(page, { showAutoSave: false })
+    await settle(page)
+    expect(await count(page)).toBe(0)
+    expect((await unsaved(page)).at(-1)).toBe(true)
+  })
+
 const MENU_OF_A_PLACE = {
   async word(_page: Page, frame: FrameLocator) {
     const paragraph = frame.locator('.doc-page p', { hasText: '서부센터는 4월에 지게차' })

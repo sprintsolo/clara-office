@@ -2,6 +2,7 @@ import { hasOpenEdit } from '../../../apps/slides/src/renderer/active-edit'
 import * as original from '../../../apps/slides/src/renderer/file-actions'
 import { IS_EDITED } from '../../apps/slides-page-channels'
 import { isTextUnfinished } from '../../apps/slides-typing'
+import { isAutoSaveOn } from '../auto-save'
 import { ipcRenderer } from '../electron-renderer'
 
 export * from '../../../apps/slides/src/renderer/file-actions'
@@ -58,11 +59,12 @@ async function saving<T>(
 /**
  * GenOffice puts an AutoSave behind a save that is running, and counts the deck as saved after each. On the desktop a
  * save takes milliseconds. An application can take long. The AutoSave would then store the same deck twice and end the
- * typing in a text box that was opened meanwhile.
+ * typing in a text box that was opened meanwhile. It also starts one that the application switched off while it asked
+ * for edits.
  */
 export const save: typeof original.save = async (getCtx, quiet) => {
   if (quiet && !(await isEdited())) return false
-  if (quiet && running > 0) return false
+  if (quiet && (running > 0 || !isAutoSaveOn())) return false
   return saving(getCtx, (ctx) => original.save(ctx, quiet))
 }
 export const saveAs: typeof original.saveAs = (getCtx) => saving(getCtx, original.saveAs)
