@@ -2,7 +2,7 @@ import { PDFDocument, PDFNumber, type PDFDict, type PDFRef } from 'pdf-lib'
 import { destinationsOf, dropWaysTo, type Destinations } from './destinations'
 import { hasXfa, isMadeByXfa } from './form'
 import { labelsOf, type Label } from './labels'
-import { itemsAt } from './objects'
+import { cutReferencesToNothing, itemsAt } from './objects'
 import { readOutline, type Bookmark } from './outline'
 import { pagesOutside, separatePagesOf } from './pages'
 
@@ -52,6 +52,7 @@ export async function hasXfaForm(bytes: Uint8Array): Promise<boolean> {
 export async function openInput(bytes: Uint8Array): Promise<Opened> {
   const document = await load(bytes)
   if (isMadeByXfa(document)) throw new PagesMadeByXfa()
+  cutReferencesToNothing(document)
   return { document, pages: separatePagesOf(document) }
 }
 

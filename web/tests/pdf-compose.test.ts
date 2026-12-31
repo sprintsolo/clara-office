@@ -649,57 +649,86 @@ test('the objects of a small file have low numbers', async () => {
   expect((await partsOf(bytes)).texts).toEqual(['Kept', 'Contract 1'])
 })
 
-test('what leads to nothing in a file does not lead to something in the new one', async () => {
-  const file = pdfOf(
-    [{ entries: '/Thumb 5 0 R /Annots [100 0 R 6 0 R]' }],
-    ['<< /Type /Annot /Subtype /Text /Rect [20 20 40 40] /Contents (Note) /Popup 7 0 R >>'],
-  )
+const NUMBERS = [
+  { numbers: 'kept', unused: [] },
+  { numbers: 'new', unused: Array<string>(5000).fill('null') },
+]
+
+test.each(NUMBERS)(
+  'what leads to nothing in a file does not lead to something in the new one, with $numbers numbers',
+  async ({ unused }) => {
+    const file = pdfOf(
+      [{ entries: '/Thumb 5 0 R /Annots [100 0 R 6 0 R]' }],
+      [
+        '<< /Type /Annot /Subtype /Text /Rect [20 20 40 40] /Contents (Note) /Popup 7 0 R >>',
+        ...unused,
+      ],
+    )
+    const { bytes } = await composePdf([file, annex], [...of(0, 0), ...ANNEX])
+    const page = (await PDFDocument.load(bytes)).getPage(0).node
+    const annotations = page.lookup(PDFName.of('Annots'), PDFArray)
+    expect(page.lookup(PDFName.of('Thumb'))).toBeUndefined()
+    expect(annotations.lookup(0, PDFDict).lookup(PDFName.of('Popup'))).toBeUndefined()
+    expect(annotations.lookup(1)).toBe(PDFNull)
+  },
+)
+
+test('what leads to nothing in a file does not lead to what is written after it', async () => {
+  const [largest] = (await PDFDocument.load(pdfOf([{}]))).context.enumerateIndirectObjects().at(-1)!
+  const file = pdfOf([{ entries: `/Thumb ${largest.objectNumber + 1} 0 R` }])
   const { bytes } = await composePdf([file, annex], [...of(0, 0), ...ANNEX])
   const page = (await PDFDocument.load(bytes)).getPage(0).node
-  const annotations = page.lookup(PDFName.of('Annots'), PDFArray)
   expect(page.lookup(PDFName.of('Thumb'))).toBeUndefined()
-  expect(annotations.lookup(0, PDFDict).lookup(PDFName.of('Popup'))).toBeUndefined()
-  expect(annotations.lookup(1)).toBe(PDFNull)
 })
 
-test('what only the end of a file or another reference leads to is still found', async () => {
-  const file = pdfOf(
-    [{ entries: '/Annots 101 0 R' }, {}],
-    [
-      '(Annual report)',
-      '102 0 R',
-      '[103 0 R]',
-      '<< /Type /Annot /Subtype /Text /Contents (Note) >>',
-    ],
-  )
-  const withInfo = Buffer.from(
-    Buffer.from(file)
-      .toString('latin1')
-      .replace('/Root 1 0 R', '/Root 1 0 R /Info << /Title 100 0 R >>'),
-    'latin1',
-  )
-  const { bytes } = await composePdf([withInfo], of(0, 0))
-  const document = await PDFDocument.load(bytes, { updateMetadata: false })
-  expect(document.getTitle()).toBe('Annual report')
-  const { context } = document
-  let annotations = document.getPage(0).node.get(PDFName.of('Annots'))
-  while (annotations instanceof PDFRef) annotations = context.lookup(annotations)
-  expect((annotations as PDFArray).lookup(0, PDFDict).toString()).toContain('(Note)')
-})
+test.each(NUMBERS)(
+  'what only the end of a file or another reference leads to is still found, with $numbers numbers',
+  async ({ unused }) => {
+    const file = pdfOf(
+      [{ entries: '/Annots 101 0 R' }, {}],
+      [
+        '(Annual report)',
+        '102 0 R',
+        '[103 0 R]',
+        '<< /Type /Annot /Subtype /Text /Contents (Note) >>',
+        ...unused,
+      ],
+    )
+    const withInfo = Buffer.from(
+      Buffer.from(file)
+        .toString('latin1')
+        .replace('/Root 1 0 R', '/Root 1 0 R /Info << /Title 100 0 R >>'),
+      'latin1',
+    )
+    const { bytes } = await composePdf([withInfo], of(0, 0))
+    const document = await PDFDocument.load(bytes, { updateMetadata: false })
+    expect(document.getTitle()).toBe('Annual report')
+    const { context } = document
+    let annotations = document.getPage(0).node.get(PDFName.of('Annots'))
+    while (annotations instanceof PDFRef) annotations = context.lookup(annotations)
+    expect((annotations as PDFArray).lookup(0, PDFDict).toString()).toContain('(Note)')
+  },
+)
 
-test('a color profile that pages share is found by each of them', async () => {
-  const page = { drawing: '/Own cs 0 0 1 sc 20 20 50 50 re f', resources: '/ColorSpace 100 0 R' }
-  const file = pdfOf([page, page, {}], ['<< /Own [/ICCBased 101 0 R] >>', stream('', '/N 3')])
-  const { bytes } = await composePdf([file], of(0, 0, 1))
-  const pages = (await PDFDocument.load(bytes)).getPages()
-  for (const { node } of pages) {
-    const color = node
-      .Resources()!
-      .lookup(PDFName.of('ColorSpace'), PDFDict)
-      .lookup(PDFName.of('Own'), PDFArray)
-    expect(String(color.lookup(1, PDFRawStream).dict)).toContain('/N 3')
-  }
-})
+test.each(NUMBERS)(
+  'a color profile that pages share is found by each of them, with $numbers numbers',
+  async ({ unused }) => {
+    const page = { drawing: '/Own cs 0 0 1 sc 20 20 50 50 re f', resources: '/ColorSpace 100 0 R' }
+    const file = pdfOf(
+      [page, page, {}],
+      ['<< /Own [/ICCBased 101 0 R] >>', stream('', '/N 3'), ...unused],
+    )
+    const { bytes } = await composePdf([file], of(0, 0, 1))
+    const pages = (await PDFDocument.load(bytes)).getPages()
+    for (const { node } of pages) {
+      const color = node
+        .Resources()!
+        .lookup(PDFName.of('ColorSpace'), PDFDict)
+        .lookup(PDFName.of('Own'), PDFArray)
+      expect(String(color.lookup(1, PDFRawStream).dict)).toContain('/N 3')
+    }
+  },
+)
 
 test('a packed file does not grow when it is added to one that is not', async () => {
   const document = await PDFDocument.create()
