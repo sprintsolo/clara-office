@@ -15,6 +15,16 @@ export interface Filter {
   extensions: string[]
 }
 
+/** GenOffice closes its own dialog on Escape before the browser can close the one in front of it. */
+window.addEventListener(
+  'keydown',
+  (event) => {
+    if (event.key === 'Escape' && document.querySelector('.co-dialog[open]'))
+      event.stopImmediatePropagation()
+  },
+  { capture: true },
+)
+
 export function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   props: Partial<HTMLElementTagNameMap[K]> = {},

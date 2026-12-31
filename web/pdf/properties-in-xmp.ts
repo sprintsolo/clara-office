@@ -1,4 +1,13 @@
-import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream, PDFRef } from 'pdf-lib'
+import {
+  decodePDFRawStream,
+  PDFDict,
+  PDFDocument,
+  PDFHexString,
+  PDFName,
+  PDFRawStream,
+  PDFRef,
+  PDFString,
+} from 'pdf-lib'
 
 const METADATA = PDFName.of('Metadata')
 const FILTER = PDFName.of('Filter')
@@ -48,6 +57,15 @@ function changeXmp(document: PDFDocument, change: (xmp: string) => string): void
   document.context.assign(place, PDFRawStream.of(dict, new TextEncoder().encode(changed)))
 }
 
+const withoutSeparators = (keywords: string) => keywords.replace(/\s*[,，;；]\s*/g, ' ').trim()
+
+/** GenOffice sets all four when one was changed, and an empty one may have a value in the XMP metadata alone. */
+function isNew({ context }: PDFDocument, name: string, text: string): boolean {
+  const value = context.lookupMaybe(context.trailerInfo.Info, PDFDict)?.lookup(PDFName.of(name))
+  const old = value instanceof PDFString || value instanceof PDFHexString ? value.decodeText() : ''
+  return name === 'Keywords' ? withoutSeparators(old) !== text : old !== text
+}
+
 /**
  * A PDF names its title, author, subject and keywords twice, and Firefox shows the ones in the XMP metadata.
  * pdf-lib changes the other ones alone.
@@ -57,28 +75,32 @@ export function changePropertiesInXmpToo(): void {
     PDFDocument.prototype
   Object.assign(PDFDocument.prototype, {
     setTitle(this: PDFDocument, ...given: Parameters<typeof setTitle>) {
+      if (isNew(this, 'Title', given[0]))
+        changeXmp(this, (xmp) => withProperty(xmp, 'dc:title', given[0], inEveryLanguage))
       setTitle.apply(this, given)
-      changeXmp(this, (xmp) => withProperty(xmp, 'dc:title', given[0], inEveryLanguage))
     },
     setAuthor(this: PDFDocument, author: string) {
+      if (isNew(this, 'Author', author))
+        changeXmp(this, (xmp) => withProperty(xmp, 'dc:creator', author, inOrder))
       setAuthor.call(this, author)
-      changeXmp(this, (xmp) => withProperty(xmp, 'dc:creator', author, inOrder))
     },
     setSubject(this: PDFDocument, subject: string) {
+      if (isNew(this, 'Subject', subject))
+        changeXmp(this, (xmp) => withProperty(xmp, 'dc:description', subject, inEveryLanguage))
       setSubject.call(this, subject)
-      changeXmp(this, (xmp) => withProperty(xmp, 'dc:description', subject, inEveryLanguage))
     },
     setKeywords(this: PDFDocument, keywords: string[]) {
-      setKeywords.call(this, keywords)
       const text = keywords.join(' ')
-      changeXmp(this, (xmp) =>
-        withProperty(
-          withProperty(xmp, 'pdf:Keywords', text, asItIs),
-          'dc:subject',
-          text,
-          inAnyOrder(keywords),
-        ),
-      )
+      if (isNew(this, 'Keywords', text))
+        changeXmp(this, (xmp) =>
+          withProperty(
+            withProperty(xmp, 'pdf:Keywords', text, asItIs),
+            'dc:subject',
+            text,
+            inAnyOrder(keywords),
+          ),
+        )
+      setKeywords.call(this, keywords)
     },
     setModificationDate(this: PDFDocument, date: Date) {
       setModificationDate.call(this, date)

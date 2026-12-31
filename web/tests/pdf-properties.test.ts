@@ -125,6 +125,14 @@ describe('the properties of a document', () => {
     ])
   })
 
+  test('that only the metadata names stay when the dialog sends them empty', async () => {
+    const sent = { title: '최종본', author: '', subject: '', keywords: '' }
+    const [metadata] = metadataStreams(await changed(await contract(OF_LIBREOFFICE), sent))
+    expect(metadata).toContain('최종본')
+    for (const kept of ['한빛상사', '>용역<', '<rdf:li>계약<', '<pdf:Keywords>계약<'])
+      expect(metadata).toContain(kept)
+  })
+
   test('are changed where the metadata writes them as attributes', async () => {
     const document = await changed(await contract(WITH_ATTRIBUTES), { keywords: 'new "one"' })
     expect(metadataStreams(document)).toEqual([

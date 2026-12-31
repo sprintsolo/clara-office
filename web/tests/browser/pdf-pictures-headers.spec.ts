@@ -195,7 +195,8 @@ test('nothing is drawn without the Korean letters, and the next try gets them', 
   await confirm(page)
   const message = page.locator('.co-dialog')
   await expect(message).toContainText('The Korean letters could not be downloaded')
-  await message.getByRole('button', { name: 'OK' }).click()
+  await page.keyboard.press('Escape')
+  await expect(message).toHaveCount(0)
   await expect(field(page, 'Header L')).toHaveValue('한빛상사')
 
   await page.unroute(KOREAN_FONT)

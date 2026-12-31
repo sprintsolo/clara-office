@@ -133,6 +133,24 @@ describe('a picture that the page clips to its place', () => {
     )
   })
 
+  test('shows no less after its hidden half was cropped away', async () => {
+    const whole: Rect = [50, 250, 250, 350]
+    const pdf = await PDFDocument.create()
+    const page = pdf.addPage([PAGE.width, PAGE.height])
+    page.pushOperators(pushGraphicsState(), rectangle(50, 250, 100, 100), clip(), endPath())
+    const picture = await pdf.embedPng(pictureOf(255))
+    page.drawImage(picture, { x: 50, y: 250, width: 200, height: 100 })
+    page.pushOperators(popGraphicsState())
+    const bytes = await edited(await pdf.save(), {
+      kind: 'replaceImage',
+      pageIndex: 0,
+      oldRect: whole,
+      rect: PLACE,
+      image: pictureOf(255),
+    })
+    for (const x of [55, 145]) expect(isNear(await colorOnPage(bytes, x, 300), RED)).toBe(true)
+  })
+
   test('is whole after it was turned', async () => {
     const wide: Rect = [50, 200, 250, 300]
     const bytes = await edited(await pageWithPictures(255, wide), {

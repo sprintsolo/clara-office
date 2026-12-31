@@ -253,6 +253,7 @@ const QUARTER_TURN_MATS: ReadonlyArray<readonly [number, number, number, number]
 ]
 
 type Transform = Pdfium['_FPDFPageObj_Transform']
+type ReplaceImageInput = Extract<ImageEditInput, { kind: 'replaceImage' }>
 
 /** The clip is in page coordinates: left where it was, it would cut the moved picture off */
 const transformWithClip = (m: Pdfium, ...change: Parameters<Transform>): void => {
@@ -262,6 +263,10 @@ const transformWithClip = (m: Pdfium, ...change: Parameters<Transform>): void =>
   )
 }
 
+/** A cropped picture keeps its place, so what the clip showed of it has to stay visible */
+const isCropOf = (old: Rect, { rect, quarterTurns }: ReplaceImageInput): boolean =>
+  !quarterTurns && old.every((side, i) => (i < 2 ? rect[i]! - side : side - rect[i]!) > -0.01)
+
 /** Optional center rotation, then the axis-aligned map old bounds → final rect
     (content orientation otherwise survives, as before) */
 function applyImageGeometry(
@@ -270,14 +275,16 @@ function applyImageGeometry(
   bounds: Rect,
   rect: Rect,
   quarterTurns?: number,
+  clipStays = false,
 ): void {
+  const transform = clipStays ? m._FPDFPageObj_Transform : transformWithClip.bind(null, m)
   let [ox1, oy1, ox2, oy2] = bounds
   const turns = (((quarterTurns ?? 0) % 4) + 4) % 4
   if (turns) {
     const cx = (ox1 + ox2) / 2
     const cy = (oy1 + oy2) / 2
     const [a, b, c, d] = QUARTER_TURN_MATS[turns]!
-    transformWithClip(m, obj, a, b, c, d, cx - a * cx - c * cy, cy - b * cx - d * cy)
+    transform(obj, a, b, c, d, cx - a * cx - c * cy, cy - b * cx - d * cy)
     if (turns % 2 === 1) {
       const w = ox2 - ox1
       const h = oy2 - oy1
@@ -291,7 +298,7 @@ function applyImageGeometry(
     const sx = (nx2 - nx1) / ow
     const sy = (ny2 - ny1) / oh
     // Post-multiplied axis-aligned map old bounds → new rect
-    transformWithClip(m, obj, sx, 0, 0, sy, nx1 - sx * ox1, ny1 - sy * oy1)
+    transform(obj, sx, 0, 0, sy, nx1 - sx * ox1, ny1 - sy * oy1)
   }
 }
 
@@ -336,7 +343,8 @@ async function replaceImage(
   m._FPDFBitmap_Destroy(bmp)
   m._free(bufPtr)
   if (!ok) throw new Error('FPDFImageObj_SetBitmap failed')
-  applyImageGeometry(m, target.obj, target.bounds, edit.rect, edit.quarterTurns)
+  const clipStays = isCropOf(target.bounds, edit)
+  applyImageGeometry(m, target.obj, target.bounds, edit.rect, edit.quarterTurns, clipStays)
 }
 
 async function deleteImage(
