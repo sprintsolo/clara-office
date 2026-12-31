@@ -11,21 +11,30 @@ async function withoutRightToCopy(userPassword: string): Promise<Buffer> {
   return Buffer.from(await document.save({ useObjectStreams: false }))
 }
 
-/** The newest list of objects does not name the lock, and the end of the file does not name the list. */
+/** The newest list of objects does not name the lock, and the end of the file does not name a list. */
 function withLostLock(file: Buffer): Buffer {
-  const root = /\/Root (\d+ \d+ R)/.exec(file.toString('latin1'))![1]
-  const list = `9999 0 obj\n<</Type/XRef/Size 1/Root ${root}/W[1 1 1]/Length 3>>\nstream\n\0\0\0\nendstream\nendobj`
-  const end = `\n${list}\nstartxref\n${10 * file.length}\n%%EOF\n`
-  return Buffer.concat([file, Buffer.from(end, 'latin1')])
+  const text = file.toString('latin1')
+  const [, trailer] = /trailer\s*<<([^]*)>>\s*startxref/.exec(text)!
+  const [root] = /\/Root \d+ \d+ R/.exec(trailer!)!
+  const list = (number: number, entries: string) =>
+    `\n${number} 0 obj\n<<${entries}/Type/XRef/W[1 1 1]/Index[0 1]/Length 3>>\nstream\n\0\0\0\nendstream\nendobj`
+  const lists = list(9998, trailer!) + list(9999, `/Size 1${root}`)
+  const objects = text.slice(0, text.lastIndexOf('xref\n0 '))
+  return Buffer.from(`${objects}${lists}\nstartxref\n0\n%%EOF\n`, 'latin1')
 }
 
-for (const [opening, password] of [
-  ['with a password', 'open'],
-  ['without a password', ''],
+/** ISO 32000-2, 7.3.5: a name may have any letter as its number. */
+const withLockSpelledOut = (file: Buffer): Buffer =>
+  Buffer.from(file.toString('latin1').replace('/Encrypt ', '/#45ncrypt '), 'latin1')
+
+for (const [kind, hide, password] of [
+  ['opens with a password and hides its lock', withLostLock, 'open'],
+  ['opens without a password and hides its lock', withLostLock, ''],
+  ['opens without a password and spells its lock out', withLockSpelledOut, ''],
 ] as const)
-  test(`a PDF that opens ${opening} and hides its lock is not converted`, async ({ page }) => {
+  test(`a PDF that ${kind} is not converted`, async ({ page }) => {
     const downloads = collectDownloads(page)
-    const file = withLostLock(await withoutRightToCopy(password))
+    const file = hide(await withoutRightToCopy(password))
     await open(page, 'pdf', 'locked.pdf', file, '', 'en')
     if (password) {
       await page.locator('input[type=password]').fill(password)
