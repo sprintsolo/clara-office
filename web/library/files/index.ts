@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type {
   Capabilities,
-  Edit,
   EditAnswer,
   EditRequest,
   Failed,
@@ -17,8 +16,8 @@ import type {
 } from './contract'
 import { LIMITS_OF_EDIT } from './limits'
 import { residentMb } from './memory'
-import { assertSource, ownCopyOf } from './request'
-import { leastMemoryMb } from './size'
+import { assertFile, filesToAppend, ownCopyOf } from './request'
+import { leastMemoryMb, tooMuchText } from './size'
 
 export type * from './contract'
 
@@ -38,10 +37,10 @@ const crash = (reason: string): Failed => ({
   places: [],
 })
 
-const tooLarge = (limit: 'time' | 'memory', most: string, needed = 'needed'): TooLarge => ({
+const tooLarge = (limit: 'time' | 'memory', most: string): TooLarge => ({
   status: 'tooLarge',
   limit,
-  reason: `The process ${needed} more than ${most}.`,
+  reason: `The process needed more than ${most}.`,
 })
 
 function assertLimits({ timeMs, memoryMb }: Required<Limits>): void {
@@ -86,8 +85,7 @@ async function inOwnProcess<C extends keyof Calls>(
 ): Promise<Calls[C][1] | Failed | TooLarge> {
   const { timeMs = LIMITS_OF_EDIT.timeMs, memoryMb = LIMITS_OF_EDIT.memoryMb } = limits
   assertLimits({ timeMs, memoryMb })
-  if (leastMb > memoryMb)
-    return tooLarge('memory', `${memoryMb} MB for the text in the file`, 'would need')
+  if (leastMb > memoryMb) return tooMuchText(memoryMb)
 
   const { child, pid } = await startLocked(memoryMb)
   let answer: Calls[C][1] | undefined
@@ -126,7 +124,7 @@ async function inOwnProcess<C extends keyof Calls>(
   }
 
   try {
-    child.send({ call, request }, (error) => {
+    child.send({ call, request, memoryMb }, (error) => {
       if (error) errors += error.message
     })
     const [ending] = await Promise.all([closed, watchMemory()])
@@ -145,17 +143,15 @@ async function inOwnProcess<C extends keyof Calls>(
 /** Applies every edit to the file, or none. An edit's places mean the file as it is passed in. */
 export async function edit(request: EditRequest, limits: Limits = {}): Promise<EditAnswer> {
   const own = ownCopyOf(request)
-  const second = own.edits.flatMap((edit: Partial<Edit> | null | undefined) =>
-    edit?.op === 'append_document' && edit.bytes instanceof Uint8Array ? edit.bytes : [],
-  )
-  return inOwnProcess('edit', own, limits, leastMemoryMb([own.source, ...second], 'edit'))
+  const files = [own.source, ...filesToAppend(own.edits)]
+  return inOwnProcess('edit', own, limits, leastMemoryMb(files, 'edit'))
 }
 
 /** Reads the file, and gives each thing in it with the place that an edit takes. */
 export async function read(request: ReadRequest, limits: Limits = {}): Promise<ReadAnswer> {
-  assertSource(request)
-  const { source } = request
-  return inOwnProcess('read', { source }, limits, leastMemoryMb([source], 'read'))
+  const { source, password } = request
+  assertFile({ source, password })
+  return inOwnProcess('read', { source, password }, limits, leastMemoryMb([source], 'read'))
 }
 
 /** Every edit that GenOffice has, by format: supported with its fields, or not with the reason. */

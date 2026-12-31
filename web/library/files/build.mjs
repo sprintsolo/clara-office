@@ -53,13 +53,25 @@ const zipByNode = {
   },
 }
 
+export const damageIsNoWrongPassword = {
+  name: 'damage-is-no-wrong-password',
+  setup({ onResolve }) {
+    onResolve({ filter: /^\.\.\/util\/zip$/ }, ({ importer }) => {
+      if (/[\\/]officecrypto-tool[\\/]/.test(importer))
+        return { path: ours('zip/after-password.cjs') }
+    })
+  },
+}
+
 export async function buildFiles(out) {
   const entryPoints = {
     index: ours('index.ts'),
     'in-process': ours('in-process.ts'),
     jsdom: ours('../../cli/jsdom.ts'),
   }
-  const bundled = await bundle(entryPoints, out, { plugins: [workbooksInMemory, zipByNode] })
+  const bundled = await bundle(entryPoints, out, {
+    plugins: [workbooksInMemory, zipByNode, damageIsNoWrongPassword],
+  })
   const notices = writeNotices(bundled, out)
   copyFileSync(ours('../../engine/dist/xlsx-engine.wasm'), join(out, 'xlsx-engine.wasm'))
   for (const name of ['contract', 'node-version', 'index', 'in-process'])

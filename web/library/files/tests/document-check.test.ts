@@ -95,7 +95,7 @@ describe('reading', () => {
     expect(await read(broken)).toMatchObject({ status: 'failed', step: 'open' })
     expect(
       await read(inRepo('apps/docs/tests/encrypted-fixtures/office-agile-password.docx')),
-    ).toMatchObject({ status: 'unsupported', reason: expect.stringContaining('password') })
+    ).toMatchObject({ status: 'locked', password: 'missing' })
   })
 })
 

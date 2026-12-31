@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
 import CFB from 'cfb'
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import { afterEach, describe, expect, test } from 'vitest'
@@ -15,6 +18,7 @@ import {
   copyOfPackageWith,
   editingProcesses,
   inRepo,
+  installed,
   run,
   sample,
   type Run,
@@ -29,6 +33,9 @@ const unlock = (file: Uint8Array, password = PASSWORD) => decryptOoxml(Buffer.fr
 const fixture = (name: string) => inRepo(`apps/docs/tests/encrypted-fixtures/${name}`)
 const report = sample('report.docx')
 const bold: Edit = { op: 'setFont', target: { blockIndexes: [3] }, bold: true }
+const agile = createRequire(import.meta.url)('officecrypto-tool/src/crypto/ecma376_agile') as {
+  encrypt(file: Buffer, password: string): Buffer
+}
 const FILES: [name: string, file: Uint8Array, edit: Edit, changed: string][] = [
   ['.docx', report, bold, 'word/document.xml'],
   ['.xlsx', shop, set('Sales', 'B2', 200), 'xl/worksheets/sheet1.xml'],
@@ -36,8 +43,7 @@ const FILES: [name: string, file: Uint8Array, edit: Edit, changed: string][] = [
 
 afterEach(() => expect(editingProcesses()).toEqual([]))
 
-/** The answer, after a look for the password in it and in all that was printed. */
-async function answered(options: Run): Promise<EditAnswer> {
+async function answerWithoutPassword(options: Run): Promise<EditAnswer> {
   const { answer, error, stderr } = await run(options)
   if (!answer) throw new Error(error ?? stderr)
   const { password } = options.request
@@ -49,9 +55,9 @@ async function answered(options: Run): Promise<EditAnswer> {
   return answer
 }
 const edited = (source: Uint8Array, password: string | undefined, ...edits: Edit[]) =>
-  answered({ request: { source, edits, password } })
+  answerWithoutPassword({ request: { source, edits, password } })
 const readOf = (source: Uint8Array, password?: string) =>
-  answered({ request: { source, password } as EditRequest, call: READ })
+  answerWithoutPassword({ request: { source, password } as EditRequest, call: READ })
 
 const MISSING = { status: 'locked', password: 'missing', reason: expect.any(String) }
 const WRONG = { status: 'locked', password: 'wrong', reason: expect.any(String) }
@@ -91,12 +97,15 @@ describe.each(FILES)('a %s file with a password', (_, file, edit, changed) => {
 
   test('is worked on in the process of the caller, too', async () => {
     const request = { source: lock(file), edits: [edit], password: PASSWORD }
-    const after = bytesOf(await answered({ request, entry: IN_PLACE }))
+    const after = bytesOf(await answerWithoutPassword({ request, entry: IN_PLACE }))
     expect(changedParts(file, await unlock(after))).toContain(changed)
-    expect(await answered({ request: { ...request, password: 'no' }, entry: IN_PLACE })).toEqual(
-      WRONG,
-    )
-    expect(await answered({ request, entry: IN_PLACE, call: READ })).toMatchObject({
+    expect(
+      await answerWithoutPassword({
+        request: { ...request, password: 'another' },
+        entry: IN_PLACE,
+      }),
+    ).toEqual(WRONG)
+    expect(await answerWithoutPassword({ request, entry: IN_PLACE, call: READ })).toMatchObject({
       status: 'done',
     })
   })
@@ -139,6 +148,17 @@ test.each([
   }
 })
 
+test('a password that is too long to be set again opens the file, and no edited one comes back', async () => {
+  const password = 'x'.repeat(256)
+  const locked = Buffer.from(agile.encrypt(Buffer.from(report), password))
+  expect((await readOf(locked, password)).status).toBe('done')
+  expect(await edited(locked, password, bold)).toEqual({
+    status: 'unsupported',
+    edit: null,
+    reason: expect.stringContaining('255'),
+  })
+})
+
 test.each([
   ['agile', 'office-agile-password.docx', 'office-agile-plain.docx'],
   ['standard', 'office-standard-password.docx', 'office-standard-plain.docx'],
@@ -171,26 +191,34 @@ const withInfo = (from: string, to: string) =>
   })
 
 describe('a lock that GenOffice does not open is not a wrong password', () => {
-  const rc4 = () =>
+  const standard = (flags: number, algorithm: number, bits: number) => () =>
     withStreams(fixture('office-standard-password.docx'), ({ EncryptionInfo: info }) => {
-      info!.writeUInt32LE(0x04, 12)
-      info!.writeUInt32LE(0x6801, 20)
+      for (const at of [4, 12]) info!.writeUInt32LE(flags, at)
+      info!.writeUInt32LE(algorithm, 20)
+      info!.writeUInt32LE(bits, 28)
     })
   test.each([
     ['of the extensible kind', () => withInfo('\x04\0\x04\0', '\x04\0\x03\0')],
-    ['with RC4', rc4],
+    ['with RC4', standard(0x04, 0x6801, 128)],
+    ['in the standard way with 256 bits', standard(0x24, 0x6610, 256)],
     ['with another chaining', () => withInfo('ModeCBC', 'ModeCFB')],
     ['with another cipher', () => withInfo('"AES"', '"RC2"')],
     ['with a hash that nobody knows', () => withInfo('SHA512', 'SHA999')],
-    [
-      'of the rights management of a company',
-      () => withStreams(lock(report), (streams) => delete streams.EncryptionInfo),
-    ],
   ])('%s', async (_, source) => {
     const answer = { status: 'unsupported', edit: null, reason: expect.any(String) }
     expect(await edited(source(), PASSWORD, bold)).toEqual(answer)
     expect(await readOf(source(), PASSWORD)).toEqual(answer)
   })
+})
+
+test('a file that its rights lock, and no password, is not supported', async () => {
+  const source = withStreams(lock(report), (streams) => delete streams.EncryptionInfo)
+  for (const password of [undefined, PASSWORD])
+    expect(await edited(source, password, bold)).toEqual({
+      status: 'unsupported',
+      edit: null,
+      reason: 'The file is locked in a way that has no password.',
+    })
 })
 
 describe('a locked file that was damaged gets an answer', () => {
@@ -235,7 +263,22 @@ describe('an edit that does not end with a file says nothing of the password', (
   ]
   test.each(LIST)('%s', async (_, expected, { source = locked, edit = bold, ...options }) => {
     const request = { source, edits: [edit], password: PASSWORD }
-    expect(await answered({ request, ...options })).toMatchObject(expected as object)
+    expect(await answerWithoutPassword({ request, ...options })).toMatchObject(expected as object)
+  })
+})
+
+test.each([
+  ['has another password', '.encrypt($1, { password: password + "x" })'],
+  ['is damaged', '.encrypt($1, { password }).fill(0, 9000)'],
+])('an edited file whose lock %s is not handed out', async (_, spoiled) => {
+  const program = readFileSync(join(installed, 'in-process.cjs'), 'utf8')
+  const locks = /\.encrypt\((\w+), \{ password \}\)/g
+  expect(program.match(locks)).toHaveLength(1)
+  const folder = copyOfPackageWith({ 'in-process.cjs': program.replace(locks, spoiled) })
+  const request = { source: lock(report), edits: [bold], password: PASSWORD }
+  expect(await answerWithoutPassword({ request, folder })).toMatchObject({
+    status: 'failed',
+    step: 'check',
   })
 })
 
@@ -247,7 +290,7 @@ test('the password is in no argument and no variable of the process', async () =
     }))`,
   })
   const request = { source: lock(report), edits: [], password: PASSWORD }
-  expect(await answered({ request, folder })).toMatchObject({ given: PASSWORD.length })
+  expect(await answerWithoutPassword({ request, folder })).toMatchObject({ given: PASSWORD.length })
 })
 
 describe('a file of another kind keeps its answer', () => {
@@ -298,7 +341,7 @@ describe('a locked file has the limits of the open one', () => {
     const edits = [set('Sales', 'B2', 200), ...more]
     const open = await answerTo({ request: { source: file, edits }, limits })
     const request = { source: lock(file), edits, password: PASSWORD }
-    expect(await answered({ request, limits })).toEqual(open)
+    expect(await answerWithoutPassword({ request, limits })).toEqual(open)
     return open
   }
   const large = zipSync({

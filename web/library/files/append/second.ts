@@ -28,6 +28,6 @@ export async function openSecond<T>(
   } catch (error) {
     if (error instanceof EditRefused) throw error
     const answer = refusalOf(error, 'open')
-    throw new EditRefused(answer.status === 'tooLarge' ? answer : { ...answer, edit })
+    throw new EditRefused('edit' in answer ? { ...answer, edit } : answer)
   }
 }

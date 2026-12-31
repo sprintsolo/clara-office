@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'nod
 import { join } from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { afterEach, describe, expect, test } from 'vitest'
-import { encryptOoxml } from '../../../../packages/electron-utils/src/ooxml-encryption'
 import type { Edit } from '../contract'
 import {
   answerTo,
@@ -180,7 +179,6 @@ describe('what is not supported', () => {
   })
 
   test.each([
-    ['a deck with a password', () => encryptOoxml(Buffer.from(deck), 'secret'), 'password'],
     ['.doc', () => inRepo('packages/file-parse/tests/fixtures/legacy-sample.doc'), 'older'],
     ['.xls', () => inRepo('apps/sheets/tests/fixtures/password-to-open.xls'), 'older'],
     ['.ppt', () => inRepo('packages/file-parse/tests/fixtures/legacy-sample.ppt'), 'older'],
@@ -355,6 +353,11 @@ test('the package names its origin and brings the licences', () => {
     'fflate',
     'cfb',
     'libeot',
+    'officecrypto-tool',
+    'crypto-js',
+    'xml2js',
+    'sax',
+    'xmlbuilder',
     'jsdom',
     'prosemirror-model',
   ])
