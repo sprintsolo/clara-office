@@ -23,6 +23,11 @@ export const PDF_REPLACED_MODULES = [
     stub: 'stub/atomic-write.ts',
   })),
   {
+    id: './font-locate',
+    importer: 'apps/pdf/src/main/text-edit.ts',
+    stub: 'stub/pdf-font-locate.ts',
+  },
+  {
     id: './App',
     importer: 'apps/pdf/src/renderer/main.tsx',
     stub: 'stub/pdf-app.tsx',

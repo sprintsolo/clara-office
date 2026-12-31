@@ -9,6 +9,7 @@ import { findShownPdfByFormerNames, moveShownPdf, newPdf, shownPdf, showPdf } fr
 import { isAheadOfApplication, keepUntilSaved } from './pdf-kept-writes'
 import { drawPdfMenu } from './pdf-menu'
 import { openDroppedPdfs } from './pdf-open'
+import { drawFieldsWithOwnFonts, writeTextWithOwnFonts } from './pdf-own-fonts'
 import { letEarlierEditsBeSaved, refuseChangesWhileReadOnly } from './pdf-read-only'
 import {
   keepNameWhilePagesChange,
@@ -21,6 +22,7 @@ import { isSignedCopy, signWithCertificateFiles } from './pdf-sign'
 const folderOfNewFiles = configuredDefaultSaveDir(app)
 shell.showItemInFolder = () => {}
 configurePdfRuntime({ preloadPath: '', openGeneratedPath: () => true })
+drawFieldsWithOwnFonts()
 
 serve({
   isDocument: (path) => isHandedOverAtOnce(path) || path === shownPdf().path || isSignedCopy(path),
@@ -30,6 +32,7 @@ serve({
     saveCopiesUnderTheirName()
     exportBesideTheDocument()
     signWithCertificateFiles()
+    writeTextWithOwnFonts()
     fetchPdfiumWhenContentIsEdited()
     findShownPdfByFormerNames()
     keepNameWhilePagesChange()

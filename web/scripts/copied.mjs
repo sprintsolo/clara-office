@@ -278,6 +278,13 @@ export const COPIED = [
     note: `${ADOBE_SANS}. Reduced to fewer characters. The GenOffice fonts are also changed and renamed.`,
   },
   {
+    name: 'Noto Sans KR, Gothic A1 and Noto Sans Symbols 2, as Clara Sans KR',
+    ...OFL,
+    url: 'https://github.com/google/fonts/tree/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl',
+    files: ['web/pdf/ClaraSansKR-*'],
+    note: `${ADOBE_SANS}. Copyright (c) HanYang I&C Co.,Ltd. Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols). Reduced to fewer characters, joined and renamed by clara-office with web/scripts/korean-pdf-font.py.`,
+  },
+  {
     name: 'Noto Serif CJK, also as GenOffice Serif KR and PMincho Kana JP',
     ...OFL,
     url: NOTO_CJK,

@@ -7,7 +7,7 @@ that section 4(b) of the license asks for.
 - **Base.** The GenOffice commit this tree is built on is recorded in
   [`web/upstream.json`](web/upstream.json) (`base`), and the `upstream` branch mirrors GenOffice
   without any commit of ours.
-- **Added.** Everything under `web/`: the browser runtime, the page and worker entries, the
+- **Added.** Everything under `web/`: the browser runtime, a Korean font for PDF files made from three others, the page and worker entries, the
   WebAssembly wrapper around the workbook engine, the command line, and their tests. The build of the
   command line changes GenOffice's texts, in memory, as `web/cli/text.mjs` lists. At build time,
   `web/vite.config.ts` (with `web/pdf-build.ts` for the PDF editor) resolves Electron, Node.js, and selected GenOffice modules to browser
