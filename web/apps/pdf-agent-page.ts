@@ -41,7 +41,7 @@ const MARKED_FOR_REDACTION =
   'the PDF has marks for redaction, and its pages can be changed as a whole only without them. ' +
   'The user applies or removes the marks, and undo_pdf takes back yours. Nothing was changed.'
 const USER_ADDS_A_FIELD =
-  'the user is setting up a form field, which would not be saved. Retry in a moment.'
+  'the user is setting up a form field, which would be lost. Retry in a moment.'
 const MARKS_ARE_LEFT =
   'the marks for redaction are not in the file. They wait until the user applies or removes them.'
 const NO_LETTERS =
@@ -173,7 +173,12 @@ function assertNothingIsTyped(): void {
   if (isTextOpen()) throw new Error(USER_IS_TYPING)
 }
 
+function assertNoFieldIsSetUp(): void {
+  if (isSettingUpField()) throw new Error(USER_ADDS_A_FIELD)
+}
+
 async function assertCanBeDone(name: string): Promise<void> {
+  assertNoFieldIsSetUp()
   if (present().ribbon.redactions.length > 0) throw new Error(MARKED_FOR_REDACTION)
   if (name !== TAKES_LOCKED_PDFS && (await isLockedOnceSaved())) throw new Error(NOT_WHILE_LOCKED)
 }
@@ -239,15 +244,16 @@ async function undo(): Promise<unknown> {
 
 async function save(): Promise<unknown> {
   assertNothingIsTyped()
-  if (isSettingUpField()) throw new Error(USER_ADDS_A_FIELD)
+  assertNoFieldIsSetUp()
   const { value: isSaved, error, leftOut } = await hearingOfSave(savePdf)
   await untilDrawn()
   if (error) throw new Error(error)
   if (!isSaved) throw new Error(presentSaving().error || NOT_SAVED)
-  if (leftOut) throw new Error(`the PDF was saved, but without these changes: ${leftOut}`)
   const { api, ribbon } = present()
-  const note = ribbon.redactions.length > 0 && { note: MARKS_ARE_LEFT }
-  return { ok: true, path: api.fileName(), ...note }
+  const note = ribbon.redactions.length > 0 ? MARKS_ARE_LEFT : ''
+  if (leftOut)
+    throw new Error(`the PDF was saved, but without these changes: ${leftOut}. ${note}`.trimEnd())
+  return { ok: true, path: api.fileName(), ...(note && { note }) }
 }
 
 const tools = pdfTools({ runTool: runToolOfGenOffice, overview, selection, undo, save })

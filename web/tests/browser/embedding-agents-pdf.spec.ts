@@ -82,7 +82,12 @@ test('an agent reads the text, comments, fields and pages, with what is not save
   await tab(frame, 'Form Design')
   await frame.locator('.pdf-formdesign-field[title="name"]').click()
   await expect(frame.locator('.pdf-formdesign-props')).toBeVisible()
-  expect(await refusal(page, 'save_pdf')).toContain('setting up a form field')
+  for (const [command, input] of [
+    ['save_pdf', {}],
+    ['set_page_size', { preset: 'A5' }],
+    ['extract_pages', { pages: '1' }],
+  ] as const)
+    expect(await refusal(page, command, input)).toContain('setting up a form field')
   await page.keyboard.press('Delete')
   await expect.poll(() => told(page, 'list_form_fields')).toContain('name: removed, not saved yet')
 })
@@ -159,14 +164,22 @@ test('an agent writes headers and watermarks in Korean with the letters of the e
   await page.route(KOREAN_FONT, (route) => route.abort())
   const frame = await openGuide(page, baseURL!)
   const drawn = sheet(frame).locator('.pdf-stamp-preview')
-  const watermark = { text: '초안' }
-  expect(await refusal(page, 'set_watermark', watermark)).toContain(
-    'Korean letters could not be downloaded',
-  )
+  const commands = [
+    ['set_watermark', { text: '초안' }],
+    ['set_header_footer', { header_left: '한빛상사' }],
+  ] as const
+  for (const [command, input] of commands)
+    expect(await refusal(page, command, input)).toContain('Korean letters could not be downloaded')
   await expect(drawn).toHaveCount(0)
+
   await page.unroute(KOREAN_FONT)
-  await ask(page, 'set_watermark', watermark)
-  await ask(page, 'set_header_footer', { header_left: '한빛상사' })
+  await page.route(KOREAN_FONT, async (route) => {
+    await page.evaluate(() => window.editor.set({ mode: 'viewing' }))
+    await route.continue()
+  })
+  expect(await refusal(page, ...commands[0])).toContain('cannot be changed')
+  await page.evaluate(() => window.editor.set({ mode: 'editing' }))
+  for (const [command, input] of commands) await ask(page, command, input)
   await expect(drawn).toHaveCount(2)
   const letters = await drawnLetters(innerFrame(page))
   expect(letters.map(({ text }) => text)).toEqual(expect.arrayContaining(['초안', '한빛상사']))
