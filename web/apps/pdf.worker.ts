@@ -4,7 +4,7 @@ import { configurePdfRuntime, pdfIsDirty } from '../../apps/pdf/src/main/pdf-mai
 import { app, shell } from '../runtime/electron-main'
 import { serve } from '../runtime/host'
 import { fetchPdfiumWhenContentIsEdited } from './pdf-content-edits'
-import { moveShownPdf, newPdf, shownPdf, showPdf } from './pdf-document'
+import { findShownPdfByFormerNames, moveShownPdf, newPdf, shownPdf, showPdf } from './pdf-document'
 import { drawPdfMenu } from './pdf-menu'
 import { openDroppedPdfs } from './pdf-open'
 import { saveCopiesUnderTheirName } from './pdf-save'
@@ -16,10 +16,12 @@ configurePdfRuntime({ preloadPath: '', openGeneratedPath: () => true })
 
 serve({
   documents: /\.pdf$/i,
+  isDocument: (path) => path === shownPdf().path,
   async open(path) {
     const view = showPdf(path ?? (await newPdf()))
-    fetchPdfiumWhenContentIsEdited()
     saveCopiesUnderTheirName()
+    fetchPdfiumWhenContentIsEdited()
+    findShownPdfByFormerNames()
     openDroppedPdfs()
     drawPdfMenu()
     return view

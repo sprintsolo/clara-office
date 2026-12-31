@@ -16,16 +16,29 @@ import { PDF_MENU_LABELS } from './pdf-menu-labels'
 const SAVE_COPY_AS_IT_IS = 'pdf:save-as'
 const STAGE = '/tmp/save-as.pdf'
 
-let copy: { path: string; isWritten: boolean } | null = null
+interface Copy {
+  path: string
+  of: string
+  isWritten: boolean
+}
+let copy: Copy | null = null
 
-/** GenOffice leaves the versions of earlier saves out of a copy. It does so in a second write, and a copy is handed over once. */
-async function writeCopy(path: string, request: SavePdfRequest): Promise<SavePdfResult> {
+function takeNameBack({ path, of }: Copy): void {
+  if (shownPdf().path === path) moveShownPdf(of)
+}
+
+/**
+ * GenOffice leaves the versions of earlier saves out of a copy. It does so in a second write, and a copy is handed over once.
+ * A save that waits for this one begins as soon as it ends, and has to find the document under the name that it keeps.
+ */
+async function writeCopy(copy: Copy, request: SavePdfRequest): Promise<SavePdfResult> {
   try {
-    const skipped = await savePdfToPath(path, STAGE, request)
-    await atomicCopyFile(STAGE, path)
-    copy!.isWritten = true
+    const skipped = await savePdfToPath(copy.path, STAGE, request)
+    await atomicCopyFile(STAGE, copy.path)
+    copy.isWritten = true
     return { ok: true, ...skipped }
   } catch (error) {
+    takeNameBack(copy)
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   } finally {
     rmSync(STAGE, { force: true })
@@ -35,13 +48,10 @@ async function writeCopy(path: string, request: SavePdfRequest): Promise<SavePdf
 export function saveCopiesUnderTheirName(): void {
   wrapHandler(PDF_CHANNELS.save, (save) => async (event, given) => {
     const request = given as SavePdfRequest
-    if (copy && request.path === copy.path) return writeCopy(copy.path, request)
-    const result = (await save(event, request)) as SavePdfResult
-    if (result.ok) setPdfSaveAsInFlight(shownPdf().view, false)
-    return result
+    return copy && request.path === copy.path ? writeCopy(copy, request) : save(event, request)
   })
   ipcMain.handle(SAVE_COPY_AS_IT_IS, () =>
-    writeCopy(copy!.path, {
+    writeCopy(copy!, {
       path: copy!.path,
       markups: [],
       drawings: [],
@@ -51,12 +61,12 @@ export function saveCopiesUnderTheirName(): void {
   )
 }
 
-async function writeWithEdits(path: string): Promise<boolean> {
+async function writeWithEdits(target: Copy): Promise<boolean> {
   const { view } = shownPdf()
-  copy = { path, isWritten: false }
+  copy = target
   try {
     if (pdfIsDirty(view.id) && !(await flushPdfSave(view, true))) return false
-    if (copy.isWritten) return true
+    if (target.isWritten) return true
     const result = (await invoke(view, SAVE_COPY_AS_IT_IS, [])) as SavePdfResult
     if (!result.ok) dialog.showErrorBox(PDF_MENU_LABELS[getUiLang()].saveAsFailed, result.error)
     return result.ok
@@ -65,23 +75,28 @@ async function writeWithEdits(path: string): Promise<boolean> {
   }
 }
 
+let isSavingAs = false
 /**
  * GenOffice writes a copy and opens it in another tab. Here the document takes the new name before it is saved, so its
  * edits are saved as always, and the old name comes back when that fails.
- * AutoSave stays held back then: it would write the edits over the document that the person wanted to keep.
  */
 export async function savePdfAs(): Promise<void> {
-  const { view, path } = shownPdf()
-  if (copy) return
+  if (isSavingAs) return
+  isSavingAs = true
+  const { view } = shownPdf()
   setPdfSaveAsInFlight(view, true)
-  const { filePath } = await dialog.showSaveDialog({
-    defaultPath: path,
-    filters: [{ name: 'PDF', extensions: ['pdf'] }],
-  })
-  if (filePath) {
+  try {
+    const { filePath } = await dialog.showSaveDialog({
+      defaultPath: shownPdf().path,
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    })
+    if (!filePath) return
     await untilSavesEnd()
+    const target = { path: filePath, of: shownPdf().path, isWritten: false }
     moveShownPdf(filePath)
-    if (!(await writeWithEdits(filePath))) return moveShownPdf(path)
+    if (!(await writeWithEdits(target))) takeNameBack(target)
+  } finally {
+    isSavingAs = false
+    setPdfSaveAsInFlight(view, false)
   }
-  setPdfSaveAsInFlight(view, false)
 }

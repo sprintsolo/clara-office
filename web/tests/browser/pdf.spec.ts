@@ -143,6 +143,41 @@ test('a dropped PDF takes the place of the present one after the question about 
   expect(problems).toEqual([])
 })
 
+test('a PDF that is saved before another one takes its place is downloaded', async ({ page }) => {
+  const downloads = collectDownloads(page)
+  await openGuide(page)
+  await highlight(page, page, 'How we run')
+  await drop(page, put('scanned.pdf', sample('scanned.pdf')))
+  await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+  await isOnPage(page, 1, 1)
+  expect(downloads.map(({ name }) => name)).toEqual(['guide.pdf'])
+  const types = (await commentsIn(await downloads[0]!.bytes)).map(({ type }) => type)
+  expect(types).toEqual(['Highlight', 'Highlight', 'Text'])
+})
+
+test('a reply that is being written stays when another PDF is dropped', async ({ page }) => {
+  await openGuide(page)
+  await goTo(page, 2)
+  const card = page.locator('.pdf-note-card').filter({ hasText: 'winter' })
+  await card.click()
+  const reply = card.getByPlaceholder('Reply')
+  await reply.fill('It does.')
+  await drop(page, put('scanned.pdf', sample('scanned.pdf')))
+  await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog(page)).toContainText('scanned.pdf')
+  await dialog(page).getByRole('button').last().click()
+  await expect(dialog(page)).toHaveCount(0)
+  await isOnPage(page, 2)
+  await expect(reply).toHaveValue('It does.')
+})
+
+test('New opens an empty PDF in another tab', async ({ page, context }) => {
+  await openGuide(page)
+  const [another] = await Promise.all([context.waitForEvent('page'), choose(page, 'File', /^New/)])
+  await isReady(another)
+  await expect(another.locator('.pdf-page')).toHaveCount(1)
+})
+
 test('Open takes a PDF, and leaves the present one for a damaged one', async ({ page }) => {
   await openGuide(page)
   const pick = async (path: string) => {

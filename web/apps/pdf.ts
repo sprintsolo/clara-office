@@ -1,7 +1,9 @@
 import { ipcRenderer } from '../runtime/electron-renderer'
 import { didApplicationTakeFailure, documentWasRead } from '../runtime/given-document'
 import { workerName } from '../runtime/language'
+import { openInNewTab } from '../runtime/new-tab'
 import { startPage } from '../runtime/page'
+import { OPEN_EMPTY_PDF } from '../runtime/pdf-channels'
 import { runPdfMenuFromKeys } from './pdf-keys'
 import { openLinksOfPages } from './pdf-links'
 import { whatPdfShows } from './pdf-shown'
@@ -14,6 +16,7 @@ const refusals = refusalsIn('PDF')
 
 ipcRenderer.answerInPage('app:get-ai-panel-prefs', async () => ({ showAiSidebar: false }))
 ipcRenderer.answerInPage('pdf:collect-garbage', async () => {})
+ipcRenderer.on(OPEN_EMPTY_PDF, () => void openInNewTab({ kind: 'blank' }))
 openLinksOfPages()
 runPdfMenuFromKeys()
 

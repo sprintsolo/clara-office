@@ -1,21 +1,52 @@
-const TEXTS = [
+import { ipcRenderer } from '../runtime/electron-renderer'
+import { IS_TEXT_LEFT } from '../runtime/pdf-channels'
+
+type Box = HTMLTextAreaElement | HTMLInputElement
+const BOXES = [
   '.pdf-note-draft-box textarea',
   '.pdf-note-edit-box textarea',
   '.pdf-note-reply-box textarea',
   '.pdf-textedit-input',
 ].join()
+const isBox = (target: EventTarget | null): target is Box =>
+  target instanceof Element && target.matches(BOXES)
 
-const typed = new Set<HTMLTextAreaElement | HTMLInputElement>()
-window.addEventListener(
-  'input',
-  ({ target }) => {
-    if (target instanceof Element && target.matches(TEXTS)) typed.add(target as HTMLTextAreaElement)
-  },
-  { capture: true },
-)
+const textAtFirst = new Map<Box, string>()
 
 /** GenOffice counts a comment or a line of text as an edit only after it left its box. */
-export function isTextUnfinished(): boolean {
-  for (const box of typed) if (!box.isConnected) typed.delete(box)
-  return [...typed].some((box) => box.value !== '')
+export const isTextUnfinished = (): boolean =>
+  [...textAtFirst].some(([box, text]) => box.isConnected && box.value !== text)
+
+/** A menu command of the worker saves, or asks about, only what it was told of. */
+export function tellWorkerOfUnfinishedText(): void {
+  const { setDirty, sendCloseSaveResult } = window.pdfApi
+  let isDocumentEdited = false
+  const tell = () => setDirty(isDocumentEdited || isTextUnfinished())
+  window.pdfApi.setDirty = (dirty) => {
+    isDocumentEdited = dirty
+    tell()
+  }
+  window.pdfApi.sendCloseSaveResult = (isSaved) => {
+    ipcRenderer.send(IS_TEXT_LEFT, isTextUnfinished())
+    sendCloseSaveResult(isSaved)
+  }
+  const boxes = new MutationObserver(() => {
+    const gone = [...textAtFirst.keys()].filter((box) => !box.isConnected)
+    if (gone.length === 0) return
+    for (const box of gone) textAtFirst.delete(box)
+    if (textAtFirst.size === 0) boxes.disconnect()
+    tell()
+  })
+  window.addEventListener(
+    'focusin',
+    ({ target }) => {
+      if (!isBox(target) || textAtFirst.has(target)) return
+      textAtFirst.set(target, target.value)
+      boxes.observe(document.body, { childList: true, subtree: true })
+    },
+    { capture: true },
+  )
+  window.addEventListener('input', ({ target }) => {
+    if (isBox(target)) tell()
+  })
 }

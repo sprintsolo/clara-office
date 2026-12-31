@@ -1,8 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
+import { PDFDocument } from 'pdf-lib'
 import {
   accept,
   asksBeforeLeaving,
   embed,
+  leaveEditor,
   outcome,
   press,
   received,
@@ -50,6 +52,8 @@ const set = (page: Page, settings: Partial<EditorSettings>) =>
   page.evaluate((settings) => window.editor.set(settings), settings)
 const rename = (page: Page, name: string) =>
   page.evaluate((name) => window.editor.rename(name), name)
+const typesOnFirstPage = async (bytes: Uint8Array) =>
+  (await commentsIn(bytes)).filter(({ page }) => page === 1).map(({ type }) => type)
 const unsaved = (page: Page) => page.evaluate(() => window.unsaved)
 
 const [WINTER, SATURDAY] = [
@@ -155,10 +159,25 @@ test('a refused save stays unsaved, and the next one has everything', async ({ p
   await note(page, frame, [0.5, 0.8], 'Ask the mill')
   const { bytes } = await save(page)
   await expect.poll(() => asksBeforeLeaving(page)).toBe(false)
-  expect((await commentsIn(bytes)).filter(({ page }) => page === 1).map((c) => c.type)).toEqual([
-    'Highlight',
-    'Text',
-  ])
+  expect(await typesOnFirstPage(bytes)).toEqual(['Highlight', 'Text'])
+})
+
+test('a new name right after a save keeps every edit once', async ({ page, baseURL }) => {
+  await visit(page)
+  const frame = await open(page, baseURL)
+  await highlight(page, frame, 'How we run')
+  await page.evaluate(() => {
+    window.answer = () => {
+      window.answer = () => {}
+      setTimeout(() => void window.editor.rename('renamed'))
+    }
+  })
+  await save(page)
+  await expect.poll(() => unsaved(page)).toEqual([true, false])
+  await draw(page, frame, 'Rectangle', [0.6, 0.6], [0.8, 0.7])
+  const { name, bytes } = await save(page, 2)
+  expect(name).toBe('renamed.pdf')
+  expect(await typesOnFirstPage(bytes)).toEqual(['Highlight', 'Square'])
 })
 
 test('an edit made while the application stores the file is kept and stays unsaved', async ({
@@ -180,10 +199,8 @@ test('an edit made while the application stores the file is kept and stays unsav
   await accept(page)
   const { bytes } = await save(page, 2)
   await expect.poll(() => asksBeforeLeaving(page)).toBe(false)
-  const types = async (file: Buffer) =>
-    (await commentsIn(file)).filter(({ page }) => page === 1).map(({ type }) => type)
-  expect(await types((await received(page))[0]!.bytes)).toEqual(['Highlight'])
-  expect(await types(bytes)).toEqual(['Highlight', 'Square'])
+  expect(await typesOnFirstPage((await received(page))[0]!.bytes)).toEqual(['Highlight'])
+  expect(await typesOnFirstPage(bytes)).toEqual(['Highlight', 'Square'])
 })
 
 test('a comment that is still being typed counts as unsaved', async ({ page, baseURL }) => {
@@ -196,6 +213,13 @@ test('a comment that is still being typed counts as unsaved', async ({ page, bas
   await expect.poll(() => unsaved(page)).toEqual([true])
   await card.getByPlaceholder('Reply').fill('')
   await expect.poll(() => unsaved(page)).toEqual([true, false])
+
+  await card.getByRole('button', { name: 'Edit', exact: true }).click()
+  const box = card.locator('.pdf-note-edit-box textarea')
+  await box.fill('')
+  await expect.poll(() => unsaved(page)).toEqual([true, false, true])
+  await box.fill(WINTER.contents)
+  await expect.poll(() => unsaved(page)).toEqual([true, false, true, false])
 })
 
 test('a new PDF takes the name of the application', async ({ page, baseURL }) => {
@@ -215,9 +239,15 @@ test('a new PDF takes the name of the application', async ({ page, baseURL }) =>
 })
 
 test.describe('Save As', () => {
-  async function saveAs(page: Page, frame: ReturnType<Page['frameLocator']>, name: string) {
+  type Frame = ReturnType<Page['frameLocator']>
+  async function askForName(page: Page, frame: Frame) {
     await page.keyboard.press('ControlOrMeta+Shift+s')
     const dialog = frame.locator('.co-dialog')
+    await expect(dialog.locator('input')).toBeVisible()
+    return dialog
+  }
+  async function saveAs(page: Page, frame: Frame, name: string) {
+    const dialog = await askForName(page, frame)
     await dialog.locator('input').fill(name)
     await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   }
@@ -266,6 +296,110 @@ test.describe('Save As', () => {
     expect(saved.name).toBe('guide.pdf')
     expect(await commentsIn(saved.bytes)).toHaveLength(1 + OF_DANA.length)
   })
+
+  test('a copy that is asked for during a save has every edit once', async ({ page, baseURL }) => {
+    await visit(page)
+    const frame = await open(page, baseURL)
+    await highlight(page, frame, 'How we run')
+    const asked = untilAskedToStoreWithoutAnswering(page)
+    await press(page, 's')
+    await asked
+    await draw(page, frame, 'Rectangle', [0.6, 0.6], [0.8, 0.7])
+    await saveAs(page, frame, 'copy')
+    await accept(page)
+    await page.evaluate(() => window.finishStoring())
+    await expect.poll(async () => (await received(page)).length).toBe(2)
+    const [first, copy] = await received(page)
+    expect([first!.name, copy!.name]).toEqual(['guide.pdf', 'copy.pdf'])
+    expect(await typesOnFirstPage(copy!.bytes)).toEqual(['Highlight', 'Square'])
+  })
+
+  test('nothing is saved under the old name while a new one is asked for', async ({
+    page,
+    baseURL,
+  }) => {
+    await visit(page)
+    const frame = await open(page, baseURL)
+    await highlight(page, frame, 'How we run')
+    const asked = untilAskedToStoreWithoutAnswering(page)
+    await press(page, 's')
+    await asked
+    await draw(page, frame, 'Rectangle', [0.6, 0.6], [0.8, 0.7])
+    const dialog = await askForName(page, frame)
+    await accept(page)
+    await page.evaluate(() => window.finishStoring())
+    await expect.poll(async () => (await received(page)).length).toBe(1)
+    await leaveEditor(page)
+    await dialog.locator('input').fill('copy')
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(async () => (await received(page)).at(-1)!.name).toBe('copy.pdf')
+    expect((await received(page)).map(({ name }) => name)).toEqual(['guide.pdf', 'copy.pdf'])
+  })
+
+  test('the keys of the editor do nothing while a name is asked for', async ({ page, baseURL }) => {
+    await visit(page)
+    const frame = await open(page, baseURL)
+    await highlight(page, frame, 'How we run')
+    const dialog = await askForName(page, frame)
+    await press(page, 's')
+    await press(page, 'p')
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(frame.getByRole('dialog')).toHaveCount(0)
+    await saveAs(page, frame, 'copy')
+    await expect
+      .poll(async () => (await received(page)).map(({ name }) => name))
+      .toEqual(['copy.pdf'])
+  })
+
+  for (const isEdited of [true, false])
+    test(`a save that waits for a refused copy ${isEdited ? 'with' : 'without'} edits goes to the document`, async ({
+      page,
+      baseURL,
+    }) => {
+      await visit(page)
+      const frame = await open(page, baseURL)
+      if (isEdited) await draw(page, frame, 'Draw', [0.3, 0.7], [0.5, 0.8])
+      else await frame.locator('.pdf-scroll').click({ position: { x: 5, y: 5 } })
+      const asked = page.evaluate(
+        () =>
+          new Promise<void>((asked) => {
+            window.answer = () => {
+              asked()
+              return new Promise((_stored, refuse) => {
+                window.finishStoring = () => refuse(new Error('The shelf is full'))
+              })
+            }
+          }),
+      )
+      await saveAs(page, frame, 'copy')
+      await asked
+      await highlight(page, frame, 'How we run')
+      await press(page, 's')
+      await accept(page)
+      await page.evaluate(() => window.finishStoring())
+      await expect.poll(async () => (await received(page)).length).toBe(1)
+      const [saved] = await received(page)
+      expect(saved!.name).toBe('guide.pdf')
+      expect((await typesOnFirstPage(saved!.bytes)).sort()).toEqual(
+        isEdited ? ['Highlight', 'Ink'] : ['Highlight'],
+      )
+      await expect.poll(() => asksBeforeLeaving(page)).toBe(false)
+    })
+
+  test('a comment that is being changed is in the copy', async ({ page, baseURL }) => {
+    await visit(page)
+    const frame = await open(page, baseURL)
+    await goTo(frame, 2)
+    const card = frame.locator('.pdf-note-card').filter({ hasText: 'winter' })
+    await card.click()
+    await card.getByRole('button', { name: 'Edit', exact: true }).click()
+    await frame.locator('.pdf-note-edit-box textarea').fill('Does this hold in summer?')
+    await saveAs(page, frame, 'copy')
+    await expect.poll(async () => (await received(page)).length).toBe(1)
+    const [copy] = await received(page)
+    expect((await commentsIn(copy!.bytes))[0]!.contents).toBe('Does this hold in summer?')
+  })
 })
 
 test('language and theme are taken at the start and while the PDF is open', async ({
@@ -296,6 +430,21 @@ test('a damaged file is reported, and nothing takes its place', async ({ page, b
   expect(await received(page)).toEqual([])
 })
 
+test('a document whose only page is missing opens, and says so in its place', async ({
+  page,
+  baseURL,
+}) => {
+  const pdf = await PDFDocument.create()
+  pdf.context.delete(pdf.addPage().ref)
+  await visit(page)
+  const frame = await embed(page, baseURL!, 'pdf', {
+    name: 'guide.pdf',
+    bytes: Buffer.from(await pdf.save()),
+  })
+  expect(await outcome(page)).toBe('opened')
+  await expect(frame.locator('.pdf-page-broken')).toBeVisible()
+})
+
 test('a file of another kind is refused', async ({ page, baseURL }) => {
   await visit(page)
   await embed(page, baseURL!, 'pdf', { name: 'guide.docx', bytes: GUIDE.bytes })
@@ -324,21 +473,31 @@ test('the document stays the one the application gave, and no agent is offered',
   await expect(refusal).rejects.toThrow()
 })
 
-test('a save that cannot load what it needs fails, and the edit is kept', async ({
-  page,
-  baseURL,
-}) => {
-  await visit(page)
-  const frame = await open(page, baseURL)
-  await page.route('**/*.wasm', (route) => route.abort())
-  await correct(page, frame, 'How we run', 'How we run the shop')
-  await press(page, 's')
-  await expect(frame.getByText(/Save failed/).first()).toBeVisible()
-  expect(await received(page)).toEqual([])
-  expect(await asksBeforeLeaving(page)).toBe(true)
+for (const [command, run] of [
+  ['save', (page: Page) => press(page, 's')],
+  [
+    'copy',
+    async (page: Page, frame: ReturnType<Page['frameLocator']>) => {
+      await page.keyboard.press('ControlOrMeta+Shift+s')
+      await frame.locator('.co-dialog').getByRole('button', { name: 'Save', exact: true }).click()
+    },
+  ],
+] as const)
+  test(`a ${command} that cannot load what it needs fails, and the edit is kept`, async ({
+    page,
+    baseURL,
+  }) => {
+    await visit(page)
+    const frame = await open(page, baseURL)
+    await page.route('**/*.wasm', (route) => route.abort())
+    await correct(page, frame, 'How we run', 'How we run the shop')
+    await run(page, frame)
+    await expect(frame.getByText(/Save failed/).first()).toBeVisible()
+    expect(await received(page)).toEqual([])
+    expect(await asksBeforeLeaving(page)).toBe(true)
 
-  await page.unroute('**/*.wasm')
-  const { bytes } = await save(page)
-  expect(await textOf(bytes, 1)).toContain('How we run the shop')
-  await expect.poll(() => asksBeforeLeaving(page)).toBe(false)
-})
+    await page.unroute('**/*.wasm')
+    const { bytes } = await save(page)
+    expect(await textOf(bytes, 1)).toContain('How we run the shop')
+    await expect.poll(() => asksBeforeLeaving(page)).toBe(false)
+  })

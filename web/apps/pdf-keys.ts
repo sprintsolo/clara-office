@@ -1,7 +1,12 @@
 import { chordsLikeliestFirst, readAccelerator } from '../runtime/accelerator'
+import { isDialogOpen } from '../runtime/clipboard'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
 
 const SAVE_AS = readAccelerator('CmdOrCtrl+Shift+S').chord
+
+const isSaveAs = (event: KeyboardEvent) => chordsLikeliestFirst(event).includes(SAVE_AS)
+/** On the desktop such a dialog is a window of the system, and GenOffice's window hears nothing. */
+const isForDialog = ({ ctrlKey, metaKey }: KeyboardEvent) => (ctrlKey || metaKey) && isDialogOpen()
 
 /** GenOffice's window saves on every S that is pressed with the command key, before the menu hears of Save As. */
 export function runPdfMenuFromKeys(): void {
@@ -9,7 +14,7 @@ export function runPdfMenuFromKeys(): void {
   window.addEventListener(
     'keydown',
     (event) => {
-      if (chordsLikeliestFirst(event).includes(SAVE_AS)) event.stopImmediatePropagation()
+      if (isSaveAs(event) || isForDialog(event)) event.stopImmediatePropagation()
     },
     { capture: true },
   )

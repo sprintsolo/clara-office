@@ -8,6 +8,8 @@ const READ_CONTENT = [
   PDF_CHANNELS.pageImagePng,
   PDF_CHANNELS.pagePreviewPng,
   PDF_CHANNELS.savedStampPicture,
+  PDF_CHANNELS.compareReadPdf,
+  PDF_CHANNELS.compareReadOpen,
 ]
 const editsContent = ({ textEdits, textInserts, imageEdits, redactions }: SavePdfRequest) =>
   [textEdits, textInserts, imageEdits, redactions].some((edits) => edits?.length)

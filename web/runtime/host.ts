@@ -55,6 +55,8 @@ export interface Editor {
   hasUnsavedEdits?(webContentsId: number): boolean
   /** What the editor writes as its document. The other files that it writes are exports. */
   documents?: RegExp
+  /** For commands that change the open document in its file at once, without a save. */
+  isDocument?(path: string): boolean
   drawMenu(webContentsId: number): void
   rename(webContentsId: number, path: string | null, to: (path: string) => string): string
   setViewing?(webContentsId: number, viewing: boolean): Promise<void>
@@ -226,6 +228,7 @@ export function serve({
   isOpenDocumentOutsideWork,
   hasUnsavedEdits,
   documents,
+  isDocument,
   runAgentCommand,
   commandsThatRead,
   saysThatItTakesCommandsOn,
@@ -233,10 +236,10 @@ export function serve({
   rename,
   setViewing,
 }: Editor): void {
-  const kindOf = (path: string): SavedFile['kind'] =>
+  const isSaved = (path: string) =>
     writing !== null && SAVES.test(writing) && (documents ?? DOCUMENT).test(path)
-      ? 'document'
-      : 'export'
+  const kindOf = (path: string): SavedFile['kind'] =>
+    isSaved(path) || isDocument?.(path) ? 'document' : 'export'
   const untilReady = untilEditorTakesCommands(saysThatItTakesCommandsOn)
   ipcMain.handle(SET, async (_event, settings) => {
     const { mode, agents, ...rest } = settings as Partial<EditorSettings>

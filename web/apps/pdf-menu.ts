@@ -2,8 +2,9 @@ import { aboutMenuItem, appMenuLabels, editMenuTemplate } from '@genoffice/elect
 import { getUiLang } from '@genoffice/i18n'
 import { flushPdfSave, sendPdfPrintRequest } from '../../apps/pdf/src/main/pdf-main'
 import '../runtime/application-menu'
-import { app, Menu, shell } from '../runtime/electron-main'
+import { Menu, post } from '../runtime/electron-main'
 import { isEmbedded } from '../runtime/host'
+import { OPEN_EMPTY_PDF } from '../runtime/pdf-channels'
 import { shownPdf } from './pdf-document'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
 import { pickPdf } from './pdf-open'
@@ -11,8 +12,7 @@ import { savePdfAs } from './pdf-save'
 
 type Template = Parameters<typeof Menu.buildFromTemplate>[0]
 
-const openEmptyPdfInNewTab = () =>
-  void shell.openExternal(`?lang=${encodeURIComponent(app.getLocale())}`)
+const openEmptyPdfInNewTab = () => post({ type: 'event', channel: OPEN_EMPTY_PDF, args: [] })
 
 /** What GenOffice's shell offers for a PDF, without its tabs, its settings and its conversions. */
 export function drawPdfMenu(): void {

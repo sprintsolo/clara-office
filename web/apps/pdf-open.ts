@@ -4,7 +4,12 @@ import { betweenCommandsOfAgents, replaceDocument, showView } from '../runtime/h
 import { readFileSync } from '../runtime/node/fs'
 import { oneAtATime } from '../runtime/one-at-a-time'
 import { askAboutEdits, discard, openDroppedFiles } from '../runtime/open-files'
-import { CAN_PDF_BE_READ, PDF_CAN_BE_READ, SHOW_ANOTHER_PDF } from '../runtime/pdf-channels'
+import {
+  CAN_PDF_BE_READ,
+  IS_TEXT_LEFT,
+  PDF_CAN_BE_READ,
+  SHOW_ANOTHER_PDF,
+} from '../runtime/pdf-channels'
 import { filesOf } from './office-open'
 import { shownPdf, showPdf } from './pdf-document'
 
@@ -17,12 +22,16 @@ const canBeRead = (path: string) =>
   })
 
 function putInPlaceOfShown(path: string): void {
-  const { view } = shownPdf()
+  const { view, path: former } = shownPdf()
   showView(showPdf(path))
   view.destroy()
+  discard(former)
   replaceDocument(path)
   post({ type: 'event', channel: SHOW_ANOTHER_PDF, args: [] })
 }
+
+let isTextLeft = false
+ipcMain.on(IS_TEXT_LEFT, (_event, isLeft: boolean) => void (isTextLeft = isLeft))
 
 const openPdf = oneAtATime(async (path: string) => {
   if (!pdfs.acceptOrRefuse(path)) return discard(path)
@@ -32,7 +41,7 @@ const openPdf = oneAtATime(async (path: string) => {
   }
   await betweenCommandsOfAgents(async () => {
     const { mayGoOn, answer } = await askAboutEdits(() => requestPdfClose(shownPdf().view))
-    if (mayGoOn) return putInPlaceOfShown(path)
+    if (mayGoOn && !(answer === 'save' && isTextLeft)) return putInPlaceOfShown(path)
     if (answer === 'save') pdfs.sayNotSaved(path)
     discard(path)
   })
