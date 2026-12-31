@@ -3,7 +3,6 @@ import { hmac } from '@noble/hashes/hmac.js'
 import { md5, ripemd160, sha1 } from '@noble/hashes/legacy.js'
 import { sha256, sha384, sha512 } from '@noble/hashes/sha2.js'
 import { Buffer } from 'buffer'
-import { unavailable } from '../unavailable'
 
 const ALGORITHMS = { md5, ripemd160, sha1, sha256, sha384, sha512 }
 
@@ -70,12 +69,6 @@ export const randomBytes = (size: number): Buffer =>
 export const getRandomValues = crypto.getRandomValues.bind(crypto)
 export const webcrypto = crypto
 export const timingSafeEqual = (a: Uint8Array, b: Uint8Array): boolean => Buffer.compare(a, b) === 0
-export const verify = unavailable('crypto.verify')
-export class X509Certificate {
-  constructor() {
-    unavailable('crypto.X509Certificate')()
-  }
-}
 export default {
   getHashes,
   createHash,

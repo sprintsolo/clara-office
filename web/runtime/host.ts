@@ -53,8 +53,7 @@ export interface Editor {
   open(path: string | null, untitled: ArrayBuffer | null): Promise<WebContents>
   isOpenDocumentOutsideWork?(webContentsId: number, path: string): boolean
   hasUnsavedEdits?(webContentsId: number): boolean
-  documentNames?: RegExp
-  /** Some of GenOffice's PDF commands write to the open file at once, without a save. */
+  /** Whether this file is the document. Without it, that is what a save writes. The others are exports. */
   isDocument?(path: string): boolean
   drawMenu(webContentsId: number): void
   rename(webContentsId: number, path: string | null, to: (path: string) => string): string
@@ -112,6 +111,8 @@ function tellDocumentsFromExports(): void {
         inTurn(channel, () => handler(...args)),
   )
 }
+export const isSaving = (): boolean => writing !== null && SAVES.test(writing)
+const isSavedDocument = (path: string): boolean => isSaving() && DOCUMENT.test(path)
 
 const writesNotHandedOver = new Set<string>()
 export const doNotHandOverNextWrite = (path: string): void => void writesNotHandedOver.add(path)
@@ -225,8 +226,7 @@ export function serve({
   open,
   isOpenDocumentOutsideWork,
   hasUnsavedEdits,
-  documentNames,
-  isDocument,
+  isDocument = isSavedDocument,
   runAgentCommand,
   commandsThatRead,
   saysThatItTakesCommandsOn,
@@ -234,10 +234,6 @@ export function serve({
   rename,
   setViewing,
 }: Editor): void {
-  const isSaved = (path: string) =>
-    writing !== null && SAVES.test(writing) && (documentNames ?? DOCUMENT).test(path)
-  const kindOf = (path: string): SavedFile['kind'] =>
-    isSaved(path) || isDocument?.(path) ? 'document' : 'export'
   const untilReady = untilEditorTakesCommands(saysThatItTakesCommandsOn)
   ipcMain.handle(SET, async (_event, settings) => {
     const { mode, agents, ...rest } = settings as Partial<EditorSettings>
@@ -250,10 +246,7 @@ export function serve({
     drawMenu(id)
   })
   ipcMain.handle(RENAME, async (_event, name) => {
-    const stem = String(name)
-      .trim()
-      .replace(/[/\\]/g, '-')
-      .replace(documentNames ?? EXTENSION, '')
+    const stem = String(name).trim().replace(/[/\\]/g, '-').replace(EXTENSION, '')
     if (!stem || stem.startsWith('.')) throw new Error('a document needs a name')
     await untilSavesEnd()
     const renamed = (path: string) => `${dirname(path)}/${stem}${extname(path)}`
@@ -301,7 +294,7 @@ export function serve({
     if (kept) return keepFile(kept, copyBytes())
     if (writesNotHandedOver.delete(path)) return
     if (!sender || !(isWork(path) || isOpenDocumentOutsideWork?.(sender.id, path))) return
-    const kind = kindOf(path)
+    const kind: SavedFile['kind'] = isDocument(path) ? 'document' : 'export'
     if (together && kind === 'export') {
       const replaced = existsSync(path) ? (readFileSync(path) as Uint8Array) : null
       return void together.push({ path, replaced, bytes: copyBytes() })
