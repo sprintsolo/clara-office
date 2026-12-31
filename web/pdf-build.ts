@@ -133,13 +133,11 @@ export function certificatesFromFilesOnly(repo: string): Plugin {
 }
 
 const GENERIC_FONT_LAST = /(?<=")(, (?:cursive|sans-serif|serif))(?=[`'])/g
-const DRAWN_AS_PICTURES = ['SignatureDialog.tsx', 'stamps.ts', 'static-form-fill.ts']
+const DRAWING_SOURCES = ['SignatureDialog.tsx', 'stamps.ts', 'static-form-fill.ts']
 
 /** Text that GenOffice draws as a picture asks the computer for Korean letters, and not every computer has them. */
 export function koreanLettersOnPictures(repo: string): Plugin {
-  const left = new Set(
-    DRAWN_AS_PICTURES.map((name) => resolve(repo, 'apps/pdf/src/renderer', name)),
-  )
+  const left = new Set(DRAWING_SOURCES.map((name) => resolve(repo, 'apps/pdf/src/renderer', name)))
   return {
     name: 'korean-letters-on-pictures',
     enforce: 'pre',

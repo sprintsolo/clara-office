@@ -10,6 +10,8 @@ const escaped = (text: string) =>
 const inEveryLanguage = (text: string) =>
   `<rdf:Alt><rdf:li xml:lang="x-default">${text}</rdf:li></rdf:Alt>`
 const inOrder = (text: string) => `<rdf:Seq><rdf:li>${text}</rdf:li></rdf:Seq>`
+const inAnyOrder = (texts: string[]) => () =>
+  `<rdf:Bag>${texts.map((text) => `<rdf:li>${escaped(text)}</rdf:li>`).join('')}</rdf:Bag>`
 const asItIs = (text: string) => text
 
 function withProperty(
@@ -47,7 +49,7 @@ function changeXmp(document: PDFDocument, change: (xmp: string) => string): void
 }
 
 /**
- * A PDF names its title, author, subject and keywords twice, and Firefox and Acrobat show the ones in the XMP metadata.
+ * A PDF names its title, author, subject and keywords twice, and Firefox shows the ones in the XMP metadata.
  * pdf-lib changes the other ones alone.
  */
 export function changePropertiesInXmpToo(): void {
@@ -68,7 +70,15 @@ export function changePropertiesInXmpToo(): void {
     },
     setKeywords(this: PDFDocument, keywords: string[]) {
       setKeywords.call(this, keywords)
-      changeXmp(this, (xmp) => withProperty(xmp, 'pdf:Keywords', keywords.join(' '), asItIs))
+      const text = keywords.join(' ')
+      changeXmp(this, (xmp) =>
+        withProperty(
+          withProperty(xmp, 'pdf:Keywords', text, asItIs),
+          'dc:subject',
+          text,
+          inAnyOrder(keywords),
+        ),
+      )
     },
     setModificationDate(this: PDFDocument, date: Date) {
       setModificationDate.call(this, date)

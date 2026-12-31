@@ -360,7 +360,14 @@ async function openPage(
           return { error: error instanceof Error ? error.message : String(error) }
         }
       },
-      'kept-files': (start) => readKeptFiles(start as string),
+      async 'kept-files'(prefix) {
+        try {
+          return { files: await readKeptFiles(prefix as string) }
+        } catch (error) {
+          console.error(error)
+          return { error: error instanceof Error ? error.message : String(error) }
+        }
+      },
       async agent(options) {
         const { command, input } = options as { command: CommandInPage; input: unknown }
         try {

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PDFDocument } from 'pdf-lib'
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName } from 'pdf-lib'
 import { expect, test } from 'vitest'
 import { openFileBackedDocument } from '../../apps/pdf/src/main/file-backed-document'
 import { UnsupportedPdfStructure } from '../../apps/pdf/src/main/pdf-file-reader'
@@ -21,7 +21,7 @@ async function withoutQuote(bytes: Uint8Array): Promise<Buffer> {
   return Buffer.from(await pdf.save({ useObjectStreams: false }))
 }
 const objectsIn = async (bytes: Uint8Array) =>
-  (await load(bytes)).context.enumerateIndirectObjects().length
+  (await load(bytes)).context.enumerateIndirectObjects().map(([ref, object]) => `${ref} ${object}`)
 
 test('a removed file leaves the PDF, and everything else stays', async () => {
   const before = await withBoth()
@@ -29,7 +29,31 @@ test('a removed file leaves the PDF, and everything else stays', async () => {
   expect(Buffer.from(before).includes('three million won')).toBe(true)
   expect(after.includes('three million won')).toBe(false)
   expect(after.includes('from May to June')).toBe(true)
-  expect(await objectsIn(after)).toBe((await objectsIn(before)) - 2)
+  const [old, left] = [await objectsIn(before), await objectsIn(after)]
+  const holding = (text: string) => expect.stringContaining(text) as string
+  expect(old.filter((each) => !left.includes(each))).toEqual([
+    holding('three million won'),
+    holding(PDFHexString.fromText(QUOTE.name).toString()),
+    holding('/Names ['),
+  ])
+  expect(left.filter((each) => !old.includes(each))).toEqual([holding('/Names [')])
+})
+
+test('a removed file leaves the PDF also when the document names it as belonging to it', async () => {
+  const invoice = await contract((pdf) => {
+    applyAttachments(pdf, { add: [QUOTE, PLAN] })
+    const specs = pdf.context
+      .enumerateIndirectObjects()
+      .filter(([, object]) => object instanceof PDFDict && object.has(PDFName.of('EF')))
+    pdf.catalog.set(PDFName.of('AF'), pdf.context.obj(specs.map(([ref]) => ref)))
+  })
+  const after = await withoutQuote(invoice)
+  expect(after.includes('three million won')).toBe(false)
+  const belonging = (await load(after)).catalog.lookup(PDFName.of('AF'), PDFArray)
+  expect(belonging.size()).toBe(1)
+  expect(belonging.lookup(0, PDFDict).get(PDFName.of('F'))).toEqual(
+    PDFHexString.fromText(PLAN.name),
+  )
 })
 
 test('a file is not removed by writing behind the bytes that hold it', async () => {

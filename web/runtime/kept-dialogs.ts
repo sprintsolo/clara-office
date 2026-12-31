@@ -45,7 +45,10 @@ const folderOf = (path: string): KeptFolder | undefined => {
 }
 
 async function mayTakeName(folder: KeptFolder, name: string): Promise<boolean> {
-  const files = await readKeptFiles(`${folder}/`)
+  const files = await readKeptFiles(`${folder}/`).catch((error: unknown) => {
+    console.error(error)
+    return []
+  })
   if (!files.some((file) => file.name === `${folder}/${name}`)) return true
   const buttons = [labels.cancel, labels.replace]
   const question = { message: name, detail: labels.exists, buttons, defaultId: 1, cancelId: 0 }

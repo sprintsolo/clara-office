@@ -7,7 +7,6 @@ const labels = inChosenLanguage({
   ko: { failed: '한글 글꼴을 내려받지 못했습니다', detail: '다시 시도하세요.' },
 })
 
-/** `koreanLettersOnPictures` in `pdf-build.ts` puts this name into the lists of fonts. */
 const FONT = 'Clara Sans KR'
 const WITHOUT_LATIN =
   'U+1100-11FF, U+2460-24FF, U+2E80-9FFF, U+A960-A97F, U+AC00-D7FF, U+F900-FAFF, U+FF00-FFEF'

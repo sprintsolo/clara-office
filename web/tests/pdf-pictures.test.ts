@@ -62,7 +62,6 @@ async function edited(bytes: Uint8Array, ...edits: ImageEditInput[]): Promise<Ui
   expect(result.skipped).toEqual([])
   return result.bytes
 }
-/** `x` and `y` in points from the lower left corner of the page. */
 async function colorOnPage(bytes: Uint8Array, x: number, y: number) {
   const shown = await renderPagePreviewPng(bytes, {
     pageIndex: 0,

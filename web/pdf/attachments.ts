@@ -43,11 +43,29 @@ function dropWhatNothingRefersTo({ context }: PDFDocument): void {
   for (const [ref] of context.enumerateIndirectObjects()) if (!found.has(ref)) context.delete(ref)
 }
 
-/** A file that is removed leaves the PDF, unless a signature covers it. */
+const attached = ({ catalog }: PDFDocument): PDFObject[] =>
+  catalog
+    .lookupMaybe(PDFName.of('Names'), PDFDict)
+    ?.lookupMaybe(PDFName.of('EmbeddedFiles'), PDFDict)
+    ?.lookupMaybe(PDFName.of('Names'), PDFArray)
+    ?.asArray() ?? []
+
+function dropFromAssociatedFiles({ catalog }: PDFDocument, removed: PDFObject[]): void {
+  const files = catalog.lookupMaybe(PDFName.of('AF'), PDFArray)
+  for (let index = (files?.size() ?? 0) - 1; index >= 0; index--)
+    if (removed.includes(files!.get(index))) files!.remove(index)
+}
+
 export function applyAttachments(pdf: PDFDocument, changes: PdfAttachmentOps): void {
+  const before = attached(pdf)
   changeAttachments(pdf, changes)
   if (!changes.remove?.length || isSigned(pdf)) return
   if (willBeAppended(pdf))
     throw new UnsupportedPdfStructure('a removed file would stay in the part that is kept')
+  const after = attached(pdf)
+  dropFromAssociatedFiles(
+    pdf,
+    before.filter((each) => each instanceof PDFRef && !after.includes(each)),
+  )
   dropWhatNothingRefersTo(pdf)
 }

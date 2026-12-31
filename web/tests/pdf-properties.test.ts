@@ -25,6 +25,7 @@ const OF_LIBREOFFICE = `${PACKET_START}
  </rdf:Alt>
 </dc:title>
 <dc:creator><rdf:Seq><rdf:li>한빛상사</rdf:li></rdf:Seq></dc:creator>
+<dc:subject><rdf:Bag><rdf:li>계약</rdf:li></rdf:Bag></dc:subject>
 <dc:description><rdf:Alt><rdf:li xml:lang="x-default">용역</rdf:li></rdf:Alt></dc:description>
 </rdf:Description>
 <rdf:Description rdf:about="" xmlns:pdf="http://ns.adobe.com/pdf/1.3/"><pdf:Producer>LibreOffice</pdf:Producer><pdf:Keywords>계약</pdf:Keywords></rdf:Description>
@@ -109,6 +110,7 @@ describe('the properties of a document', () => {
       )
         .replace('한빛상사', '홍길동')
         .replace('>용역<', '>새 용역<')
+        .replace('<rdf:li>계약</rdf:li>', '<rdf:li>계약</rdf:li><rdf:li>최종</rdf:li>')
         .replace('<pdf:Keywords>계약<', `<pdf:Keywords>${document.getKeywords()}<`)
         .replace('2026-01-01T00:00:00Z', '2027-02-03T04:05:06.000Z'),
     ])
