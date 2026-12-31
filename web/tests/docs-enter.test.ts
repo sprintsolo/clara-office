@@ -550,6 +550,33 @@ describe('both halves of a paragraph stay in its content control after', () => {
     }
   })
 
+  test('Enter in a paragraph that came back after a save without it', async () => {
+    const [aaa, both, bbb] = ['Aaa', 'OneTwo', 'Bbb'].map((words) => paragraph(words)) as string[]
+    for (const [content, all] of [
+      [control(7, both), '[7 # ]'],
+      [control(7, both + bbb), '[7 # ¶Bbb ]'],
+      [control(7, aaa + both), '[7 ¶Aaa # ]'],
+      [control(7, aaa + both + bbb), '[7 ¶Aaa # ¶Bbb ]'],
+      [control(7, aaa) + control(7, both) + control(7, bbb), '[7 ¶Aaa ] [7 # ] [7 ¶Bbb ]'],
+    ] as const)
+      for (const [offset, halves] of [
+        [3, '¶One ¶Two'],
+        [6, '¶OneTwo ¶'],
+        [0, '¶ ¶OneTwo'],
+      ] as const) {
+        const { editor, enter, place, saveOn } = await open(around(content))
+        const start = place('OneTwo') - 1
+        editor.commands.deleteRange({ from: start, to: start + 8 })
+        await saveOn()
+        editor.commands.undo()
+        editor.view.dispatch(closeHistory(editor.state.tr))
+        enter(place('OneTwo', offset))
+        expect(outline(await saveOn())).toBe(`¶First ${all.replace('#', halves)} ¶Next`)
+        editor.commands.undo()
+        expect(outline(await saveOn())).toBe(`¶First ${all.replace('#', '¶OneTwo')} ¶Next`)
+      }
+  })
+
   test('Enter, undo and redo between controls that look the same', async () => {
     const lookalikes = [
       (content: string) => control(7, content),
