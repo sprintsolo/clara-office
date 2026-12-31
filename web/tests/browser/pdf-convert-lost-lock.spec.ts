@@ -27,10 +27,15 @@ function withLostLock(file: Buffer): Buffer {
 const withLockSpelledOut = (file: Buffer): Buffer =>
   Buffer.from(file.toString('latin1').replace('/Encrypt ', '/#45ncrypt '), 'latin1')
 
-for (const [kind, hide, password] of [
-  ['opens with a password and hides its lock', withLostLock, 'open'],
-  ['opens without a password and hides its lock', withLostLock, ''],
-  ['opens without a password and spells its lock out', withLockSpelledOut, ''],
+for (const [kind, hide, password, reason] of [
+  ['opens with a password and hides its lock', withLostLock, 'open', 'encryption'],
+  ['opens without a password and hides its lock', withLostLock, '', 'encryption'],
+  [
+    'opens without a password and spells its lock out',
+    withLockSpelledOut,
+    '',
+    'does not allow copying',
+  ],
 ] as const)
   test(`a PDF that ${kind} is not converted`, async ({ page }) => {
     const downloads = collectDownloads(page)
@@ -44,11 +49,6 @@ for (const [kind, hide, password] of [
     await tab(page, 'Home')
     await tool(page, 'PDF Converter')
     await page.getByRole('menuitem', { name: 'PDF to Word' }).click()
-    const dialog = page.locator('dialog.co-dialog')
-    const refusal = dialog.filter({ hasText: 'encryption' })
-    const save = dialog.getByRole('button', { name: 'Save', exact: true })
-    await expect(refusal.or(save)).toBeVisible()
-    if (await save.isVisible()) await save.click()
-    await expect(refusal).toBeVisible()
+    await expect(page.locator('dialog.co-dialog')).toContainText(reason)
     expect(downloads).toEqual([])
   })
