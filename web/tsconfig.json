@@ -77,6 +77,8 @@
     "tests/docs-questions.test.ts",
     "tests/pdf-attachments.test.ts",
     "tests/locked-pdfs.ts",
+    "tests/pdf-compose-genoffice.test.ts",
+    "tests/pdf-compose.test.ts",
     "tests/pdf-converter.test.ts",
     "tests/pdf-lock-genoffice.test.ts",
     "tests/pdf-lock.test.ts",
