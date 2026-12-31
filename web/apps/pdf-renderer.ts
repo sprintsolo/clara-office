@@ -6,6 +6,14 @@ import { tellWorkerOfUnfinishedText } from './pdf-typing'
 const { onFileRenamed } = window.pdfApi
 window.pdfApi.onFileRenamed = (handler) => onFileRenamed((path) => flushSync(() => handler(path)))
 
+/** The file may be chosen after the person closed the dialog that asked for it, and GenOffice then keeps the certificate. */
+const { pickCertificate, releaseCertificate } = window.pdfApi
+window.pdfApi.pickCertificate = async () => {
+  const picked = await pickCertificate()
+  if (picked && !document.querySelector('.pdf-cert-dialog')) releaseCertificate(picked.certId)
+  return picked
+}
+
 answerWhetherPdfCanBeRead()
 tellWorkerOfUnfinishedText()
 await import('../../apps/pdf/src/renderer/main')

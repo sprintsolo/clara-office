@@ -16,18 +16,20 @@ import {
   isHandedOverAtOnce,
   saveCopiesUnderTheirName,
 } from './pdf-save'
+import { isSignedCopy, signWithCertificateFiles } from './pdf-sign'
 
 const folderOfNewFiles = configuredDefaultSaveDir(app)
 shell.showItemInFolder = () => {}
 configurePdfRuntime({ preloadPath: '', openGeneratedPath: () => true })
 
 serve({
-  isDocument: (path) => isHandedOverAtOnce(path) || path === shownPdf().path,
+  isDocument: (path) => isHandedOverAtOnce(path) || path === shownPdf().path || isSignedCopy(path),
   keepUntilSaved: (path, copyBytes) => !isHandedOverAtOnce(path) && keepUntilSaved(path, copyBytes),
   async open(path) {
     const view = showPdf(path ?? (await newPdf()))
     saveCopiesUnderTheirName()
     exportBesideTheDocument()
+    signWithCertificateFiles()
     fetchPdfiumWhenContentIsEdited()
     findShownPdfByFormerNames()
     keepNameWhilePagesChange()
