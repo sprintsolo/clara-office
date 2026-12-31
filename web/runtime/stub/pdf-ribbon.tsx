@@ -59,24 +59,26 @@ function SaveFailure({ t, reason }: { t: Host['t']; reason: string }) {
 
 interface NewFile {
   make(h: Host): unknown
-  areEditsWritten: boolean
+  writesLeft: number
 }
+const MOST_WRITES = 3
 
-function useFileWithEdits(h: Host, refuse: () => void) {
+function useFileWithEdits(h: Host, refuse: (reason: string) => void) {
   const [file, setFile] = useState<NewFile | null>(null)
   useEffect(() => {
     if (!file) return
     setFile(null)
-    if (h.redactions.length > 0) refuse()
-    else if (file.areEditsWritten || !h.dirty) file.make(h)
+    if (h.redactions.length > 0) refuse(h.t('redactStructureBlocked'))
+    else if (!h.dirty) file.make(h)
+    else if (file.writesLeft === 0) refuse(h.t('saveFailed'))
     else
       void h.save(false, true).then((areEditsWritten) => {
-        if (areEditsWritten) setFile({ ...file, areEditsWritten })
+        if (areEditsWritten) setFile({ ...file, writesLeft: file.writesLeft - 1 })
       })
   }, [file, h, refuse])
   return async (make: NewFile['make']) => {
     await finishTyping()
-    setFile({ make, areEditsWritten: false })
+    setFile({ make, writesLeft: MOST_WRITES })
   }
 }
 
@@ -101,7 +103,7 @@ export function PdfRibbon({ h }: { h: Host }) {
   const isRefused = latest === 'error' && !isOfEditor
   useAutoSave(dirty, saveState === 'saving')
   const [refusal, setRefusal] = useState<string | null>(null)
-  const makeFileWithEdits = useFileWithEdits(h, () => setRefusal(h.t('redactStructureBlocked')))
+  const makeFileWithEdits = useFileWithEdits(h, setRefusal)
   return (
     <>
       <original.PdfRibbon

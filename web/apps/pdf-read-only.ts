@@ -88,7 +88,7 @@ export function refuseChangesWhileReadOnly(): void {
     (channel, handler) =>
       (...args) =>
         isReadOnly() && !savesEarlierEdits(channel)
-          ? { ok: false, error: REFUSAL }
+          ? { ok: false, error: REFUSAL, reason: REFUSAL }
           : handler(...args),
   )
 }

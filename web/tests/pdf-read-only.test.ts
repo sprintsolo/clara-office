@@ -13,7 +13,8 @@ const { noteEditsBeforeReadOnly, refuseChangesWhileReadOnly } =
   await import('../apps/pdf-read-only')
 
 const view = new WebContents()
-const REFUSED = { ok: false, error: expect.stringContaining('viewing only') }
+const REASON = expect.stringContaining('viewing only')
+const REFUSED = { ok: false, error: REASON, reason: REASON }
 for (const channel of ['pdf:save', 'pdf:read-file', 'pdf:of-the-next-version'])
   ipcMain.handle(channel, () => 'done')
 refuseChangesWhileReadOnly()

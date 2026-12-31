@@ -41,6 +41,21 @@ async function locked(
   return Buffer.from(await document.save({ useObjectStreams: false }))
 }
 
+/** The newest list of objects does not name the lock, and the end of the file does not name the list. */
+function withLostLock(file: Buffer) {
+  const root = /\/Root (\d+ \d+ R)/.exec(file.toString('latin1'))![1]
+  const list = `9999 0 obj\n<</Type/XRef/Size 1/Root ${root}/W[1 1 1]/Length 3>>\nstream\n\0\0\0\nendstream\nendobj`
+  return Buffer.concat([
+    file,
+    Buffer.from(`\n${list}\nstartxref\n${10 * file.length}\n%%EOF\n`, 'latin1'),
+  ])
+}
+const withLockUnknownToPdfium = (file: Buffer) =>
+  Buffer.from(
+    file.toString('latin1').replace(/\/StmF \/StdCF\s\/StrF \/StdCF/, '/StmF/StdCF/StrF/Identity'),
+    'latin1',
+  )
+
 async function start(page: Page, file: Uint8Array = GUIDE.bytes, password?: string) {
   const downloads = collectDownloads(page)
   await open(page, 'pdf', GUIDE.name, Buffer.from(file), '', 'en')
@@ -208,6 +223,35 @@ test('pictures show the edits that are not saved', async ({ page }) => {
   await expect(page.locator('.pdf-toast')).toHaveCount(0)
 })
 
+test('an edit that is made while the others are written is in the new file, too', async ({
+  page,
+}) => {
+  const original = await (await withRoomToShrink(GUIDE.bytes)).save({ useObjectStreams: false })
+  const { result, downloads } = await start(page, original)
+  let letGo = () => {}
+  const isHeld = new Promise<void>((resolve) => {
+    void page.route(/ClaraSansKR/, async (route) => {
+      resolve()
+      await new Promise<void>((go) => (letGo = go))
+      await route.continue()
+    })
+  })
+  await goTo(page, 4)
+  await page.getByTitle('name', { exact: true }).fill('홍길동')
+  await reduceFileSize(page)
+  await isHeld
+  await goTo(page, 1)
+  await highlight(page, page, 'How we run')
+  letGo()
+  await question(page).getByRole('button', { name: 'Save', exact: true }).click()
+  const { bytes } = await result()
+  expect(await valuesIn(bytes)).toMatchObject({ name: '홍길동' })
+  expect(await commentsIn(bytes)).toHaveLength((await commentsIn(GUIDE.bytes)).length + 1)
+  downloads.length = 0
+  await exportPictures(page)
+  expect(Object.keys(unzipSync((await result()).bytes))).toHaveLength(5)
+})
+
 test('several pages on a sheet show their form fields and comments', async ({ page }) => {
   const { result } = await start(page)
   await highlight(page, page, 'How we run')
@@ -261,6 +305,18 @@ test('the person agrees to pictures of a locked PDF before they are made', async
   expect(downloads).toHaveLength(0)
   await question(page).getByRole('button', { name: 'Export as PNG' }).click()
   expect(Object.keys(unzipSync((await result()).bytes))).toHaveLength(5)
+})
+
+test('no pictures are made without a question when the lock of a PDF is hard to find', async ({
+  page,
+}) => {
+  const file = await locked(await PDFDocument.load(GUIDE.bytes), { copying: false })
+  const { downloads } = await start(page, withLostLock(file), 'open')
+  await exportPictures(page)
+  await expect(page.locator('.pdf-toast-notice')).toContainText(
+    'the lock of this PDF cannot be taken off',
+  )
+  expect(downloads).toHaveLength(0)
 })
 
 test('readers make no pictures of a PDF whose owner forbids copying', async ({ page }) => {
@@ -323,6 +379,9 @@ test('a PDF is compared whose lock PDFium does not know', async ({ page }) => {
   await compareWith(page, 'other.pdf', sample('form.pdf'))
   await expect(page.locator('.pdf-compare-other')).toHaveText('other.pdf')
   await expect(page.locator('.pdf-compare')).toContainText('Both documents carry the same text')
+  const guide = await locked(await PDFDocument.load(GUIDE.bytes), {}, { userPassword: '' })
+  await compareWith(page, 'guide.pdf', withLockUnknownToPdfium(guide))
+  await expect(page.locator('.pdf-compare-other')).toHaveText('guide.pdf')
 })
 
 test('the person is told why there are no pictures of a PDF whose lock stays', async ({ page }) => {
