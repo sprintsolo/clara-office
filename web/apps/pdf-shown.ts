@@ -5,7 +5,7 @@ const inEveryLanguage = (key: 'loadError' | 'noFile') =>
 const FAILURES = inEveryLanguage('loadError')
 const NOTHING = inEveryLanguage('noFile')
 
-/** GenOffice tells nobody how opening a document went. It shows the document, or a sentence in its place. */
+/** GenOffice tells nobody how opening a document went. */
 export function whatPdfShows(): 'document' | 'failure' | 'nothing' | undefined {
   if (document.querySelector('.pdf-page-content, .pdf-page-broken')) return 'document'
   const sentence = document.querySelector('.pdf-placeholder')?.textContent

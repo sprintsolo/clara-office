@@ -18,9 +18,8 @@ import { sample } from './editor'
 
 export const GUIDE = { name: 'guide.pdf', bytes: sample('guide.pdf') }
 
-/** The page itself, or the frame of an embedded editor. */
 type Place = Page | FrameLocator
-type Point = readonly [x: number, y: number]
+type ShareOfView = readonly [x: number, y: number]
 
 export const sheet = (place: Place, number = 1) =>
   place.locator(`.pdf-page`, { has: place.locator('.pdf-page-content') }).nth(number - 1)
@@ -64,8 +63,12 @@ export async function highlight(page: Page, place: Place, words: string) {
   await place.locator('.pdf-sel-popup button').first().click()
 }
 
-/** Draws with a tool and puts it away. The points are parts of the window that shows the pages. */
-export async function draw(page: Page, place: Place, name: string, ...points: [Point, ...Point[]]) {
+export async function draw(
+  page: Page,
+  place: Place,
+  name: string,
+  ...points: [ShareOfView, ...ShareOfView[]]
+) {
   await tab(place, 'Annotate')
   await tool(place, name)
   const { x, y, width, height } = (await place.locator('.pdf-scroll').boundingBox())!
@@ -76,7 +79,7 @@ export async function draw(page: Page, place: Place, name: string, ...points: [P
   await page.mouse.up()
   await tool(place, name)
 }
-export async function note(page: Page, place: Place, at: Point, words: string) {
+export async function note(page: Page, place: Place, at: ShareOfView, words: string) {
   await draw(page, place, 'Note', at)
   await place.locator('.pdf-note-draft-box textarea').fill(words)
   await page.keyboard.press('ControlOrMeta+Enter')
@@ -92,8 +95,7 @@ export async function fillForm(page: Page, place: Place, name: string) {
   await place.locator('.pdf-form-checkbox').click()
 }
 
-/** Puts a picture on the page as a stamp. */
-export async function stamp(page: Page, place: Place, at: Point) {
+export async function stamp(page: Page, place: Place, at: ShareOfView) {
   await tab(place, 'Annotate')
   await tool(place, 'Stamp')
   const dialog = place.getByRole('dialog')
@@ -158,8 +160,7 @@ export async function valuesIn(bytes: Uint8Array) {
   )
 }
 
-/** The objects of the file before that the file after no longer has as they were. */
-export async function changedObjects(before: Uint8Array, after: Uint8Array) {
+export async function kindsOfChangedObjects(before: Uint8Array, after: Uint8Array) {
   const [old, now] = await Promise.all(
     [before, after].map((bytes) => PDFDocument.load(bytes, { updateMetadata: false })),
   )

@@ -17,7 +17,7 @@ const textAtFirst = new Map<Box, string>()
 export const isTextUnfinished = (): boolean =>
   [...textAtFirst].some(([box, text]) => box.isConnected && box.value !== text)
 
-/** A menu command of the worker saves, or asks about, only what it was told of. */
+/** GenOffice's menu saves nothing, and its close asks nothing, while no edit is reported. */
 export function tellWorkerOfUnfinishedText(): void {
   const { setDirty, sendCloseSaveResult } = window.pdfApi
   let isDocumentEdited = false

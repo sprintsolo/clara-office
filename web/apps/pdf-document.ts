@@ -54,10 +54,9 @@ export function findShownPdfByFormerNames(): void {
   )
 }
 
-/** A copy without the redacted text, or with a signature, takes the place of the document. */
+/** GenOffice calls this for a signed copy, too. */
 setPdfRedactionSavedHook((_view, path) => void (shown = { ...shown, path }))
 
-/** Its file is on the in-memory disk from the start, as GenOffice's shell makes one. */
 export async function newPdf(): Promise<string> {
   const path = `${WORK}/${PDF_MENU_LABELS[getUiLang()].untitled}.pdf`
   makeDirs(WORK)

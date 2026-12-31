@@ -1,6 +1,6 @@
 import harfbuzzUrl from '../../node_modules/harfbuzzjs/dist/harfbuzz-subset.wasm?url'
 import pdfiumUrl from '../../node_modules/@embedpdf/pdfium/dist/pdfium.wasm?url'
-import { fetchNow } from './network'
+import { fetchSync } from './network'
 import { existsSync, placeFile } from './node/fs'
 
 const FILES = {
@@ -10,7 +10,7 @@ const FILES = {
 
 export function pathOfWasm(name: keyof typeof FILES): string {
   const { path, url } = FILES[name]
-  if (!existsSync(path)) placeFile(path, fetchNow(url))
+  if (!existsSync(path)) placeFile(path, fetchSync(url))
   return path
 }
 

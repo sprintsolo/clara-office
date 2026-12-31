@@ -2,7 +2,7 @@ import { flushSync } from 'react-dom'
 import { answerWhetherPdfCanBeRead } from './pdf-readable'
 import { tellWorkerOfUnfinishedText } from './pdf-typing'
 
-/** The worker names the file anew and asks for a save right after that. The save has to know the name. */
+/** GenOffice keeps the name in React state, where a save right after a rename would still find the old one. */
 const { onFileRenamed } = window.pdfApi
 window.pdfApi.onFileRenamed = (handler) => onFileRenamed((path) => flushSync(() => handler(path)))
 

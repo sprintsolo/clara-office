@@ -13,8 +13,7 @@ function keepToSite(input: RequestInfo | URL): void {
     throw new TypeError(`network access is off: ${origin}`)
 }
 
-/** For GenOffice's code that reads a file without waiting. The worker stands still until the file is here. */
-export function fetchNow(url: string): ArrayBuffer {
+export function fetchSync(url: string): ArrayBuffer {
   keepToSite(url)
   const request = new SiteRequest()
   request.open('GET', url, false)

@@ -1,6 +1,6 @@
 import { requestPdfClose } from '../../apps/pdf/src/main/pdf-main'
 import { dialog, ipcMain, post } from '../runtime/electron-main'
-import { betweenCommandsOfAgents, replaceDocument, showView } from '../runtime/host'
+import { betweenCommandsOfAgents, replaceDocument, replaceView } from '../runtime/host'
 import { readFileSync } from '../runtime/node/fs'
 import { oneAtATime } from '../runtime/one-at-a-time'
 import { askAboutEdits, discard, openDroppedFiles } from '../runtime/open-files'
@@ -23,7 +23,7 @@ const canBeRead = (path: string) =>
 
 function putInPlaceOfShown(path: string): void {
   const { view, path: former } = shownPdf()
-  showView(showPdf(path))
+  replaceView(showPdf(path))
   view.destroy()
   discard(former)
   replaceDocument(path)

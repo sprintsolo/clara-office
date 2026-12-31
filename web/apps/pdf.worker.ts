@@ -10,12 +10,11 @@ import { openDroppedPdfs } from './pdf-open'
 import { saveCopiesUnderTheirName } from './pdf-save'
 
 const folderOfNewFiles = configuredDefaultSaveDir(app)
-/** The files are with the person already, as downloads or in the application. */
 shell.showItemInFolder = () => {}
 configurePdfRuntime({ preloadPath: '', openGeneratedPath: () => true })
 
 serve({
-  documents: /\.pdf$/i,
+  documentNames: /\.pdf$/i,
   isDocument: (path) => path === shownPdf().path,
   async open(path) {
     const view = showPdf(path ?? (await newPdf()))

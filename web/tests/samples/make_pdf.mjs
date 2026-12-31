@@ -1,4 +1,3 @@
-/** Makes guide.pdf, scanned.pdf and stamp.png: `node make_pdf.mjs`, with a Playwright browser for the pictures. */
 import { writeFileSync } from 'node:fs'
 import { chromium } from '@playwright/test'
 import { steadyChrome } from '../browser/chrome.ts'

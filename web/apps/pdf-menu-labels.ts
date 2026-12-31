@@ -1,4 +1,4 @@
-/** The labels of the PDF menu, from the table of GenOffice's shell, which cannot be imported by itself. */
+/** From the table of GenOffice's shell, which cannot be imported by itself. */
 import type { Lang } from '@genoffice/i18n'
 
 interface PdfMenuLabels {

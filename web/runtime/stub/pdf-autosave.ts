@@ -5,5 +5,4 @@ export * from '../../../apps/pdf/src/renderer/useAutosave'
 
 const useNoAutosave: typeof original.useAutosave = () => {}
 
-/** Alone, the page would download a file with every save. */
 export const useAutosave = isEmbedded ? original.useAutosave : useNoAutosave

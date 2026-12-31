@@ -14,7 +14,6 @@ type Template = Parameters<typeof Menu.buildFromTemplate>[0]
 
 const openEmptyPdfInNewTab = () => post({ type: 'event', channel: OPEN_EMPTY_PDF, args: [] })
 
-/** What GenOffice's shell offers for a PDF, without its tabs, its settings and its conversions. */
 export function drawPdfMenu(): void {
   const labels = PDF_MENU_LABELS[getUiLang()]
   const ofApplication = appMenuLabels(getUiLang())

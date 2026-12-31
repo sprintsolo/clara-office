@@ -27,10 +27,7 @@ function takeNameBack({ path, of }: Copy): void {
   if (shownPdf().path === path) moveShownPdf(of)
 }
 
-/**
- * GenOffice leaves the versions of earlier saves out of a copy. It does so in a second write, and a copy is handed over once.
- * A save that waits for this one begins as soon as it ends, and has to find the document under the name that it keeps.
- */
+/** GenOffice drops the versions of earlier saves in a second write, and starts a waiting save as soon as this one is answered. */
 async function writeCopy(copy: Copy, request: SavePdfRequest): Promise<SavePdfResult> {
   try {
     const skipped = await savePdfToPath(copy.path, STAGE, request)
@@ -76,10 +73,6 @@ async function writeWithEdits(target: Copy): Promise<boolean> {
 }
 
 let isSavingAs = false
-/**
- * GenOffice writes a copy and opens it in another tab. Here the document takes the new name before it is saved, so its
- * edits are saved as always, and the old name comes back when that fails.
- */
 export async function savePdfAs(): Promise<void> {
   if (isSavingAs) return
   isSavingAs = true

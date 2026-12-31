@@ -16,7 +16,7 @@ import type { EditorSettings } from '../../embed/embed'
 import { collectDownloads } from './editor'
 import {
   annotationsIn,
-  changedObjects,
+  kindsOfChangedObjects,
   commentsIn,
   correct,
   draw,
@@ -95,7 +95,7 @@ test('a person comments, draws, stamps and fills in the form, and the applicatio
 
   const [before, start] = [GUIDE.bytes, saved.bytes.subarray(0, GUIDE.bytes.length)]
   expect(start.equals(before)).toBe(true)
-  const changed = await changedObjects(before, saved.bytes)
+  const changed = await kindsOfChangedObjects(before, saved.bytes)
   expect(changed.filter((kind) => kind === 'Page')).toHaveLength(1)
   expect(changed.filter((kind) => !/^(Page|Widget|with .*\/FT\b.*)$/.test(kind))).toEqual([])
   expect(downloads).toEqual([])
@@ -153,7 +153,7 @@ test('a refused save stays unsaved, and the next one has everything', async ({ p
   await expect(frame.getByText(/The shelf is full/).first()).toBeVisible()
   expect(await received(page)).toEqual([])
   expect(await asksBeforeLeaving(page)).toBe(true)
-  expect(await unsaved(page)).toEqual([true])
+  await expect.poll(() => unsaved(page)).toEqual([true])
 
   await accept(page)
   await note(page, frame, [0.5, 0.8], 'Ask the mill')

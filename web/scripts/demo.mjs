@@ -1,5 +1,5 @@
 /**
- * Puts the demo into a folder of static files: a first page, the editors, and samples. The command line makes those of the Office editors.
+ * Puts the demo into a folder of static files: a first page, the editors, and samples.
  * Run by itself it writes ../demo/dist.
  */
 import { execFileSync } from 'node:child_process'

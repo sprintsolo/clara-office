@@ -1,4 +1,3 @@
-/** Makes the PDF of the demo and of the browser tests. Every name and number in it is invented. */
 import { createRequire } from 'node:module'
 
 const { PDFDocument, PDFName, PDFString, StandardFonts, rgb } = createRequire(import.meta.url)(
@@ -161,7 +160,6 @@ export async function samplePdf() {
   return pdf.save({ useObjectStreams: false })
 }
 
-/** One page that is only a picture, as a scanner makes it. */
 export async function scannedPdf(jpeg) {
   const pdf = await PDFDocument.create({ updateMetadata: false })
   const picture = await pdf.embedJpg(jpeg)

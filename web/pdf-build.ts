@@ -43,7 +43,7 @@ export const PDF_BUILT_IN_AI: BuiltInAi = {
 /** PDF.js also publishes a sandbox for scripts in a document, which GenOffice does not run. */
 const SANDBOX = /^quickjs-/
 
-/** GenOffice reads these from `pdfjs/` next to the page. PDF.js asks for them when a document needs them. */
+/** GenOffice reads these from `pdfjs/` next to the page. */
 export function pdfjsFiles(require: NodeJS.Require): Plugin {
   const root = dirname(require.resolve('pdfjs-dist/package.json'))
   return {

@@ -53,9 +53,8 @@ export interface Editor {
   open(path: string | null, untitled: ArrayBuffer | null): Promise<WebContents>
   isOpenDocumentOutsideWork?(webContentsId: number, path: string): boolean
   hasUnsavedEdits?(webContentsId: number): boolean
-  /** What the editor writes as its document. The other files that it writes are exports. */
-  documents?: RegExp
-  /** For commands that change the open document in its file at once, without a save. */
+  documentNames?: RegExp
+  /** Some of GenOffice's PDF commands write to the open file at once, without a save. */
   isDocument?(path: string): boolean
   drawMenu(webContentsId: number): void
   rename(webContentsId: number, path: string | null, to: (path: string) => string): string
@@ -217,8 +216,7 @@ function untilEditorTakesCommands(channel: string | undefined): () => Promise<vo
 }
 
 let sender: WebContents | null = null
-/** For an editor that shows each document in a view of its own. */
-export const showView = (view: WebContents): void => void (sender = view)
+export const replaceView = (view: WebContents): void => void (sender = view)
 
 let viewing = false
 export const isViewing = (): boolean => viewing
@@ -227,7 +225,7 @@ export function serve({
   open,
   isOpenDocumentOutsideWork,
   hasUnsavedEdits,
-  documents,
+  documentNames,
   isDocument,
   runAgentCommand,
   commandsThatRead,
@@ -237,7 +235,7 @@ export function serve({
   setViewing,
 }: Editor): void {
   const isSaved = (path: string) =>
-    writing !== null && SAVES.test(writing) && (documents ?? DOCUMENT).test(path)
+    writing !== null && SAVES.test(writing) && (documentNames ?? DOCUMENT).test(path)
   const kindOf = (path: string): SavedFile['kind'] =>
     isSaved(path) || isDocument?.(path) ? 'document' : 'export'
   const untilReady = untilEditorTakesCommands(saysThatItTakesCommandsOn)
@@ -255,7 +253,7 @@ export function serve({
     const stem = String(name)
       .trim()
       .replace(/[/\\]/g, '-')
-      .replace(documents ?? EXTENSION, '')
+      .replace(documentNames ?? EXTENSION, '')
     if (!stem || stem.startsWith('.')) throw new Error('a document needs a name')
     await untilSavesEnd()
     const renamed = (path: string) => `${dirname(path)}/${stem}${extname(path)}`

@@ -88,7 +88,6 @@ export interface EditorPage {
   isEdited(): boolean
   finishTyping?(): Promise<void>
   showViewing?(viewing: boolean): Promise<void>
-  /** Absent in an editor that takes no commands from agents. */
   answersToAgent?(): AnswersToAgent
   childWindows?: ChildWindowCallbacks
   openableExtensions: readonly string[]
