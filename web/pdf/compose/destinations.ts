@@ -29,7 +29,6 @@ type Name = PDFName | Text
 type NamedDestinations = Map<string, { key: Name; value: PDFObject }>
 export type Destinations = {
   named: NamedDestinations
-  /** The page that a destination leads to, whatever way it is written. */
   pageOf(destination: PDFObject | undefined): PDFRef | undefined
 }
 
@@ -59,7 +58,6 @@ export function destinationsOf(document: PDFDocument, pages: readonly PDFRef[]):
     return page instanceof PDFRef ? page : undefined
   }
 
-  /** The number of a page means another one as soon as the pages move. */
   const pinToPage = (destination: PDFObject | undefined) => {
     const list = listOf(context.lookup(destination))
     const page = list?.asArray()[0]
@@ -86,7 +84,6 @@ export function writeDestinations({ catalog, context }: PDFDocument, named: Name
     setNames(ownDictAt(catalog, 'Names'), 'Dests', texts)
 }
 
-/** Gives another name to each destination whose name is taken, and to what leads there by its name. */
 export function renameDestinations(
   document: PDFDocument,
   { named }: Destinations,
@@ -132,10 +129,6 @@ export function completeAddresses(document: PDFDocument): void {
   }
 }
 
-/**
- * Takes away each action that is to go, with those that follow it. Gives back what had one: a
- * link, a field, a page, the file.
- */
 export function dropActions(
   document: PDFDocument,
   isDropped: (action: PDFDict) => boolean,
@@ -160,7 +153,6 @@ export function dropActions(
   return had
 }
 
-/** Takes away what leads to a page that is gone. */
 export function dropWaysTo(
   document: PDFDocument,
   { named, pageOf }: Destinations,

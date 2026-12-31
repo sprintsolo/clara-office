@@ -19,7 +19,6 @@ export const name = (text: string) => PDFName.of(text)
 export const isText = (object: unknown): object is Text =>
   object instanceof PDFString || object instanceof PDFHexString
 
-/** What a dictionary has, also when a stream begins with it. */
 export const dictOf = (object: PDFObject | undefined): PDFDict | undefined =>
   object instanceof PDFStream ? object.dict : object instanceof PDFDict ? object : undefined
 
@@ -39,7 +38,6 @@ export const textAt = (dict: PDFDict | undefined, key: string): string | undefin
   return isText(value) ? value.decodeText() : undefined
 }
 
-/** The dictionary under this key, which is made when there is none. */
 export function ownDictAt(dict: PDFDict, key: string): PDFDict {
   const found = dictAt(dict, key)
   if (found) return found
@@ -58,11 +56,9 @@ export function keepOnly(array: PDFArray, isKept: (item: PDFObject) => boolean):
     if (!isKept(array.get(index))) array.remove(index)
 }
 
-/** The bytes of a name or a text, one letter for each. */
 export const keyOf = (object: PDFName | Text): string =>
   Array.from(object.asBytes(), (byte) => String.fromCharCode(byte)).join('')
 
-/** Every dictionary and list of the file, also those inside of others. */
 export function* containersIn({ context }: PDFDocument): Generator<PDFDict | PDFArray> {
   const left: PDFObject[] = context.enumerateIndirectObjects().map(([, object]) => object)
   while (left.length > 0) {
@@ -96,7 +92,7 @@ export function entriesOf(tree: PDFDict | undefined, leaf: 'Names' | 'Nums'): En
   return under(tree)
 }
 
-/** A tree of one node. Its keys have to be in the order of their bytes. */
+/** Its keys have to be in the order of their bytes. */
 export function setNames(parent: PDFDict, key: string, entries: readonly Entry[]): void {
   if (!entries.length) return void parent.delete(name(key))
   const keyed = entries.map(([text, value]) => ({ key: keyOf(text as Text), text, value }))
@@ -105,7 +101,6 @@ export function setNames(parent: PDFDict, key: string, entries: readonly Entry[]
   parent.set(name(key), parent.context.obj({ Names: names }))
 }
 
-/** A name that nothing has yet: the wanted one, or the first that is free with a number. */
 export function freeName(
   wanted: string,
   isTaken: (name: string) => boolean,
@@ -117,7 +112,6 @@ export function freeName(
   return numbered(wanted, number)
 }
 
-/** Takes away what points at something that is gone, so that no viewer looks for it. */
 export function cutReferencesTo(document: PDFDocument, gone: Refs): void {
   for (const container of containersIn(document))
     if (container instanceof PDFArray)

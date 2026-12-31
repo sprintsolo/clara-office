@@ -5,7 +5,6 @@ const VERSION = /^%PDF-(\d\.\d)/
 export const versionOf = ({ context }: PDFDocument): string | undefined =>
   VERSION.exec(String(context.header))?.[1]
 
-/** Writes the file in the way of its source: with packed objects or without, and of its version. */
 export async function writeLike(
   source: Uint8Array,
   document: PDFDocument,

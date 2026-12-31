@@ -47,7 +47,6 @@ function pagesThatItNeeds(effect: Effect, other: Effect, file: PdfContent): read
   }
 }
 
-/** A field can be on several pages, and goes with the last of them. */
 function assertValuesStay(all: readonly Expected[], file: PdfContent): void {
   const takesOut = (page: number) => all.findLast(({ effect }) => leavesOut(effect, page))
   for (const { edit, effect } of ofKind(all, 'value')) {
@@ -68,7 +67,6 @@ function assertValuesStay(all: readonly Expected[], file: PdfContent): void {
   }
 }
 
-/** Every edit means the file as it was passed in, so none can need a page that another takes away. */
 export function assertGoesWith(
   now: Expected,
   earlier: readonly Expected[],
@@ -88,10 +86,6 @@ export function assertGoesWith(
   }
 }
 
-/**
- * The pages of the new file. Input 0 is the file itself, and the others are those that the edits
- * bring, in their order. Undefined when every page stays where it is.
- */
 export function planOf(
   expected: readonly Expected[],
   pages: number,

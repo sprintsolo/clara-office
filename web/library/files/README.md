@@ -737,6 +737,15 @@ What an edit takes depends on the number of cells, paragraphs and slides more th
 | 1,000 pages of text                         | 9.1 s, 600 MB | 17 s, 910 MB       | 18 s, 890 MB      |
 | 20 scanned pages at 200 dots an inch, 26 MB | 0.6 s, 290 MB | 1.1 s, 560 MB      | 0.9 s, 490 MB     |
 
+Changes of the pages take about as much processor time. These are the middle values of three runs, and of one for 1,000 pages, at a load of 20 to 45.
+
+| PDF                     | One page deleted | Another PDF of this size appended |
+| ----------------------- | ---------------- | --------------------------------- |
+| 10 pages of text        | 1.0 s, 240 MB    | 1.3 s, 300 MB                     |
+| 100 pages of text       | 2.7 s, 380 MB    | 4.8 s, 430 MB                     |
+| 1,000 pages of text     | 19 s, 700 MB     | 36 s, 1,270 MB                    |
+| 20 scanned pages, 26 MB | 0.9 s, 510 MB    | 1.2 s, 630 MB                     |
+
 A scan has no line to correct, so its number is that of a new text. An edit of scans takes about nine times the size of the file on top of 300 MB: 1.2 GB for 100 MB, and 2.8 GB for 300 MB, which needs a higher `memoryMb` than the default.
 
 In a Linux container with two processors, the same edits took up to half as long again and 30 to 120 MB less. `web/scripts/measure-library.mjs` in the repository makes these files and measures them on your own server.

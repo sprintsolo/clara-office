@@ -5,20 +5,14 @@ const PAGES = ['3 0 R', '5 0 R', '7 0 R']
 const FONT = '<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>'
 
 type Given = {
-  /** What is written on each page, and in each bookmark. */
   title: string
   value: string
   attached: string
-  /** The pages of the named places, which both files can call the same. */
   places: readonly [first: number, last: number]
   isLayerShown?: boolean
   labels?: string
 }
 
-/**
- * Three pages with a bookmark each. The first has two links and a field, the second a layer, and the
- * last another place of the field.
- */
 export function fileWithParts({
   title,
   value,
@@ -71,7 +65,6 @@ type Bookmark = { title: string; dest: Target; items: readonly Bookmark[] }
 type Annotation = { subtype: string; dest?: Target }
 type FieldPlace = { type: string; page: number; value?: string }
 
-/** What PDF.js finds in the file. Pages are counted from 0, and -1 is a page that is not there. */
 export async function partsOf(file: Uint8Array) {
   const loading = getDocument({ data: new Uint8Array(file), verbosity: 0 })
   const pdf = await loading.promise

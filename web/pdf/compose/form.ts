@@ -25,8 +25,7 @@ import {
 const FORM = 'AcroForm'
 export const formOf = ({ catalog }: PDFDocument) => dictAt(catalog, FORM)
 
-/** A button that is chosen on a page that is gone is not chosen any more. */
-function forgetChoice(field: PDFDict): void {
+function forgetChoiceThatIsGone(field: PDFDict): void {
   const chosen = at(field, 'V')
   if (!(chosen instanceof PDFName)) return
   const canShow = itemsAt(field, 'Kids').some((kid) => {
@@ -36,7 +35,6 @@ function forgetChoice(field: PDFDict): void {
   if (!canShow) field.set(name('V'), name('Off'))
 }
 
-/** Forgets the fields that are only on the pages that are gone. */
 export function dropFields(document: PDFDocument, gone: Set<PDFRef>): void {
   const { context } = document
   const form = formOf(document)
@@ -56,7 +54,7 @@ export function dropFields(document: PDFDocument, gone: Set<PDFRef>): void {
     if (isGone && entry instanceof PDFRef) gone.add(entry)
     if (!isGone && left.length < kids.length) {
       setItems(field, 'Kids', left)
-      forgetChoice(field)
+      forgetChoiceThatIsGone(field)
     }
     return !isGone
   }
@@ -78,7 +76,6 @@ const lookAt = (field: PDFDict) => {
 const FONT = /\/([^\s()<>[\]{}/%]+)(?=\s+[-+.\d]+\s+Tf\b)/g
 const hasFile = (font: PDFDict) => font.has(name('FontDescriptor')) || font.has(name('ToUnicode'))
 
-/** The rest is of no use to a field, and can be what a page that is gone was written with. */
 export function keepOnlyFontsInUse(document: PDFDocument): void {
   const form = formOf(document)
   const resources = dictAt(form, 'DR')
@@ -112,7 +109,6 @@ const isSameFont = (one: PDFObject | undefined, other: PDFObject | undefined): b
     !hasFile(other) &&
     written(one) === written(other))
 
-/** The lists of the form as its own ones. A page can have the same list, and finds its fonts there. */
 function unsharedResources(form: PDFDict): PDFDict {
   const resources = dictAt(form, 'DR')?.clone() ?? form.context.obj({})
   for (const [kind, value] of resources.entries()) {
@@ -151,8 +147,8 @@ function renameFonts(document: PDFDocument, base: PDFDict | undefined): void {
 }
 
 /**
- * Makes a form ready to be a part of another one. Fields of one name are one field to a PDF program,
- * and so those whose name is taken get another one.
+ * Fields of one name are one field to a PDF program, and so those whose name is taken get another
+ * one.
  */
 export function separateForm(
   document: PDFDocument,
@@ -208,15 +204,14 @@ export function dropXfa(document: PDFDocument): boolean {
   return formOf(document)?.delete(name('XFA')) ?? false
 }
 
-const ON_THE_FORM = new Set(
+const FINDS_FIELDS_BY_NAME = new Set(
   ['JavaScript', 'SubmitForm', 'ResetForm', 'ImportData', 'Hide'].map(name),
 )
 const FORMATS_ONE_FIELD = /^\s*AF(?:Number|Percent|Date|Time|Special|Range)\w*\([^()]*\);?\s*$/
 
-/** What reads or changes fields by their names, which are in a text that no program can follow. */
 export function actsOnTheForm(action: PDFDict): boolean {
   const kind = at(action, 'S')
-  if (!(kind instanceof PDFName) || !ON_THE_FORM.has(kind)) return false
+  if (!(kind instanceof PDFName) || !FINDS_FIELDS_BY_NAME.has(kind)) return false
   const script = at(action, 'JS')
   return !(isText(script) && FORMATS_ONE_FIELD.test(script.decodeText()))
 }

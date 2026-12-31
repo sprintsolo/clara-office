@@ -42,7 +42,6 @@ export type Effect =
   | { kind: 'order'; pages: readonly number[]; isExtract: boolean }
   | {
       kind: 'insertion'
-      /** The page of the file that the new ones follow, or null for the start. */
       after: number | null | 'last'
       replaces: readonly number[]
     }

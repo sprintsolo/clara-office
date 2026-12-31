@@ -23,7 +23,6 @@ const TAKEN_OVER = ['AcroForm', 'AF', 'Dests', 'Names', 'OCProperties', 'Outline
   name,
 )
 
-/** Puts a file into another one, beside its pages. Gives back what each object is called there. */
 export function join(
   base: Source,
   added: Source,

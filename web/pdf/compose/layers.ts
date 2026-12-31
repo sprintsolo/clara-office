@@ -13,7 +13,6 @@ import {
 
 const PROPERTIES = 'OCProperties'
 
-/** Forgets the layers that show nothing on the pages that stay. */
 export function dropLayers({ catalog, context }: PDFDocument, shown: Refs, gone: Set<PDFRef>) {
   const properties = dictAt(catalog, PROPERTIES)
   const layers = new Set(itemsAt(properties, 'OCGs'))
@@ -48,7 +47,6 @@ const isOnIn = (settings: PDFDict | undefined) => {
 
 const LISTS = ['Order', 'RBGroups', 'Locked', 'AS']
 
-/** Adds the layers of another file. Each is shown or hidden as it was there. */
 export function addLayers({ catalog }: PDFDocument, added: PDFDict | undefined): void {
   const layers = itemsAt(added, 'OCGs')
   if (!layers.length) return

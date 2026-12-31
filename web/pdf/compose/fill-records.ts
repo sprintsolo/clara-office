@@ -1,7 +1,6 @@
 import { PDFHexString, type PDFDocument } from 'pdf-lib'
 import { at, name } from './objects'
 
-/** What GenOffice notes of the text and the marks that it paints on a form without fields. */
 type FillRecord = { id: string; pageIndex: number }
 const RECORDS = 'GenOfficeStaticFormFills'
 

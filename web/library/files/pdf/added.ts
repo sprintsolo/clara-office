@@ -22,7 +22,6 @@ async function emptyPage(size: readonly [width: number, height: number]): Promis
 
 const lookAtAdded = (bytes: Uint8Array) => lookAt(bytes, undefined, new Set())
 
-/** A second file can be anything that a caller passes, and an answer about it names its edit. */
 export async function openAdded(
   brought: ReturnType<NonNullable<PdfRule['brings']>>,
   edit: number,

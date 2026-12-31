@@ -62,7 +62,7 @@ function dropApplicationData({ document, chosen, lose }: Source): void {
 
 const SMALL_PICTURES = /<(\w+):Thumbnails\b[^>]*>.*?<\/\1:Thumbnails>/gs
 
-/** The metadata can have a picture of the first page. */
+/** Programs put small pictures of the pages there (XMP Specification, Part 2, `xmp:Thumbnails`). */
 function dropPictureInMetadata({ catalog, context }: PDFDocument): void {
   const metadata = at(catalog, 'Metadata')
   if (!(metadata instanceof PDFRawStream)) return
@@ -76,7 +76,6 @@ function dropPictureInMetadata({ catalog, context }: PDFDocument): void {
   catalog.set(name('Metadata'), context.register(stream))
 }
 
-/** Leaves only what belongs to the chosen pages or to the whole file. */
 export function reduce(source: Source): void {
   const { document, chosen, gone, destinations, lose } = source
   const { catalog } = document

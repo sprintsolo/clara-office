@@ -31,7 +31,6 @@ const emptyPage = (after: number | null): Edit => ({
   ...{ op: 'insertBlankPage', after, width: 300, height: 200 },
 })
 
-/** The first line of each page, and nothing for an empty one. */
 const pagesOf = async ({ bytes }: Done) =>
   (await partsOf(bytes)).texts.map((words) => words.split(' | ')[0])
 

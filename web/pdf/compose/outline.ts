@@ -4,7 +4,6 @@ import type { Destinations } from './destinations'
 
 export type Bookmark = {
   ref: PDFRef
-  /** Where it leads to, when that is a page of the file. */
   page?: PDFRef
   isOpen: boolean
   children: Bookmark[]
@@ -40,10 +39,6 @@ export function readOutline(
   return under(dictAt(catalog, 'Outlines'))
 }
 
-/**
- * The bookmarks of the pages that stay. What was under one that goes takes its place, and a heading
- * that leads nowhere goes with the last one under it.
- */
 export const withoutPages = (bookmarks: readonly Bookmark[], gone: Refs): Bookmark[] =>
   bookmarks.flatMap((bookmark) => {
     const children = withoutPages(bookmark.children, gone)
@@ -60,7 +55,6 @@ export function writeOutline(
   if (!bookmarks.length) return void catalog.delete(name('Outlines'))
   const set = (dict: PDFDict, key: string, value: PDFObject | undefined) =>
     value ? dict.set(name(key), value) : dict.delete(name(key))
-  /** Gives back how many bookmarks an open parent shows. */
   const write = (parent: PDFRef, children: readonly Bookmark[]): number => {
     const shown = children.map((child, index) => {
       const dict = context.lookup(child.ref, PDFDict)
@@ -93,7 +87,6 @@ export const movedTo = (
     children: movedTo(bookmark.children, moved),
   }))
 
-/** The bookmarks of an added file, before the first one of a page behind its pages. */
 export function insertBookmarks(
   bookmarks: readonly Bookmark[],
   added: readonly Bookmark[],

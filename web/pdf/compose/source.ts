@@ -23,13 +23,10 @@ export type LostPart =
   | 'looksOfFields'
 export type LostPlace = { page: number; rect?: readonly number[] }
 
-/** One of the files that a new one is made of, and what is chosen of it. */
 export type Source = {
   document: PDFDocument
-  /** Every page of the file, in its order. */
   pages: readonly PDFRef[]
   chosen: ReadonlySet<PDFRef>
-  /** What goes with the pages that are not chosen. */
   gone: Set<PDFRef>
   destinations: Destinations
   bookmarks: readonly Bookmark[]

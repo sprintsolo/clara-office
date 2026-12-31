@@ -1,13 +1,11 @@
 import { PDFDict, PDFName, PDFNumber, type PDFDocument, type PDFObject } from 'pdf-lib'
 import { at, dictAt, entriesOf, isText, name, type Text } from './objects'
 
-/** What a page is called, such as `iv` or `A-3` (ISO 32000-2, 12.4.2). */
 export type Label = { style?: PDFName; prefix?: Text; number: number }
 
 const numberOf = (object: PDFObject | undefined, otherwise: number) =>
   object instanceof PDFNumber ? object.asNumber() : otherwise
 
-/** The labels of all pages, when the file has any. */
 export function labelsOf({ catalog, context }: PDFDocument, pages: number): Label[] | undefined {
   const starts = entriesOf(dictAt(catalog, 'PageLabels'), 'Nums').flatMap(([key, value]) => {
     const dict = context.lookup(value)

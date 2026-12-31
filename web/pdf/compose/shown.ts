@@ -16,8 +16,7 @@ const DELIMITERS = new Set(Array.from('()<>[]{}/%', (sign) => sign.charCodeAt(0)
 const endsName = (byte: number | undefined) =>
   byte === undefined || byte <= SPACE || byte === HIGHEST_ASCII || DELIMITERS.has(byte)
 
-/** Whatever looks like a name, also in a text: one name too many keeps a font, one too few loses it. */
-function namesIn(stream: PDFRawStream): Set<PDFName> {
+function possibleNamesIn(stream: PDFRawStream): Set<PDFName> {
   const bytes = decodePDFRawStream(stream).decode()
   const names = new Set<string>()
   for (let at = bytes.indexOf(SLASH); at >= 0; at = bytes.indexOf(SLASH, at + 1)) {
@@ -31,17 +30,12 @@ function namesIn(stream: PDFRawStream): Set<PDFName> {
 const RESOURCES = 'Resources'
 /** Content takes these colour spaces without a name (ISO 32000-2, 8.6.5.6). */
 const USED_WITHOUT_NAME = ['DefaultGray', 'DefaultRGB', 'DefaultCMYK'].map(name)
-/** What draws nothing on the page, and can lead to other pages. */
 const NOT_DRAWN = new Set(['Parent', 'P', 'Kids', 'Dest', 'A', 'AA', 'PA', 'B', 'IRT'].map(name))
 
-/**
- * Takes out of the lists of fonts, pictures and forms what the pages do not use. Pages can share a
- * list, and it would bring what only another page shows. Gives back all that the pages show.
- */
 export function keepOnlyShown({ context }: PDFDocument, pages: Iterable<PDFRef>): Set<PDFObject> {
   const known = new Map<PDFRawStream, Set<PDFName>>()
   const namesOf = (stream: PDFRawStream) => {
-    const names = known.get(stream) ?? namesIn(stream)
+    const names = known.get(stream) ?? possibleNamesIn(stream)
     known.set(stream, names)
     return names
   }

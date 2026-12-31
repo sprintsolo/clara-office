@@ -14,16 +14,13 @@ import { versionOf, writeLike } from './write'
 
 export type { LostPart }
 
-/** A page of one of the files, both counted from 0. */
 export type PagePick = { input: number; page: number }
-/** What had a name that an earlier file uses as well. */
 export type Renamed = {
   input: number
   what: 'field' | 'attachment' | 'destination'
   before: string
   after: string
 }
-/** What belongs to a file or to its chosen pages, and is not in the new one. */
 export type Lost = { input: number; what: LostPart; places: readonly LostPlace[] }
 export type Composed = { bytes: Uint8Array; renamed: Renamed[]; lost: Lost[] }
 
@@ -46,11 +43,6 @@ const highestVersion = (sources: readonly Source[]): string | undefined =>
     .sort()
     .at(-1)
 
-/**
- * Makes a file of these pages, in this order. What belongs to a page goes with it: bookmarks, links,
- * fields with their values, layers and labels. The first file is the one that the others are added
- * to: its properties, its tags and how it opens stay. The files must have no password.
- */
 export async function composePdf(
   inputs: readonly Uint8Array[],
   picks: readonly PagePick[],

@@ -22,7 +22,6 @@ function withRefs(object: PDFInvalidObject, refs: ReadonlyMap<PDFRef, PDFRef>): 
   return PDFInvalidObject.of(new Uint8Array(Buffer.from(written, 'latin1')))
 }
 
-/** Puts every object of one file into another. Gives back what each is called there. */
 export function moveObjects(
   { context: from }: PDFDocument,
   { context: into }: PDFDocument,

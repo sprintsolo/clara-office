@@ -19,16 +19,13 @@ import { ofKind, type Expected } from './effect'
 import type { Look } from './look'
 import { around } from './rects'
 
-/** The files that the new one is made of. `edit` is the one that brings the file. */
 export type Input = { look: Look; edit: number | null }
 
-/** Where each page of a file is in the new one. */
 export class NewPlaces {
   private readonly places: ReadonlyMap<string, number>
   constructor(readonly picks: readonly PagePick[]) {
     this.places = new Map(picks.map(({ input, page }, now) => [`${input} ${page}`, now]))
   }
-  /** A place of the file that was passed in. */
   of(place: Place | null): Place | null {
     if (!place || !('page' in place) || place.page === undefined) return place
     const page = this.pageOf(0, place.page as number)
@@ -99,7 +96,6 @@ function comparePage(
 
 const withoutIdentity = ({ annot: _, ...annotation }: PdfAnnotation) => annotation
 
-/** Each bookmark that leads to a page, with the page. */
 const leading = (bookmarks: readonly PdfBookmark[], input: number, now: NewPlaces): unknown[] =>
   bookmarks.flatMap(({ title, target, children }) => {
     const place = target && targetNow(target, input, now)
@@ -227,7 +223,6 @@ export function problemWithPages(
   }
 }
 
-/** The pages that an edit adds, moves, turns or takes out. */
 export function changesOfPages(
   expected: readonly Expected[],
   now: NewPlaces,

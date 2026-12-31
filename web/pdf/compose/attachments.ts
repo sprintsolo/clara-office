@@ -24,7 +24,6 @@ const beforeEnding = (wanted: string, number: number) => {
   return `${stem} (${number})${ending ?? ''}`
 }
 
-/** Adds the files that are attached to another PDF. Each keeps its name, or gets a number. */
 export function addAttachments(
   { catalog, context }: PDFDocument,
   added: PDFDict,
