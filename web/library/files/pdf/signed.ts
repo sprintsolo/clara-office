@@ -79,10 +79,7 @@ const endOfSigned = (signature: PDFDict): number => {
     : NaN
 }
 
-/**
- * The field says what its signer locks (ISO 32000-2, table 236), and the signature says it again.
- * Both count as they were signed, whatever a later version of the file says.
- */
+/** The field says what its signer locks (ISO 32000-2, table 236), and the signature says it again. */
 async function limitsIn(file: Uint8Array, signatures: readonly PdfSignature[]): Promise<Limits> {
   const document = await loaded(file)
   const fields = collectSignatureFields(document)
@@ -90,9 +87,9 @@ async function limitsIn(file: Uint8Array, signatures: readonly PdfSignature[]): 
     .filter((_, index) => signatures[index]?.state !== 'broken')
     .map(({ value }) => endOfSigned(value))
     .filter((end) => end < file.length)
-  const asSigned = await Promise.all(ends.map((end) => loaded(file.subarray(0, end))))
-  const all = [...fields, ...asSigned.flatMap(collectSignatureFields)]
-  const signed = all.map(({ value, widget }) => {
+  const versionsAsSigned = await Promise.all(ends.map((end) => loaded(file.subarray(0, end))))
+  const fieldsNowAndWhenSigned = [...fields, ...versionsAsSigned.flatMap(collectSignatureFields)]
+  const signed = fieldsNowAndWhenSigned.map(({ value, widget }) => {
     const lock = dictIn(widget, 'Lock') ?? dictIn(dictIn(widget, 'Parent'), 'Lock')
     const said = listIn(value, 'Reference').flatMap((each) =>
       each instanceof PDFDict && each.lookup(key('TransformMethod')) === key('FieldMDP')
