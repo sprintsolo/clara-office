@@ -10,6 +10,9 @@ interface PdfMenuLabels {
   print: string
   untitled: string
   saveAsFailed: string
+  exportAsWord: string
+  exportAsPowerPoint: string
+  exportAsExcel: string
   ownerPassword: string
   passwordTooLong: string
   passwordTooLongDetail: string
@@ -28,6 +31,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: '输入所有者密码…',
     passwordTooLong: '密码过长',
     passwordTooLongDetail: 'PDF 只能使用密码的前 127 个字节。请使用较短的密码。',
+    exportAsWord: '导出为 Word…',
+    exportAsPowerPoint: '导出为 PPT…',
+    exportAsExcel: '导出为 Excel…',
   },
   en: {
     file: 'File',
@@ -42,6 +48,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'The password is too long',
     passwordTooLongDetail:
       'A PDF uses only the first 127 bytes of a password. Choose a shorter one.',
+    exportAsWord: 'Export as Word…',
+    exportAsPowerPoint: 'Export as PowerPoint…',
+    exportAsExcel: 'Export as Excel…',
   },
   vi: {
     file: 'Tệp',
@@ -56,6 +65,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Mật khẩu quá dài',
     passwordTooLongDetail:
       'Tệp PDF chỉ dùng 127 byte đầu tiên của mật khẩu. Hãy chọn mật khẩu ngắn hơn.',
+    exportAsWord: 'Xuất dưới dạng Word…',
+    exportAsPowerPoint: 'Xuất dưới dạng PowerPoint…',
+    exportAsExcel: 'Xuất dưới dạng Excel…',
   },
   tr: {
     file: 'Dosya',
@@ -70,6 +82,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Parola çok uzun',
     passwordTooLongDetail:
       'Bir PDF, parolanın yalnızca ilk 127 baytını kullanır. Daha kısa bir parola seçin.',
+    exportAsWord: 'Word Olarak Dışa Aktar…',
+    exportAsPowerPoint: 'PowerPoint Olarak Dışa Aktar…',
+    exportAsExcel: 'Excel Olarak Dışa Aktar…',
   },
   hu: {
     file: 'Fájl',
@@ -84,6 +99,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'A jelszó túl hosszú',
     passwordTooLongDetail:
       'A PDF a jelszónak csak az első 127 bájtját használja. Válasszon rövidebbet.',
+    exportAsWord: 'Exportálás Word formátumba…',
+    exportAsPowerPoint: 'Exportálás PowerPoint formátumba…',
+    exportAsExcel: 'Exportálás Excel formátumba…',
   },
   ja: {
     file: 'ファイル',
@@ -98,6 +116,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'パスワードが長すぎます',
     passwordTooLongDetail:
       'PDF で使われるのはパスワードの先頭 127 バイトだけです。短いパスワードを指定してください。',
+    exportAsWord: 'Word として書き出す…',
+    exportAsPowerPoint: 'PowerPoint として書き出す…',
+    exportAsExcel: 'Excel として書き出す…',
   },
   ko: {
     file: '파일',
@@ -112,6 +133,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: '암호가 너무 깁니다',
     passwordTooLongDetail:
       'PDF는 암호의 처음 127바이트(한글 42자)만 사용합니다. 더 짧은 암호를 입력하세요.',
+    exportAsWord: 'Word로 내보내기…',
+    exportAsPowerPoint: 'PowerPoint로 내보내기…',
+    exportAsExcel: 'Excel로 내보내기…',
   },
   fr: {
     file: 'Fichier',
@@ -126,6 +150,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Le mot de passe est trop long',
     passwordTooLongDetail:
       'Un PDF n’utilise que les 127 premiers octets d’un mot de passe. Choisissez-en un plus court.',
+    exportAsWord: 'Exporter en Word…',
+    exportAsPowerPoint: 'Exporter en PowerPoint…',
+    exportAsExcel: 'Exporter en Excel…',
   },
   de: {
     file: 'Datei',
@@ -140,6 +167,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Das Kennwort ist zu lang',
     passwordTooLongDetail:
       'Eine PDF-Datei verwendet nur die ersten 127 Byte eines Kennworts. Wählen Sie ein kürzeres.',
+    exportAsWord: 'Als Word exportieren…',
+    exportAsPowerPoint: 'Als PowerPoint exportieren…',
+    exportAsExcel: 'Als Excel exportieren…',
   },
   es: {
     file: 'Archivo',
@@ -154,6 +184,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'La contraseña es demasiado larga',
     passwordTooLongDetail:
       'Un PDF solo usa los primeros 127 bytes de una contraseña. Elija una más corta.',
+    exportAsWord: 'Exportar como Word…',
+    exportAsPowerPoint: 'Exportar como PowerPoint…',
+    exportAsExcel: 'Exportar como Excel…',
   },
   th: {
     file: 'ไฟล์',
@@ -167,6 +200,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: 'ป้อนรหัสผ่านเจ้าของ…',
     passwordTooLong: 'รหัสผ่านยาวเกินไป',
     passwordTooLongDetail: 'PDF ใช้เพียง 127 ไบต์แรกของรหัสผ่าน โปรดเลือกรหัสผ่านที่สั้นกว่านี้',
+    exportAsWord: 'ส่งออกเป็น Word…',
+    exportAsPowerPoint: 'ส่งออกเป็น PowerPoint…',
+    exportAsExcel: 'ส่งออกเป็น Excel…',
   },
   id: {
     file: 'File',
@@ -181,6 +217,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Kata sandi terlalu panjang',
     passwordTooLongDetail:
       'PDF hanya memakai 127 byte pertama dari kata sandi. Pilih kata sandi yang lebih pendek.',
+    exportAsWord: 'Ekspor sebagai Word…',
+    exportAsPowerPoint: 'Ekspor sebagai PowerPoint…',
+    exportAsExcel: 'Ekspor sebagai Excel…',
   },
   ru: {
     file: 'Файл',
@@ -194,6 +233,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: 'Ввести пароль владельца…',
     passwordTooLong: 'Пароль слишком длинный',
     passwordTooLongDetail: 'PDF использует только первые 127 байт пароля. Выберите пароль короче.',
+    exportAsWord: 'Экспортировать в Word…',
+    exportAsPowerPoint: 'Экспортировать в PowerPoint…',
+    exportAsExcel: 'Экспортировать в Excel…',
   },
   ar: {
     file: 'ملف',
@@ -207,6 +249,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: 'إدخال كلمة مرور المالك…',
     passwordTooLong: 'كلمة المرور طويلة جدًا',
     passwordTooLongDetail: 'يستخدم ملف PDF أول 127 بايت فقط من كلمة المرور. اختر كلمة مرور أقصر.',
+    exportAsWord: 'تصدير كملف Word…',
+    exportAsPowerPoint: 'تصدير كملف PowerPoint…',
+    exportAsExcel: 'تصدير كملف Excel…',
   },
   pt: {
     file: 'Arquivo',
@@ -221,6 +266,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'A senha é longa demais',
     passwordTooLongDetail:
       'Um PDF usa apenas os primeiros 127 bytes de uma senha. Escolha uma mais curta.',
+    exportAsWord: 'Exportar como Word…',
+    exportAsPowerPoint: 'Exportar como PowerPoint…',
+    exportAsExcel: 'Exportar como Excel…',
   },
   it: {
     file: 'File',
@@ -235,6 +283,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'La password è troppo lunga',
     passwordTooLongDetail:
       'Un PDF usa solo i primi 127 byte di una password. Scegline una più breve.',
+    exportAsWord: 'Esporta come Word…',
+    exportAsPowerPoint: 'Esporta come PowerPoint…',
+    exportAsExcel: 'Esporta come Excel…',
   },
   pl: {
     file: 'Plik',
@@ -248,6 +299,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: 'Wprowadź hasło właściciela…',
     passwordTooLong: 'Hasło jest za długie',
     passwordTooLongDetail: 'Plik PDF używa tylko pierwszych 127 bajtów hasła. Wybierz krótsze.',
+    exportAsWord: 'Eksportuj jako Word…',
+    exportAsPowerPoint: 'Eksportuj jako PowerPoint…',
+    exportAsExcel: 'Eksportuj jako Excel…',
   },
   cs: {
     file: 'Soubor',
@@ -261,6 +315,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: 'Zadat heslo vlastníka…',
     passwordTooLong: 'Heslo je příliš dlouhé',
     passwordTooLongDetail: 'PDF používá jen prvních 127 bajtů hesla. Zvolte kratší.',
+    exportAsWord: 'Exportovat jako Word…',
+    exportAsPowerPoint: 'Exportovat jako PowerPoint…',
+    exportAsExcel: 'Exportovat jako Excel…',
   },
   nl: {
     file: 'Bestand',
@@ -275,6 +332,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Het wachtwoord is te lang',
     passwordTooLongDetail:
       'Een pdf gebruikt alleen de eerste 127 bytes van een wachtwoord. Kies een korter wachtwoord.',
+    exportAsWord: 'Exporteren als Word…',
+    exportAsPowerPoint: 'Exporteren als PowerPoint…',
+    exportAsExcel: 'Exporteren als Excel…',
   },
   ms: {
     file: 'Fail',
@@ -289,6 +349,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Kata laluan terlalu panjang',
     passwordTooLongDetail:
       'PDF hanya menggunakan 127 bait pertama kata laluan. Pilih yang lebih pendek.',
+    exportAsWord: 'Eksport sebagai Word…',
+    exportAsPowerPoint: 'Eksport sebagai PowerPoint…',
+    exportAsExcel: 'Eksport sebagai Excel…',
   },
   he: {
     file: 'קובץ',
@@ -303,6 +366,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'הסיסמה ארוכה מדי',
     passwordTooLongDetail:
       'קובץ PDF משתמש רק ב-127 הבתים הראשונים של הסיסמה. יש לבחור סיסמה קצרה יותר.',
+    exportAsWord: 'ייצוא כ-Word…',
+    exportAsPowerPoint: 'ייצוא כ-PowerPoint…',
+    exportAsExcel: 'ייצוא כ-Excel…',
   },
   hi: {
     file: 'फ़ाइल',
@@ -317,6 +383,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'पासवर्ड बहुत लंबा है',
     passwordTooLongDetail:
       'PDF पासवर्ड के केवल पहले 127 बाइट का उपयोग करता है। छोटा पासवर्ड चुनें।',
+    exportAsWord: 'Word के रूप में निर्यात करें…',
+    exportAsPowerPoint: 'PowerPoint के रूप में निर्यात करें…',
+    exportAsExcel: 'Excel के रूप में निर्यात करें…',
   },
   'zh-TW': {
     file: '檔案',
@@ -330,5 +399,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: '輸入擁有者密碼…',
     passwordTooLong: '密碼過長',
     passwordTooLongDetail: 'PDF 只會使用密碼的前 127 個位元組。請使用較短的密碼。',
+    exportAsWord: '匯出為 Word…',
+    exportAsPowerPoint: '匯出為 PPT…',
+    exportAsExcel: '匯出為 Excel…',
   },
 }

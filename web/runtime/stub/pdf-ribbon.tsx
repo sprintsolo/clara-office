@@ -9,6 +9,7 @@ import {
   savePdf,
   writePendingWith,
 } from '../../apps/pdf-hand-over'
+import { ConversionProgress } from '../../apps/pdf-conversion-progress'
 import { isTextUnfinished } from '../../apps/pdf-typing'
 import { ipcRenderer } from '../electron-renderer'
 import { useAutoSavePref } from './auto-save'
@@ -78,6 +79,7 @@ export function PdfRibbon({ h }: { h: Host }) {
         }}
       />
       {isRefused && <SaveFailure t={h.t} reason={error} />}
+      <ConversionProgress text={h.t('exporting')} />
     </>
   )
 }
