@@ -192,7 +192,12 @@ export async function expectNoTraceOf(words: RegExp, page: Page, place: string) 
       (e) =>
         !(e.querySelector('.ribbon-group-content') ?? e).querySelector('button, input, select'),
     )
-    const idleSeparators = ['.ribbon-sep', '.ctx-sep'].flatMap((separator) =>
+    const idleSeparators = [
+      '.ribbon-sep',
+      '.ctx-sep',
+      '.thumb-menu-sep',
+      '.pdf-sel-popup-sep',
+    ].flatMap((separator) =>
       all(separator).filter((e) => {
         const row = [...e.parentElement!.children].filter(shown)
         const at = row.indexOf(e)
