@@ -55,18 +55,35 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
 - **The packages in `web/library`.** `npm run build:library` stops with "nothing imports ... any more" when a module of ours no longer takes the place of the one that it is meant for. Look for where GenOffice or the dependency does that work now, and change the entry in `web/library/files/build.mjs`, or remove it with our module when it is no longer needed.
 - **What GenOffice does not do for a PDF yet.** `web/library/files/tests/pdf-genoffice.test.ts` runs GenOffice's code without ours and expects each problem to be there. A test that fails means that GenOffice, or the PDFium that it brings, has solved it. Then remove ours, and the test with it:
   - "does not say that a PDF needs more memory" and "draws nothing, and says nothing": `assertEnoughMemory` and what it listens to in `web/library/pdf/pdfium.ts`. Only when both fail.
-  - "draws no Korean text": `web/library/pdf/fonts.ts`, `korean-font.ttf.gz` beside it and `web/scripts/korean-font.py`.
-  - "of which only the attachments are locked": `locksOnlyAttachments` in `web/library/files/pdf/index.ts`.
+  - "draws no Korean text": `web/library/pdf/fonts.ts`.
+  - "of which only the attachments are locked": `locksOnlyAttachments` in `web/library/files/pdf/lock-kinds.ts`.
+- **What GenOffice does not do for an edited PDF yet.** `web/library/files/tests/pdf-edit-genoffice.test.ts` saves with GenOffice's code without ours. A test that fails means that GenOffice has solved it. Then remove ours, and the test with it:
+  - "says nothing about what it leaves out", for each kind of edit: the check of that kind in `effectOf` of its rule in `web/library/files/pdf/edits.ts`, and for a text beyond the edge of the page `isCut` in `check.ts`, once GenOffice names what it left out in its answer as it does for text. Turn that answer into `failed` in `save.ts` beside it.
+  - "says nothing about a look that it leaves out": `wrongTextEdit` there.
+  - "puts a note where nobody sees it": `assertOnPage` there, and `isOnPage` in `check.ts`.
+  - "makes a comment of its own of an answer to none": `answeredBy` in `edits.ts`.
+  - "writes an address with a bracket or in Korean as another one": `addressOf` there.
+  - "writes the label of a measure in Latin letters only": `SAME_BYTE_IN_WINANSI` there, and its limit in `capabilities`.
+  - "drops the commas of the keywords" and "leaves the old title in the metadata": `setPropertiesAsGiven` in `web/pdf/properties-in-xmp.ts`, and its call in `web/library/files/pdf/whole-file.ts`. The editor uses the rest of that module.
+  - "changes a form with a new note", both tests: `FORM_WITHOUT_FIELDS` in `web/library/files/pdf/save.ts`. When it keeps the XFA of a form that makes the pages, `MADE_BY_XFA` in `editing.ts` stays all the same, because nobody sees the edit.
+  - "writes a name with a small hexadecimal digit as another one": `web/pdf/names.ts`. It wraps a function of `pdf-lib`, so look there as well.
+  - "loses the spaces of a changed text, and says nothing": `unreadable` in `look.ts` and `check.ts`.
+  - "puts the end of a changed text where its space was": `hasItsSpaces` in `letters.ts`.
+  - "changes the colours of a page with a changed text": `pictures.ts`, and what `check.ts` and `look.ts` do with it.
+  - "moves the other cells of a row with a changed text": the comparison stays, because it also shows that an edit did what it was asked for. Remove only the sentence about it in the README of the package.
+  - "takes the tags from a changed text": `hasLostTags` and `lost` in `check.ts`. Make a loss of tags `failed` then.
+  - The maintainer keeps the tests for `dropWhatIsGone` and `FORMATTED_CONTENTS` in `whole-file.ts`, and runs them against `origin/upstream`.
 - **What GenOffice does not do for a locked PDF in the editor yet.** `web/tests/pdf-lock-genoffice.test.ts` does the same for the PDF editor:
   - "saves no edit of a PDF whose trailer has the lock itself": `emptyPdfWith` in `web/pdf/lock.ts`.
   - "without an ID so that no password opens it": the line about the ID in `encryptDocumentWithOriginalProtection` there.
   - "does not unlock a PDF with an attachment that it has saved" and "cuts the end of a locked stream": `unlockedByPdfium` there, with `sayWhatMetadataSays` and `forgetFormerLock`, which tidy up after PDFium. Only when both fail.
   - "writes compressed metadata without saying that it is compressed": `sayWhatMetadataSays` there.
-  - "takes no page out of a locked PDF": `web/runtime/stub/pdf-save-pdf.ts`.
+  - "makes no new file from the pages of a locked PDF": `lockedAsBefore` in `web/apps/pdf-locked-again.ts`, which `web/runtime/stub/pdf-save-pdf.ts` and `web/apps/pdf-smaller.ts` use.
+  - "cannot compare with a locked PDF": `web/apps/pdf-compare.ts` and its question in `web/runtime/stub/pdf-app.tsx`.
+  - `web/tests/pdf-sheets-genoffice.test.ts` does the same for `Merge pages`: `mergePagesBytes` in `web/runtime/stub/pdf-save-pdf.ts`.
   - "opens no locked PDF for printing": `openPdfFile` in `web/runtime/stub/pdf-open-document.ts`.
   - "finds no pictures and checks no text in a locked PDF": `readUnlockedCopies` in `web/apps/pdf-lock.ts`.
   - When GenOffice's `pdf-crypt.ts` changed, compare it with `web/pdf/lock.ts` and remove what is no longer needed there. When GenOffice asks for the password of the owner while a document is open, use its way and remove `askForOwnerPassword` in `web/apps/pdf-open.ts` with the question in `web/runtime/stub/pdf-app.tsx`. The maintainer keeps the tests for the other rules about protection in `web/pdf/lock.ts` and `web/runtime/stub/pdf-protection-dialog.tsx`, and runs them against `origin/upstream`.
-- **The Korean font for PDFs.** When GenOffice's own Korean font changed, run `uv run web/scripts/korean-font.py`.
 - **Command line.** If `npm run build:cli` says that a GenOffice file "no longer says" something, read the new text and update `web/cli/text.mjs`; also check for new commands and conversions in `web/cli/commands.ts`.
 - **Third-party notices.** If a build stops at other people's work without an entry, inspect the file: add genuinely third-party code or generated assets to `COPIED` in `web/scripts/copied.mjs` (with license and source), or add a targeted exemption to `NOT_COPIED` if it is only a comment or URL.
 - **Pictures and properties of a PDF.** The tests under `GenOffice alone` in `web/tests/pdf-pictures.test.ts` and `web/tests/pdf-properties.test.ts` work in the same way:

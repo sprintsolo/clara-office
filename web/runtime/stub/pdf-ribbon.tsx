@@ -1,4 +1,10 @@
-import { useLayoutEffect, useState, useSyncExternalStore, type ComponentProps } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps,
+} from 'react'
 import type { AutoSaveDefault, AutoSaveDefaultApi } from '@genoffice/ui'
 import * as original from '../../../apps/pdf/src/renderer/ribbon/PdfRibbon'
 import { useAutosave } from '../../../apps/pdf/src/renderer/useAutosave'
@@ -10,8 +16,10 @@ import {
   writePendingWith,
 } from '../../apps/pdf-hand-over'
 import { ConversionProgress } from '../../apps/pdf-conversion-progress'
-import { isTextUnfinished } from '../../apps/pdf-typing'
+import type { MayExportPictures } from '../../apps/pdf-pictures'
+import { finishTyping, isTextUnfinished } from '../../apps/pdf-typing'
 import { ipcRenderer } from '../electron-renderer'
+import { MAY_EXPORT_PICTURES } from '../pdf-channels'
 import { useAutoSavePref } from './auto-save'
 
 type Host = ComponentProps<typeof original.PdfRibbon>['h']
@@ -33,18 +41,50 @@ function useAutoSave(isUnsaved: boolean, isSaving: boolean): void {
   )
 }
 
-function SaveFailure({ t, reason }: { t: Host['t']; reason: string }) {
-  const [isRead, setRead] = useState(false)
-  if (isRead) return null
+function Notice({ t, text, onRead }: { t: Host['t']; text: string; onRead(): void }) {
   return (
     <div className="pdf-toast pdf-toast-notice" role="status">
-      <span>{`${t('saveFailed')}: ${reason}`}</span>
-      <button type="button" onClick={() => setRead(true)}>
+      <span>{text}</span>
+      <button type="button" onClick={onRead}>
         {t('ok')}
       </button>
     </div>
   )
 }
+
+function SaveFailure({ t, reason }: { t: Host['t']; reason: string }) {
+  const [isRead, setRead] = useState(false)
+  if (isRead) return null
+  return <Notice t={t} text={`${t('saveFailed')}: ${reason}`} onRead={() => setRead(true)} />
+}
+
+interface NewFile {
+  make(h: Host): unknown
+  writesLeft: number
+}
+const MOST_WRITES = 3
+
+function useFileWithEdits(h: Host, refuse: (reason: string) => void) {
+  const [file, setFile] = useState<NewFile | null>(null)
+  useEffect(() => {
+    if (!file) return
+    setFile(null)
+    if (h.redactions.length > 0) refuse(h.t('redactStructureBlocked'))
+    else if (!h.dirty) file.make(h)
+    else if (file.writesLeft === 0) refuse(h.t('saveFailed'))
+    else
+      void h.save(false, true).then((areEditsWritten) => {
+        if (areEditsWritten) setFile({ ...file, writesLeft: file.writesLeft - 1 })
+      })
+  }, [file, h, refuse])
+  return async (make: NewFile['make']) => {
+    await finishTyping()
+    setFile({ make, writesLeft: MOST_WRITES })
+  }
+}
+
+const askForPictures = (goOn: string) =>
+  ipcRenderer.invoke(MAY_EXPORT_PICTURES, goOn) as Promise<MayExportPictures>
 
 const NOTHING_TO_CHANGE = {
   undoStack: [],
@@ -63,6 +103,8 @@ export function PdfRibbon({ h }: { h: Host }) {
   const saveState = latest === 'saved' && dirty ? 'idle' : latest
   const isRefused = latest === 'error' && !isOfEditor
   useAutoSave(dirty, saveState === 'saving')
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const makeFileWithEdits = useFileWithEdits(h, setRefusal)
   return (
     <>
       <original.PdfRibbon
@@ -76,9 +118,21 @@ export function PdfRibbon({ h }: { h: Host }) {
             await savePdf()
             return true
           },
+          exportImages: (allPages, format) =>
+            makeFileWithEdits(async (written) => {
+              const goOn = h.t(format === 'jpg' ? 'exportImagesJpg' : 'exportImages')
+              const { may, error } = await askForPictures(goOn)
+              if (may) await written.exportImages(allPages, format)
+              else if (error) setRefusal(`${h.t('saveFailed')}: ${error}`)
+            }),
+          reduceFileSize: () => makeFileWithEdits((written) => written.reduceFileSize()),
+          openExtractDlg: () => void finishTyping().then(h.openExtractDlg),
+          openMergePagesDlg: () => void finishTyping().then(h.openMergePagesDlg),
+          setSplitPagesDlg: (isOpen) => void finishTyping().then(() => h.setSplitPagesDlg(isOpen)),
         }}
       />
       {isRefused && <SaveFailure t={h.t} reason={error} />}
+      {refusal && <Notice t={h.t} text={refusal} onRead={() => setRefusal(null)} />}
       <ConversionProgress text={h.t('exporting')} />
     </>
   )
