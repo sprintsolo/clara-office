@@ -2,10 +2,10 @@ import { PDFArray, PDFBool, PDFDocument, PDFName } from 'pdf-lib'
 import { flattenPrintableAnnotations } from '../../../apps/pdf/src/main/print-imposition'
 import * as original from '../../../apps/pdf/src/main/save-pdf'
 import { lockedAsBefore } from '../../apps/pdf-locked-again'
+import { loadPdfium } from '../../apps/pdf-pdfium'
 import { LETTER_FIELDS } from '../../pdf/draw-fields'
 import { assertOpensWith } from '../../pdf/lock'
 import { readFile, rename, rm } from '../node/fs-promises'
-import { loadPdfium } from '../pdf-wasm'
 
 export * from '../../../apps/pdf/src/main/save-pdf'
 
