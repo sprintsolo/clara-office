@@ -65,8 +65,7 @@ export function dropFields(document: PDFDocument, gone: Set<PDFRef>, staying: Re
     const left = kids.filter(stays)
     const isGone =
       (entry instanceof PDFRef && gone.has(entry)) ||
-      (page instanceof PDFRef && gone.has(page) && !staying.has(entry)) ||
-      (kids.length > 0 && left.length === 0)
+      (kids.length ? !left.length : page instanceof PDFRef && gone.has(page) && !staying.has(entry))
     answers.set(field, !isGone)
     if (isGone && entry instanceof PDFRef) gone.add(entry)
     if (!isGone && left.length < kids.length) {

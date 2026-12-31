@@ -5,7 +5,7 @@ import { readWith, REFUSED } from '../../../tests/locked-pdfs'
 import { fileWithParts, partsOf } from '../../../tests/pdf-parts'
 import { signedBy } from '../../../tests/signed-pdfs'
 import type { Done, Edit } from '../contract'
-import { fill, valuesOf } from './forms'
+import { fill, formOf, textField, valuesOf } from './forms'
 import { answerTo, edits, editingProcesses, sample } from './library'
 import { done, insert, link, note, read, replace, textsOf } from './pdf-edits'
 import { pdfOf, stream, text, withXfa } from './pdfs'
@@ -299,6 +299,31 @@ test('the buttons of a group can change places with their pages', async () => {
   group.select('gold')
   const { bytes } = done(await edits(await document.save(), inOrder(1, 0)))
   expect(valuesOf(await read(bytes))).toEqual({ plan: 'gold' })
+})
+
+test('a date field of a second file comes without its scripts, and they are named', async () => {
+  const script = 'AFDate_FormatEx\\("yyyy-mm-dd"\\); app.beep\\(\\);'
+  const dated = formOf([textField('day', `/AA << /F << /S /JavaScript /JS (${script}) >> >>`)])
+  const answer = done(await edits(contract, append(dated)))
+  expect(answer.lost?.map(({ what }) => what)).toEqual(['scripts'])
+  expect(valuesOf(await read(answer.bytes))).toHaveProperty('day')
+})
+
+test('a sum on a page that goes is not named', async () => {
+  const widget = (name: string, page: number, more = '') =>
+    `<< /Subtype /Widget /FT /Tx /T (${name}) /P ${page} 0 R /Rect [9 9 90 30] ${more} >>`
+  const sum = 'AFSimple_Calculate\\("SUM", ["count"]\\);'
+  const bill = pdfOf(
+    [{ entries: '/Annots [100 0 R]' }, { entries: '/Annots [101 0 R]' }],
+    [
+      widget('count', 3),
+      widget('total', 5, `/V (1) /AA << /C << /S /JavaScript /JS (${sum}) >> >>`),
+    ],
+    '/AcroForm << /Fields [100 0 R 101 0 R] /CO [101 0 R] /DA (/Helv 12 Tf 0 g) >>',
+  )
+  const five = fill('count', 'text', '5')
+  expect(done(await edits(bill, five)).lost?.map(({ what }) => what)).toEqual(['calculation'])
+  expect(done(await edits(bill, five, remove(1))).lost).toBeUndefined()
 })
 
 test('a button is chosen when its page stays, and not when it goes', async () => {

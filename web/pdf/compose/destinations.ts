@@ -13,7 +13,9 @@ import {
   dictAt,
   dictsIn,
   entriesOf,
+  isPlainText,
   isText,
+  isWideText,
   meaningOf,
   name,
   ownDictAt,
@@ -85,14 +87,18 @@ export function writeDestinations({ catalog, context }: PDFDocument, named: Name
     setNames(ownDictAt(catalog, 'Names'), 'Dests', texts)
 }
 
+export const hasPlainNames = ({ named }: Destinations): boolean =>
+  [...named.values()].every(({ key }) => !isText(key) || !isWideText(key) || isPlainText(key))
+
 /** Programs look through the names in the order of their texts, which needs one way of writing for all of them. */
 export function rewriteDestinationNames(
   document: PDFDocument,
   { named }: Destinations,
   isTaken: (meaning: string) => boolean,
+  isAllPlain: boolean,
 ): { before: string; after: string }[] {
   const written = (key: Name, ending = ''): Name =>
-    key instanceof PDFName ? name(key.decodeText() + ending) : withEnding(key, ending)
+    key instanceof PDFName ? name(key.decodeText() + ending) : withEnding(key, ending, isAllPlain)
   const isUsed = (key: Name) => isTaken(meaningOf(key)) || named.has(meaningOf(key))
   const renamed: { before: string; after: string }[] = []
   const now = new Map<string, Name>()

@@ -157,8 +157,13 @@ async function compareFields(
       if (!due) continue
       const found = left.get(due.field.place.field)
       left.delete(due.field.place.field)
-      const { widgets: _, isCalculated, ...value } = due.field
-      const { widgets: __, isCalculated: isCalculatedNow, ...valueNow } = found ?? ({} as PdfField)
+      const { widgets: _, isCalculated, dateFormat, ...value } = due.field
+      const {
+        widgets: __,
+        isCalculated: isCalculatedNow,
+        dateFormat: dateFormatNow,
+        ...valueNow
+      } = found ?? ({} as PdfField)
       const isLost = () =>
         differ(`The new file has lost or changed the field "${field.place.field}".`, edit)
       if (!found || !same(byPlace(due.field), byPlace(found))) return isLost()
@@ -168,7 +173,7 @@ async function compareFields(
               { ...value, options: inAnyOrder(field) },
               { ...valueNow, options: inAnyOrder(found) },
             ) &&
-            (input > 0 || isCalculated === isCalculatedNow)
+            (input > 0 || (isCalculated === isCalculatedNow && dateFormat === dateFormatNow))
           : isSameChoice(value.value, valueNow.value)
       if (hasItsValue) continue
       if (due.isWhole) return isLost()

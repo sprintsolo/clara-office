@@ -5,6 +5,7 @@ import type { Destinations } from './destinations'
 export type Bookmark = {
   ref: PDFRef
   page?: PDFRef
+  leadsOutside: boolean
   isOpen: boolean
   children: Bookmark[]
 }
@@ -29,6 +30,7 @@ export function readOutline(
           dict.get(name('Dest')) ??
             (at(action, 'S') === name('GoTo') ? action!.get(name('D')) : undefined),
         ),
+        leadsOutside: !!action && at(action, 'S') !== name('GoTo'),
         isOpen: count instanceof PDFNumber && count.asNumber() > 0,
         children: under(dict),
       })
@@ -44,7 +46,7 @@ export const withoutPages = (bookmarks: readonly Bookmark[], gone: Refs): Bookma
     const children = withoutPages(bookmark.children, gone)
     const stays = bookmark.page
       ? !gone.has(bookmark.page)
-      : children.length > 0 || bookmark.children.length === 0
+      : bookmark.leadsOutside || children.length > 0 || bookmark.children.length === 0
     return stays ? { ...bookmark, children } : children
   })
 

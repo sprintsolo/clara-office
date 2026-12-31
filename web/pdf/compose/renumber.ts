@@ -32,6 +32,6 @@ export function numberFromOne(document: PDFDocument): void {
   for (const [ref, object] of objects)
     context.assign(
       refs.get(ref)!,
-      object instanceof PDFInvalidObject ? withRefs(object, refs) : object,
+      object instanceof PDFInvalidObject ? withRefs(object, refs) : (now(object) ?? PDFNull),
     )
 }
