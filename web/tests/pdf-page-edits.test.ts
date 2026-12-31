@@ -56,6 +56,7 @@ function show(file: Uint8Array, password?: string): void {
   else
     checkedLock(password, {
       ok: true,
+      neededPassword: true,
       unlockedAs: password === PASSWORDS.ownerPassword ? 'owner' : 'user',
       permissions: everythingAllowed,
     })
@@ -109,7 +110,11 @@ describe.each([
 ])('the pages of $kind', ({ opened, password, lock }) => {
   const keepsLock = lock && {
     ...{ decryption: { userPassword: password! }, protectionDirty: false },
-    encryption: { userPassword: password!, permissions: everythingAllowed },
+    encryption: {
+      userPassword: password!,
+      ownerPassword: password!,
+      permissions: everythingAllowed,
+    },
   }
   const partsIn = async (file: Uint8Array) => {
     expect(await isLocked(file)).toBe(password !== undefined)
@@ -211,7 +216,7 @@ test('an edit that fails leaves the file and the folder as they were', async () 
   show(file, 'open')
   const keepsLock = {
     ...{ decryption: { userPassword: 'open' }, protectionDirty: false },
-    encryption: { userPassword: 'open', permissions: everythingAllowed },
+    encryption: { userPassword: 'open', ownerPassword: 'open', permissions: everythingAllowed },
   }
   await expect(save({ ...keepsLock, pageOrder: [0, 0, 1] })).rejects.toThrow('permutation')
   await expect(save({ ...keepsLock, deletedPages: [0], pageOrder: [1] })).rejects.toThrow(
