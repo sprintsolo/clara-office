@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
+Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.
+
 ### Added
 
 - Embedding: with the setting `showAutoSave: false` an application takes the AutoSave switch away. AutoSave is then off, whatever `autoSave` says and whatever the person chose before.

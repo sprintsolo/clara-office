@@ -51,7 +51,7 @@ Open `http://localhost:5181` in Chrome. The demo is a folder of static files, `w
 npm run package
 ```
 
-`web/release/clara-office-0.2.0.tgz` then holds the three editors, the function that embeds them, and the command line. It is 44 MB, and 131 MB once installed. Beside it are the editors alone and the demo, each as a `.zip` file. Nothing is published.
+`web/release/clara-office-0.3.0.tgz` then holds the three editors, the function that embeds them, and the command line. It is 44 MB, and 131 MB once installed. Beside it are the editors alone and the demo, each as a `.zip` file. Nothing is published.
 
 ## Put an editor on your page
 
@@ -63,7 +63,7 @@ A page of your application can hold an editor. Your page hands over a document a
    cd ../.. # from clara-office/web
    mkdir -p my-page/public/files && cd my-page
    npm init -y
-   npm install ../clara-office/web/release/clara-office-0.2.0.tgz
+   npm install ../clara-office/web/release/clara-office-0.3.0.tgz
    cp -R node_modules/clara-office/editors public/office
    echo '# My report' > report.md
    npx clara-office create --type docx --from report.md --out public/files/report.docx
@@ -283,7 +283,7 @@ clara-office sheet apply budget.xlsx --cells cells.json --out budget-2.xlsx
 clara-office help
 ```
 
-It is in the npm package: `npm install --global clara-office` puts the command on your path (or, after `npm run package` in `web`, `npm install --global ./release/clara-office-0.2.0.tgz`). [web/cli/README.md](web/cli/README.md) describes it.
+It is in the npm package: `npm install --global clara-office` puts the command on your path (or, after `npm run package` in `web`, `npm install --global ./release/clara-office-0.3.0.tgz`). [web/cli/README.md](web/cli/README.md) describes it.
 
 An agent can use it too. `clara-office mcp` gives Claude Code, or another MCP client, 23 tools that read and change files on your computer:
 
@@ -325,6 +325,7 @@ These are medians of two or three runs in Chrome 159 on a Mac with an M4 process
 - Exporting presentation slides as images into a chosen folder on disk (`File > Export > Images`); the browser downloads all slide images together as a ZIP archive instead.
 - Calculating all formulas of a workbook again that name a table. After an edit, the editor calculates one when the data rows of the table (`Stock` or `Stock[#Data]`), a column (`Stock[Count]`) or columns side by side (`Stock[[Count]:[Price]]`) are the whole argument of a function that takes a range, such as `SUM`, `AVERAGE`, `COUNTIF`, `SUMIFS`, `SUMPRODUCT`, `MATCH`, `VLOOKUP` and `XLOOKUP`. It also calculates with a cell in the row of the formula (`Stock[@Count]`). Every other formula with a table keeps the result that the file has, and so does the saved file: `Stock[#Totals]`, `=Stock[Count]*2` and `INDEX(Stock[Count],2)`, for example, and any formula with a column whose name has a sign such as `(`, `#` or a comma, or with a table that has no header row in the file. In a workbook that is too large to load whole, all formulas with a table keep their result.
 - Saving new results in a sheet that you just copied. In the first save after the copy, the formulas of the new sheet have the results that the file had, also those without a table. The next save has the new ones.
+- Saving a table of a workbook after you switched its totals row on, or changed a text or a formula in that row. Microsoft Excel offers to repair the file when you open it ([#17](https://github.com/sprintsolo/clara-office/issues/17)). GenOffice does the same.
 - Refreshing external web query connections in Excel (`Data > Queries & Connections`). The page makes no requests to other sites.
 - Capturing desktop OS window thumbnails in Excel and PowerPoint (`Insert > Screenshot`). The browser uses its screen-sharing permission prompt instead of listing OS windows.
 - Exporting the pages of a Word document as pictures. GenOffice turns the document into a PDF and draws the pages from that. A browser keeps the PDF of its print dialog to itself and gives a page no picture of what it shows.
