@@ -16,6 +16,8 @@ interface PdfMenuLabels {
   ownerPassword: string
   passwordTooLong: string
   passwordTooLongDetail: string
+  cannotPrint: string
+  cannotPrintDetail: string
 }
 
 export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
@@ -34,6 +36,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: '导出为 Word…',
     exportAsPowerPoint: '导出为 PPT…',
     exportAsExcel: '导出为 Excel…',
+    cannotPrint: '无法打印此 PDF',
+    cannotPrintDetail: '只有所有者可以打印。如果您知道所有者密码，请在“文件”菜单中输入。',
   },
   en: {
     file: 'File',
@@ -51,6 +55,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Export as Word…',
     exportAsPowerPoint: 'Export as PowerPoint…',
     exportAsExcel: 'Export as Excel…',
+    cannotPrint: 'This PDF cannot be printed',
+    cannotPrintDetail:
+      'Only its owner may print it. If you know the password of the owner, enter it from the File menu.',
   },
   vi: {
     file: 'Tệp',
@@ -68,6 +75,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Xuất dưới dạng Word…',
     exportAsPowerPoint: 'Xuất dưới dạng PowerPoint…',
     exportAsExcel: 'Xuất dưới dạng Excel…',
+    cannotPrint: 'Không thể in tệp PDF này',
+    cannotPrintDetail:
+      'Chỉ chủ sở hữu mới được in. Nếu bạn biết mật khẩu chủ sở hữu, hãy nhập từ menu Tệp.',
   },
   tr: {
     file: 'Dosya',
@@ -85,6 +95,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Word Olarak Dışa Aktar…',
     exportAsPowerPoint: 'PowerPoint Olarak Dışa Aktar…',
     exportAsExcel: 'Excel Olarak Dışa Aktar…',
+    cannotPrint: 'Bu PDF yazdırılamaz',
+    cannotPrintDetail:
+      'Yalnızca sahibi yazdırabilir. Sahip parolasını biliyorsanız Dosya menüsünden girin.',
   },
   hu: {
     file: 'Fájl',
@@ -102,6 +115,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Exportálás Word formátumba…',
     exportAsPowerPoint: 'Exportálás PowerPoint formátumba…',
     exportAsExcel: 'Exportálás Excel formátumba…',
+    cannotPrint: 'Ez a PDF nem nyomtatható',
+    cannotPrintDetail:
+      'Csak a tulajdonosa nyomtathatja ki. Ha ismeri a tulajdonosi jelszót, adja meg a Fájl menüben.',
   },
   ja: {
     file: 'ファイル',
@@ -119,6 +135,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Word として書き出す…',
     exportAsPowerPoint: 'PowerPoint として書き出す…',
     exportAsExcel: 'Excel として書き出す…',
+    cannotPrint: 'この PDF は印刷できません',
+    cannotPrintDetail:
+      '印刷できるのは所有者だけです。所有者パスワードをご存じの場合は、［ファイル］メニューから入力してください。',
   },
   ko: {
     file: '파일',
@@ -136,6 +155,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Word로 내보내기…',
     exportAsPowerPoint: 'PowerPoint로 내보내기…',
     exportAsExcel: 'Excel로 내보내기…',
+    cannotPrint: '이 PDF는 인쇄할 수 없습니다',
+    cannotPrintDetail:
+      '소유자만 인쇄할 수 있습니다. 소유자 암호를 알고 있으면 파일 메뉴에서 입력하세요.',
   },
   fr: {
     file: 'Fichier',
@@ -153,6 +175,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Exporter en Word…',
     exportAsPowerPoint: 'Exporter en PowerPoint…',
     exportAsExcel: 'Exporter en Excel…',
+    cannotPrint: 'Ce PDF ne peut pas être imprimé',
+    cannotPrintDetail:
+      'Seul son propriétaire peut l’imprimer. Si vous connaissez le mot de passe du propriétaire, saisissez-le depuis le menu Fichier.',
   },
   de: {
     file: 'Datei',
@@ -170,6 +195,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Als Word exportieren…',
     exportAsPowerPoint: 'Als PowerPoint exportieren…',
     exportAsExcel: 'Als Excel exportieren…',
+    cannotPrint: 'Diese PDF-Datei kann nicht gedruckt werden',
+    cannotPrintDetail:
+      'Nur der Eigentümer darf sie drucken. Wenn Sie das Eigentümerkennwort kennen, geben Sie es über das Menü „Datei“ ein.',
   },
   es: {
     file: 'Archivo',
@@ -187,6 +215,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Exportar como Word…',
     exportAsPowerPoint: 'Exportar como PowerPoint…',
     exportAsExcel: 'Exportar como Excel…',
+    cannotPrint: 'Este PDF no se puede imprimir',
+    cannotPrintDetail:
+      'Solo su propietario puede imprimirlo. Si conoce la contraseña de propietario, introdúzcala desde el menú Archivo.',
   },
   th: {
     file: 'ไฟล์',
@@ -203,6 +234,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'ส่งออกเป็น Word…',
     exportAsPowerPoint: 'ส่งออกเป็น PowerPoint…',
     exportAsExcel: 'ส่งออกเป็น Excel…',
+    cannotPrint: 'ไม่สามารถพิมพ์ PDF นี้ได้',
+    cannotPrintDetail:
+      'เฉพาะเจ้าของเท่านั้นที่พิมพ์ได้ หากคุณทราบรหัสผ่านเจ้าของ ให้ป้อนจากเมนูไฟล์',
   },
   id: {
     file: 'File',
@@ -220,6 +254,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Ekspor sebagai Word…',
     exportAsPowerPoint: 'Ekspor sebagai PowerPoint…',
     exportAsExcel: 'Ekspor sebagai Excel…',
+    cannotPrint: 'PDF ini tidak dapat dicetak',
+    cannotPrintDetail:
+      'Hanya pemiliknya yang boleh mencetak. Jika Anda mengetahui kata sandi pemilik, masukkan dari menu File.',
   },
   ru: {
     file: 'Файл',
@@ -236,6 +273,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Экспортировать в Word…',
     exportAsPowerPoint: 'Экспортировать в PowerPoint…',
     exportAsExcel: 'Экспортировать в Excel…',
+    cannotPrint: 'Этот PDF нельзя напечатать',
+    cannotPrintDetail:
+      'Печатать его может только владелец. Если вы знаете пароль владельца, введите его через меню «Файл».',
   },
   ar: {
     file: 'ملف',
@@ -252,6 +292,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'تصدير كملف Word…',
     exportAsPowerPoint: 'تصدير كملف PowerPoint…',
     exportAsExcel: 'تصدير كملف Excel…',
+    cannotPrint: 'لا يمكن طباعة ملف PDF هذا',
+    cannotPrintDetail:
+      'يمكن لمالكه فقط طباعته. إذا كنت تعرف كلمة مرور المالك، فأدخلها من قائمة ملف.',
   },
   pt: {
     file: 'Arquivo',
@@ -269,6 +312,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Exportar como Word…',
     exportAsPowerPoint: 'Exportar como PowerPoint…',
     exportAsExcel: 'Exportar como Excel…',
+    cannotPrint: 'Este PDF não pode ser impresso',
+    cannotPrintDetail:
+      'Somente o proprietário pode imprimi-lo. Se você souber a senha do proprietário, insira-a pelo menu Arquivo.',
   },
   it: {
     file: 'File',
@@ -286,6 +332,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Esporta come Word…',
     exportAsPowerPoint: 'Esporta come PowerPoint…',
     exportAsExcel: 'Esporta come Excel…',
+    cannotPrint: 'Questo PDF non può essere stampato',
+    cannotPrintDetail:
+      'Solo il proprietario può stamparlo. Se conosci la password del proprietario, inseriscila dal menu File.',
   },
   pl: {
     file: 'Plik',
@@ -302,6 +351,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Eksportuj jako Word…',
     exportAsPowerPoint: 'Eksportuj jako PowerPoint…',
     exportAsExcel: 'Eksportuj jako Excel…',
+    cannotPrint: 'Tego pliku PDF nie można wydrukować',
+    cannotPrintDetail:
+      'Może go wydrukować tylko właściciel. Jeśli znasz hasło właściciela, wprowadź je z menu Plik.',
   },
   cs: {
     file: 'Soubor',
@@ -318,6 +370,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Exportovat jako Word…',
     exportAsPowerPoint: 'Exportovat jako PowerPoint…',
     exportAsExcel: 'Exportovat jako Excel…',
+    cannotPrint: 'Tento soubor PDF nelze vytisknout',
+    cannotPrintDetail:
+      'Vytisknout ho může jen vlastník. Pokud znáte heslo vlastníka, zadejte ho z nabídky Soubor.',
   },
   nl: {
     file: 'Bestand',
@@ -335,6 +390,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Exporteren als Word…',
     exportAsPowerPoint: 'Exporteren als PowerPoint…',
     exportAsExcel: 'Exporteren als Excel…',
+    cannotPrint: 'Deze pdf kan niet worden afgedrukt',
+    cannotPrintDetail:
+      'Alleen de eigenaar mag deze afdrukken. Als u het eigenaarswachtwoord kent, voert u het in via het menu Bestand.',
   },
   ms: {
     file: 'Fail',
@@ -352,6 +410,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Eksport sebagai Word…',
     exportAsPowerPoint: 'Eksport sebagai PowerPoint…',
     exportAsExcel: 'Eksport sebagai Excel…',
+    cannotPrint: 'PDF ini tidak boleh dicetak',
+    cannotPrintDetail:
+      'Hanya pemiliknya boleh mencetak. Jika anda tahu kata laluan pemilik, masukkannya daripada menu Fail.',
   },
   he: {
     file: 'קובץ',
@@ -369,6 +430,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'ייצוא כ-Word…',
     exportAsPowerPoint: 'ייצוא כ-PowerPoint…',
     exportAsExcel: 'ייצוא כ-Excel…',
+    cannotPrint: 'לא ניתן להדפיס את קובץ ה-PDF הזה',
+    cannotPrintDetail:
+      'רק הבעלים רשאי להדפיס אותו. אם ידועה לך סיסמת הבעלים, יש להזין אותה מתפריט קובץ.',
   },
   hi: {
     file: 'फ़ाइल',
@@ -386,6 +450,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: 'Word के रूप में निर्यात करें…',
     exportAsPowerPoint: 'PowerPoint के रूप में निर्यात करें…',
     exportAsExcel: 'Excel के रूप में निर्यात करें…',
+    cannotPrint: 'इस PDF को प्रिंट नहीं किया जा सकता',
+    cannotPrintDetail:
+      'केवल इसका स्वामी इसे प्रिंट कर सकता है। अगर आपको स्वामी पासवर्ड पता है, तो उसे फ़ाइल मेनू से दर्ज करें।',
   },
   'zh-TW': {
     file: '檔案',
@@ -402,5 +469,7 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     exportAsWord: '匯出為 Word…',
     exportAsPowerPoint: '匯出為 PPT…',
     exportAsExcel: '匯出為 Excel…',
+    cannotPrint: '無法列印此 PDF',
+    cannotPrintDetail: '只有擁有者可以列印。如果您知道擁有者密碼，請從「檔案」功能表輸入。',
   },
 }

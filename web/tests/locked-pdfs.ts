@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { loadPdfium, saveDoc, withDocument } from '../../apps/pdf/src/main/text-edit'
 import type { SavePdfRequest } from '../../apps/pdf/src/shared/ipc'
+import { decryptDocument, encryptDocumentWithOriginalProtection } from '../pdf/lock'
 
 export const sample = (name: string) =>
   new Uint8Array(readFileSync(new URL(`samples/${name}`, import.meta.url)))
@@ -28,7 +30,6 @@ export const edited = (change: Partial<SavePdfRequest> = {}): SavePdfRequest => 
   ...change,
 })
 
-/** What PDF.js reads with a password: the name of its error, or the comments and the text. */
 export async function readWith(file: Uint8Array, password?: string) {
   const loading = getDocument({ data: new Uint8Array(file), password, verbosity: 0 })
   try {
@@ -75,6 +76,27 @@ export async function withCompressedMetadata(
   return document
 }
 
+const LAST_BYTES = Array.from({ length: 256 }, (_, byte) => byte)
+/** RC4 locks each byte for itself, so one of the 256 last bytes becomes a line end. */
+export async function lockedStreamWithLineEnd(words: string) {
+  const { protection } = await decryptDocument(sample('form-lock-rc4-128.pdf'), 'open')
+  for (const last of LAST_BYTES) {
+    const contents = Buffer.from([...Buffer.from(words), last])
+    const document = await PDFDocument.load(sample('form.pdf'))
+    const stream = document.context.stream(contents, { Type: 'Note' })
+    document.catalog.set(PDFName.of('Note'), document.context.register(stream))
+    encryptDocumentWithOriginalProtection(document, protection!)
+    const written = Buffer.from(await document.save({ useObjectStreams: false })).toString('latin1')
+    const end = written.indexOf('\nendstream', written.indexOf('/Type /Note'))
+    if (written[end - 1] !== '\r') continue
+    const file = written
+      .replace(`/Type /Note\n/Length ${contents.length}`, '/Type /Note\n/Length 99 0 R')
+      .replace(/\nxref\n/, `\n99 0 obj\n${contents.length}\nendobj\n\nxref\n`)
+    return { file: Buffer.from(file, 'latin1'), contents }
+  }
+  throw new Error('no last byte becomes a line end')
+}
+
 /** PDF.js adds what is filled in to the end of the file, as Firefox does. */
 export async function filledInByPdfJs(file: Uint8Array, password: string, value: string) {
   const loading = getDocument({ data: new Uint8Array(file), password, verbosity: 0 })
@@ -87,6 +109,19 @@ export async function filledInByPdfJs(file: Uint8Array, password: string, value:
   } finally {
     await loading.destroy()
   }
+}
+
+const FPDF_REMOVE_SECURITY = 3
+/** Chrome and other programs with PDFium take a lock off like this. */
+export async function unlockedByAnotherProgram(file: Uint8Array, password: string) {
+  const pdfium = (await loadPdfium()) as Awaited<ReturnType<typeof loadPdfium>> & {
+    _FPDF_SaveAsCopy(document: number, writer: number, flags: number): number
+  }
+  const unlocking = Object.assign(Object.create(pdfium), {
+    _PDFiumExt_SaveAsCopy: (document: number, writer: number) =>
+      pdfium._FPDF_SaveAsCopy(document, writer, FPDF_REMOVE_SECURITY),
+  })
+  return withDocument(pdfium, file, async (document) => saveDoc(unlocking, document), password)
 }
 
 export async function streamOf(file: Uint8Array, is: (dict: PDFDict) => boolean) {

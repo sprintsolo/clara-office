@@ -1,5 +1,5 @@
-import { PDFName } from 'pdf-lib'
-import { expect, test } from 'vitest'
+import { PDFName, decodePDFRawStream } from 'pdf-lib'
+import { expect, test, vi } from 'vitest'
 import { decryptDocument, encryptDocument } from '../../apps/pdf/src/main/pdf-crypt'
 import { applySaveRequest, extractPagesBytes } from '../../apps/pdf/src/main/save-pdf'
 import { listPageImages } from '../../apps/pdf/src/main/image-edit'
@@ -13,6 +13,7 @@ import {
   edited,
   everythingAllowed,
   hasType,
+  lockedStreamWithLineEnd,
   readWith,
   REFUSED,
   sample,
@@ -51,8 +52,28 @@ test('GenOffice does not unlock a PDF with an attachment that it has saved', asy
   await expect(decryptDocument(file, 'open')).rejects.toThrow('could not decrypt stream')
 })
 
+test('GenOffice cuts the end of a locked stream whose length is written elsewhere', async () => {
+  const { file, contents } = await lockedStreamWithLineEnd('the words of a note')
+  const { bytes } = await decryptDocument(file, 'open')
+  const note = await streamOf(bytes, hasType('Note'))
+  expect(Buffer.from(decodePDFRawStream(note!).decode())).toEqual(contents.subarray(0, -1))
+})
+
 test('GenOffice takes no page out of a locked PDF', async () => {
   await expect(extractPagesBytes(sample('form-locked.pdf'), [0])).rejects.toThrow('encrypted')
+})
+
+test('GenOffice opens no locked PDF for printing', async () => {
+  vi.stubGlobal('document', { baseURI: import.meta.url })
+  const { openPdfFile } = await import('../../apps/pdf/src/renderer/open-document')
+  vi.unstubAllGlobals()
+  const file = sample('form-locked.pdf')
+  const readFileChunk = async (_path: string, start: number, end: number) => ({
+    data: file.slice(start, end),
+    fileSize: file.length,
+    mtimeMs: 0,
+  })
+  await expect(openPdfFile({ readFileChunk }, '')).rejects.toThrow('No password given')
 })
 
 test('GenOffice finds no pictures and checks no text in a locked PDF', async () => {

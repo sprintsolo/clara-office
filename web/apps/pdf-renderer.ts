@@ -1,4 +1,5 @@
 import { flushSync } from 'react-dom'
+import { followChangesOfFile } from './pdf-file-changes'
 import { exportFromWordWhenAsked } from './pdf-hidden-word'
 import { refuseFieldsWithoutFont } from './pdf-letters-without-font'
 import { answerWhetherPdfCanBeRead } from './pdf-readable'
@@ -17,6 +18,7 @@ window.pdfApi.pickCertificate = async () => {
 }
 
 answerWhetherPdfCanBeRead()
+followChangesOfFile()
 tellWorkerOfUnfinishedText()
 exportFromWordWhenAsked()
 refuseFieldsWithoutFont()

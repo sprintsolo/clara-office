@@ -45,6 +45,7 @@
     "runtime/stub/pdf-crypt.ts",
     "runtime/stub/pdf-ocr-layer.ts",
     "runtime/stub/pdf-open-document.ts",
+    "runtime/stub/pdf-print-job.ts",
     "runtime/stub/pdf-save-pdf.ts",
     "runtime/stub/sheets-cell-fonts.ts",
     "runtime/stub/sheets-edit-journal.ts",

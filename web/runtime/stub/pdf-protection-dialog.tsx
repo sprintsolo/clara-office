@@ -1,41 +1,38 @@
-import { useEffect, useState, type ComponentProps } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ComponentProps } from 'react'
 import * as original from '../../../apps/pdf/src/renderer/ProtectionDialog'
-import { isWriting } from '../../apps/pdf-hand-over'
+import { isFileChanging, onFileChanging } from '../../apps/pdf-file-changes'
 import { isKeptWhole } from '../../pdf/password-length'
 import { ipcRenderer } from '../electron-renderer'
 import { PASSWORD_IS_TOO_LONG } from '../pdf-channels'
 
 type Props = ComponentProps<typeof original.ProtectionDialog>
-interface Change {
-  make(dialog: Props): void
-  isNext: boolean
-}
+type Change = (dialog: Props) => void
 
-/** When a save ends, GenOffice takes a change of the protection for saved, and starts the save that waited in that same render. */
-function useChangeBetweenSaves(dialog: Props) {
+function useChangeOnceFileRests(dialog: Props) {
+  const isChanging = useSyncExternalStore(onFileChanging, isFileChanging)
   const [change, setChange] = useState<Change | null>(null)
   useEffect(() => {
-    if (!change) return
-    const isNext = !isWriting()
-    if (isNext && change.isNext) {
+    if (!change || isChanging) return
+    const next = setTimeout(() => {
       setChange(null)
-      change.make(dialog)
-    } else if (isNext !== change.isNext) setChange({ ...change, isNext })
-  }, [change, dialog])
-  return (make: Change['make']) => setChange({ make, isNext: false })
+      change(dialog)
+    })
+    return () => clearTimeout(next)
+  }, [change, isChanging, dialog])
+  return (make: Change) => (isFileChanging() ? setChange(() => make) : make(dialog))
 }
 
 export function ProtectionDialog(props: Props) {
-  const changeBetweenSaves = useChangeBetweenSaves(props)
+  const changeOnceFileRests = useChangeOnceFileRests(props)
   return (
     <original.ProtectionDialog
       {...props}
       onApply={(protection) =>
         isKeptWhole(protection.userPassword) && isKeptWhole(protection.ownerPassword)
-          ? changeBetweenSaves(({ onApply }) => onApply(protection))
+          ? changeOnceFileRests(({ onApply }) => onApply(protection))
           : ipcRenderer.send(PASSWORD_IS_TOO_LONG)
       }
-      onRemove={() => changeBetweenSaves(({ onRemove }) => onRemove())}
+      onRemove={() => changeOnceFileRests(({ onRemove }) => onRemove())}
     />
   )
 }
