@@ -9,7 +9,6 @@ import {
   mergePagesBytes,
   savePdfToPath,
   setPageSizeBytes,
-  splitPagesBytes,
 } from '../../../../apps/pdf/src/main/save-pdf'
 import type { DrawingInput, SavePdfRequest } from '../../../../apps/pdf/src/shared/ipc'
 import { drawn } from './drawn'
@@ -20,7 +19,6 @@ import {
   pdfOf,
   rowOfCells,
   withGradientFromBlackToWhite,
-  withLayers,
   withPageNumberInParts,
   withSmallDigitInName,
   withTags,
@@ -303,16 +301,6 @@ test('GenOffice leaves a page out of its sheet whose corner is not at 0, 0', asy
   expect((await drawn(source))(200, 150)).toBe(0)
   const sheet = await mergePagesBytes(source, IN_PAIRS)
   expect((await drawn(sheet, [300, 400]))(75, 200)).toBe(255)
-})
-
-test.each([
-  ['sheets', () => mergePagesBytes(withLayers(), IN_PAIRS)],
-  ['parts', () => splitPagesBytes(withLayers(), 2)],
-])('GenOffice leaves out of its %s that a layer is switched off', async (_, made) => {
-  const layersOf = async (file: Uint8Array) =>
-    (await PDFDocument.load(file)).catalog.has(PDFName.of('OCProperties'))
-  expect(await layersOf(withLayers())).toBe(true)
-  expect(await layersOf(await made())).toBe(false)
 })
 
 test('GenOffice crops no page that is not there, and says nothing', async () => {

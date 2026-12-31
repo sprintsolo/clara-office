@@ -69,7 +69,6 @@ function layersOnPages(document: PDFDocument): Set<PDFDict> {
   return layers
 }
 
-/** Pages that are copied leave the catalog behind, and with it which of their layers are off. */
 export function hasHiddenLayers(document: PDFDocument): boolean {
   const off = groupsThatAreOff(document)
   return Array.from(layersOnPages(document)).some((layer) => !isShown(layer, off))
