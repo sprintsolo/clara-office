@@ -21,6 +21,8 @@ export type PdfRule<Given = Edit> = Omit<Rule, 'problem'> & {
   /** Throws a WrongPlace when the file does not have what the edit names. */
   effectOf(edit: Given, file: PdfContent, earlier: readonly Expected[]): Effect | Effect[]
   requestOf(edit: Given, file: PdfContent): Request
+  /** The second file that the edit puts into this one, or an empty page of this size. */
+  brings?(edit: Given): { file: unknown } | { emptyPage: readonly [width: number, height: number] }
 }
 
 const LONGEST_SIDE_OF_A_PAGE = 14_400

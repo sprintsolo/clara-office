@@ -123,17 +123,37 @@ export type Change = {
   after: Place | null
 }
 
-/** What an edit takes away beside what it is asked for, because GenOffice can not keep it. */
+/** What an edit takes away beside what it is asked for, because it can not be kept. */
 export type Loss = {
   /**
    * `tags`: what the text is, for a screen reader, such as a heading. The text itself is there.
    * `calculation`: the value of a form field that a script works out from other fields. An edit filled
    * in another field, no script runs, and the field shows what it did before.
    */
-  what: 'tags' | 'calculation'
+  what:
+    | 'tags'
+    | 'calculation'
+    | 'links'
+    | 'scripts'
+    | 'xfa'
+    | 'articles'
+    | 'templates'
+    | 'applicationData'
+    | 'colorProfile'
+    | 'looksOfFields'
   reason: string
-  /** In the file as it was passed in. */
+  /** The edit whose second file lost it. Absent for the file that was passed in. */
+  edit?: number
+  /** In the file as it was passed in, or in the second file of `edit`. */
   places: readonly Place[]
+}
+
+/** A name of a second file that an earlier file uses as well, and what it is called now. */
+export type Renamed = {
+  edit: number
+  what: 'field' | 'attachment' | 'destination'
+  before: string
+  after: string
 }
 
 /** Every edit is in the file, which was opened again and compared. */
@@ -146,6 +166,8 @@ export type Done = {
   staleFormulas?: readonly SheetPlace[]
   /** PDF: what the edits could not keep, when there is something. Everything else is still there. */
   lost?: readonly Loss[]
+  /** PDF: the names of a second file that were taken, when there are any. */
+  renamed?: readonly Renamed[]
 }
 
 /** The library does not know how to do this, and the file was not touched. Another tool may. */

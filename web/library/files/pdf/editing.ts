@@ -1,17 +1,31 @@
 import { mayCarrySignature } from '../../../../apps/pdf/src/main/pdf-signatures'
+import { composePdf, type Composed, type PagePick } from '../../../pdf/compose'
 import { isLocked } from '../../../pdf/lock'
 import { refusalOf } from '../../pdf/refusal'
 import type { Edit, EditAnswer, EditRefusal } from '../contract'
-import { EditFailure, editFile, EditRefused, type EditableFormat, type Editing } from '../editing'
+import {
+  EditFailure,
+  editFile,
+  EditRefused,
+  type EditableFormat,
+  type Editing,
+  type Problem,
+} from '../editing'
 import { problemWith } from '../fields'
+import { MADE_BY_XFA_REASON, openAdded, type AddedPdf } from './added'
 import { compare, type Comparison } from './check'
+import { changesOfPages, lossesOf, NewPlaces, problemWithPages } from './check-pages'
 import { ruleOf, whyNotSupported } from './edits'
-import type { Expected } from './effect'
+import { ofKind, type Expected } from './effect'
 import { locksOnlyAttachments, ONLY_ATTACHMENTS } from './lock-kinds'
-import { lookAt } from './look'
+import { lookAt, type Look } from './look'
+import { assertGoesWith, planOf } from './page-plan'
+import type { Turns } from './read'
 import type { Request } from './rule'
 import { savedByGenOffice } from './save'
 import { unlock } from './unlock'
+
+type PagesOf = AddedPdf & { edit: number | null }
 
 const SIGNED: EditRefusal = {
   status: 'signed',
@@ -22,11 +36,7 @@ const needsOwnerFor = (forbidden: 'changes' | 'comments and forms'): EditRefusal
   password: 'owner',
   reason: `The owner of the file forbids ${forbidden}. The edit needs the password of the owner, and not the one that only opens the file.`,
 })
-const MADE_BY_XFA: EditRefusal = {
-  status: 'unsupported',
-  edit: null,
-  reason: 'The pages are a form of the older kind XFA, which only its own programs show.',
-}
+const MADE_BY_XFA: EditRefusal = { status: 'unsupported', edit: null, reason: MADE_BY_XFA_REASON }
 const ALSO_XFA =
   'The file holds its form a second time, of the older kind XFA, which would go on to say what the form said before.'
 
@@ -72,31 +82,96 @@ async function open(
 
   const expected: Expected[] = []
   const requests: Request[] = []
+  const inputs: [PagesOf, ...PagesOf[]] = [{ look: before, edit: null, bytes }]
+  let plan: PagePick[] | undefined
+  let composed: Composed | undefined
+  let contentOnly = source
   let comparison: Comparison = { changes: [], lost: [] }
+
+  const turnsBefore = (placeNow: (page: number) => number | undefined): Turns => {
+    const turned = ofKind(expected, 'rotation').flatMap(({ effect }) => effect.pages)
+    return new Map(
+      turned.flatMap((page) => {
+        const now = placeNow(page)
+        return now === undefined ? [] : [[now, before.content.pages[page]!.rotation]]
+      }),
+    )
+  }
+  const look = async (file: Uint8Array, turns: Turns): Promise<Look | Problem> => {
+    const found = await lookAt(file, password, pages, turns).catch((error: unknown) => {
+      const refusal = refusalOf(error, password)
+      if (refusal.status === 'tooLarge') throw new EditRefused(refusal)
+      return refusal
+    })
+    if ('status' in found)
+      return { edit: null, reason: `The new file does not open. ${found.reason}`, places: [] }
+    if (wasLocked && !(await isLocked(file)))
+      return { edit: null, reason: 'The new file is not locked.', places: [] }
+    return found
+  }
+
   return {
     async apply(edit, index) {
       const rule = ruleOf(edit)!
       const given = (await rule.prepare?.(edit, before.content)) ?? edit
-      const effects = [rule.effectOf(given, before.content, expected)].flat()
-      expected.push(...effects.map((effect) => ({ edit: index, effect })))
+      for (const effect of [rule.effectOf(given, before.content, expected)].flat()) {
+        const now = { edit: index, effect }
+        assertGoesWith(now, expected, before.content)
+        expected.push(now)
+      }
       requests.push(rule.requestOf(given, before.content))
+      const brought = rule.brings?.(given)
+      if (brought) inputs.push({ ...(await openAdded(brought, index)), edit: index })
     },
-    save: async () => lockAsBefore(await savedByGenOffice(bytes, requests)),
+    async save() {
+      const [, ...added] = inputs
+      plan = planOf(
+        expected,
+        before.content.pages.length,
+        added.map((each) => each.look.content.pages.length),
+      )
+      const isLeftToGenOffice = !plan || requests.some((request) => Object.keys(request).length)
+      const edited = isLeftToGenOffice ? await savedByGenOffice(bytes, requests) : bytes
+      contentOnly = isLeftToGenOffice ? await lockAsBefore(edited) : source
+      if (!plan) return contentOnly
+      composed = await composePdf([edited, ...added.map((each) => each.bytes)], plan)
+      return lockAsBefore(composed.bytes)
+    },
     async problemIn(saved) {
-      const after = await lookAt(saved, password, pages).catch((error: unknown) => {
-        const refusal = refusalOf(error, password)
-        if (refusal.status === 'tooLarge') throw new EditRefused(refusal)
-        return refusal
-      })
-      if ('status' in after)
-        return { edit: null, reason: `The new file does not open. ${after.reason}`, places: [] }
-      if (wasLocked && !(await isLocked(saved)))
-        return { edit: null, reason: 'The new file is not locked.', places: [] }
-      comparison = compare(before, after, expected)
-      return comparison.problem
+      const edited =
+        contentOnly === source
+          ? before
+          : await look(
+              contentOnly,
+              turnsBefore((page) => page),
+            )
+      if ('reason' in edited) return edited
+      comparison = compare(before, edited, expected)
+      if (comparison.problem || !plan) return comparison.problem
+      const now = new NewPlaces(plan)
+      const after = await look(
+        saved,
+        turnsBefore((page) => now.pageOf(0, page)),
+      )
+      if ('reason' in after) return after
+      const files = [{ look: edited, edit: null }, ...inputs.slice(1)] as const
+      const changes = [
+        ...comparison.changes.map((change) => ({ ...change, after: now.of(change.after) })),
+        ...changesOfPages(expected, now, files),
+      ]
+      comparison = {
+        changes: changes.sort((a, b) => a.edit! - b.edit!),
+        lost: [...comparison.lost, ...lossesOf(composed!, files)],
+      }
+      return problemWithPages(files, after, now, composed!.renamed)
     },
     changes: () => comparison.changes,
     lost: () => comparison.lost,
+    renamed: () =>
+      (composed?.renamed ?? []).map(({ input, ...name }) => ({
+        edit: inputs[input]!.edit!,
+        ...name,
+      })),
   }
 }
 

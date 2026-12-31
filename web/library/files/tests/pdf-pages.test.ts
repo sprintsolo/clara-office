@@ -1,0 +1,256 @@
+import { afterEach, describe, expect, test } from 'vitest'
+import { issue, PERSON } from '../../../tests/certificates'
+import { readWith, REFUSED } from '../../../tests/locked-pdfs'
+import { fileWithParts, partsOf } from '../../../tests/pdf-parts'
+import { signedBy } from '../../../tests/signed-pdfs'
+import type { Done, Edit } from '../contract'
+import { fill, valuesOf } from './forms'
+import { answerTo, edits, editingProcesses, sample } from './library'
+import { done, insert, link, note, read, replace, textsOf } from './pdf-edits'
+import { pdfOf, text, withXfa } from './pdfs'
+
+const contract = fileWithParts({
+  ...{ title: 'Contract', value: 'Kim', attached: 'of the contract', places: [0, 2] },
+})
+const annex = fileWithParts({
+  ...{ title: 'Annex', value: 'Lee', attached: 'of the annex', places: [1, 0], labels: '' },
+})
+
+const append = (bytes: Uint8Array): Edit => ({ op: 'append_document', bytes })
+const insertPages = (after: number | null, bytes: Uint8Array): Edit => ({
+  ...{ op: 'insert_pages', after, bytes },
+})
+const replacePages = (pages: number[], bytes: Uint8Array): Edit => ({
+  ...{ op: 'replace_pages', pages, bytes },
+})
+const extract = (...pages: number[]): Edit => ({ op: 'extract_pages', pages })
+const remove = (pageIndex: number): Edit => ({ op: 'deletePage', pageIndex })
+const inOrder = (...order: number[]): Edit => ({ op: 'setPageOrder', order })
+const rotate = (dir: number, ...pages: number[]): Edit => ({ op: 'rotatePages', pages, dir })
+const emptyPage = (after: number | null): Edit => ({
+  ...{ op: 'insertBlankPage', after, width: 300, height: 200 },
+})
+
+/** The first line of each page, and nothing for an empty one. */
+const pagesOf = async ({ bytes }: Done) =>
+  (await partsOf(bytes)).texts.map((words) => words.split(' | ')[0])
+
+afterEach(() => expect(editingProcesses()).toEqual([]))
+
+describe('the pages of a second file', () => {
+  test('are added with all that is theirs, and the answer has their new names', async () => {
+    const answer = done(await edits(contract, append(annex)))
+    const [before, second, after] = await Promise.all(
+      [contract, annex, answer.bytes].map((file) => partsOf(file)),
+    )
+    expect(after!.texts).toEqual([...before!.texts, ...second!.texts])
+    expect(after!.bookmarks).toEqual([
+      ...before!.bookmarks,
+      ...['Annex 1 → 3', 'Annex 2 → 4', 'Annex 3 → 5'],
+    ])
+    expect(after!.links).toEqual([...before!.links, '3 → 3', '3 → 4'])
+    expect(after!.attachments).toEqual([
+      'prices.csv: of the contract',
+      'prices (2).csv: of the annex',
+    ])
+    expect(valuesOf(await read(answer.bytes))).toEqual({ name: 'Kim', name_2: 'Lee' })
+    expect(answer.changes).toEqual(
+      [3, 4, 5].map((page) => ({ edit: 0, before: null, after: { page } })),
+    )
+    expect(answer.renamed).toEqual([
+      { edit: 0, what: 'field', before: 'name', after: 'name_2' },
+      { edit: 0, what: 'destination', before: 'first', after: 'first_2' },
+      { edit: 0, what: 'destination', before: 'last', after: 'last_2' },
+      { edit: 0, what: 'attachment', before: 'prices.csv', after: 'prices (2).csv' },
+    ])
+    expect(answer.lost).toBeUndefined()
+  })
+
+  test('are added when they are read from right to left', async () => {
+    const page = { drawing: `${text('A \\(1\\)', 20, 200)}${text('B', 90, 200)}` }
+    const hebrew = pdfOf([page], [], '/ViewerPreferences << /Direction /R2L >>')
+    expect(await edits(contract, append(hebrew))).toMatchObject({ status: 'done' })
+  })
+
+  test('are put before, between and in the place of others', async () => {
+    const one = pdfOf([{}])
+    const [before, between, instead] = await Promise.all(
+      [insertPages(null, one), insertPages(1, one), replacePages([2, 0], one)].map(async (edit) =>
+        done(await edits(contract, edit)),
+      ),
+    )
+    expect(await pagesOf(before!)).toEqual(['', 'Contract 1', 'Contract 2', 'Contract 3'])
+    expect(await pagesOf(between!)).toEqual(['Contract 1', 'Contract 2', '', 'Contract 3'])
+    expect(await pagesOf(instead!)).toEqual(['', 'Contract 2'])
+    expect(instead!.changes).toEqual([
+      { edit: 0, before: { page: 2 }, after: null },
+      { edit: 0, before: { page: 0 }, after: null },
+      { edit: 0, before: null, after: { page: 0 } },
+    ])
+    expect(before!.renamed).toBeUndefined()
+  })
+
+  test('are refused when they can not be taken, and the edit is named', async () => {
+    const answers = await Promise.all(
+      [
+        sample('form-locked.pdf'),
+        sample('owner-password.pdf'),
+        await signedBy(issue('Alice Example', null, PERSON)),
+        withXfa({ makesPages: true }),
+        sample('contract.pdf').subarray(0, 900),
+        new TextEncoder().encode('no PDF'),
+      ].map((file) => edits(contract, remove(0), append(file))),
+    )
+    expect(answers.map(({ status }) => status)).toEqual([
+      ...['unsupported', 'unsupported', 'unsupported', 'unsupported', 'failed', 'unsupported'],
+    ])
+    for (const answer of answers) expect(answer).toMatchObject({ edit: 1 })
+    expect(answers[0]).toMatchObject({ reason: expect.stringContaining('password') })
+    expect(answers[2]).toMatchObject({ reason: expect.stringContaining('signed') })
+  })
+})
+
+describe('the pages of the file', () => {
+  test('are left alone with all that is theirs, and what they lose is named', async () => {
+    const answer = done(await edits(contract, extract(1, 0)))
+    expect(await partsOf(answer.bytes)).toMatchObject({
+      texts: ['Contract 2 | Contract draft', 'Contract 1'],
+      bookmarks: ['Contract 1 → 1', 'Contract 2 → 0'],
+      fields: ['name = Kim on 1'],
+      attachments: ['prices.csv: of the contract'],
+      labels: ['ii', 'i'],
+      layers: ['Contract draft: hidden'],
+    })
+    expect(answer.lost).toEqual([
+      {
+        what: 'links',
+        reason: expect.stringContaining('not in the new file'),
+        places: [{ page: 0, rect: [20, 50, 100, 62] }],
+      },
+    ])
+    expect(answer.changes).toEqual([
+      { edit: 0, before: { page: 0 }, after: { page: 1 } },
+      { edit: 0, before: { page: 1 }, after: { page: 0 } },
+      { edit: 0, before: { page: 2 }, after: null },
+    ])
+  })
+
+  test('are deleted, turned and moved, and an empty one is added, in one list', async () => {
+    const answer = done(
+      await edits(
+        contract,
+        remove(1),
+        inOrder(2, 1, 0),
+        rotate(90, 0),
+        emptyPage(0),
+        insertPages(2, pdfOf([{ size: [111, 222] }])),
+      ),
+    )
+    expect(await pagesOf(answer)).toEqual(['Contract 3', '', 'Contract 1', ''])
+    const { pages } = await read(answer.bytes)
+    expect(pages.map(({ box, rotation }) => [box[2], box[3], rotation])).toEqual([
+      [400, 300, 0],
+      [111, 222, 0],
+      [400, 300, 90],
+      [300, 200, 0],
+    ])
+    expect(answer.changes).toEqual([
+      { edit: 0, before: { page: 1 }, after: null },
+      { edit: 1, before: { page: 0 }, after: { page: 2 } },
+      { edit: 1, before: { page: 1 }, after: null },
+      { edit: 1, before: { page: 2 }, after: { page: 0 } },
+      { edit: 2, before: { page: 0 }, after: { page: 2 } },
+      { edit: 3, before: null, after: { page: 3 } },
+      { edit: 4, before: null, after: { page: 1 } },
+    ])
+  })
+
+  test('are turned back by turning on, and the rest of the file stays', async () => {
+    const answer = done(await edits(contract, rotate(-90, 0, 2), rotate(180, 2)))
+    const [before, after] = await Promise.all([contract, answer.bytes].map((file) => read(file)))
+    expect(after!.pages.map(({ rotation }) => rotation)).toEqual([270, 0, 90])
+    const upright = after!.pages.map((page) => ({ ...page, rotation: 0 }))
+    expect({ ...after, pages: upright }).toEqual(before)
+    expect(await partsOf(answer.bytes)).toEqual(await partsOf(contract))
+  })
+
+  test('are turned where they have other edits as well', async () => {
+    const file = sample('contract.pdf')
+    const before = await read(file)
+    const price = 'Total price: 12,500,000 KRW'
+    const answer = done(
+      await edits(file, rotate(90, 0), replace(before, price, 'Total price: 1 KRW'), note('Look')),
+    )
+    const [page] = (await read(answer.bytes)).pages
+    expect(page!.rotation).toBe(90)
+    expect(page!.lines.map(({ text }) => text)).toContain('Total price: 1 KRW')
+    expect(page!.annotations.map(({ text }) => text)).toContain('Look')
+  })
+
+  test('are changed by other edits of the same list', async () => {
+    const content = await read(contract)
+    const third = replace({ ...content, pages: [content.pages[2]!] }, 'Contract 3', 'The end')
+    const answer = done(
+      await edits(contract, third, fill('name', 'text', 'Park'), remove(1), append(annex)),
+    )
+    const after = await read(answer.bytes)
+    expect(textsOf(after, 1)).toEqual(['The end'])
+    expect(valuesOf(after)).toEqual({ name: 'Park', name_2: 'Lee' })
+    expect(answer.changes[0]).toMatchObject({ edit: 0, before: { page: 2 }, after: { page: 1 } })
+  })
+})
+
+describe('an edit', () => {
+  test.each<[string, Edit[], object]>([
+    ['of a page that another takes out', [note('x'), remove(0)], { edit: 1, earlierEdit: 0 }],
+    ['of a page that is taken out already', [remove(0), insert('x')], { edit: 1, earlierEdit: 0 }],
+    [
+      'that opens a page that is taken out',
+      [link({ destPage: 3 }), remove(2)],
+      { edit: 1, earlierEdit: 0 },
+    ],
+    ['that takes a page out twice', [remove(1), remove(1)], { edit: 1, earlierEdit: 0 }],
+    ['that gives a second order', [extract(0), inOrder(2, 1, 0)], { edit: 1, earlierEdit: 0 }],
+    [
+      'of a field whose last page goes',
+      [fill('name', 'text', 'Park'), remove(0), remove(2)],
+      { edit: 2, earlierEdit: 0 },
+    ],
+    ['that leaves no page', [remove(0), remove(1), remove(2)], { step: 'apply', edit: 2 }],
+    ['that names a page twice', [extract(0, 0)], { edit: 0 }],
+    ['that names a page that is not there', [extract(3)], { edit: 0 }],
+    ['that forgets a page', [inOrder(1, 0)], { edit: 0 }],
+  ])('%s is named, and nothing is written', async (_, list, named) => {
+    expect(await edits(contract, ...list)).toMatchObject({
+      ...{ status: 'failed', step: 'address', earlierEdit: null },
+      ...named,
+    })
+  })
+})
+
+test('a locked file stays locked in the same way', async () => {
+  const source = sample('form-lock-aes-256.pdf')
+  const { rights } = (await readWith(source, 'open')) as { rights: unknown }
+  const before = await read(source, 'open')
+  const { bytes } = done(
+    await answerTo({ request: { source, password: 'open', edits: [append(annex)] } }),
+  )
+  expect(await readWith(bytes)).toBe(REFUSED)
+  expect(await readWith(bytes, 'other')).toBe(REFUSED)
+  for (const password of ['open', 'owner'])
+    expect(await readWith(bytes, password)).toMatchObject({ pages: before.pages.length + 3 })
+  expect(await readWith(bytes, 'open')).toMatchObject({ rights })
+})
+
+test('a file that forbids changes is arranged by its owner alone', async () => {
+  const source = sample('contract-locked.pdf')
+  const answer = (password: string) =>
+    answerTo({ request: { source, password, edits: [rotate(90, 0)] } })
+  expect(await answer('열려라 café')).toMatchObject({ status: 'locked', password: 'owner' })
+  expect(await answer('owner')).toMatchObject({ status: 'done' })
+})
+
+test('a signed file is not taken apart', async () => {
+  const signed = await signedBy(issue('Alice Example', null, PERSON))
+  expect(await edits(signed, append(annex))).toMatchObject({ status: 'signed' })
+})

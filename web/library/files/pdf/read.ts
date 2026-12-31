@@ -25,7 +25,13 @@ type LookAtPage = (
 const isLargeEnough = ([left, bottom, right, top]: PdfRect) =>
   right - left >= 3 && top - bottom >= 3
 
-function readPage(pdfium: Pdfium, pdf: OpenPdf, page: number, index: number) {
+/** For some pages, the way in which they are turned while they are read: it decides what PDFium takes for a line. */
+export type Turns = ReadonlyMap<number, PdfPage['rotation']>
+
+function readPage(pdfium: Pdfium, pdf: OpenPdf, page: number, index: number, turns?: Turns) {
+  const rotation = (pdfium.FPDFPage_GetRotation(page) * 90) as PdfPage['rotation']
+  const turned = turns?.get(index)
+  if (turned !== undefined) pdfium.FPDFPage_SetRotation(page, turned / 90)
   const lines = linesOf(pdfium, page, index)
   const pictures = picturesOn(pdfium, page)
   const label = utf16(pdfium, (start, bytes) =>
@@ -34,7 +40,7 @@ function readPage(pdfium: Pdfium, pdf: OpenPdf, page: number, index: number) {
   const content: PdfPage = {
     place: { page: index },
     box: rectFrom(pdfium, (start) => pdfium.FPDF_GetPageBoundingBox(page, start))!,
-    rotation: (pdfium.FPDFPage_GetRotation(page) * 90) as PdfPage['rotation'],
+    rotation,
     ...(label && { label }),
     hasText: lines.length > 0,
     lines: lines.map(({ letters: _, continuesTheOneBefore: __, ...line }) => line),
@@ -48,12 +54,12 @@ function readPage(pdfium: Pdfium, pdf: OpenPdf, page: number, index: number) {
 export function readContent(
   pdfium: Pdfium,
   pdf: OpenPdf,
-  { find, look }: { find?: ReadRequest['find']; look?: LookAtPage } = {},
+  { find, look, turns }: { find?: ReadRequest['find']; look?: LookAtPage; turns?: Turns } = {},
 ): PdfContent {
   const findOn = find && finderOf(find)
   const pages = Array.from({ length: pdf.pages }, (_, index) =>
     withPage(pdfium, pdf, index, (page) => {
-      const { content, ...found } = readPage(pdfium, pdf, page, index)
+      const { content, ...found } = readPage(pdfium, pdf, page, index, turns)
       look?.(page, index, found)
       return { content, widgets: found.widgets, matches: findOn?.(found.lines) ?? [] }
     }),

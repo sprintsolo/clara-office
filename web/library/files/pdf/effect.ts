@@ -37,6 +37,15 @@ export type Effect =
     }
   | { kind: 'bookmarks'; bookmarks: readonly PdfBookmark[] }
   | { kind: 'attachment'; name: string; added?: { size: number; description?: string } }
+  | { kind: 'rotation'; pages: readonly number[]; degrees: number }
+  | { kind: 'removal'; page: number }
+  | { kind: 'order'; pages: readonly number[]; isExtract: boolean }
+  | {
+      kind: 'insertion'
+      /** The page of the file that the new ones follow, or null for the start. */
+      after: number | null | 'last'
+      replaces: readonly number[]
+    }
 
 export type EffectOf<Kind extends Effect['kind']> = Extract<Effect, { kind: Kind }>
 export type Expected<Kind extends Effect['kind'] = Effect['kind']> = {

@@ -4,7 +4,7 @@ import type { PdfContent, PdfRect } from '../contract'
 import type { Widget } from './fields'
 import { unsignedCodeOf, HIGHEST_LETTER, type Line } from './lines'
 import { around, rectFrom } from './rects'
-import { readContent } from './read'
+import { readContent, type Turns } from './read'
 
 export type LetterOnPage = { text: string; rect: PdfRect }
 export type Picture = {
@@ -136,6 +136,7 @@ export const lookAt = (
   file: Uint8Array,
   password: string | undefined,
   pagesToSeeClosely: ReadonlySet<number>,
+  turns?: Turns,
 ): Promise<Look> =>
   withPdfium((pdfium) => {
     const opensWithoutPassword = !password || opens(pdfium, file)
@@ -144,6 +145,7 @@ export const lookAt = (
       const allPictures: (readonly PdfRect[])[] = []
       const closely = new Map<number, CloseLook>()
       const content = readContent(pdfium, pdf, {
+        turns,
         look: (page, index, { lines, widgets, pictures }) => {
           allWidgets.push(...widgets)
           allPictures.push(pictures)

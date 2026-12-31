@@ -28,6 +28,7 @@ function combined(requests: readonly Request[]): Omit<SavePdfRequest, 'path'> {
     noteEdits: all(({ noteEdits }) => noteEdits),
     textEdits: all(({ textEdits }) => textEdits),
     textInserts: all(({ textInserts }) => textInserts),
+    rotations: all(({ rotations }) => rotations),
     ...(requests.some(({ metadata }) => metadata) && {
       metadata: Object.assign({}, ...requests.map(({ metadata }) => metadata)),
     }),

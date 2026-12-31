@@ -51,6 +51,7 @@ import {
 } from './rule'
 import { FORM_EDITS } from './form-edits'
 import { OUTSIDE_EDITS } from './outside-edits'
+import { PAGE_EDITS } from './page-edits'
 
 const LARGEST_FONT = 1_000
 const THICKEST_LINE = 1_000
@@ -482,10 +483,11 @@ const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
   ),
   ...FORM_EDITS,
   ...OUTSIDE_EDITS,
+  ...PAGE_EDITS,
 }
 
 const UNSAVED = 'It changes an edit that is not saved yet. Pass the edit as it is meant to be.'
-const LATER = 'This version does not add, turn, sort or delete pages.'
+const LATER = 'This version does not do this to a PDF.'
 const ON_UNSAVED = new Set([
   ...['removeMarkup', 'removeDrawing', 'setNoteContents', 'moveDrawing', 'setDrawingRect'],
   ...['removeTextEdit', 'removeTextInsert', 'patchTextInsert', 'setImageEditRect'],

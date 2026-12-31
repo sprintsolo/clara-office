@@ -8,6 +8,7 @@ import type {
   Loss,
   Place,
   Refusal,
+  Renamed,
 } from './contract'
 
 export type Problem = { reason: string; edit: number | null; places: Place[] }
@@ -46,6 +47,7 @@ export type Editing = {
   problemIn(saved: Uint8Array): Promise<Problem | undefined>
   changes(): Change[]
   lost?(): Loss[]
+  renamed?(): Renamed[]
   close?(): void
 }
 
@@ -98,9 +100,11 @@ export async function editFile(
     const problem = await editing.problemIn(bytes)
     if (problem) return { status: 'failed', step, earlierEdit: null, ...problem }
     const lost = editing.lost?.()
+    const renamed = editing.renamed?.()
     return {
       ...{ status: 'done', format, bytes, changes: editing.changes() },
       ...(lost?.length && { lost }),
+      ...(renamed?.length && { renamed }),
     }
   } catch (error) {
     if (error instanceof EditRefused) return error.answer

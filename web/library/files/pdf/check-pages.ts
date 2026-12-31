@@ -1,0 +1,295 @@
+import type { Composed, LostPart, PagePick } from '../../../pdf/compose'
+import type {
+  Change,
+  Loss,
+  PagePlace,
+  PdfAnnotation,
+  PdfBookmark,
+  PdfContent,
+  PdfField,
+  PdfPage,
+  PdfRect,
+  PdfTarget,
+  Place,
+} from '../contract'
+import type { Problem } from '../editing'
+import { isSameAnnotation, shown } from './check'
+import { Difference, differ, same } from './difference'
+import { ofKind, type Expected } from './effect'
+import type { Look } from './look'
+import { around } from './rects'
+
+/** The files that the new one is made of. `edit` is the one that brings the file. */
+export type Input = { look: Look; edit: number | null }
+
+/** Where each page of a file is in the new one. */
+export class NewPlaces {
+  private readonly places: ReadonlyMap<string, number>
+  constructor(readonly picks: readonly PagePick[]) {
+    this.places = new Map(picks.map(({ input, page }, now) => [`${input} ${page}`, now]))
+  }
+  /** A place of the file that was passed in. */
+  of(place: Place | null): Place | null {
+    if (!place || !('page' in place) || place.page === undefined) return place
+    const page = this.pageOf(0, place.page as number)
+    return page === undefined ? null : ({ ...place, page } as Place)
+  }
+  pageOf = (input: number, page: number): number | undefined => this.places.get(`${input} ${page}`)
+}
+
+const sorted = (all: readonly unknown[]) => all.map((each) => JSON.stringify(each)).sort()
+
+const hasAll = (found: readonly unknown[], due: readonly unknown[]) => {
+  const all = new Set(found.map((each) => JSON.stringify(each)))
+  return due.every((each) => all.has(JSON.stringify(each)))
+}
+
+const withWholeAddress = (target: PdfTarget): PdfTarget =>
+  typeof target === 'string' && URL.canParse(target) ? new URL(target).href : target
+
+function targetNow(target: PdfTarget, input: number, now: NewPlaces): PdfTarget | undefined {
+  if (typeof target === 'string') return withWholeAddress(target)
+  const page = now.pageOf(input, target.page)
+  return page === undefined ? undefined : { page }
+}
+
+const onPage = <Placed extends { place: PagePlace }>(all: readonly Placed[], page: number) =>
+  all.map((each) => ({ ...each, place: { ...each.place, page } }))
+
+/** A bracket is the other one of its pair in a text that goes the other way. */
+const lettersOf = ({ lines }: PdfPage) =>
+  lines
+    .flatMap(({ text }) => [...text.replace(/\s/g, '').replace(/\p{Bidi_M}/gu, '|')])
+    .sort()
+    .join('')
+const roomOf = ({ lines }: PdfPage) => lines.length && around(lines.map(({ place }) => place.rect))
+
+/** In which direction a file is read decides what PDFium takes for a line, and the first file says it for all. */
+const hasSameText = (was: PdfPage, is: PdfPage, { input }: PagePick) =>
+  same(onPage(was.lines, is.place.page), is.lines) ||
+  (input > 0 && lettersOf(was) === lettersOf(is) && same(roomOf(was), roomOf(is)))
+
+function comparePage(
+  was: PdfPage,
+  is: PdfPage,
+  pick: PagePick,
+  now: NewPlaces,
+  edit: number | null,
+) {
+  const { page } = is.place
+  const from = edit === null ? `Page ${pick.page}` : `Page ${pick.page} of the second file`
+  const isLost = (what: string) =>
+    differ(`${from} has lost or changed ${what}.`, edit, { page: pick.page })
+  for (const part of ['box', 'rotation'] as const)
+    if (!same(was[part], is[part])) isLost(`its ${part}`)
+  if (!hasSameText(was, is, pick)) isLost('its text')
+  const annotations = onPage(was.annotations, page)
+  if (annotations.length !== is.annotations.length) isLost('an annotation')
+  annotations.forEach((annotation, index) => {
+    if (!isSameAnnotation(withoutIdentity(annotation), withoutIdentity(is.annotations[index]!)))
+      isLost(shown(annotation))
+  })
+  const links = onPage(was.links, page).flatMap((link) => {
+    const target = targetNow(link.target, pick.input, now)
+    return target === undefined ? [] : [{ ...link, target }]
+  })
+  const found = is.links.map((link) => ({ ...link, target: withWholeAddress(link.target) }))
+  if (!hasAll(found, links)) isLost('a link')
+}
+
+const withoutIdentity = ({ annot: _, ...annotation }: PdfAnnotation) => annotation
+
+/** Each bookmark that leads to a page, with the page. */
+const leading = (bookmarks: readonly PdfBookmark[], input: number, now: NewPlaces): unknown[] =>
+  bookmarks.flatMap(({ title, target, children }) => {
+    const place = target && targetNow(target, input, now)
+    return [...(place === undefined ? [] : [{ title, place }]), ...leading(children, input, now)]
+  })
+
+type NameNow = (what: 'field' | 'attachment', input: number, name: string) => string
+
+const nameNowBy =
+  (renamed: Composed['renamed']): NameNow =>
+  (what, input, name) => {
+    const [root, ...rest] = what === 'field' ? name.split('.') : [name]
+    const found = renamed.find(
+      (each) => each.what === what && each.input === input && [root, name].includes(each.before),
+    )
+    if (!found) return name
+    return found.before === name ? found.after : [found.after, ...rest].join('.')
+  }
+
+function fieldNow(field: PdfField, input: number, now: NewPlaces, nameNow: NameNow) {
+  const widgets = field.widgets.flatMap((widget) => {
+    const page = now.pageOf(input, widget.place.page)
+    return page === undefined ? [] : [{ ...widget, place: { ...widget.place, page } }]
+  })
+  if (!widgets.length) return
+  return {
+    field: { ...field, place: { field: nameNow('field', input, field.place.field) }, widgets },
+    isWhole: widgets.length === field.widgets.length,
+  }
+}
+
+function compareFields(
+  inputs: readonly Input[],
+  is: PdfContent,
+  now: NewPlaces,
+  nameNow: NameNow,
+): void {
+  const left = new Map(is.fields.map((field) => [field.place.field, field]))
+  const byPlace = ({ widgets }: Pick<PdfField, 'widgets'>) =>
+    sorted(widgets.map(({ place }) => place))
+  inputs.forEach(({ look, edit }, input) => {
+    for (const field of look.content.fields) {
+      const due = fieldNow(field, input, now, nameNow)
+      if (!due) continue
+      const found = left.get(due.field.place.field)
+      left.delete(due.field.place.field)
+      const { widgets: _, isCalculated, ...value } = due.field
+      const { widgets: __, isCalculated: isCalculatedNow, ...valueNow } = found ?? ({} as PdfField)
+      const canHaveOtherValue = !due.isWhole && field.kind !== 'text'
+      const hasItsValue =
+        canHaveOtherValue ||
+        (same(value, valueNow) && (input > 0 || isCalculated === isCalculatedNow))
+      if (!found || !hasItsValue || !same(byPlace(due.field), byPlace(found)))
+        differ(`The new file has lost or changed the field "${field.place.field}".`, edit)
+    }
+  })
+  const [more] = left.keys()
+  if (more !== undefined)
+    differ(`The new file has a field "${more}" that should not be there.`, null)
+}
+
+function compareLabels(inputs: readonly Input[], is: PdfContent, { picks }: NewPlaces): void {
+  const labels = picks.map(({ input, page }) => inputs[input]!.look.content.pages[page]!.label)
+  const hasLabels = labels.some((label) => label !== undefined)
+  labels.forEach((label, page) => {
+    const due = label ?? (hasLabels ? String(page + 1) : undefined)
+    if (due !== is.pages[page]!.label)
+      differ(`Page ${page} of the new file has another label.`, null)
+  })
+}
+
+function compared(
+  inputs: readonly Input[],
+  after: Look,
+  now: NewPlaces,
+  renamed: Composed['renamed'],
+): void {
+  const { content: is } = after
+  const [{ look: before }] = inputs as [Input]
+  if (is.pages.length !== now.picks.length)
+    differ(`The new file has ${is.pages.length} pages, and should have ${now.picks.length}.`, null)
+  if (!before.opensWithoutPassword && after.opensWithoutPassword)
+    differ('The new file opens without its password.', null)
+  now.picks.forEach((pick, page) => {
+    const { look, edit } = inputs[pick.input]!
+    comparePage(look.content.pages[pick.page]!, is.pages[page]!, pick, now, edit)
+    if (!same(look.pictures[pick.page], after.pictures[page]))
+      differ(`Page ${page} of the new file shows other pictures than before.`, edit)
+  })
+  compareLabels(inputs, is, now)
+  const nameNow = nameNowBy(renamed)
+  compareFields(inputs, is, now, nameNow)
+  const bookmarks = inputs.flatMap(({ look }, input) => leading(look.content.bookmarks, input, now))
+  const inNewFile = new NewPlaces(now.picks.map((_, page) => ({ input: 0, page })))
+  if (!hasAll(leading(is.bookmarks, 0, inNewFile), bookmarks))
+    differ('The new file has lost or changed a bookmark.', null)
+  const attachments = inputs.flatMap(({ look }, input) =>
+    look.content.attachments.map(({ place, ...file }) => ({
+      ...file,
+      place: { attachment: nameNow('attachment', input, place.attachment) },
+    })),
+  )
+  if (
+    !same(
+      sorted(attachments),
+      sorted(is.attachments.map(({ place, ...file }) => ({ ...file, place }))),
+    )
+  )
+    differ('The new file has lost or changed an attached file.', null)
+  for (const part of ['properties', 'allowed'] as const)
+    if (!same(before.content[part], is[part])) differ(`The new file has other ${part}.`, null)
+}
+
+export function problemWithPages(
+  inputs: readonly Input[],
+  after: Look,
+  now: NewPlaces,
+  renamed: Composed['renamed'],
+): Problem | undefined {
+  try {
+    compared(inputs, after, now, renamed)
+  } catch (error) {
+    if (!(error instanceof Difference)) throw error
+    return error.problem
+  }
+}
+
+/** The pages that an edit adds, moves, turns or takes out. */
+export function changesOfPages(
+  expected: readonly Expected[],
+  now: NewPlaces,
+  inputs: readonly Input[],
+): Change[] {
+  const placeNow = (input: number, page: number) => {
+    const found = now.pageOf(input, page)
+    return found === undefined ? null : { page: found }
+  }
+  const left = (edit: number, page: number): Change => ({
+    edit,
+    before: { page },
+    after: placeNow(0, page),
+  })
+  const [{ look }] = inputs as [Input]
+  return [
+    ...ofKind(expected, 'rotation').flatMap(({ edit, effect }) =>
+      effect.pages.map((page) => left(edit, page)),
+    ),
+    ...ofKind(expected, 'removal').map(({ edit, effect }) => left(edit, effect.page)),
+    ...ofKind(expected, 'order').flatMap(({ edit }) =>
+      look.content.pages
+        .map(({ place }) => left(edit, place.page))
+        .filter(({ before, after }) => !same(before, after)),
+    ),
+    ...ofKind(expected, 'insertion').flatMap(({ edit, effect }) => {
+      const input = inputs.findIndex((each) => each.edit === edit)
+      return [
+        ...effect.replaces.map((page) => left(edit, page)),
+        ...inputs[input]!.look.content.pages.map(({ place }): Change => ({
+          edit,
+          before: null,
+          after: placeNow(input, place.page),
+        })),
+      ]
+    }),
+  ]
+}
+
+const REASONS: Readonly<Record<LostPart, string>> = {
+  links:
+    'The links on these places lead to a page that is not in the new file. They are still there, and lead nowhere.',
+  scripts:
+    'The scripts that act on the form or on the whole file are left out. They find fields by names that can be other ones now.',
+  tags: 'The accessibility tags are left out, so a screen reader does not know what the texts on the added pages are.',
+  xfa: 'The older form of the kind XFA describes the pages as they were, and is left out. The fields and their values are there.',
+  articles: 'The articles, which lead a reader from one column to the next, are left out.',
+  templates: 'The hidden pages from which scripts make new ones are left out.',
+  colorProfile:
+    'The color profile that the added pages were meant to be printed with is left out. Their colors can look slightly different.',
+  looksOfFields:
+    'Another file asks viewers to draw all fields again, and that holds for the whole new file. The values are there, and can stand slightly differently.',
+  applicationData: 'What a program kept for itself of the pages that it made is left out.',
+}
+
+export const lossesOf = ({ lost }: Composed, inputs: readonly Input[]): Loss[] =>
+  lost.map(({ input, what, places }) => {
+    const { edit } = inputs[input]!
+    return {
+      what,
+      reason: REASONS[what],
+      ...(edit !== null && { edit }),
+      places: places.map(({ page, rect }) => ({ page, ...(rect && { rect: rect as PdfRect }) })),
+    }
+  })

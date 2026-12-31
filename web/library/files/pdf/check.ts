@@ -58,12 +58,18 @@ function isCut([left, bottom, right, top]: PdfRect, page: PdfRect): boolean {
   return !isWithin(lowest, page) || !isWithin(highest, page)
 }
 
+const rotationDue = (page: PdfPage, expected: readonly Expected[]) =>
+  ofKind(expected, 'rotation')
+    .filter(({ effect }) => effect.pages.includes(page.place.page))
+    .reduce((turned, { effect }) => (turned + effect.degrees + 360) % 360, page.rotation as number)
+
 function comparePage(before: Look, after: Look, page: number, expected: readonly Expected[]) {
   const [was, is] = [before.content.pages[page]!, after.content.pages[page]!]
   const place = { page }
   const texts = ofKind(expected, 'text', page)
+  const due = { ...was, rotation: rotationDue(was, expected) }
   for (const part of ['box', 'rotation', 'label'] as const)
-    if (!same(was[part], is[part]))
+    if (!same(due[part], is[part]))
       differ(`The new file has another ${part} of page ${page}.`, null, place)
   if (before.pictures[page]!.length !== after.pictures[page]!.length)
     differ(`The new file has other pictures on page ${page}.`, onlyEditOf(texts), place)
@@ -187,7 +193,7 @@ function hasLostTags(
   return countBeside(is.letters, newWithoutTags) > countBeside(was.letters, allReplaced)
 }
 
-const shown = ({ kind, text }: { kind: string; text?: string }) =>
+export const shown = ({ kind, text }: { kind: string; text?: string }) =>
   text ? `the ${kind} "${text.slice(0, 40)}"` : `a ${kind}`
 
 function compareAnnotations(was: PdfPage, is: PdfPage, expected: readonly Expected[]): Change[] {
@@ -267,7 +273,7 @@ function compareAnnotations(was: PdfPage, is: PdfPage, expected: readonly Expect
 const oneLineEnd = (text: string) => text.replace(/\r\n?/g, '\n')
 const sameWords = (a: string, b: string) => oneLineEnd(a) === oneLineEnd(b)
 
-function isSameAnnotation(
+export function isSameAnnotation(
   { place, text = '', ...due }: Partial<PdfAnnotation>,
   { place: foundPlace, text: foundText = '', ...found }: Partial<PdfAnnotation>,
 ): boolean {
