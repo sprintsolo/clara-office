@@ -18,50 +18,62 @@ export function writeTypes(source, out, change = (text) => text) {
   writeFileSync(out, change(outputText))
 }
 
-const IN_MEMORY = new Map([
-  ['node:fs', 'fs.ts'],
-  ['node:fs/promises', 'fs-promises.ts'],
-  ['node:os', 'os.ts'],
-  ['node:readline', 'readline.ts'],
-  ['node:child_process', 'child_process.ts'],
-])
-const FOR_WORKBOOKS =
-  /[\\/](?:packages[\\/](?:cli[\\/]src[\\/]formats[\\/](?:xlsx|gated-zip)|xlsx-gateway|electron-utils)|apps[\\/]sheets)/
+/**
+ * Puts modules of ours in the place of those that `importers` import. The build stops when one of
+ * them is imported nowhere any more: GenOffice or a library has then changed around it.
+ */
+export const inThePlaceOf = (name, importers, modules) => ({
+  name,
+  setup({ onResolve, onEnd }) {
+    const unused = new Set(modules.keys())
+    onResolve({ filter: /./ }, ({ path, importer }) => {
+      if (!modules.has(path) || !importers.test(importer)) return
+      unused.delete(path)
+      return { path: ours(modules.get(path)) }
+    })
+    onEnd(() => ({
+      errors: [...unused].map((path) => ({
+        text: `${name}: nothing imports "${path}" any more, so ${modules.get(path)} takes the place of nothing`,
+      })),
+    }))
+  },
+})
 
 /** GenOffice's workbook code saves through a file and starts the engine: both stay in this process. */
-export const workbooksInMemory = {
-  name: 'workbooks-in-memory',
-  setup({ onResolve }) {
-    onResolve({ filter: /^node:|resources$/ }, ({ path, importer }) => {
-      if (!FOR_WORKBOOKS.test(importer)) return
-      const module = IN_MEMORY.get(path)
-      if (module) return { path: ours(`../../runtime/node/${module}`) }
-      if (path === '../resources') return { path: ours('xlsx/resources.ts') }
-    })
-  },
-}
+export const workbooksInMemory = () =>
+  inThePlaceOf(
+    'workbooks-in-memory',
+    /[\\/](?:packages[\\/](?:cli[\\/]src[\\/]formats[\\/](?:xlsx|gated-zip)|xlsx-gateway|electron-utils)|apps[\\/]sheets)/,
+    new Map([
+      ['node:fs', '../../runtime/node/fs.ts'],
+      ['node:fs/promises', '../../runtime/node/fs-promises.ts'],
+      ['node:os', '../../runtime/node/os.ts'],
+      ['node:readline', '../../runtime/node/readline.ts'],
+      ['node:child_process', '../../runtime/node/child_process.ts'],
+      ['../resources', 'xlsx/resources.ts'],
+    ]),
+  )
 
 /** JSZip and GenOffice's check of a zip do their work in JavaScript, and again for each reader. */
-const zipByNode = {
-  name: 'zip-by-node',
-  setup({ onResolve }) {
-    onResolve({ filter: /^\.{1,2}\/(?:flate|crc32|base64)$/ }, ({ path, importer }) => {
-      if (!/[\\/]jszip[\\/]lib[\\/]/.test(importer)) return
-      return { path: ours(`zip/${path.slice(path.lastIndexOf('/') + 1)}.cjs`) }
-    })
-    onResolve({ filter: /^@genoffice\/zip-gate$/ }, () => ({ path: ours('zip/gate.ts') }))
-  },
-}
+const zipByNode = () => [
+  inThePlaceOf(
+    'jszip-by-node',
+    /[\\/]jszip[\\/]lib[\\/]/,
+    new Map([
+      ['./flate', 'zip/flate.cjs'],
+      ['./crc32', 'zip/crc32.cjs'],
+      ['./base64', 'zip/base64.cjs'],
+    ]),
+  ),
+  inThePlaceOf('zip-gate-once', /./, new Map([['@genoffice/zip-gate', 'zip/gate.ts']])),
+]
 
-export const damageIsNoWrongPassword = {
-  name: 'damage-is-no-wrong-password',
-  setup({ onResolve }) {
-    onResolve({ filter: /^\.\.\/util\/zip$/ }, ({ importer }) => {
-      if (/[\\/]officecrypto-tool[\\/]/.test(importer))
-        return { path: ours('zip/after-password.cjs') }
-    })
-  },
-}
+export const damageIsNoWrongPassword = () =>
+  inThePlaceOf(
+    'damage-is-no-wrong-password',
+    /[\\/]officecrypto-tool[\\/]/,
+    new Map([['../util/zip', 'zip/after-password.cjs']]),
+  )
 
 export async function buildFiles(out) {
   const entryPoints = {
@@ -70,7 +82,7 @@ export async function buildFiles(out) {
     jsdom: ours('../../cli/jsdom.ts'),
   }
   const bundled = await bundle(entryPoints, out, {
-    plugins: [workbooksInMemory, zipByNode, damageIsNoWrongPassword],
+    plugins: [workbooksInMemory(), ...zipByNode(), damageIsNoWrongPassword()],
   })
   const notices = writeNotices(bundled, out)
   copyFileSync(ours('../../engine/dist/xlsx-engine.wasm'), join(out, 'xlsx-engine.wasm'))

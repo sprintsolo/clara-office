@@ -56,7 +56,7 @@ export async function buildRender(out) {
   const entryPoints = { index: ours('index.ts'), child: ours('child.ts'), guard: ours('guard.ts') }
   const used = await bundle(entryPoints, out, {
     external: [DRIVER],
-    plugins: [workbooksInMemory, damageIsNoWrongPassword],
+    plugins: [workbooksInMemory(), damageIsNoWrongPassword()],
   })
   const pages = copyPages(out)
   const pdfium = require.resolve('@embedpdf/pdfium/pdfium.wasm')

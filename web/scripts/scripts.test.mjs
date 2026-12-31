@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { build } from 'esbuild'
+import { inThePlaceOf } from '../library/files/build.mjs'
 import { checkRules, COMMAND_SPECS, jobsFor } from './ci-jobs.mjs'
 import { COPIED, entriesFor } from './copied.mjs'
 import { addedLines, problemsIn } from './public-text.mjs'
@@ -252,4 +254,19 @@ test('the command specs are the browser tests that reach the command line, the p
   }
   const specs = readdirSync(folder).filter((name) => name.endsWith('.spec.ts'))
   assert.deepEqual(specs.filter((name) => reaches(name)).sort(), [...COMMAND_SPECS].sort())
+})
+
+test('a build stops when a module of ours takes the place of nothing', async () => {
+  const ours = new Map([['../util/zip', 'zip/after-password.cjs']])
+  const buildOf = (contents) =>
+    build({
+      stdin: { contents, resolveDir: fileURLToPath(new URL('.', import.meta.url)) },
+      plugins: [inThePlaceOf('damage', /./, ours)],
+      bundle: true,
+      write: false,
+      logLevel: 'silent',
+    })
+  const { outputFiles } = await buildOf("require('../util/zip').isValidZip()")
+  assert.match(outputFiles[0].text, /isValidZip = \(\) => true/)
+  await assert.rejects(buildOf('0'), /nothing imports "\.\.\/util\/zip" any more/)
 })
