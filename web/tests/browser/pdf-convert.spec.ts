@@ -380,6 +380,13 @@ test('an application may hide the editor while it converts', async ({ page, base
   expect(await received(page)).toHaveLength(1)
   await show('')
   expect(await html(1)).toBe(seen)
+
+  await convert(frame, 'HTML')
+  await expect.poll(() => page.frames().length, { intervals: [50] }).toBe(3)
+  await show('none')
+  await page.waitForTimeout(1200)
+  await show('')
+  expect(await html(2)).toBe(seen)
 })
 
 test('the application gets what is made as an export, also while the PDF is only viewed', async ({

@@ -14,7 +14,7 @@ import {
 import { keepTimersSteady } from './pdf-steady-timers'
 import './pdf-hidden-word.css'
 
-const LOOK_AGAIN_MS = 250
+const LOOK_AGAIN_MS = 100
 
 type Target = NonNullable<Awaited<ReturnType<DesktopApi['consumeHeadlessExport']>>>
 type Report = Parameters<DesktopApi['headlessExportDone']>[0]
@@ -52,6 +52,9 @@ function leaveFocusToPerson(word: WordWindow): void {
   word.focus = word.HTMLElement.prototype.focus = () => {}
 }
 
+/** An application may hide the editor with `display: none`, and Word then measures nothing. */
+const isLaidOut = () => document.body.checkVisibility()
+
 /**
  * The browser lays out and draws a frame that is `visibility: hidden` as if it were seen, which Word needs to number
  * its pages. In a frame that is not displayed or is out of sight it stops.
@@ -61,8 +64,9 @@ async function exportFromWord({
   pdfTitle,
   title,
   format,
-}: WordExport): Promise<ExportedFile[]> {
+}: WordExport): Promise<{ files: ExportedFile[]; wasLaidOut: boolean }> {
   const files: ExportedFile[] = []
+  let wasLaidOut = true
   const box = document.createElement('div')
   box.className = 'co-hidden-word'
   box.inert = true
@@ -88,6 +92,7 @@ async function exportFromWord({
         endTimers = keepTimersSteady(hidden, () =>
           reject(new ConversionError({ reason: 'not-loaded', message: 'no timers' })),
         )
+        hidden.setInterval(() => (wasLaidOut &&= isLaidOut()), LOOK_AGAIN_MS)
         leaveFocusToPerson(hidden)
         giveExportOrder(hidden, { outPath: `/work/${title}.${format}`, format }, resolve)
       }
@@ -99,7 +104,7 @@ async function exportFromWord({
       )
     })
     if (!ok) throw new Error(error)
-    return files
+    return { files, wasLaidOut: wasLaidOut && isLaidOut() }
   } finally {
     clearTimeout(limit)
     endTimers()
@@ -109,13 +114,10 @@ async function exportFromWord({
   }
 }
 
-/** An application may hide the editor with `display: none`, and Word then measures nothing. */
-const isLaidOut = () => document.body.checkVisibility()
 async function exportWhileLaidOut(request: WordExport): Promise<ExportedFile[]> {
-  const files = await exportFromWord(request)
-  if (isLaidOut()) return files
   while (!isLaidOut()) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
-  return exportWhileLaidOut(request)
+  const { files, wasLaidOut } = await exportFromWord(request)
+  return wasLaidOut ? files : exportWhileLaidOut(request)
 }
 
 const answer = (request: WordExport): Promise<FromWord> =>
