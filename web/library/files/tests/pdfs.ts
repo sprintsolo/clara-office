@@ -118,3 +118,68 @@ export const inFontWithoutFile = (words: string, font: string, order: string, en
     ],
   )
 const utf16Of = (words: string) => Buffer.from(words, 'utf16le').swap16().toString('hex')
+
+/** Two paragraphs that say what they are, for a screen reader. */
+export const withTags = (more = '') =>
+  pdfOf(
+    [
+      {
+        drawing: `/P << /MCID 0 >> BDC ${text('The first paragraph', 20, 200)} EMC /P << /MCID 1 >> BDC ${text('The second paragraph', 20, 150)} EMC ${more}`,
+        entries: '/StructParents 0',
+      },
+    ],
+    [
+      '<< /Type /StructTreeRoot /K [101 0 R 102 0 R] /ParentTree << /Nums [0 [101 0 R 102 0 R]] >> >>',
+      '<< /Type /StructElem /S /P /P 100 0 R /Pg 3 0 R /K 0 >>',
+      '<< /Type /StructElem /S /P /P 100 0 R /Pg 3 0 R /K 1 >>',
+    ],
+    '/MarkInfo << /Marked true >> /StructTreeRoot 100 0 R',
+  )
+
+export const withXfa = ({ makesPages = false } = {}) =>
+  pdfOf(
+    [{ drawing: text('A form', 20, 200), entries: '/Annots [101 0 R]' }],
+    [
+      '<< /Fields [101 0 R] /XFA 102 0 R /DA (/Helv 12 Tf 0 g) >>',
+      '<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (Kim) /Rect [20 100 200 120] /P 3 0 R >>',
+      stream('<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"></xdp:xdp>'),
+    ],
+    `/AcroForm 100 0 R ${makesPages ? '/NeedsRendering true' : ''}`,
+  )
+
+export const onCalibratedGrey = () =>
+  pdfOf([
+    {
+      drawing: `/Grey cs 0.8 sc 20 40 300 100 re f 0 g ${text('Total', 20, 200)}`,
+      resources: '/ColorSpace << /Grey [/CalGray << /WhitePoint [0.95 1 1.09] >>] >>',
+    },
+  ])
+
+const WITH_A_SMALL_DIGIT = '/Ink#e9'
+export const withSmallDigitInName = () =>
+  pdfOf([
+    {
+      drawing: `${WITH_A_SMALL_DIGIT} cs 1 scn 20 40 300 100 re f`,
+      resources: `/ColorSpace << ${WITH_A_SMALL_DIGIT} [/Separation /Green /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0 1 0] /N 1 >>] >>`,
+    },
+  ])
+
+export const withFormattedNote = () =>
+  pdfOf(
+    [{ entries: '/Annots [100 0 R 101 0 R]' }],
+    [
+      '<< /Type /Annot /Subtype /Text /Rect [20 100 40 120] /Contents (Old) /RC (<body><p>Old</p></body>) /Popup 101 0 R /P 3 0 R >>',
+      '<< /Type /Annot /Subtype /Popup /Rect [60 100 200 200] /Contents (Old) /Parent 100 0 R /P 3 0 R >>',
+    ],
+  )
+
+export const rowOfCells = (...cells: string[]) =>
+  pdfOf([{ drawing: text(cells.join(' '.repeat(25)), 20, 200) }])
+
+export const withPageNumberInParts = () =>
+  pdfOf([
+    {
+      size: [576, 300],
+      drawing: `BT /F 10 Tf 1 0 0 1 493.9 200 Tm (Page ) Tj 1 0 0 1 520 200 Tm (1) Tj ET\n${text('Page', 60, 50)}`,
+    },
+  ])

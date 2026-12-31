@@ -1,0 +1,108 @@
+import { mayCarrySignature } from '../../../../apps/pdf/src/main/pdf-signatures'
+import { isLocked } from '../../../pdf/lock'
+import { refusalOf } from '../../pdf/refusal'
+import type { Edit, EditAnswer, EditRefusal } from '../contract'
+import { EditFailure, editFile, EditRefused, type EditableFormat, type Editing } from '../editing'
+import { problemWith } from '../fields'
+import { compare, type Comparison } from './check'
+import { ruleOf, whyNotSupported, type Request } from './edits'
+import type { Expected } from './effect'
+import { locksOnlyAttachments, ONLY_ATTACHMENTS } from './lock-kinds'
+import { lookAt } from './look'
+import { savedByGenOffice } from './save'
+import { unlock } from './unlock'
+
+const SIGNED: EditRefusal = {
+  status: 'signed',
+  reason: 'The file is signed, and an edit would break the signature.',
+}
+const needsOwnerFor = (forbidden: 'changes' | 'comments'): EditRefusal => ({
+  status: 'locked',
+  password: 'owner',
+  reason: `The owner of the file forbids ${forbidden}. The edit needs the password of the owner, and not the one that only opens the file.`,
+})
+const MADE_BY_XFA: EditRefusal = {
+  status: 'unsupported',
+  edit: null,
+  reason: 'The pages are a form of the older kind XFA, which only its own programs show.',
+}
+
+const shapeProblem = (edit: Edit) => problemWith(ruleOf(edit)!.shape, edit, '')
+
+function assertShape(edit: Edit, index: number): void {
+  const problem = shapeProblem(edit) ?? ruleOf(edit)!.problem?.(edit)
+  if (problem) throw new EditFailure('apply', index, `${edit.op}: ${problem}`)
+}
+
+const orRefuse = <T extends object>(answer: T | EditRefusal): T => {
+  if ('status' in answer) throw new EditRefused(answer)
+  return answer
+}
+
+async function open(
+  source: Uint8Array,
+  edits: readonly Edit[],
+  password: string | undefined,
+): Promise<Editing> {
+  const pages = new Set(
+    edits.flatMap((edit) => {
+      const rule = ruleOf(edit)!
+      const places = rule.rewritesPage ? rule.placesOf(edit) : []
+      return places.flatMap((place) => ('page' in place ? place.page : []))
+    }),
+  )
+  const before = await lookAt(source, password, pages).catch((error: unknown) => {
+    throw new EditRefused(refusalOf(error, password))
+  })
+  if (mayCarrySignature(source)) throw new EditRefused(SIGNED)
+  const wasLocked = await isLocked(source)
+  if (wasLocked && locksOnlyAttachments(source)) throw new EditRefused(ONLY_ATTACHMENTS)
+  if (before.isMadeByXfa) throw new EditRefused(MADE_BY_XFA)
+  const { change, annotate } = before.content.allowed
+  if (!change) throw new EditRefused(needsOwnerFor('changes'))
+  if (!annotate && edits.some((edit) => ruleOf(edit)!.annotates))
+    throw new EditRefused(needsOwnerFor('comments'))
+  const { bytes, lockAsBefore } = orRefuse(await unlock(source, password ?? ''))
+
+  const expected: Expected[] = []
+  const requests: Request[] = []
+  let comparison: Comparison = { changes: [], lost: [] }
+  return {
+    async apply(edit, index) {
+      const rule = ruleOf(edit)!
+      expected.push({ edit: index, effect: rule.effectOf(edit, before.content, expected) })
+      requests.push(rule.requestOf(edit, before.content))
+    },
+    save: async () => lockAsBefore(await savedByGenOffice(bytes, requests)),
+    async problemIn(saved) {
+      const after = await lookAt(saved, password, pages).catch((error: unknown) => {
+        const refusal = refusalOf(error, password)
+        if (refusal.status === 'tooLarge') throw new EditRefused(refusal)
+        return refusal
+      })
+      if ('status' in after)
+        return { edit: null, reason: `The new file does not open. ${after.reason}`, places: [] }
+      if (wasLocked && !(await isLocked(saved)))
+        return { edit: null, reason: 'The new file is not locked.', places: [] }
+      comparison = compare(before, after, expected)
+      return comparison.problem
+    },
+    changes: () => comparison.changes,
+    lost: () => comparison.lost,
+  }
+}
+
+export function editPdf(
+  source: Uint8Array,
+  edits: readonly Edit[],
+  password: string | undefined,
+): Promise<EditAnswer> {
+  const PDF: EditableFormat = {
+    format: 'pdf',
+    whyNotSupported,
+    assertShape,
+    placesOf: (edit) => (shapeProblem(edit) ? [] : ruleOf(edit)!.placesOf(edit)),
+    open: () => open(source, edits, password),
+  }
+  return editFile(PDF, source, edits)
+}

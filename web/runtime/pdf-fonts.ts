@@ -1,6 +1,9 @@
+import { fileOfStandIn, type FontStyle } from '../pdf/stand-in-fonts'
 import { fetchSync } from './fetch-sync'
 import { gunzipSync } from './node/zlib'
 import koreanUrl from '../pdf/ClaraSansKR-Regular.ttf.gz?url'
+
+export { KOREAN_FONT, type FontStyle } from '../pdf/stand-in-fonts'
 
 const ADDRESSES = import.meta.glob<string>(
   [
@@ -13,17 +16,6 @@ const ADDRESSES = import.meta.glob<string>(
 const addressOf = new Map(
   Object.entries(ADDRESSES).map(([path, url]) => [path.slice(path.lastIndexOf('/') + 1), url]),
 )
-
-export type FontStyle = 'Regular' | 'Bold' | 'Italic' | 'BoldItalic'
-export const KOREAN_FONT = 'Clara Sans KR'
-
-const SAME_WIDTH_STAND_INS: Record<string, string[]> = {
-  LiberationSans: ['arial', 'helvetica', 'liberationsans'],
-  LiberationSerif: ['timesnewroman', 'timesroman', 'times', 'liberationserif'],
-  LiberationMono: ['couriernew', 'courier', 'liberationmono'],
-  Carlito: ['calibri', 'carlito'],
-  Caladea: ['cambria', 'caladea'],
-}
 
 const loaded = new Map<string, Buffer>()
 let failuresInSave: unknown[] | null = null
@@ -54,10 +46,8 @@ function load(url: string): Buffer {
 export const loadKoreanFont = (): Buffer => load(koreanUrl)
 
 export function loadStandIn(family: string, style: FontStyle): Buffer | null {
-  const file = Object.keys(SAME_WIDTH_STAND_INS).find((each) =>
-    SAME_WIDTH_STAND_INS[each]!.includes(family),
-  )
-  return file ? load(addressOf.get(`${file}-${style}.ttf`)!) : null
+  const file = fileOfStandIn(family, style)
+  return file ? load(addressOf.get(file)!) : null
 }
 
 /** GenOffice leaves out text whose font failed, and saves the rest. */

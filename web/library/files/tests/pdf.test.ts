@@ -1,6 +1,5 @@
 import { zipSync } from 'fflate'
 import { afterEach, describe, expect, test } from 'vitest'
-import { OP_DOCS } from '../../../../apps/pdf/src/shared/op-docs'
 import type { PdfContent, ReadAnswer } from '../contract'
 import { editingProcesses, inRepo, run, sample, type Run } from './library'
 import { inFontWithoutFile, pdfOf, planOf, stream, text } from './pdfs'
@@ -67,6 +66,11 @@ test('a contract is read with its places', async () => {
       text: '가격을 확인해 주세요',
       author: '김하나',
       date: '2026-01-02T00:00:00.000Z',
+      annot: {
+        ...{ pageIndex: 0, objNum: 19, type: 'note' },
+        rect: [500, 760, 520, 780],
+        contents: '가격을 확인해 주세요',
+      },
     },
     {
       place: { page: 0, rect: [500, 760, 520, 780] },
@@ -75,8 +79,22 @@ test('a contract is read with its places', async () => {
       author: 'Lee',
       date: '2026-01-03T00:00:00.000Z',
       answerTo: 0,
+      annot: {
+        ...{ pageIndex: 0, objNum: 20, type: 'note' },
+        rect: [500, 760, 520, 780],
+        contents: 'Checked.',
+      },
     },
-    { place: { page: 0, rect: [60, 680, 220, 700] }, kind: 'highlight' },
+    {
+      place: { page: 0, rect: [60, 680, 220, 700] },
+      kind: 'highlight',
+      annot: {
+        ...{ pageIndex: 0, objNum: 21, type: 'highlight' },
+        rect: [60, 680, 220, 700],
+        quadPoints: [60, 700, 220, 700, 60, 680, 220, 680],
+        contents: '',
+      },
+    },
   ])
   expect(first!.links.map(({ target }) => target)).toEqual([
     'https://example.com/terms?id=1',
@@ -429,16 +447,6 @@ test('the PDFs of GenOffice are read', async () => {
   const fixture = (name: string) => inRepo(`apps/pdf/tests/fixtures/${name}`)
   const { pages } = await contentOf(fixture('plain-sample.pdf'))
   expect(pages[0]!.hasText).toBe(true)
-})
-
-test('an edit of a PDF is not supported, and the list of edits says so', async () => {
-  const request = { source: contract, edits: [{ op: 'rotatePages' }] }
-  const reason = 'This version reads a PDF and does not edit it.'
-  expect((await run({ request })).answer).toEqual({ status: 'unsupported', edit: null, reason })
-  const { answer } = await run({ request, call: 'library.capabilities()' })
-  expect(answer).toMatchObject({
-    pdf: Object.keys(OP_DOCS).map((op) => ({ op, supported: false, reason })),
-  })
 })
 
 describe('a PDF that is too large', () => {

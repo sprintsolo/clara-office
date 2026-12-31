@@ -106,15 +106,20 @@ test('Korean text in a font that the file does not have is drawn', async ({ libr
   for (const start of [20, 60, 100])
     expect(inkIn(korean.files[0]!.bytes, [start, 90, start + 40, 140])).toBeGreaterThan(0.05)
   expect(korean.leftOut).toEqual([])
-  expect(korean.substitutedFonts).toEqual([
-    { wanted: 'HYGoThic-Medium', used: 'GenOffice Sans KR' },
-  ])
+  expect(korean.substitutedFonts).toEqual([{ wanted: 'HYGoThic-Medium', used: 'Clara Sans KR' }])
 
   const missing = [{ place: { page: 0 }, what: 'text in a font that the file does not have' }]
-  const rare = await named('똠뷁', 'HYGoThic-Medium', 'Korea1', 'UniKS-UCS2-H')
-  expect(rare.leftOut).toEqual(missing)
+  for (const [words, leftOut] of [
+    ['똠뷁', []],
+    ['契約', []],
+    ['龘', missing],
+  ] as const)
+    expect(
+      (await named(words, 'HYGoThic-Medium', 'Korea1', 'UniKS-UCS2-H')).leftOut,
+      words,
+    ).toEqual(leftOut)
   const cp949 = await named('굴림', '#B1#BC#B8#B2', 'Korea1', 'UniKS-UCS2-H')
-  expect(cp949.substitutedFonts).toEqual([{ wanted: '굴림', used: 'GenOffice Sans KR' }])
+  expect(cp949.substitutedFonts).toEqual([{ wanted: '굴림', used: 'Clara Sans KR' }])
   const japanese = await named('日本', 'HeiseiMin-W3', 'Japan1', 'UniJIS-UCS2-H')
   expect(japanese.leftOut).toEqual(missing)
   const comment = (words: string, more?: Parameters<typeof freeTextOf>[1]) =>

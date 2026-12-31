@@ -1,6 +1,7 @@
 import './node-version'
 import type {
   Capabilities,
+  Edit,
   EditAnswer,
   EditRequest,
   Format,
@@ -20,11 +21,20 @@ import { editWorkbook, readWorkbookFile, workbookEdits } from './xlsx'
 
 export type * from './contract'
 
+type Options = Pick<EditRequest, 'password' | 'allowStaleFormulas'>
 const FORMATS = {
   docx: { edit: editDocument, read: readDocumentFile },
   pptx: { edit: editDeck, read: readDeckFile },
-  xlsx: { edit: editWorkbook, read: readWorkbookFile },
-  pdf: { edit: editPdf, read: readPdf },
+  xlsx: {
+    edit: (source: Uint8Array, edits: readonly Edit[], { allowStaleFormulas }: Options) =>
+      editWorkbook(source, edits, allowStaleFormulas),
+    read: readWorkbookFile,
+  },
+  pdf: {
+    edit: (source: Uint8Array, edits: readonly Edit[], { password }: Options) =>
+      editPdf(source, edits, password),
+    read: readPdf,
+  },
 }
 const ONLY_A_PDF_IS_SEARCHED: Refusal = {
   status: 'unsupported',
@@ -56,7 +66,8 @@ export async function edit(request: EditRequest, mostMb = Infinity): Promise<Edi
   const { edits, allowStaleFormulas, ...file } = ownCopyOf(request)
   const opened = await open(file, 'edit', mostMb, filesToAppend(edits))
   if ('status' in opened) return opened
-  const answer = await opened.edit(opened.bytes, edits, allowStaleFormulas)
+  const { password } = file
+  const answer = await opened.edit(opened.bytes, edits, { password, allowStaleFormulas })
   if (answer.status !== 'done') return answer
   const bytes = await opened.lockAsBefore(answer.bytes)
   return 'status' in bytes ? bytes : { ...answer, bytes }

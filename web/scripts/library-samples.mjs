@@ -264,9 +264,10 @@ const decks = [...[10, 100, 300].map((slides) => ({ slides })), { slides: 40, pi
 )
 
 const LINES_OF_A_PAGE = 45
+const LATIN = WORDS.filter((word) => /^[a-z]+$/.test(word))
+const lineBy = (random) => times(13, () => LATIN[random(LATIN.length)]).join(' ')
 function pdf({ pages, seed, isScan }) {
   const random = randomFrom(seed)
-  const latin = WORDS.filter((word) => /^[a-z]+$/.test(word))
   const [width, height] = [1654, 2339]
   const packed = (data, entries = '') => {
     const bytes = deflateSync(data)
@@ -277,11 +278,7 @@ function pdf({ pages, seed, isScan }) {
     const entries = `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceGray /BitsPerComponent 8`
     return packed(paper, entries)
   }
-  const lines = () =>
-    times(
-      LINES_OF_A_PAGE,
-      () => `(${times(13, () => latin[random(latin.length)]).join(' ')}) Tj T*`,
-    ).join('\n')
+  const lines = () => times(LINES_OF_A_PAGE, () => `(${lineBy(random)}) Tj T*`).join('\n')
   const objects = [
     ['<< /Type /Catalog /Pages 2 0 R >>'],
     [
@@ -325,6 +322,37 @@ function pdf({ pages, seed, isScan }) {
   )
   return Buffer.concat(written)
 }
+
+const firstLineOf = ({ seed }) => ({
+  op: 'putTextEdit',
+  input: {
+    pageIndex: 0,
+    rect: [60, 777, 535, 790],
+    oldText: lineBy(randomFrom(seed)),
+    newText: 'The price of the 계약 is new.',
+    fontSize: 11,
+  },
+})
+const newTextOf = ({ pages }) => ({
+  op: 'addTextInsert',
+  input: {
+    pageIndex: pages >> 1,
+    origin: [60, 30],
+    text: '새 문장이다.',
+    fontSize: 11,
+    color: [0, 0, 0],
+  },
+})
+const noteOf = ({ pages }) => ({
+  op: 'addDrawing',
+  drawing: {
+    kind: 'note',
+    pageIndex: pages >> 1,
+    at: [60, 800],
+    contents: '확인했다.',
+    color: [1, 0.8, 0],
+  },
+})
 
 const pdfs = [
   { name: 'PDF, 10 pages of text', given: { pages: 10, seed: 7 } },
@@ -383,6 +411,11 @@ export const MEASURED = [
   ]),
   ...pdfs.flatMap(({ name, given }) => [
     { name: `${name}: read`, make: () => pdf(given) },
+    ...(given.isScan
+      ? []
+      : [{ name: `${name}: one line`, make: () => pdf(given), edits: one(firstLineOf(given)) }]),
+    { name: `${name}: new text`, make: () => pdf(given), edits: one(newTextOf(given)) },
+    { name: `${name}: one comment`, make: () => pdf(given), edits: one(noteOf(given)) },
     {
       name: `${name}: pictures of all pages`,
       make: () => pdf(given),
