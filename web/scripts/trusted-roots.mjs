@@ -1,7 +1,6 @@
 import { X509Certificate } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { format, resolveConfig } from 'prettier'
 
 const LIST =
   'https://raw.githubusercontent.com/mozilla-firefox/firefox/release/security/nss/lib/ckfw/builtins/certdata.txt'
@@ -48,6 +47,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!response.ok) throw new Error(`${LIST}: ${response.status}`)
   const roots = rootsForPeople(await response.text())
   if (roots.length < 40) throw new Error(`only ${roots.length} roots: the list has another form`)
+  const { format, resolveConfig } = await import('prettier')
   const path = fileURLToPath(new URL('../pdf/trusted-roots.ts', import.meta.url))
   writeFileSync(
     path,

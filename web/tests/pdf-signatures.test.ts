@@ -1,6 +1,6 @@
 import { X509Certificate } from 'node:crypto'
 import forge from 'node-forge'
-import { PDFName, type PDFDocument } from 'pdf-lib'
+import { PDFName, PDFString, type PDFDocument } from 'pdf-lib'
 import { beforeAll, describe, expect, test, vi } from 'vitest'
 import { pathToTrustedRoot } from '../pdf/certificate-chain'
 import { collectSignatureFields, readPdfSignatures } from '../pdf/signatures'
@@ -112,6 +112,20 @@ describe('what cannot be read or checked is listed', () => {
     ])
   })
 
+  const ALGORITHM = '06092a864886f70d0101'
+  test.each([
+    ['another digest', '01', '0d'],
+    ['another kind of key', '01', '07'],
+  ])('a signature that says %s was used', async (_name, own, other) => {
+    const at = signed
+      .toString('latin1')
+      .toLowerCase()
+      .lastIndexOf(ALGORITHM + own)
+    const changed = Buffer.from(signed)
+    changed.write(other, at + ALGORITHM.length, 'latin1')
+    expect((await judged(changed))!.status).not.toBe('valid')
+  })
+
   test('damaged certificates, next to a good signature', async () => {
     const from = signedTwice.lastIndexOf('/Contents <')
     const certificate = signedTwice.toString('latin1').toLowerCase().indexOf('a0030201', from)
@@ -154,6 +168,40 @@ describe('what cannot be read or checked is listed', () => {
       )
     },
   )
+
+  test('a method whose value is no signed data', async () => {
+    const [, start, end] = rangeIn(signed)
+    const pdf = Buffer.from(
+      overwrittenInPlace(signed, 'adbe.pkcs7.detached', 'adbe.x509.rsa_sha1 '),
+    )
+    const value = `04820100${'11'.repeat(256)}`
+    pdf.write(value.padEnd(Number(end) - Number(start) - 2, '0'), Number(start) + 1, 'latin1')
+    expect(await judged(pdf)).toMatchObject(NOT_CHECKED)
+  })
+
+  test('one whose names are written with numbers for letters', async () => {
+    const byName = (await contract((pdf) => {
+      const value = pdf.context.obj({
+        Type: 'Sig',
+        Filter: 'Adobe.PPKLite',
+        ByteRange: [0, 1, 2, 3],
+      })
+      pdf.catalog.set(
+        PDFName.of('AcroForm'),
+        pdf.context.obj({ Fields: [{ FT: 'Sig', T: PDFString.of('A'), V: value }] }),
+      )
+    })) as Uint8Array
+    const escaped = Buffer.from(
+      Buffer.from(byName)
+        .toString('latin1')
+        .replace('/Type /Sig', '')
+        .replace('/FT /Sig', '/FT /#53ig')
+        .replace('/ByteRange', '/Byte#52ange')
+        .replace('/Adobe.PPKLite', '/Adobe#2EPPKLite'),
+      'latin1',
+    )
+    expect(await readPdfSignatures(escaped)).toHaveLength(1)
+  })
 
   test('an unknown digest', async () => {
     const sha256 = '0609608648016503040201'

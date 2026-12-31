@@ -500,6 +500,26 @@ test('RSA keys that Node does not use accept nothing', () => {
   ])
 })
 
+test('an RSA key in a form that Node reads is read', () => {
+  const n = magnitude(modulusOf(rsa.publicKey))
+  const value = n.subarray(-128)
+  const e = integer(1, 0, 1)
+  const keys = {
+    'without the zero before the modulus': sequence(der(0x02, value), e),
+    'with a needless zero before the modulus': sequence(der(0x02, [0, 0], value), e),
+    'with bytes behind it': Buffer.concat([sequence(n, e), Buffer.from([0])]),
+  }
+  for (const [form, key] of Object.entries(keys)) {
+    const bytes = rsaCertificate({
+      key: sequence(sequence(oid('1.2.840.113549.1.1.1'), NULL), bits(key)),
+    })
+    for (const read of [web, node])
+      expect(read(bytes).publicKey.asymmetricKeyType, form).toBe('rsa')
+    expect(web(bytes).verify(web(bytes).publicKey), form).toBe(true)
+    expect(node(bytes).verify(node(bytes).publicKey), form).toBe(true)
+  }
+})
+
 test('RSA keys too short for eight bytes of padding accept nothing', () => {
   const answers = [512, 616, 624].map((modulusLength) => {
     const { publicKey, privateKey } = nodeCrypto.generateKeyPairSync('rsa', { modulusLength })

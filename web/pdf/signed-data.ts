@@ -21,10 +21,31 @@ const CONTENT_TYPE = '1.2.840.113549.1.9.3'
 const MESSAGE_DIGEST = '1.2.840.113549.1.9.4'
 const SIGNING_CERTIFICATE = '1.2.840.113549.1.9.16.2.12'
 const SIGNING_CERTIFICATE_V2 = '1.2.840.113549.1.9.16.2.47'
+const DATA = '1.2.840.113549.1.7.1'
+const RSA = '1.2.840.113549.1.1.1'
+const SHA1 = '1.3.14.3.2.26'
+const SHA224 = '2.16.840.1.101.3.4.2.4'
+const SHA256 = '2.16.840.1.101.3.4.2.1'
+const SHA384 = '2.16.840.1.101.3.4.2.2'
+const SHA512 = '2.16.840.1.101.3.4.2.3'
+const DIGEST_IN_RSA: Record<string, string> = {
+  '1.2.840.113549.1.1.5': SHA1,
+  '1.2.840.113549.1.1.14': SHA224,
+  '1.2.840.113549.1.1.11': SHA256,
+  '1.2.840.113549.1.1.12': SHA384,
+  '1.2.840.113549.1.1.13': SHA512,
+}
+const DIGEST_IN_ECDSA: Record<string, string> = {
+  '1.2.840.10045.4.1': SHA1,
+  '1.2.840.10045.4.3.1': SHA224,
+  '1.2.840.10045.4.3.2': SHA256,
+  '1.2.840.10045.4.3.3': SHA384,
+  '1.2.840.10045.4.3.4': SHA512,
+}
 const HASHES: Record<string, string> = {
-  '2.16.840.1.101.3.4.2.1': 'sha256',
-  '2.16.840.1.101.3.4.2.2': 'sha384',
-  '2.16.840.1.101.3.4.2.3': 'sha512',
+  [SHA256]: 'sha256',
+  [SHA384]: 'sha384',
+  [SHA512]: 'sha512',
 }
 
 class Parts {
@@ -61,15 +82,25 @@ class Parts {
     return taken
   }
   algorithm(): string {
-    const parts = this.in(SEQUENCE)
-    const oid = parts.oid()
-    parts.maybe(NULL)
-    parts.end()
-    return oid
+    return algorithmIn(this.take(SEQUENCE))
   }
   end(): void {
     if (this.nodes.length > 0) throw new Error('a part too many')
   }
+}
+
+function algorithmIn(node: Asn1): string {
+  const parts = new Parts(node)
+  const oid = parts.oid()
+  parts.maybe(NULL)
+  parts.end()
+  return oid
+}
+
+function keyTypeFor(signature: string, digest: string): 'rsa' | 'ec' {
+  if (signature === RSA || DIGEST_IN_RSA[signature] === digest) return 'rsa'
+  if (DIGEST_IN_ECDSA[signature] === digest) return 'ec'
+  throw new Error('a signature with another digest than announced')
 }
 
 const derOf = (node: Asn1): string => asn1.toDer(node).getBytes()
@@ -145,12 +176,9 @@ export function readSignedData(contents: Buffer): SignedData {
   wrapper.end()
 
   takeVersion(signed, [1, 3, 4, 5])
-  const digests = signed
-    .in(SET)
-    .all(SEQUENCE)
-    .map((each) => new Parts(each).oid())
+  const digests = signed.in(SET).all(SEQUENCE).map(algorithmIn)
   const encapsulated = signed.in(SEQUENCE)
-  const contentType = encapsulated.oid()
+  if (encapsulated.oid() !== DATA) throw new Error('another type of content')
   encapsulated.end()
   const certificates = certificatesIn(signed.maybe(TAG_0))
   signed.maybe(TAG_1)
@@ -164,23 +192,29 @@ export function readSignedData(contents: Buffer): SignedData {
   const issuer = derOf(name.take(SEQUENCE))
   const serialNumber = name.text(INTEGER)
   name.end()
-  if (!digests.includes(info.algorithm())) throw new Error('a digest that is not announced')
+  const digest = info.algorithm()
+  if (!digests.includes(digest)) throw new Error('a digest that is not announced')
   const signedAttributes = info.maybe(TAG_0)
-  info.algorithm()
+  const keyType = keyTypeFor(info.algorithm(), digest)
   info.take(OCTETS)
   info.maybe(TAG_1)
   info.end()
 
   const attributes = signedAttributes ? attributesOf(signedAttributes) : new Map<string, Asn1>()
   if (signedAttributes) {
-    if (required(attributes, CONTENT_TYPE).oid() !== contentType)
-      throw new Error('another type of content was signed')
-    required(attributes, MESSAGE_DIGEST).take(OCTETS)
+    const type = required(attributes, CONTENT_TYPE)
+    if (type.oid() !== DATA) throw new Error('another type of content was signed')
+    type.end()
+    const messageDigest = required(attributes, MESSAGE_DIGEST)
+    messageDigest.take(OCTETS)
+    messageDigest.end()
   }
   const signer = certificates.find((certificate) => {
     const facts = factsOf(certificate)
     return facts.issuer === issuer && facts.serialNumber === serialNumber
   })
+  if (signer && signer.publicKey.asymmetricKeyType !== keyType)
+    throw new Error('a signature of another kind than the key')
   return {
     signer: signer && isNamedBy(attributes, signer) ? signer : undefined,
     certificates,

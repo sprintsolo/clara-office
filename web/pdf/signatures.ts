@@ -26,11 +26,17 @@ export { describeCertificate, mayCarrySignature } from '../../apps/pdf/src/main/
 
 type SignatureField = ReturnType<typeof collectReadableFields>[number]
 
-const MARKERS = ['/ByteRange', '/Adobe.PPK', '/adbe.', '/ETSI.', '/DocTimeStamp'].map((marker) =>
-  Buffer.from(marker),
-)
-const LONGEST_MARKER = Math.max(...MARKERS.map((marker) => marker.length))
-const isMarked = (bytes: Buffer): boolean => MARKERS.some((marker) => bytes.includes(marker))
+/** A name may have any of its letters as `#` and two hexadecimal digits (ISO 32000-1, 7.3.5). */
+const nameThatBegins = (letters: string): string =>
+  `/${Array.from(letters, (letter) => {
+    const code = letter.charCodeAt(0).toString(16)
+    return `(?:${letter.replace('.', '\\.')}|#${code.replace(/[a-f]/, (digit) => `[${digit}${digit.toUpperCase()}]`)})`
+  }).join('')}`
+const BYTE_RANGE = 'ByteRange'
+const NAMES = [BYTE_RANGE, 'Adobe.PPK', 'adbe.', 'ETSI.', 'DocTimeStamp']
+const MARKER = new RegExp([...NAMES.map(nameThatBegins), '/Sig(?![A-Za-z])'].join('|'))
+const LONGEST_MARKER = 1 + 3 * Math.max(...NAMES.map((name) => name.length))
+const isMarked = (bytes: Buffer): boolean => MARKER.test(bytes.toString('latin1'))
 
 const CHECKED_METHODS = new Set(['adbe.pkcs7.detached', 'ETSI.CAdES.detached'])
 
@@ -108,7 +114,10 @@ function placedFields(pdf: PDFDocument): PlacedField[] {
   }
   const form = dictAt(pdf.catalog, 'AcroForm')
   for (const field of form ? itemsAt(form, 'Fields') : []) visit(field, '', undefined)
-  for (const { widget } of widgets) visit(topOf(widget), '', undefined)
+  for (const { widget } of widgets) {
+    visit(topOf(widget), '', undefined)
+    visit(widget, '', undefined)
+  }
   return fields
 }
 
@@ -175,18 +184,20 @@ function judgeSigner(info: PdfSignatureInfo, contents: Buffer, now: Date): PdfSi
 
 function judge(bytes: Buffer, field: PlacedField, now: Date): PdfSignatureInfo {
   const { value, pageIndex } = field
+  let info: PdfSignatureInfo | undefined
   try {
-    const info = withLateBytesAsChange(verifyOne(bytes, field, pageIndex), bytes, value)
+    info = withLateBytesAsChange(verifyOne(bytes, field, pageIndex), bytes, value)
+    const isUnknown = info.kind === 'signature' && !CHECKED_METHODS.has(info.subFilter)
+    if (isUnknown && value.keys().length > 0)
+      return unproven(info, 'warning', 'unsupported-algorithm')
     const contents = valueThatFillsTheGap(bytes, value)
     if (!contents || info.problems.includes('malformed')) return damaged(info)
-    if (info.kind === 'signature' && !CHECKED_METHODS.has(info.subFilter))
-      return unproven(info, 'warning', 'unsupported-algorithm')
     if (info.status === 'invalid') return unproven(info, 'invalid', info.problems[0]!)
     if (info.problems.includes('unsupported-algorithm'))
       return unproven(info, 'warning', 'unsupported-algorithm')
     return judgeSigner(info, contents, now)
   } catch {
-    return damaged(verifyOne(bytes, { ...field, value: value.context.obj({}) }, pageIndex))
+    return damaged(info ?? verifyOne(bytes, { ...field, value: value.context.obj({}) }, pageIndex))
   }
 }
 
@@ -215,13 +226,8 @@ const unreadable = (count: number, listed: number): PdfSignatureInfo[] =>
   }))
 
 function countWritten(bytes: Buffer): number {
-  const key = '/ByteRange'
-  let count = 0
-  for (let from = bytes.indexOf(key); from >= 0; from = bytes.indexOf(key, from + key.length)) {
-    const after = bytes.toString('latin1', from + key.length, from + key.length + 16)
-    if (/^\s*\[/.test(after)) count++
-  }
-  return count
+  const ranges = new RegExp(`${nameThatBegins(BYTE_RANGE)}\\s*(?:\\[|%|\\d+\\s+\\d+\\s+R)`, 'g')
+  return Array.from(bytes.toString('latin1').matchAll(ranges)).length
 }
 
 /** Adobe's programs sign the rights that a form gives to its readers (ISO 32000-1, 12.8.2.3). Nobody signs the document with it. */
