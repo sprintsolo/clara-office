@@ -62,7 +62,6 @@ interface NewFile {
   areEditsWritten: boolean
 }
 
-/** GenOffice makes a smaller copy without the unsaved edits. Its pictures never end after it has written the edits. */
 function useFileWithEdits(h: Host, refuse: () => void) {
   const [file, setFile] = useState<NewFile | null>(null)
   useEffect(() => {

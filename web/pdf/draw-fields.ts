@@ -9,6 +9,7 @@ import {
   PDFTextField,
   type PDFField,
   type PDFFont,
+  type PDFForm,
   type PDFObject,
   type PDFWidgetAnnotation,
 } from 'pdf-lib'
@@ -23,7 +24,7 @@ type DrawWidget = (
   provider?: unknown,
 ) => void
 
-export const LETTER_FIELDS = [PDFTextField, PDFDropdown, PDFOptionList]
+const LETTER_FIELDS = [PDFTextField, PDFDropdown, PDFOptionList]
 const DEFAULT_APPEARANCE = PDFName.of('DA')
 const NEEDS_APPEARANCES = PDFName.of('NeedAppearances')
 
@@ -153,8 +154,11 @@ function keepingFontOfField(
   })
 }
 
-function isShownAfterRedraw(field: PDFField, font: PDFFont): boolean {
-  if (!LETTER_FIELDS.some((kind) => field instanceof kind)) return !field.needsAppearancesUpdate()
+const hasLetters = (field: PDFField) => LETTER_FIELDS.some((kind) => field instanceof kind)
+const asksForNewDrawings = (form: PDFForm) =>
+  form.acroForm.dict.lookup(NEEDS_APPEARANCES) === PDFBool.True
+
+function isRedrawn(field: PDFField, font: PDFFont): boolean {
   try {
     field.defaultUpdateAppearances(font)
     return true
@@ -167,9 +171,23 @@ function isShownAfterRedraw(field: PDFField, font: PDFFont): boolean {
 /** A program that finds the flag draws each field with a font of its own, and the letters which that lacks are gone. */
 function drawAllInsteadOfAsking(document: PDFDocument): void {
   const form = document.getForm()
-  if (form.acroForm.dict.lookup(NEEDS_APPEARANCES) !== PDFBool.True) return
-  const isShown = form.getFields().map((field) => isShownAfterRedraw(field, form.getDefaultFont()))
+  if (!asksForNewDrawings(form)) return
+  const isShown = form
+    .getFields()
+    .map((field) =>
+      hasLetters(field) ? isRedrawn(field, form.getDefaultFont()) : !field.needsAppearancesUpdate(),
+    )
   if (isShown.every(Boolean)) form.acroForm.dict.delete(NEEDS_APPEARANCES)
+}
+
+export async function drawPresentValues(document: PDFDocument): Promise<void> {
+  if (!document.catalog.has(PDFName.of('AcroForm'))) return
+  const form = document.getForm()
+  const areAllOutdated = asksForNewDrawings(form)
+  for (const field of form.getFields())
+    if ((areAllOutdated && hasLetters(field)) || field.needsAppearancesUpdate())
+      isRedrawn(field, form.getDefaultFont())
+  await document.flush()
 }
 
 export function drawFieldsWithFonts(

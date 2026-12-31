@@ -3,7 +3,6 @@ import { decryptDocument } from '../runtime/stub/pdf-crypt'
 import { passwordOfShownPdf } from './pdf-password'
 import { loadPdfium } from './pdf-pdfium'
 
-/** A new file from the shown PDF opens with the same passwords and gives the same rights. */
 export async function lockedAsBefore(
   file: Uint8Array,
   make: (unlocked: Uint8Array) => Promise<Uint8Array>,

@@ -45,7 +45,6 @@ function unlocked(path: string, file: Uint8Array): Promise<Uint8Array | null> {
 }
 
 interface Comparison {
-  /** The person can also open the chosen file itself, which keeps its lock. */
   unlockedCopy?: string
 }
 let choosing: Comparison | undefined
@@ -64,7 +63,6 @@ dialog.showOpenDialog = async (...args) => {
   return { canceled: false, filePaths: [comparison.unlockedCopy] }
 }
 
-/** GenOffice cannot read the other PDF when it needs a password. */
 export function compareWithLockedPdfs(): void {
   wrapHandler(PDF_CHANNELS.compareReadPdf, (read) => async (event) => {
     const comparison: Comparison = {}
