@@ -25,8 +25,8 @@ export type SheetsOfPart = { sheets: [page: number, sheet: Sheet][]; commentsSho
 
 /**
  * Runs in the page, and stands alone for that. GenOffice lays out only the sheets of the part that
- * it is about to print. It divides the document into pages anew when it gets a turn while the page
- * looks as it does in print, so the page looks like that only until this returns.
+ * it is about to print. It can divide the document into pages again between two turns, and wrongly
+ * while the page looks as it does in print, so the page looks like that only within this one.
  */
 export function readSheets(blockByDataIdx: Record<string, BlockOfText>): SheetsOfPart {
   // TABLE_SEAM_PX and ROW_SEAM_TOL_PX of GenOffice: so much of a border shows on the next sheet too.

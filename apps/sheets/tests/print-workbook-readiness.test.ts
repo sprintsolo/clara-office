@@ -28,12 +28,11 @@ vi.mock('../src/renderer/univer-sync', async (importOriginal) => {
   }
 })
 
-/// Frames of the visuals that the fake install has put on a sheet.
-const installedFrames = vi.hoisted(() => new Map<string, InstalledVisualFrame[]>())
+const fakeInstalledFrames = vi.hoisted(() => new Map<string, InstalledVisualFrame[]>())
 
 vi.mock('../src/renderer/WorkbookVisuals', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/renderer/WorkbookVisuals')>()),
-  installedVisualFrames: (sheetId: string) => installedFrames.get(sheetId) ?? [],
+  installedVisualFrames: (sheetId: string) => fakeInstalledFrames.get(sheetId) ?? [],
 }))
 
 type FileSheet = LazyWorkbookState['file']['sheets'][number]
@@ -451,6 +450,8 @@ describe('headless export (outPath): every sheet, formulas settled', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    document.body.replaceChildren()
+    fakeInstalledFrames.clear()
   })
 
   /** a worksheet mock whose identity answers through `id`; layout reads the same values as the old mock */
@@ -583,7 +584,7 @@ describe('headless export (outPath): every sheet, formulas settled', () => {
     const corner = { fromRow: 1, fromColumn: 1, toRow: 3, toColumn: 3, marginX: 0, marginY: 0 }
     const frame = { visual, ...corner, width: 90, height: 60 } as unknown as InstalledVisualFrame
     await comesLate(() => {
-      installedFrames.set('sheet-2', [frame])
+      fakeInstalledFrames.set('sheet-2', [frame])
       state.installedVisualSheetId = 'sheet-2'
     })
     const node = document.createElement('div')
@@ -597,8 +598,6 @@ describe('headless export (outPath): every sheet, formulas settled', () => {
 
     expect(await pdf).toBe(true)
     expect(exportPdfMock.mock.calls[0]![0].html).toContain('every point')
-    node.remove()
-    installedFrames.clear()
   })
 
   it('the ribbon export still prints the active sheet only', async () => {

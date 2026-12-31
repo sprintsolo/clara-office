@@ -101,8 +101,8 @@ export async function printDocument(
     })
     const count = (await PDFDocument.load(pdf)).getPageCount()
     if (count < part.sheets.length)
-      throw new Error(`Only ${count} of ${part.sheets.length} pages were printed.`)
-    return pdf
+      return { error: `Only ${count} of ${part.sheets.length} pages were printed.` }
+    return { pdf }
   }
   const report = await exportFrom(
     office,
@@ -119,11 +119,15 @@ export async function printDocument(
           scale?: number,
           links?: PdfInternalLink[],
         ) {
-          pdf = await join([await print(width, height, scale)], links)
+          const job = await print(width, height, scale)
+          if ('error' in job) return { ok: false, ...job }
+          pdf = await join([job.pdf], links)
           return { ok: true, path }
         },
         async printPdfBuffer(width: number, height: number, scale?: number) {
-          return { ok: true, base64: String(printed.push(await print(width, height, scale))) }
+          const job = await print(width, height, scale)
+          if ('error' in job) return { ok: false, ...job }
+          return { ok: true, base64: String(printed.push(job.pdf)) }
         },
         async saveMergedPdf(
           _name: string,

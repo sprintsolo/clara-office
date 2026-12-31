@@ -275,11 +275,12 @@ async function editedBy(library: { folder: string; node: string }, request: Edit
 
 const LONGER_THAN_GENOFFICE_WAITS_MS = 4000
 
-/** GenOffice puts the charts and pictures of a sheet on the page 100 ms after the sheet is shown. */
+const GENOFFICE_PUTS_VISUALS_AFTER_MS = 100
+
 const PUTS_VISUALS_LATE = `{
   const { setTimeout } = window
   window.setTimeout = (run, ms, ...rest) =>
-    setTimeout(run, ms === 100 ? ${LONGER_THAN_GENOFFICE_WAITS_MS} : ms, ...rest)
+    setTimeout(run, ms === ${GENOFFICE_PUTS_VISUALS_AFTER_MS} ? ${LONGER_THAN_GENOFFICE_WAITS_MS} : ms, ...rest)
 }`
 
 const READS_PICTURES_LATE = `{
@@ -368,8 +369,7 @@ test('the chart of the sheet that was open when the workbook was saved is not mi
   expect(leftOut).toEqual([])
 })
 
-/** GenOffice divides a document into pages again, some time after a font has come. */
-const DIVIDES_AGAIN_IN_PRINT = `{
+const FONT_COMES_WHILE_IT_LOOKS_LIKE_PRINT = `{
   const { setTimeout } = window
   const print = matchMedia('print')
   window.setTimeout = (run, ms, ...rest) =>
@@ -382,15 +382,26 @@ const DIVIDES_AGAIN_IN_PRINT = `{
   turn.port2.postMessage(0)
 }`
 
-test('no page of a Word file is lost when a font comes while it is printed', async ({
-  library,
-}) => {
-  const { files } = await renderedWith(library, ['docs.html', DIVIDES_AGAIN_IN_PRINT], {
-    source: sample('report.docx'),
-    as: 'pdf',
+const FIRST_PRINT_LOSES_PAGES = `{
+  const show = (display) => () => {
+    for (const page of [...document.querySelectorAll('.pv-page')].slice(1))
+      page.style.setProperty('display', display, 'important')
+  }
+  addEventListener('beforeprint', show('none'), { once: true })
+  addEventListener('afterprint', show(''), { once: true })
+}`
+
+for (const [when, script] of [
+  ['a font comes while it is printed', FONT_COMES_WHILE_IT_LOOKS_LIKE_PRINT],
+  ['Chromium prints too few at first', FIRST_PRINT_LOSES_PAGES],
+] as const)
+  test(`no page of a Word file is lost when ${when}`, async ({ library }) => {
+    const { files } = await renderedWith(library, ['docs.html', script], {
+      source: sample('report.docx'),
+      as: 'pdf',
+    })
+    expect((await read(Buffer.from(files[0]!.bytes))).sizes).toHaveLength(4)
   })
-  expect((await read(Buffer.from(files[0]!.bytes))).sizes).toHaveLength(4)
-})
 
 test('what an edit answers as "after" is a place for pictures of the new file', async ({
   library,

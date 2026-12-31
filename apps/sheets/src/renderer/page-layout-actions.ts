@@ -800,7 +800,7 @@ async function workbookPrintPayload(
   const now = new Date()
   const documents: SheetPrintDocument[] = []
   for (const sheet of sheets) {
-    // Modified by clara-office: activates the first active sheet again when its turn comes
+    // Modified by clara-office: the sheet that was active at first may not be active any more
     if (sheet.getSheetId() !== current.getActiveSheet()?.getSheetId()) sheet.activate()
     if (ctx.lazyWorkbookRef.current !== state) return null
     documents.push(
@@ -861,9 +861,8 @@ export async function handleExportPdf(ctx: PageLayoutContext, outPath?: string):
   }
 }
 
-/// Modified by clara-office: the visuals of the active sheet when each of them is drawn, for the
-/// export without a window. settledVisualFrames goes on after a few seconds without those that a
-/// busy computer has not drawn yet.
+/// Modified by clara-office: the export without a window waits for every visual, without a limit.
+/// It asks for an install first, because one that is still to come takes the drawn visuals away.
 async function drawnVisualFrames(
   ctx: PageLayoutContext,
   state: LazyWorkbookState | null,
@@ -875,16 +874,14 @@ async function drawnVisualFrames(
       await new Promise((resolve) => setTimeout(resolve, 60))
     }
   }
-  // An install that is still to come would take the drawn visuals away again.
   delete state.installedVisualSheetId
   ctx.requestVisualInstall?.()
   await until(() => state.installedVisualSheetId === sheetId)
-  const frames = installedVisualFrames(sheetId)
   rereadChartCells()
   await new Promise((resolve) => setTimeout(resolve, 0))
-  await until(() => areVisualsDrawn(document, frames))
-  await settleVisualNodes(document, frames)
-  return frames
+  await until(() => areVisualsDrawn(document, installedVisualFrames(sheetId)))
+  await settleVisualNodes(document, installedVisualFrames(sheetId))
+  return installedVisualFrames(sheetId)
 }
 
 /// The floating visuals of the sheet with their float DOM laid out. Install
