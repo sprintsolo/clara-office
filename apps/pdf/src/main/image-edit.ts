@@ -261,7 +261,7 @@ const QUARTER_TURN_MATS: ReadonlyArray<readonly [number, number, number, number]
 
 type Transform = Pdfium['_FPDFPageObj_Transform']
 
-/** ISO 32000-1, annex C: no side of a page is longer */
+/** ISO 32000-1, annex C: the longest side that a page should have */
 const MAX_PAGE_SIDE = 14400
 interface ClipFunctions {
   _FPDFPageObj_TransformClipPath: Transform
@@ -360,8 +360,7 @@ async function transformImage(
   applyImageGeometry(m, target.obj, target.bounds, edit.rect, edit.quarterTurns)
 }
 
-/** Swap the image object's pixels for a new bitmap (footprint and z-order stay; what turned
-    and clipped the old pixels would do it to the new ones again), then apply the shared geometry pass */
+/** Swap the image object's pixels for a new bitmap, then apply the shared geometry pass */
 async function replaceImage(
   m: Pdfium,
   page: number,
@@ -392,9 +391,8 @@ async function replaceImage(
   m._free(bufPtr)
   if (!ok) throw new Error('FPDFImageObj_SetBitmap failed')
   openClip(withClips(m), target.obj)
-  // The new pixels are upright on an upright page. A turned page may need the old matrix for them
-  if (withClips(m)._FPDFPage_GetRotation(page) === 0)
-    setMatrix(m, target.obj, imageMatrix(target.bounds, 0))
+  const isPageUpright = withClips(m)._FPDFPage_GetRotation(page) === 0
+  if (isPageUpright) setMatrix(m, target.obj, imageMatrix(target.bounds, 0))
   applyImageGeometry(m, target.obj, target.bounds, edit.rect, edit.quarterTurns)
 }
 

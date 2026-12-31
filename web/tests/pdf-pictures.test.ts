@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { nativeImage } from 'electron'
 import {
   clip,
+  degrees,
   endPath,
   PDFDocument,
   popGraphicsState,
@@ -10,6 +11,7 @@ import {
   type PDFImage,
   type PDFPage,
 } from 'pdf-lib'
+import { getDocument, OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { beforeAll, describe, expect, test, vi } from 'vitest'
 import {
   applyImageEdits,
@@ -80,6 +82,15 @@ async function colorOnPage(bytes: Uint8Array, x: number, y: number) {
     rotate: 0,
   })
   return colorIn(shown!.png, x / PAGE.width, 1 - y / PAGE.height).color
+}
+
+async function matrixOfPicture(bytes: Uint8Array): Promise<number[]> {
+  const loading = getDocument({ data: new Uint8Array(bytes), verbosity: 0 })
+  const page = await (await loading.promise).getPage(1)
+  const { fnArray, argsArray } = await page.getOperatorList()
+  await loading.destroy()
+  const matrices = argsArray.filter((_, index) => fnArray[index] === OPS.transform) as number[][]
+  return matrices.reduce((all, matrix) => Util.transform(all, matrix), [1, 0, 0, 1, 0, 0])
 }
 
 beforeAll(() => {
@@ -212,6 +223,24 @@ describe('the saved page shows new pixels of a picture as the screen did', () =>
       expect(isNear(await colorOnPage(turned, 100, y), color)).toBe(true)
       expect(isNear(await colorOnPage(bytes, 100, y), color)).toBe(true)
     }
+  })
+
+  test('when a file takes its place on a turned page', async () => {
+    const pdf = await PDFDocument.create()
+    pdf.addPage([PAGE.width, PAGE.height]).setRotation(degrees(90))
+    const image = twoColors(RED, BLUE)
+    const page = await edited(await pdf.save(), {
+      kind: 'insertImage',
+      pageIndex: 0,
+      image,
+      rect: PLACE,
+      layer: 'aboveText',
+      rotate: 90,
+    })
+    const bytes = await replaced(page, PLACE, image)
+    const matrices = await Promise.all([page, bytes].map((each) => matrixOfPicture(each)))
+    expect(matrices[0]).toEqual([0, 100, -100, 0, 150, 250])
+    expect(matrices[1]).toEqual(matrices[0])
   })
 
   test('when the page draws it half transparent', async () => {
