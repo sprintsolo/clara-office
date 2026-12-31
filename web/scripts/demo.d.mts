@@ -1,1 +1,1 @@
-export function makeDemo(out: string): void
+export function makeDemo(out: string): Promise<void>

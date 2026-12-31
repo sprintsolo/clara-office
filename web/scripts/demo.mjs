@@ -1,11 +1,12 @@
 /**
- * Puts the demo into a folder of static files: a first page, the editors, and samples that the command line makes.
+ * Puts the demo into a folder of static files: a first page, the editors, and samples. The command line makes those of the Office editors.
  * Run by itself it writes ../demo/dist.
  */
 import { execFileSync } from 'node:child_process'
-import { constants, cpSync, mkdirSync, rmSync } from 'node:fs'
+import { constants, cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { samplePdf } from './sample-pdf.mjs'
 
 const web = resolve(fileURLToPath(import.meta.url), '../..')
 const samples = join(web, 'demo/samples')
@@ -22,7 +23,7 @@ const SAMPLES = {
   'plan.pptx': [['create', '--type', 'pptx', '--spec', 'plan.json']],
 }
 
-export function makeDemo(out) {
+export async function makeDemo(out) {
   rmSync(out, { recursive: true, force: true })
   mkdirSync(join(out, 'samples'), { recursive: true })
   const copy = (from, to) =>
@@ -41,6 +42,7 @@ export function makeDemo(out) {
     run(...create, '--out', file)
     if (apply) run(...apply.toSpliced(2, 0, file))
   }
+  writeFileSync(join(out, 'samples/guide.pdf'), await samplePdf())
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) makeDemo(join(web, 'demo/dist'))
+if (process.argv[1] === fileURLToPath(import.meta.url)) await makeDemo(join(web, 'demo/dist'))

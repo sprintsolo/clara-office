@@ -12,7 +12,7 @@ let folder: string
 let server: PreviewServer
 test.beforeAll(async () => {
   folder = mkdtempSync(join(tmpdir(), 'clara-office-demo-'))
-  makeDemo(folder)
+  await makeDemo(folder)
   server = await preview({ configFile: false, build: { outDir: folder }, preview: { port: 0 } })
 })
 test.afterAll(async () => {
@@ -44,6 +44,7 @@ test('the demo names GenOffice, opens its samples, saves a change and asks no ot
   for (const [link, shown] of [
     ['Open the budget', 'Workbook fully loaded'],
     ['Open the slides', 'Slide 1 of 3'],
+    ['Open the guide', 'Page 1 of 5'],
     ['Open the report', 'Page 1 of 2'],
   ] as const) {
     await page.goto(origin!)
