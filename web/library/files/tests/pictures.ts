@@ -25,7 +25,6 @@ function codec() {
 }
 
 const SIZE_OF_A_CELL = 16
-/** Rows of cells, each of one color. */
 function pixelsOf(rows: readonly (readonly Color[])[], opacity: number) {
   const [width, height] = [rows[0]!.length * SIZE_OF_A_CELL, rows.length * SIZE_OF_A_CELL]
   const rgba = new Uint8Array(width * height * 4)
@@ -43,7 +42,6 @@ export function pngOf(rows: readonly (readonly Color[])[], { opacity = 1 } = {})
   return encodePng(rgba, width, height)!
 }
 
-/** A photo as a phone saves it, with how it was held. */
 export function jpegOf(rows: readonly (readonly Color[])[], orientation: number): Uint8Array {
   codec()
   const { rgba, width, height } = pixelsOf(rows, 1)
@@ -66,7 +64,6 @@ const pdfiumFile = createRequire(import.meta.url).resolve('@embedpdf/pdfium/pdfi
 const FPDF_ANNOT = 1
 const PIXELS_PER_POINT = 2
 
-/** The page as a viewer shows it. */
 export async function shown(file: Uint8Array, index = 0) {
   const { pdfium, ...api } = await init({
     wasmBinary: new Uint8Array(readFileSync(pdfiumFile)).buffer,
@@ -90,10 +87,8 @@ export async function shown(file: Uint8Array, index = 0) {
     return [bgrx[pixel + 2]!, bgrx[pixel + 1]!, bgrx[pixel]!]
   }
   return {
-    /** In points from the lower left corner that the viewer shows. */
     color: (x: number, y: number): Color =>
       colorAt(Math.floor(x * PIXELS_PER_POINT), height - 1 - Math.floor(y * PIXELS_PER_POINT)),
-    /** Around all that is not white in this part. */
     ink([left, bottom, right, top]: PdfRect): PdfRect | null {
       let found: [number, number, number, number] | null = null
       for (let y = bottom * PIXELS_PER_POINT; y < top * PIXELS_PER_POINT; y++)

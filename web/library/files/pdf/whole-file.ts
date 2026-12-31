@@ -14,7 +14,10 @@ const [CONTENTS, FORMATTED_CONTENTS] = [name('Contents'), name('RC')]
 const COPIES_OF_THE_PAGE = [name('Thumb'), name('PieceInfo')]
 const WITHOUT_LIMIT = Infinity
 
-type Changes = Pick<SavePdfRequest, 'metadata' | 'annotDeletes' | 'noteEdits' | 'textEdits'>
+type Changes = Pick<
+  SavePdfRequest,
+  'metadata' | 'annotDeletes' | 'noteEdits' | 'textEdits' | 'imageEdits'
+>
 
 function listsOfAnnotations(document: PDFDocument): PDFArray[] {
   return document.getPages().flatMap(({ node }) => node.lookupMaybe(ANNOTATIONS, PDFArray) ?? [])
@@ -32,7 +35,7 @@ function dropWindowsOf(document: PDFDocument, isDeleted: (ref: PDFRef) => boolea
 
 function dropWhatIsGone(
   document: PDFDocument,
-  { annotDeletes = [], noteEdits = [], textEdits = [] }: Changes,
+  { annotDeletes = [], noteEdits = [], textEdits = [], imageEdits = [] }: Changes,
   gone: ReadonlySet<PDFRef>,
 ): void {
   const { context } = document
@@ -46,7 +49,7 @@ function dropWhatIsGone(
       comment.delete(FORMATTED_CONTENTS)
       comment.lookupMaybe(POPUP, PDFDict)?.delete(CONTENTS)
     }
-  for (const { pageIndex } of textEdits)
+  for (const { pageIndex } of [...textEdits, ...imageEdits])
     for (const copy of COPIES_OF_THE_PAGE) document.getPage(pageIndex).node.delete(copy)
   const deleted = new Set(annotDeletes.map(({ objNum }) => objNum))
   const isDeleted = (ref: PDFRef) =>

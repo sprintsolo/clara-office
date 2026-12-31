@@ -13,12 +13,16 @@ import { compareForm } from './check-form'
 import { compareOutside } from './check-outside'
 import { Difference, differ, onlyEditOf, same } from './difference'
 import { PROPERTIES } from './edits'
+import { hasOtherColors, type PageOfPictures } from './edited-pictures'
 import { ofKind, type EffectOf, type Expected } from './effect'
 import { areaOf, hasItsSpaces, isAt, isWithin, lettersOfEach, lettersOfEdits } from './letters'
 import type { CloseLook, LetterOnPage, Look } from './look'
 import { looksOtherwise } from './pictures'
 import { around, distance, rounded } from './rects'
 
+type PagesOfPictures = ReadonlyMap<number, PageOfPictures>
+export type EditedPictures = { before: PagesOfPictures; after: PagesOfPictures }
+type Drawn = { before: PageOfPictures; after: PageOfPictures }
 export type Comparison = { problem?: Problem; changes: Change[]; lost: Loss[] }
 
 const TAGS =
@@ -64,7 +68,13 @@ function isCut([left, bottom, right, top]: PdfRect, page: PdfRect): boolean {
   return !isWithin(lowest, page) || !isWithin(highest, page)
 }
 
-function comparePage(before: Look, after: Look, page: number, expected: readonly Expected[]) {
+function comparePage(
+  before: Look,
+  after: Look,
+  page: number,
+  expected: readonly Expected[],
+  drawn: Drawn | undefined,
+) {
   const [was, is] = [before.content.pages[page]!, after.content.pages[page]!]
   const place = { page }
   const ofPage = [...ofKind(expected, 'text', page), ...ofKind(expected, 'picture', page)]
@@ -73,7 +83,8 @@ function comparePage(before: Look, after: Look, page: number, expected: readonly
       differ(`The new file has another ${part} of page ${page}.`, null, place)
   const pictures = comparePictures(before.pictures[page]!, after.pictures[page]!, page, ofPage)
   if (before.closely.has(page)) {
-    const { changes, hasLostTags } = compareClosely(before, after, page, ofPage)
+    const { changes, hasLostTags } = compareClosely(before, after, page, ofPage, drawn)
+    if (drawn) compareEditedPictures(page, ofPage.filter(isOfPicture), drawn)
     return { changes: [...pictures, ...changes], hasLostTags }
   }
   if (!same(was.lines, is.lines))
@@ -119,17 +130,51 @@ function comparePictures(
   return changes
 }
 
+function compareEditedPictures(
+  page: number,
+  expected: readonly Expected<'picture'>[],
+  drawn: Drawn,
+): void {
+  for (const { edit, effect } of expected) {
+    const [was, is] = [drawn.before.seen.get(effect), drawn.after.seen.get(effect)]
+    if (!is) continue
+    const place = { page, rect: effect.after! }
+    if (!is.isSeen && was?.isSeen !== false)
+      differ(
+        `The picture would not be seen on page ${page}: something lies over it, or it has no color of its own. Lay it over the page with "layer": "aboveText".`,
+        edit,
+        place,
+      )
+    const coversMore = {
+      aboveText: false,
+      belowText: is.lettersUnderIt > 0,
+      asBefore:
+        !!was && (is.lettersUnderIt > was.lettersUnderIt || is.shapesUnderIt > was.shapesUnderIt),
+    }
+    if (coversMore[effect.layer ?? 'asBefore'])
+      differ(
+        `The picture would cover what is to stay over it on page ${page}. Pass "layer": "aboveText" when it may.`,
+        edit,
+        place,
+      )
+    if (was && hasOtherColors(was.colors, is.colors, effect.quarterTurns ?? 0))
+      differ(
+        `The picture on page ${page} would look otherwise at its new place, because a mask or an effect stays behind.`,
+        edit,
+        place,
+      )
+  }
+}
+
 function compareClosely(
   before: Look,
   after: Look,
   page: number,
   ofPage: readonly OfPage[],
+  drawn: Drawn | undefined,
 ): { changes: Change[]; hasLostTags: boolean } {
   const [was, is] = [before.closely.get(page)!, after.closely.get(page)!]
   const expected = ofPage.filter(isOfText)
-  const areasOfPictures = ofPage
-    .filter(isOfPicture)
-    .flatMap(({ effect }) => [effect.before, effect.after].filter((area) => area !== null))
   const effects = expected.map(({ effect }) => effect)
   const { lost, replaced, added } = lettersOfEdits(was.letters, is.letters, effects)
   if (lost.length) {
@@ -197,7 +242,11 @@ function compareClosely(
   }
   const allReplaced = [...replaced.values()].flat()
   const areas = [...allReplaced, ...added].map(({ rect }) => withOverhang(rect))
-  if (looksOtherwise(was.picture, is.picture, [...areas, ...areasOfPictures]))
+  const [pageBefore, pageAfter] = [
+    drawn?.before.withoutThem ?? was.picture,
+    drawn?.after.withoutThem ?? is.picture,
+  ]
+  if (looksOtherwise(pageBefore, pageAfter, areas))
     differ(
       cannotChange(
         page,
@@ -396,7 +445,12 @@ function compareRest(before: PdfContent, after: PdfContent): void {
       differ(`The new file has lost or changed ${called}.`, null)
 }
 
-function compared(before: Look, after: Look, expected: readonly Expected[]): Comparison {
+function compared(
+  before: Look,
+  after: Look,
+  expected: readonly Expected[],
+  pictures: EditedPictures | undefined,
+): Comparison {
   const [was, is] = [before.content, after.content]
   if (was.pages.length !== is.pages.length)
     differ(`The new file has ${is.pages.length} pages, and had ${was.pages.length}.`, null)
@@ -413,7 +467,9 @@ function compared(before: Look, after: Look, expected: readonly Expected[]): Com
   const pagesWithoutTags: PagePlace[] = []
   for (const [page, old] of was.pages.entries()) {
     const now = is.pages[page]!
-    const texts = comparePage(before, after, page, expected)
+    const [drawnBefore, drawnAfter] = [pictures?.before.get(page), pictures?.after.get(page)]
+    const drawn = drawnBefore && drawnAfter && { before: drawnBefore, after: drawnAfter }
+    const texts = comparePage(before, after, page, expected, drawn)
     changes.push(
       ...texts.changes,
       ...compareAnnotations(old, now, expected),
@@ -430,9 +486,14 @@ function compared(before: Look, after: Look, expected: readonly Expected[]): Com
   return { changes: changes.sort((a, b) => a.edit! - b.edit!), lost }
 }
 
-export function compare(before: Look, after: Look, expected: readonly Expected[]): Comparison {
+export function compare(
+  before: Look,
+  after: Look,
+  expected: readonly Expected[],
+  pictures?: EditedPictures,
+): Comparison {
   try {
-    return compared(before, after, expected)
+    return compared(before, after, expected, pictures)
   } catch (error) {
     if (!(error instanceof Difference)) throw error
     return { problem: error.problem, changes: [], lost: [] }

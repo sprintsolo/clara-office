@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'vitest'
 import type { Edit, PdfRect } from '../contract'
 import { editingProcesses, edits, sample } from './library'
-import { done, read } from './pdf-edits'
-import { pdfOf } from './pdfs'
+import { done, read, replace } from './pdf-edits'
+import { onCalibratedGrey, pdfOf } from './pdfs'
 import { GREEN, pngOf, RED, shown, WHITE, type Color } from './pictures'
 
 const contract = sample('contract.pdf')
@@ -83,6 +83,15 @@ describe('a watermark', () => {
       expect(pictures).toHaveLength(before.pages[index]!.pictures.length + 1)
   })
 
+  test('does not hide that another edit harms the page', async () => {
+    const file = onCalibratedGrey()
+    const text = replace(await read(file), 'Total', 'Sum')
+    expect(await edits(file, text, setStamps({ wm: { text: 'COPY' } }))).toMatchObject({
+      ...{ status: 'failed', step: 'check' },
+      reason: expect.stringContaining('a colour, a line or a picture'),
+    })
+  })
+
   test('is in the file once for all pages of a size', async () => {
     const file = pdfOf([{}, {}, {}, { size: [300, 400] }])
     const { bytes } = done(await edits(file, setStamps({ wm: { text: '사본' } })))
@@ -128,6 +137,16 @@ test.each<[string, object, object]>([
     'a text from the right',
     { hf: { headerLeft: 'שלום' } },
     { step: 'apply', reason: expect.stringContaining('from the right') },
+  ],
+  [
+    'a watermark of two lines',
+    { wm: { text: '초안\n사본' } },
+    { step: 'apply', reason: expect.stringContaining('"cfg.wm.text" must be') },
+  ],
+  [
+    'a text without a letter to see',
+    { wm: { text: '\u200b' } },
+    { step: 'apply', reason: expect.stringContaining('no letter that can be seen') },
   ],
   [
     'nothing to write',

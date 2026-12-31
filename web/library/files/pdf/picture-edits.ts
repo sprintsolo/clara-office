@@ -73,7 +73,7 @@ export const PICTURE_EDITS: Readonly<Record<string, PdfRule>> = {
       usage:
         '{input:{kind:"insertImage",pageIndex,image,rect,layer:"belowText"|"aboveText",rotate?}|{kind:"transformImage",pageIndex,oldRect,rect,layer?,quarterTurns?}|{kind:"replaceImage",pageIndex,oldRect,rect,image,layer?,quarterTurns?}|{kind:"deleteImage",pageIndex,oldRect}}',
       limits:
-        '"image" is a PNG or a JPEG. "oldRect" is where `read` finds the picture, and "rect" is where it goes: the picture fills it, so keep the proportions of its sides. "quarterTurns" turns it to the right. A picture stands upright on a page that is turned. A picture that several pages share can not be changed.',
+        '"image" is a PNG or a JPEG. "oldRect" is where `read` finds the picture, and "rect" is where it goes: the picture fills it, so keep the proportions of its sides. "quarterTurns" turns it to the right. On a page that is turned, an inserted picture stands upright, and one that replaces another lies as that one did. A picture in a part that is drawn more than once can not be changed.',
       problem: ({ input }) => 'rect' in input && isFlat(input.rect) && NO_ROOM,
       placesOf: ({ input }) => [
         placeOf({
@@ -91,7 +91,11 @@ export const PICTURE_EDITS: Readonly<Record<string, PdfRule>> = {
         const before = input.kind === 'insertImage' ? null : pictureAt(file, input, earlier)
         const after = input.kind === 'deleteImage' ? null : input.rect
         if (after) assertOnPage(onPage, [after.slice(0, 2), after.slice(2)])
-        return { kind: 'picture', page: pageIndex, before, after }
+        return {
+          ...{ kind: 'picture', page: pageIndex, before, after },
+          ...('layer' in input && { layer: input.layer }),
+          ...(input.kind === 'transformImage' && { quarterTurns: input.quarterTurns ?? 0 }),
+        }
       },
       requestOf({ input }, file) {
         const edit = input as ImageEditInput

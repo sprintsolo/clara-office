@@ -16,6 +16,12 @@ const PROPERTIES = {
 const PERMISSIONS = { change: 1 << 3, annotate: 1 << 5, copy: 1 << 4, print: 1 << 2 }
 /** The kinds of forms in fpdf_formfill.h that are XFA. */
 const XFA = [2, 3]
+/** The views in fpdf_doc.h that fit a width or a rectangle, and which of their numbers is the top. */
+const TOP_IN_A_VIEW = new Map([
+  [3, 0],
+  [5, 3],
+  [7, 0],
+])
 
 function topOf(pdfium: Pdfium, document: number, bookmark: number): number | undefined {
   const action = pdfium.FPDFBookmark_GetAction(bookmark)
@@ -30,8 +36,12 @@ function topOf(pdfium: Pdfium, document: number, bookmark: number): number | und
       destination,
       ...([hasX, hasY, hasZoom, x, y, zoom] as [number, number, number, number, number, number]),
     )
-    if (!isKnown || !pdfium.memory.HEAP32[hasY! >> 2]) return
-    return Math.round(pdfium.memory.HEAPF32[y! >> 2]! * 1_000) / 1_000
+    const rounded = (at: number) => Math.round(pdfium.memory.HEAPF32[at >> 2]! * 1_000) / 1_000
+    if (isKnown && pdfium.memory.HEAP32[hasY! >> 2]) return rounded(y!)
+    const [count, numbers] = [start, start + 4]
+    const place = TOP_IN_A_VIEW.get(pdfium.FPDFDest_GetView(destination, count, numbers))
+    if (place === undefined || pdfium.memory.HEAP32[count >> 2]! <= place) return
+    return rounded(numbers + place * 4)
   })
 }
 

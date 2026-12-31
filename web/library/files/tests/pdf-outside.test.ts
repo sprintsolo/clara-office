@@ -47,6 +47,31 @@ describe('bookmarks', () => {
     expect(none.changes).toEqual([{ edit: 0, before: { bookmark: [0] }, after: null }])
   })
 
+  const withBookmark = (entries: string) =>
+    pdfOf(
+      [{}],
+      [
+        '<< /First 101 0 R /Last 101 0 R /Count 1 >>',
+        `<< /Title (Old) /Parent 100 0 R ${entries} >>`,
+      ],
+      '/Outlines 100 0 R',
+    )
+
+  test('keep their height when the caller passes on what `read` gives', async () => {
+    for (const view of ['/XYZ 0 250 0', '/FitH 250', '/FitR 0 0 90 250']) {
+      const content = await read(withBookmark(`/Dest [3 0 R ${view}]`))
+      expect(content.bookmarks).toMatchObject([{ title: 'Old', target: { page: 0 }, top: 250 }])
+    }
+  })
+
+  test('stay when one of them opens an address, which would be lost', async () => {
+    const file = withBookmark('/A << /S /URI /URI (https://example.com) >>')
+    expect(await edits(file, setOutline({ title: 'New', pageIndex: 0 }))).toMatchObject({
+      ...{ status: 'failed', step: 'address', edit: 0 },
+      reason: expect.stringContaining('"Old"'),
+    })
+  })
+
   test.each<[string, Edit[], object]>([
     [
       'to a page that is not there',
@@ -70,7 +95,6 @@ describe('bookmarks', () => {
 
 describe('attached files', () => {
   const words = Buffer.from('붙임 문서')
-  /** The entry of the document is not called as the file is. */
   const source = pdfOf(
     [{}],
     [

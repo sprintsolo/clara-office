@@ -7,21 +7,14 @@ import type { Effect, Expected } from './effect'
 
 export type Request = Partial<Omit<SavePdfRequest, 'path'>>
 export type PdfRule<Given = Edit> = Omit<Rule, 'problem'> & {
-  /** What it takes, for an edit that GenOffice has in a panel and does not describe. */
   usage?: string
   problem?(edit: Given): string | false | undefined
   /** GenOffice writes the content of the page again, and can harm what no edit names. */
   rewritesPage?: true
   annotates?: true
-  /** What the older form of the kind XFA says as well, and would go on to say. */
   changesForm?: true
   placesOf(edit: Given): Place[]
-  /**
-   * Makes of the given pictures and texts what GenOffice's screen would hand to its save. Throws an `Unusable` for a
-   * picture that can not be read, or a text that can not be drawn.
-   */
   prepare?(edit: Given, file: PdfContent): Given | Promise<Given>
-  /** Throws a WrongPlace when the file does not have what the edit names. */
   effectOf(edit: Given, file: PdfContent, earlier: readonly Expected[]): Effect | Effect[]
   requestOf(edit: Given, file: PdfContent): Request
 }
@@ -69,7 +62,6 @@ export function assertOnPage(
     throw new WrongPlace(`This is outside of page ${place.page}, which is ${box.join(', ')}.`)
 }
 
-/** GenOffice takes the content of a file as text, and an edit gives it as bytes, as text or as a data address. */
 export const inBase64 = (given: Uint8Array | string): string =>
   typeof given === 'string'
     ? given.replace(/^data:[^,]*,/, '').replace(/\s/g, '')

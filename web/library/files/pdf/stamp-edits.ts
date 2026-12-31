@@ -21,7 +21,7 @@ import {
 import type { DrawingInput, StampInput } from '../../../../apps/pdf/src/shared/ipc'
 import type { PdfContent, PdfPage } from '../contract'
 import { WrongPlace } from '../editing'
-import { bytes, either, flag, integer, like, list, number, object, word } from '../fields'
+import { bytes, either, flag, integer, like, list, number, object } from '../fields'
 import { ofKind } from './effect'
 import { cutOut, pixelsOf, pngOf, type Pixels } from './pixels'
 import { around } from './rects'
@@ -79,7 +79,6 @@ const looksOfSeal = {
   removePaper: flag,
 }
 
-/** As in GenOffice's window: without its paper, and cut to the seal itself. */
 function sealFrom({ image, removePaper }: SealLook): Pixels {
   const picture = pixelsOf(image)
   const colors = new Uint8ClampedArray(
@@ -159,7 +158,7 @@ export const STAMP_EDITS: Readonly<Record<string, PdfRule>> = {
         {},
         {
           wm: object(
-            { text: word },
+            { text: like('^(?=.*\\S)[^\\u0000-\\u001f]*$') },
             {
               angle: number(-360, 360),
               opacity: number(0.01, 1),

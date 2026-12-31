@@ -6,7 +6,6 @@ export const rounded = ([left, bottom, right, top]: PdfRect): PdfRect => {
   return [round(left), round(bottom), round(right), round(top)]
 }
 
-/** Of the two sides that are the farthest apart. */
 export const distance = (a: PdfRect, b: PdfRect) =>
   Math.max(...a.map((side, index) => Math.abs(side - b[index]!)))
 

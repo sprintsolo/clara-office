@@ -27,7 +27,6 @@ function fontFor(text: string, isBold: boolean): Buffer {
   throw new Unusable(`no font here can write ${which} of ${JSON.stringify(text)}.`)
 }
 
-/** One document for all canvases, so that PDFium reads each font once. */
 class Drawer {
   readonly #document: number
   readonly #fonts = new Map<Buffer, number>()
@@ -103,7 +102,6 @@ class Drawer {
 const areApart = (a: PdfRect, b: PdfRect) =>
   a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]
 
-/** What GenOffice draws its watermarks, headers and footers with. */
 class TextCanvas {
   width = 0
   height = 0
@@ -132,6 +130,7 @@ class TextCanvas {
 
   #textObject(given: string) {
     const text = lettersDrawnFor(given)
+    if (!text) throw new Unusable(`${JSON.stringify(given)} has no letter that can be seen.`)
     if (isWrittenFromTheRight(text))
       throw new Unusable(
         `${JSON.stringify(text)} is written from the right, which is not possible.`,
@@ -189,7 +188,6 @@ class TextCanvas {
   }
 }
 
-/** Runs code of GenOffice's screen that draws texts on canvases of the page. */
 export const withTextCanvas = <Result>(draw: () => Result): Promise<Result> =>
   withPdfium((pdfium) => {
     const drawer = new Drawer(pdfium)

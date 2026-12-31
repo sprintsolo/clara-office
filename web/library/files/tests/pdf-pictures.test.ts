@@ -47,6 +47,16 @@ const withPictures = (...places: PdfRect[]) =>
     places.map((_, index) => pictureOf([GREEN, BLUE][index % 2]!)),
   )
 const twoPictures = withPictures(FIRST, SECOND)
+const inTemplate = pdfOf(
+  [{ drawing: '/T Do', resources: '/XObject << /T 101 0 R >>' }],
+  [
+    pictureOf(GREEN),
+    stream(
+      at(FIRST, 'P0') + text('Over the picture', 25, 40),
+      '/Type /XObject /Subtype /Form /BBox [0 0 400 300] /Resources << /XObject << /P0 100 0 R >> /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>',
+    ),
+  ],
+)
 
 const centerOf = ([left, bottom, right, top]: PdfRect) =>
   [(left + right) / 2, (bottom + top) / 2] as const
@@ -161,6 +171,31 @@ describe('a picture', () => {
     }
   })
 
+  test('that is deleted is no longer in the preview of its page', async () => {
+    const file = pdfOf(
+      [
+        {
+          drawing: at(FIRST, 'P0'),
+          resources: '/XObject << /P0 100 0 R >>',
+          entries: '/Thumb 100 0 R',
+        },
+      ],
+      [pictureOf(GREEN)],
+    )
+    const { bytes } = done(await edits(file, remove(FIRST)))
+    const words = Buffer.from(bytes).toString('latin1')
+    expect(words).not.toMatch(/\/Thumb|\/Image/)
+  })
+
+  test('is changed beside a picture of the whole page', async () => {
+    const page: PdfRect = [0, 0, 400, 300]
+    const { bytes } = done(
+      await edits(withPictures(page, FIRST), move(FIRST, [30.5, 21.25, 130.5, 71.25])),
+    )
+    const { color } = await shown(bytes)
+    expect([color(25, 40), color(125, 70)]).toEqual([GREEN, BLUE])
+  })
+
   test('goes with a new text on the same page', async () => {
     const { bytes, changes } = done(
       await edits(twoPictures, insert('Beside', { origin: [150, 40] }), remove(FIRST)),
@@ -206,6 +241,26 @@ describe('a picture', () => {
       twoPictures,
       [put([20, 20, 120, 20])],
       { step: 'apply', edit: 0, reason: expect.stringContaining('a width and a height') },
+    ],
+    [
+      'below the words behind a scan',
+      pdfOf(
+        [
+          {
+            drawing: `${text('Behind', 40, 40)}${at([0, 0, 400, 300], 'P0')}`,
+            resources: '/XObject << /P0 100 0 R >>',
+          },
+        ],
+        [pictureOf(GREEN)],
+      ),
+      [put(FIRST, { layer: 'belowText' })],
+      { step: 'check', edit: 0, reason: expect.stringContaining('would not be seen') },
+    ],
+    [
+      'that would come to lie over the words of its template',
+      inTemplate,
+      [move(FIRST, [20, 30, 120, 80])],
+      { step: 'check', edit: 0, reason: expect.stringContaining('would cover') },
     ],
     [
       'that is not a picture',

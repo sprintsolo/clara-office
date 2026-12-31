@@ -21,6 +21,7 @@ import {
   FIRST_FIELD,
   formOf,
   listBox,
+  LOOK,
   lookOf,
   objectsOf,
   radioButtons,
@@ -125,6 +126,27 @@ describe('GenOffice fills in a form', () => {
     const source = formOf([textField('name'), textField('other', '/V (Same)')])
     const { field } = await filled(source, { name: 'name', kind: 'text', value: 'New' })
     expect(lookOf(field(1)).drawing).toContain('Tj')
+  })
+
+  test('and calls a box marked by the name of its look without a mark', async () => {
+    const source = formOf([
+      `/FT /Btn /T (agree) /V /Off /AS /Off /AP << /N << /#E2#98#90 ${LOOK} /#E2#98#92 ${LOOK} >> >>`,
+    ])
+    const { field } = await filled(source, { name: 'agree', kind: 'checkbox', checked: true })
+    expect(entryOf(field(), 'V')).toBe('/#E2#98#90')
+  })
+
+  test('in Helvetica, whatever font the field names', async () => {
+    const source = formOf([textField('name', '/DA (/TiRo 12 Tf 0 g)')])
+    const { field } = await filled(source, { name: 'name', kind: 'text', value: 'Kim' })
+    expect(lookOf(field()).fonts).toEqual(['/Helvetica'])
+  })
+
+  test('and marks no line of a list for an option that is wider than it', async () => {
+    const wide = 'Seoul Gangnam Teheran-ro 123'
+    const source = formOf([listBox('city', `(${wide}) (Busan)`, '/Rect [20 40 90 80]')])
+    const { field } = await filled(source, { name: 'city', kind: 'choice', value: wide })
+    expect(lookOf(field()).drawing).not.toMatch(/0\.6 0\.75\d+ 0\.85\d+ rg/)
   })
 
   test('and shows the top of a list when the chosen line is far down', async () => {

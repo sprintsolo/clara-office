@@ -5,8 +5,9 @@ import type { Edit, EditAnswer, EditRefusal, PdfContent } from '../contract'
 import { EditFailure, editFile, EditRefused, type EditableFormat, type Editing } from '../editing'
 import { problemWith } from '../fields'
 import { compare, type Comparison } from './check'
+import { pagesOfPictures } from './edited-pictures'
 import { ruleOf, whyNotSupported } from './edits'
-import type { Expected } from './effect'
+import { ofKind, type Expected } from './effect'
 import { locksOnlyAttachments, ONLY_ATTACHMENTS } from './lock-kinds'
 import { lookAt } from './look'
 import { Unusable, type Request } from './rule'
@@ -101,7 +102,19 @@ async function open(
         return { edit: null, reason: `The new file does not open. ${after.reason}`, places: [] }
       if (wasLocked && !(await isLocked(saved)))
         return { edit: null, reason: 'The new file is not locked.', places: [] }
-      comparison = compare(before, after, expected)
+      const edited = new Map(
+        [...pages].flatMap((page) => {
+          const effects = ofKind(expected, 'picture', page).map(({ effect }) => effect)
+          return effects.length ? [[page, effects]] : []
+        }),
+      )
+      const pictures = edited.size
+        ? {
+            before: await pagesOfPictures(source, password, edited, 'before'),
+            after: await pagesOfPictures(saved, password, edited, 'after'),
+          }
+        : undefined
+      comparison = compare(before, after, expected, pictures)
       return comparison.problem
     },
     changes: () => comparison.changes,
