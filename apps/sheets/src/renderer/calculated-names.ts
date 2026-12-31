@@ -55,8 +55,8 @@ const RESULT_IS_ONE_VALUE: Readonly<Record<string, (argument: number) => boolean
   VLOOKUP: only(1),
 }
 const TAKES_RANGE = { ...RESULT_IS_ONE_VALUE, INDEX: only(0), XLOOKUP: only(1, 2) }
-const RANGE = '\uFFFF'
-const VALUE = '\uFFFE'
+export const RANGE = '\uFFFF'
+export const VALUE = '\uFFFE'
 const END_OF_RANGE = /\uFFFE\s*:|:\s*\uFFFE/
 const DEPENDS_ON_ITS_CELL = /(?<![\p{L}\p{N}_.])(?:CELL|COLUMN|INDIRECT|ROW)\s*\(/iu
 const RELATIVE_END = /:\s*(?!\$[A-Z]{1,3}\$[0-9])\$?[A-Z]{1,3}\$?[0-9]/i
@@ -102,7 +102,7 @@ function takesRangesOnly(
 /// Excel takes one cell of each range for `=Cost*Units`, that of its own row, where Univer spills.
 /// And Univer puts a definition into a formula without parentheses, so `=Gap*2` is 5-3*2 there.
 export function isReadDifferently(formula: string, names: CalculatedNames): boolean {
-  if (names.size === 0) return false
+  if (names.size === 0 && !/[\uFFFE\uFFFF]/.test(formula)) return false
   const marked = withoutTexts(formula)
     .replace(FORMULA_REFERENCE_PATTERN, (_, lead: string) => `${lead}1`)
     .replace(NAME, (name) => {
@@ -112,7 +112,7 @@ export function isReadDifferently(formula: string, names: CalculatedNames): bool
     })
   if (END_OF_RANGE.test(marked)) return true
   const isNameAlone = marked.replace(/^=/, '').trim() === RANGE
-  if (isNameAlone) return names.get(formula.replace(/^=/, '').trim().toLowerCase()) === 'range'
+  if (isNameAlone) return names.get(formula.replace(/^=/, '').trim().toLowerCase()) !== 'expression'
   return !takesRangesOnly(marked, TAKES_RANGE)
 }
 

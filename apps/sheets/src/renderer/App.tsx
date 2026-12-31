@@ -3,6 +3,7 @@ import { SHEET_ZOOM_BASE, clampZoomPercent, percentFromRatio, ratioFromPercent }
 import {
   activateFormulaClosure,
   applyDefinedNames,
+  calculateWithRegisteredTables,
   applyFormatPatchToRange,
   applyWorkbookNotes,
   cellValueBounds,
@@ -570,6 +571,7 @@ import { repaintCellText } from './display-repaint'
 import { installNumberFormatFix } from './numfmt-fix'
 import { installDateFunctions } from './date-functions'
 import { installDefinedNameCacheFix } from './defined-name-cache'
+import { installTableTracking } from './table-tracking'
 import { installEmptyArgumentFix } from './empty-arguments'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installExcel365Aggregators } from './excel-365-aggregators'
@@ -2878,6 +2880,7 @@ export function App({
     const dateFunctionsDisposable = installDateFunctions(runtime)
     // SUM(Costs) uses the new cells of Costs after a row was inserted there.
     const definedNameCacheDisposable = installDefinedNameCacheFix(runtime)
+    const tableTracking = installTableTracking(runtime, lazyWorkbookRef)
     // GROUPBY/PIVOTBY with Excel's bare-function argument shape.
     const excel365AggregatorsDisposable = installExcel365Aggregators(runtime)
     const excel365Disposable = installExcel365Functions(runtime)
@@ -3834,6 +3837,7 @@ export function App({
             structuralSheetName,
             params.range,
           )
+          tableTracking.follow(structuralSheetId)
           if (structuralOp.kind === 'move-rows') {
             const outline = sheetOutline(state, structuralSheetId)
             moveOutlineEntries(
@@ -4748,6 +4752,7 @@ export function App({
       emptyArgumentDisposable.dispose()
       dateFunctionsDisposable.dispose()
       definedNameCacheDisposable.dispose()
+      tableTracking.dispose()
       excel365AggregatorsDisposable.dispose()
       excel365Disposable.dispose()
       localeCoercionDisposable.dispose()
@@ -6477,6 +6482,7 @@ export function App({
             // Best-effort: skip if Univer rejects (e.g. overlapping ranges)
           }
         }
+        calculateWithRegisteredTables(runtime, selected)
         // Post-save reopen: swap the load-time decoration's undo entries
         // (table/note/name installs are load artifacts, not edits) for the
         // pre-save user history carried across the session swap. Table
