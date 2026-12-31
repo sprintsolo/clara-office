@@ -10,6 +10,7 @@ import {
 import { inBase64, Unusable } from './rule'
 
 export type Pixels = DecodedRgba
+const BYTES_OF_A_PIXEL = 4
 
 export function loadPictures(): void {
   if (isImageCodecLoaded()) return
@@ -79,6 +80,17 @@ export function pixelsOf(picture: Uint8Array | string): Pixels {
 export function pngOf({ rgba, width, height }: Pixels): string {
   loadPictures()
   const png = encodePng(rgba, width, height)
-  if (!png) throw new Error(`A picture of ${width} by ${height} pixels could not be written.`)
+  if (!png) throw new Unusable(`a picture of ${width} by ${height} pixels is too large.`)
   return inBase64(png)
+}
+
+type Area = readonly [left: number, top: number, width: number, height: number]
+export function cutOut(picture: Pixels, [left, top, width, height]: Area): Pixels {
+  const rgba = new Uint8Array(width * height * BYTES_OF_A_PIXEL)
+  for (let row = 0; row < height; row++) {
+    const start = ((top + row) * picture.width + left) * BYTES_OF_A_PIXEL
+    const line = picture.rgba.subarray(start, start + width * BYTES_OF_A_PIXEL)
+    rgba.set(line, row * width * BYTES_OF_A_PIXEL)
+  }
+  return { rgba, width, height }
 }

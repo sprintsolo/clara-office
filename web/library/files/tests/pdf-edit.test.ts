@@ -316,7 +316,8 @@ test('the list of edits says which are possible, and the others say why not', as
   const { pdf } = answer as unknown as {
     pdf: { op: string; supported: boolean; reason?: string }[]
   }
-  expect(pdf.map(({ op }) => op)).toEqual(Object.keys(OP_DOCS))
+  const inPanels = ['addSeal', 'setOutline', 'addAttachment', 'removeAttachment']
+  expect(pdf.map(({ op }) => op)).toEqual([...Object.keys(OP_DOCS), ...inPanels])
   expect(pdf.filter(({ supported }) => supported).map(({ op }) => op)).toEqual([
     'addMarkup',
     'deleteSavedAnnot',
@@ -324,12 +325,18 @@ test('the list of edits says which are possible, and the others say why not', as
     'addDrawing',
     'putTextEdit',
     'addTextInsert',
+    'addImageEdit',
+    'setFormValue',
+    'addFormField',
+    'editFormWidget',
+    'setStamps',
     'setMetadata',
+    ...inPanels,
   ])
   expect(await edits(contract, note('x'), { op: 'rotatePages' })).toEqual({
     status: 'unsupported',
     edit: 1,
     reason:
-      '"rotatePages" is not supported in a PDF. This version does not edit forms, pictures and pages.',
+      '"rotatePages" is not supported in a PDF. This version does not add, turn, sort or delete pages.',
   })
 })

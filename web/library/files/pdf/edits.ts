@@ -54,6 +54,7 @@ import { FORM_EDITS } from './form-edits'
 import { OUTSIDE_EDITS } from './outside-edits'
 import { isFlat, NO_ROOM, PICTURE_EDITS } from './picture-edits'
 import { pixelsOf, pngOf } from './pixels'
+import { STAMP_EDITS } from './stamp-edits'
 
 const LARGEST_FONT = 1_000
 const THICKEST_LINE = 1_000
@@ -523,6 +524,7 @@ const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
   ),
   ...FORM_EDITS,
   ...PICTURE_EDITS,
+  ...STAMP_EDITS,
   ...OUTSIDE_EDITS,
 }
 

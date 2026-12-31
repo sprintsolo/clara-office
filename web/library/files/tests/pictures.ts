@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { init } from '@embedpdf/pdfium'
 import {
-  decodeImage,
   encodeJpeg,
   encodePng,
   isImageCodecLoaded,
@@ -61,12 +60,6 @@ export function jpegOf(rows: readonly (readonly Color[])[], orientation: number)
     0,
   ]
   return Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, exif.length + 2, ...exif, ...jpeg.slice(2)])
-}
-
-export const sizeOf = (picture: Uint8Array) => {
-  codec()
-  const { width, height } = decodeImage(picture)!
-  return { width, height }
 }
 
 const pdfiumFile = createRequire(import.meta.url).resolve('@embedpdf/pdfium/pdfium.wasm')

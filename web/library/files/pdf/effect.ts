@@ -27,6 +27,7 @@ export type Effect =
   | { kind: 'move'; page: number; annotation: IndexOnPage; rect: PdfRect }
   | { kind: 'properties'; values: MetadataInput }
   | { kind: 'picture'; page: number; before: PdfRect | null; after: PdfRect | null }
+  | { kind: 'stamps' }
   | { kind: 'value'; field: string; value: PdfField['value'] }
   /** As `read` gives it, and a button of a group that is there already with that one place alone. */
   | { kind: 'newField'; field: PdfField }
