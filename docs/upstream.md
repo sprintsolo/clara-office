@@ -92,10 +92,12 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - Half transparent pictures that become lighter: `createFromBitmap` in `web/runtime/image.ts` then has to read multiplied colors, as Electron does.
 - **Text recognition.** The tests under `GenOffice alone` in `web/tests/text-recognition.test.ts` work in the same way:
   - Words in columns and tables that are saved beside their places: `web/ocr/ocr-bake.ts` and its entry in `web/ocr/build.ts`.
-  - Recognized Korean text in a font without Korean letters: `FONT_OF_RECOGNIZED` in `web/ocr/build.ts`.
-  - A tilted table that falls apart when it is converted: `'levelled'` in `web/ocr/`.
+  - A page that is not drawn while the tab is behind another one: `renderPageForOcr` in `web/ocr/ocr-layer.ts`.
+  - An engine that breaks at every page and counts as pages without text: `failures` in `web/ocr/ocr-layer.ts`.
+  - Recognized Korean text in a font without Korean letters: the changes to `packages/pdf2docx/src/ocr.ts` in `web/ocr/build.ts`.
+  - A tilted table that falls apart when it is converted, also after its words were saved: `'levelled'` in `web/ocr/`, and the change to `packages/pdf2docx/src/extract/index.ts` in `web/ocr/build.ts`.
 
-  The build stops when the converter names that font in another way. `web/ocr/ocr-layer.ts` follows `renderPageForOcr` and counts on `App.tsx` to end a pass and start the next one in the same task, so compare it when these changed. The browser test that saves during a pass fails when the second no longer holds.
+  The build stops when one of these two files changed there. `web/ocr/ocr-layer.ts` follows `renderPageForOcr` and counts on `App.tsx` to end a pass and start the next one in the same task, so compare it when these changed. The browser test that saves during a pass fails when the second no longer holds.
 
 - **Korean letters on pictures.** The build stops when `SignatureDialog.tsx`, `stamps.ts` or `static-form-fill.ts` names its fonts in another way. Change `koreanLettersOnPictures` in `web/pdf-build.ts` then. `web/apps/pdf-letters-on-pictures.ts` finds the dialogs by their class names, and the browser test for Korean letters fails when these change.
 - **Attachments of a PDF.** `web/pdf/attachments.ts` works around GenOffice's `applyAttachments`. The maintainer keeps the test that asks the new GenOffice whether it is still needed.

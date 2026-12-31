@@ -43,19 +43,21 @@ async function pixelsOf(png: Blob): Promise<Pixels> {
   return context.getImageData(0, 0, width, height)
 }
 
-const failureOf = (error: unknown) => ({
-  failure: error instanceof Error ? error.message : String(error),
+const failureOf = (error: unknown): FromRecognition => ({
+  type: 'failed',
+  reason: error instanceof Error ? error.message : String(error),
 })
 
 const loading = loadEngine()
 loading.then(
-  () => tell({}),
+  () => tell({ type: 'ready' }),
   (error: unknown) => tell(failureOf(error)),
 )
 addEventListener('message', async ({ data }: MessageEvent<PictureOfPage>) => {
   try {
     const engine = await loading
-    tell({ page: await engine.recognize(await pixelsOf(data.png), data.placement) })
+    const page = await engine.recognize(await pixelsOf(data.png), data.placement)
+    tell({ type: 'read', page })
   } catch (error) {
     tell(failureOf(error))
   }

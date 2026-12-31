@@ -19,6 +19,7 @@ import { ConversionProgress } from '../../apps/pdf-conversion-progress'
 import { showRibbon } from '../../apps/pdf-editor-for-agent'
 import type { MayExportPictures } from '../../apps/pdf-pictures'
 import { finishTyping, isTextUnfinished } from '../../apps/pdf-typing'
+import { goOnWith } from '../../ocr/interrupted-pass'
 import { ipcRenderer } from '../electron-renderer'
 import { MAY_EXPORT_PICTURES } from '../pdf-channels'
 import { useAutoSavePref } from './auto-save'
@@ -94,12 +95,15 @@ const NOTHING_TO_CHANGE = {
   redactions: [],
 }
 
+const nothingToWrite = async () => true
+
 /** GenOffice counts an edit as saved when it is in the file on the in-memory disk. */
 export function PdfRibbon({ h }: { h: Host }) {
   const { isAheadOfApplication, state, error } = useSyncExternalStore(onSavingChange, presentSaving)
   useLayoutEffect(() => {
-    writePendingWith(h.save, h.saveState === 'saving')
+    writePendingWith(h.readOnly && !h.dirty ? nothingToWrite : h.save, h.saveState === 'saving')
     showRibbon(h)
+    goOnWith(() => h.startOcrPass(null, 0, Infinity))
   })
   const dirty = h.dirty || isAheadOfApplication
   const isOfEditor = state === 'idle' || h.saveState === 'saving' || h.saveState === 'error'

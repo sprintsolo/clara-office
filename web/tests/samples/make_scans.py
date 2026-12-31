@@ -2,7 +2,6 @@
 # requires-python = ">=3.11"
 # dependencies = ["pillow==12.0.0"]
 # ///
-"""Makes ocr/*.png, pages as a scanner would give them, and ocr/words.tsv with the page, line, text and box of each word."""
 import gzip
 import math
 from io import BytesIO

@@ -1,11 +1,9 @@
-/** RGBA, like `ImageData`. */
 export interface Pixels {
   data: Uint8ClampedArray
   width: number
   height: number
 }
 
-/** A turned rectangle of the picture. Its edges are distances from the point, along and across the angle. */
 export interface Strip {
   x: number
   y: number
@@ -32,7 +30,6 @@ const PAPER = 200
 const PIXELS_LOOKED_AT = 200_000
 const SHRINK_THAT_NEEDS_AVERAGING = 1.25
 
-/** Draws the strip into the left of the canvas, as three planes of blue, green and red. */
 export function drawStrip(
   { data, width, height }: Pixels,
   strip: Strip,

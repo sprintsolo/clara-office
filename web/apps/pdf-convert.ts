@@ -106,11 +106,11 @@ async function sayWhatIsNoText(
 ): Promise<void> {
   const recognized = pageResults.filter(({ status }) => status === 'ocr')
   const noText = pageResults.filter(({ status }) => status !== 'ok' && status !== 'ocr')
-  const isAll =
+  const areMostScans =
     format === 'md' ? pageResults.every(({ status }) => status === 'scanned') : scannedDocument
   const { someScanned, scanned } = WORDINGS[format]
   const facts = [
-    { pages: noText, wording: isAll ? scanned : someScanned },
+    { pages: noText, wording: areMostScans && recognized.length === 0 ? scanned : someScanned },
     { pages: recognized, wording: ['recognized', 'recognizedDetail'] as const },
   ].filter(({ pages }) => pages.length > 0)
   if (facts.length === 0) return
@@ -148,9 +148,11 @@ async function convertWithScans(job: ConverterJob): Promise<Converted> {
   if (converted.scans.length === 0) return converted
   show('working')
   const { recognizeScans } = await import('../ocr/scans')
-  const { scans } = converted
-  const recognized = await recognizeScans(scans, (read) => show({ read, scans: scans.length }))
-  return recognized ? convertShowingPages({ ...job, recognized }) : converted
+  const { scans, hasSavedWords } = converted
+  const total = scans.length
+  const recognized = await recognizeScans(scans, (read) => show({ read, scans: total }))
+  if (recognized !== 'declined') return convertShowingPages({ ...job, recognized })
+  return hasSavedWords ? convertShowingPages({ ...job, keepsSavedWords: true }) : converted
 }
 
 async function convertFile(path: string, format: PdfConvertFormat): Promise<void> {

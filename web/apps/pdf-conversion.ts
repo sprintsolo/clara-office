@@ -36,13 +36,13 @@ export const LONGEST_WAIT_MS = 300_000
 export interface ConverterJob {
   pdf: Uint8Array
   format: OfficeFormat
-  /** What was read on `Converted.scans`, in their order. */
   recognized?: (OcrRecognition | null)[]
+  keepsSavedWords?: boolean
 }
 export interface Converted extends Pick<ConvertResult, 'pageResults' | 'scannedDocument'> {
   file: Uint8Array
-  /** Pictures of the scanned pages, unless the job says what was read on them. */
   scans: Blob[]
+  hasSavedWords: boolean
 }
 export type FromConverter =
   | { type: 'ready' }

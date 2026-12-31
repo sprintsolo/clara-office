@@ -3,13 +3,11 @@ import { crc32, deflateSync } from 'node:zlib'
 import { strFromU8, unzipSync } from 'fflate'
 import { PDFDocument } from 'pdf-lib'
 
-/** Pictures of pages, and the words that web/tests/samples/make_scans.py drew on them. */
 const FOLDER = new URL('samples/ocr/', import.meta.url)
 export const WIDTH = 595
 
 export interface DrawnWord {
   text: string
-  /** In points from the top left of the page. */
   left: number
   top: number
   right: number
@@ -49,7 +47,6 @@ export async function scanOf(...pictures: (string | Buffer)[]): Promise<Buffer<A
   return Buffer.from(await document.save())
 }
 
-/** Hills under an evening sky, with the grain of a camera. */
 export function photograph(): Buffer {
   const [width, height] = [900, 1200]
   const rows = Buffer.alloc((width * 3 + 1) * height)
@@ -84,7 +81,6 @@ export function photograph(): Buffer {
   ])
 }
 
-/** The texts of the cells, for each row of each table. */
 export function tablesIn(docx: Uint8Array): string[][][] {
   const markup = strFromU8(unzipSync(docx)['word/document.xml']!)
   const partsOf = (whole: string, tag: string) =>

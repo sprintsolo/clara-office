@@ -17,7 +17,6 @@ export interface RecognizedLine {
 }
 export interface RecognizedPage {
   lines: RecognizedLine[]
-  /** A photograph has little that is as bright as paper. */
   paperShare: number
 }
 
@@ -26,5 +25,5 @@ export interface PictureOfPage {
   placement: Placement
 }
 
-/** The first answer says that the engine is ready and has no page. */
-export type FromRecognition = { page?: RecognizedPage } | { failure: string }
+export type FromRecognition =
+  { type: 'ready' } | { type: 'read'; page: RecognizedPage } | { type: 'failed'; reason: string }

@@ -5,8 +5,7 @@ import { APP_SETTINGS_FILE } from '../runtime/settings'
 import { RECOGNITION_LABELS } from './labels'
 import { startRecognizer } from './recognizer'
 
-/** In megabytes of a million bytes. */
-export const DOWNLOAD_SIZE = 9
+const MEGABYTES_TO_DOWNLOAD = 9
 const KNOWS_RECOGNITION = 'knowsTextRecognition'
 const RECOGNIZE = 0
 const DECLINE = 1
@@ -19,20 +18,20 @@ async function isWanted(decline: 'cancel' | 'keepPictures'): Promise<boolean> {
   const { response } = await dialog.showMessageBox({
     type: 'question',
     message: labels.question,
-    detail: `${labels.download.replace('{size}', String(DOWNLOAD_SIZE))}\n\n${labels.limits}`,
+    detail: `${labels.download.replace('{size}', String(MEGABYTES_TO_DOWNLOAD))}\n\n${labels.limits}`,
     buttons: [labels.recognize, labels[decline]],
     defaultId: RECOGNIZE,
     cancelId: DECLINE,
   })
-  return response === RECOGNIZE
+  if (response !== RECOGNIZE) return false
+  writeAppSetting(APP_SETTINGS_FILE, KNOWS_RECOGNITION, true)
+  return true
 }
 
-/** Asks until the engine has started once in this browser. */
-export async function mayRecognize(decline: 'cancel' | 'keepPictures'): Promise<boolean> {
+async function askAndStart(decline: 'cancel' | 'keepPictures'): Promise<boolean> {
   if (!(await isWanted(decline))) return false
   try {
     await startRecognizer()
-    writeAppSetting(APP_SETTINGS_FILE, KNOWS_RECOGNITION, true)
     return true
   } catch (error) {
     console.error(error)
@@ -40,4 +39,11 @@ export async function mayRecognize(decline: 'cancel' | 'keepPictures'): Promise<
     await dialog.showMessageBox({ type: 'error', message: notStarted, detail: tryAgain })
     return false
   }
+}
+
+let answer: Promise<boolean> | undefined
+
+export function mayRecognize(decline: 'cancel' | 'keepPictures'): Promise<boolean> {
+  answer ??= askAndStart(decline).finally(() => (answer = undefined))
+  return answer
 }

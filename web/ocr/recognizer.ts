@@ -22,11 +22,12 @@ function answerOf(asked: Worker): Promise<RecognizedPage | undefined> {
     limit = setTimeout(() => reject(new Error('no answer')), LONGEST_WAIT_MS)
     asked.onerror = ({ message }) => reject(new Error(message))
     asked.onmessage = ({ data }: MessageEvent<FromRecognition>) =>
-      'failure' in data ? reject(new Error(data.failure)) : resolve(data.page)
+      data.type === 'failed'
+        ? reject(new Error(data.reason))
+        : resolve(data.type === 'read' ? data.page : undefined)
   }).finally(() => clearTimeout(limit))
 }
 
-/** An engine that failed is not trusted with the next page, which starts a new one. */
 const ask = oneAtATime(async (page?: PictureOfPage) => {
   clearTimeout(idle)
   try {

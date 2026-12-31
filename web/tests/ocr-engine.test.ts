@@ -8,7 +8,6 @@ import { createEngine, type Engine, type Pixels } from '../ocr/engine'
 type Recognition = Awaited<ReturnType<Engine['recognize']>>
 type Box = Recognition['lines'][number]['box']
 
-/** A letter of a page, and the word that it belongs to. */
 interface Letter {
   text: string
   word: Box
@@ -47,7 +46,6 @@ function drawnOn(name: string): Letter[] {
     })
 }
 
-/** The boxes in pixels with y down, like the ones of the samples. */
 function readOn({ lines }: Recognition, { width, height }: Pixels): Letter[] {
   return lines.flatMap(({ chars }) =>
     chars!.flatMap(({ text, box }, index) =>
@@ -68,7 +66,6 @@ function readOn({ lines }: Recognition, { width, height }: Pixels): Letter[] {
   )
 }
 
-/** The fewest letters to change, add or remove, and the letter that was read for each one drawn. */
 function compare(drawn: Letter[], read: Letter[]) {
   const cost = drawn.map(() => new Array<number>(read.length).fill(0))
   const costAt = (i: number, j: number) => (i < 0 ? j + 1 : j < 0 ? i + 1 : cost[i]![j]!)
@@ -126,7 +123,6 @@ function painted(
   return { data, width, height }
 }
 
-/** The same grain in every run. */
 function withGrain({ data, width, height }: Pixels, strength: number): Pixels {
   let seed = 1
   const grain = () => {
@@ -177,6 +173,19 @@ describe('a scanned page', () => {
       expect(Math.abs(read.x1 - drawn.x1)).toBeLessThan(2 * point)
     }
     expect(recognition.paperShare).toBeGreaterThan(0.8)
+  })
+
+  test('can have blue letters', async () => {
+    const { data, width, height } = page('small-print')
+    const picture = painted(width, height, (x, y) => {
+      const level = data[(y * width + x) * 4]!
+      return [level, level, 255]
+    })
+    const recognition = await engine.recognize(picture, 'seen')
+
+    const { wrongLetters, wrongSpaces } = measure('small-print', recognition, picture)
+    expect(wrongLetters).toBeLessThanOrEqual(0.01)
+    expect(wrongSpaces).toBeLessThanOrEqual(0.03)
   })
 
   test('can have the grain of a poor scanner', async () => {

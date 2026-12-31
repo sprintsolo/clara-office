@@ -4,6 +4,7 @@ import { runAutoOcr as recognizeScans } from '../../apps/pdf/src/renderer/ocr-la
 import { drawPageOnce } from '../../apps/pdf/src/renderer/render-turns'
 import { ipcRenderer } from '../runtime/electron-renderer'
 import { MAY_RECOGNIZE } from '../runtime/pdf-channels'
+import { goOn } from './interrupted-pass'
 
 export * from '../../apps/pdf/src/renderer/ocr-layer'
 
@@ -37,13 +38,16 @@ const NOT_ASKED_FOR: original.AutoOcrResult = {
 }
 
 type Pass = Parameters<typeof original.runAutoOcr>[0]
-const readBeforeStop = new WeakMap<Pass['doc'], Set<number>>()
+const pagesRead = new WeakMap<Pass['doc'], Set<number>>()
 let isDocumentReplaced = false
 
-/** GenOffice reads every scan by itself. Here that only goes on with a pass that a save interrupted. */
+/** GenOffice reads every scan by itself. */
 export const runAutoOcr: typeof original.runAutoOcr = async (pass) => {
   const { doc, signal } = pass
-  if (pass.limit === undefined && !isDocumentReplaced) return NOT_ASKED_FOR
+  if (pass.limit === undefined) {
+    if (isDocumentReplaced) goOn()
+    return NOT_ASKED_FOR
+  }
 
   let end = () => {}
   const ended = new Promise<null>((resolve) => {
@@ -56,17 +60,20 @@ export const runAutoOcr: typeof original.runAutoOcr = async (pass) => {
   })
   signal.addEventListener('abort', end)
 
-  const read = readBeforeStop.get(doc) ?? new Set<number>()
+  const read = pagesRead.get(doc) ?? new Set<number>()
+  pagesRead.set(doc, read)
+  const readBefore = read.size
   const unread = Array.from({ length: doc.numPages }, (_, index) => index).filter(
     (index) => !read.has(index),
   )
   let failures = 0
+  let isPageCut = false
   let isAllowed: Promise<unknown> | undefined
   try {
     const result = await recognizeScans({
       ...pass,
       limit: Infinity,
-      candidates: async () => (read.size > 0 ? unread : null),
+      candidates: async () => (readBefore > 0 ? unread : null),
       async render(...page) {
         isAllowed ??= ipcRenderer.invoke(MAY_RECOGNIZE)
         const answer = await Promise.race([isAllowed, ended])
@@ -75,7 +82,9 @@ export const runAutoOcr: typeof original.runAutoOcr = async (pass) => {
       },
       async ocrPage(png) {
         try {
-          return (await Promise.race([pass.ocrPage(png), ended])) ?? []
+          const lines = await Promise.race([pass.ocrPage(png), ended])
+          isPageCut = lines === null
+          return lines ?? []
         } catch (error) {
           failures++
           throw error
@@ -85,10 +94,12 @@ export const runAutoOcr: typeof original.runAutoOcr = async (pass) => {
         read.add(index)
         pass.onPage(index, page)
       },
+      onProgress: (done, total) => pass.onProgress(readBefore + done, readBefore + total),
     })
-    if (result.stop === 'cancelled') readBeforeStop.set(doc, read)
-    else readBeforeStop.delete(doc)
-    return result.done === 0 && failures > 0 ? { ...result, stop: 'noEngine' } : result
+    const [done, total] = [readBefore + result.done, readBefore + result.total]
+    if (isPageCut) return { ...result, done, total, stop: 'cancelled' }
+    const isBroken = result.done === 0 && failures > 0
+    return { ...result, done, total, ...(isBroken && { stop: 'noEngine' }) }
   } finally {
     signal.removeEventListener('abort', end)
   }

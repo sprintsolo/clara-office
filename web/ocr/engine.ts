@@ -11,7 +11,6 @@ export type { Pixels, Placement }
 export interface Models {
   findText: Uint8Array
   readKorean: Uint8Array
-  /** The dictionary of the reading model, in its order. */
   letters: readonly string[]
 }
 

@@ -6,7 +6,6 @@ export interface Answer {
   dims: readonly number[]
 }
 
-/** Runs a model on one picture and gives the memory of both tensors back. */
 export async function runModel(
   ort: typeof Ort,
   model: Ort.InferenceSession,

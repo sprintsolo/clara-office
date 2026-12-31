@@ -3,13 +3,8 @@ import type { Size } from './picture'
 import type { Box, RecognizedLine } from './recognition'
 import type { Line } from './words'
 
-/**
- * `seen`: boxes lie on the ink, also on a tilted page. `levelled`: boxes as if the page had been
- * scanned straight, where the lines of one row share one size and one middle.
- */
 export type Placement = 'seen' | 'levelled'
 
-/** A line on the straightened page, in pixels with y down. */
 interface Block {
   line: Line
   left: number
@@ -20,7 +15,6 @@ interface Block {
 
 type Row = Block[]
 
-/** The edges of a box above and below the baseline, in ems. */
 interface Reach {
   above: number
   below: number
@@ -46,7 +40,6 @@ function isMostlyKorean({ line }: Block): boolean {
   return korean * 2 >= letters.length
 }
 
-/** Where a point of the strip is on the page, or on the page turned back by the tilt. */
 function pointOnPage({ strip }: Line, along: number, across: number, tilt: number, page: Size) {
   const x = strip.x + along * Math.cos(strip.angle) - across * Math.sin(strip.angle)
   const y = strip.y + along * Math.sin(strip.angle) + across * Math.cos(strip.angle)
@@ -72,7 +65,6 @@ function levelled(line: Line, tilt: number, page: Size): Block {
   }
 }
 
-/** Lines of nearly the same size have the same size. */
 function evenSizes(blocks: Block[]): Block[] {
   const near = (em: number) =>
     blocks.map((block) => block.em).filter((other) => Math.abs(other / em - 1) < SAME_SIZE)
@@ -102,7 +94,6 @@ interface Columns {
   right: Block[]
 }
 
-/** The longest run of rows with prose on both sides of the vertical line at x. */
 function columnsAt(x: number, rows: Row[]): Columns | undefined {
   const isCut = (row: Row) => row.some((block) => block.left < x && block.right > x)
   const runs: Columns[] = []
@@ -118,7 +109,6 @@ function columnsAt(x: number, rows: Row[]): Columns | undefined {
   return runs.sort((a, b) => b.to - b.from - (a.to - a.from))[0]
 }
 
-/** Columns of prose one after the other, everything else row by row. */
 function inReadingOrder(blocks: Block[]): Row[] {
   const rows = rowsOf(blocks)
   const gutters = rows.flatMap((row) =>

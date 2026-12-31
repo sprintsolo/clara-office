@@ -4,11 +4,9 @@ import { runModel } from './run-model'
 
 export interface FoundLines {
   strips: Strip[]
-  /** The angle of the page, clockwise in radians. */
   tilt: number
 }
 
-/** Pixels of the model's map that touch each other. */
 interface Patch {
   pixels: Int32Array
   x: number

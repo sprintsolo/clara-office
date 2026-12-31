@@ -4,7 +4,6 @@ import type { Letter, ReadStrip } from './read-lines'
 
 export interface Word {
   text: string
-  /** Its ink, measured along the strip. */
   left: number
   right: number
 }
@@ -13,9 +12,7 @@ export interface Line {
   strip: Strip
   words: Word[]
   confidence: number
-  /** The size of the letters in pixels of the picture. */
   em: number
-  /** Measured across the strip. */
   baseline: number
 }
 
@@ -25,19 +22,16 @@ interface Gap {
   isInsideNumber: boolean
 }
 
-/** A strip with what the split into words needs. All lengths are columns of the drawn strip. */
 interface Measured {
   strip: Strip
   drawn: Size
   letters: Letter[]
-  /** One less than the letters. */
   gaps: Gap[]
   ends: Run
   em: number
   baseline: number
 }
 
-/** How far letters reach above and below the baseline, in ems. */
 const REACHES: readonly [letters: RegExp, above: number, below: number][] = [
   [/[\p{Script=Hangul}\p{Script=Han}]/u, 0.82, 0.09],
   [/[()[\]{}|@$/]/, 0.77, 0.17],
@@ -49,11 +43,10 @@ const REACHES: readonly [letters: RegExp, above: number, below: number][] = [
 ]
 const LEAST_REACH = 0.5
 const USUAL_EM = 0.74
-/** Letters fill the first and the last of their rows only in part. */
 const ROWS_FILLED_IN_PART = 1
 
 const WIDE_GAP = 0.25
-/** The model misses many spaces. A gap this wide, next to the spaces that it did see, is one. */
+/** The model misses many spaces. */
 const SHARE_OF_SPACE = 0.75
 const USUAL_SPACE = 0.5
 const FEWEST_SPACES_TO_MEASURE = 2
@@ -88,7 +81,6 @@ function gapsBetween(letters: Letter[], clean: Run[]): Gap[] {
   return gaps
 }
 
-/** The strip can hold ink of its neighbors on both sides of the letters. */
 function endsOf(letters: Letter[], clean: Run[], width: number, height: number): Run {
   const wide = clean.filter(
     (run) => run.from === 0 || run.to === width || lengthOf(run) > WIDE_GAP * USUAL_EM * height,
@@ -135,7 +127,7 @@ const seenSpaces = ({ gaps, em }: Measured) =>
 /** The model reads zeros after Latin letters as the letter o, and a one before digits as an l. */
 const withDigits = (word: string) =>
   word
-    .replace(/(?<![A-Za-z])[ol](?=\d)/g, (letter) => (letter === 'o' ? '0' : '1'))
+    .replace(/(?<![A-Za-z])[ol](?=[.,:]?\d)/g, (letter) => (letter === 'o' ? '0' : '1'))
     .replace(/(?<![A-Za-z])\d[\d.,:oO]*(?![A-Za-z])/g, (number) => number.replace(/[oO]/g, '0'))
 
 function lineFrom(measured: Measured, usualSpace: number): Line {

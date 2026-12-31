@@ -1,24 +1,19 @@
 import type { Size } from './picture'
 
 export interface Ink extends Size {
-  /** One entry for each pixel of the drawn strip, 1 where it has ink. */
   pixels: Uint8Array
 }
 
-/** Columns or rows from the first to just before the last. */
 export interface Run {
   from: number
   to: number
 }
 
-/** The rows at the edge can hold ink of the lines above and below. */
-const EDGE_ROWS = 6
+const ROWS_NEAR_OTHER_LINES = 6
 const FEWEST_INKED_PIXELS = 2
 const LEAST_INK_IN_ROW = 0.004
 const INK_LEVEL = 0.3
-/** Specks of dust are darker than the letters, but few. */
 const SPECKS = 0.005
-/** The strokes of one Korean letter can lie this far apart. */
 const ROWS_BETWEEN_STROKES = 3
 
 export const lengthOf = ({ from, to }: Run) => to - from
@@ -34,14 +29,19 @@ function runsWhere(length: number, isPart: (index: number) => boolean): Run[] {
   return runs
 }
 
-/** Paper is the usual level of a line, dark or light. Ink is far from it. */
 export function inkIn(planes: Float32Array, drawn: Size, canvas: Size): Ink {
+  const plane = canvas.width * canvas.height
   const levels = new Float32Array(drawn.width * drawn.height)
   for (let row = 0; row < drawn.height; row++) {
-    const from = row * canvas.width
-    levels.set(planes.subarray(from, from + drawn.width), row * drawn.width)
+    for (let column = 0; column < drawn.width; column++) {
+      const at = row * canvas.width + column
+      levels[row * drawn.width + column] =
+        planes[at]! + planes[plane + at]! + planes[2 * plane + at]!
+    }
   }
-  const inner = levels.slice(EDGE_ROWS * drawn.width, -EDGE_ROWS * drawn.width).sort()
+  const inner = levels
+    .slice(ROWS_NEAR_OTHER_LINES * drawn.width, -ROWS_NEAR_OTHER_LINES * drawn.width)
+    .sort()
   const paper = inner[inner.length >> 1]!
   const specks = Math.floor(inner.length * SPECKS)
   const farthest = Math.max(paper - inner[specks]!, inner.at(-1 - specks)! - paper)
@@ -53,13 +53,16 @@ export function inkIn(planes: Float32Array, drawn: Size, canvas: Size): Ink {
 
 export function columnsWithoutInk({ pixels, width, height }: Ink): Run[] {
   const inked = new Uint8Array(width)
-  for (let at = EDGE_ROWS * width; at < (height - EDGE_ROWS) * width; at++) {
+  for (
+    let at = ROWS_NEAR_OTHER_LINES * width;
+    at < (height - ROWS_NEAR_OTHER_LINES) * width;
+    at++
+  ) {
     inked[at % width]! += pixels[at]!
   }
   return runsWhere(width, (column) => inked[column]! < FEWEST_INKED_PIXELS)
 }
 
-/** The rows of the letters between the columns, without a rule below them or the line above. */
 export function rowsWithInk({ pixels, width, height }: Ink, { from, to }: Run): Run | undefined {
   const fewest = Math.max(FEWEST_INKED_PIXELS, (to - from) * LEAST_INK_IN_ROW)
   const isInked = (row: number) => {

@@ -51,7 +51,7 @@ Open `http://localhost:5181` in Chrome. The demo is a folder of static files, `w
 npm run package
 ```
 
-`web/release/clara-office-0.3.0.tgz` then holds the four editors, the function that embeds them, and the command line. It is 50 MB, and 144 MB once installed. Beside it are the editors alone and the demo, each as a `.zip` file. Nothing is published.
+`web/release/clara-office-0.3.0.tgz` then holds the four editors, the function that embeds them, and the command line. It is 59 MB, and 153 MB once installed. Beside it are the editors alone and the demo, each as a `.zip` file. Nothing is published.
 
 ## Put an editor on your page
 

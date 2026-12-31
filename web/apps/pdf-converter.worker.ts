@@ -9,6 +9,7 @@ import {
   type ConvertOptions,
   type PdfiumModule,
 } from '../../packages/pdf2docx/src'
+import { hadSavedWords, keepSavedWords } from '../ocr/saved-words'
 import { NotLoadedError } from '../runtime/fetch-sync'
 import { readFileSync } from '../runtime/node/fs'
 import { pathOfWasm } from '../runtime/pdf-wasm'
@@ -21,7 +22,10 @@ import {
   type OfficeFormat,
 } from './pdf-conversion'
 
-type Convert = (pdf: Uint8Array, options: ConvertOptions) => Promise<Omit<Converted, 'scans'>>
+type Convert = (
+  pdf: Uint8Array,
+  options: ConvertOptions,
+) => Promise<Omit<Converted, 'scans' | 'hasSavedWords'>>
 const CONVERTERS: Record<OfficeFormat, Convert> = {
   docx: async (...args) => {
     const { docx: file, ...pages } = await convertPdfToDocx(...args)
@@ -75,6 +79,7 @@ addEventListener('message', async ({ data }: MessageEvent<ConverterJob>) => {
     const pdfium = await loading
     assertUnlocked(data.pdf, pdfium)
     const scans: Blob[] = []
+    keepSavedWords(data.keepsSavedWords ?? false)
     const result = await CONVERTERS[data.format](data.pdf, {
       pdfium,
       onProgress: (page, total) => tell({ type: 'progress', done: page / total }),
@@ -84,7 +89,7 @@ addEventListener('message', async ({ data }: MessageEvent<ConverterJob>) => {
         return null
       },
     })
-    tell({ type: 'converted', result: { ...result, scans } })
+    tell({ type: 'converted', result: { ...result, scans, hasSavedWords: hadSavedWords() } })
   } catch (error) {
     tell({ type: 'failed', failure: asFailure(error, reasonOf(error)) })
   }

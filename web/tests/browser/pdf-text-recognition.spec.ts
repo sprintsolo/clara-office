@@ -1,26 +1,30 @@
-import { expect, test, type Page } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
+import { expect, test, type FrameLocator, type Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
+import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { linesOn, photograph, scanOf, tablesIn, WIDTH, type DrawnWord } from '../scans'
-import { collectDownloads, open } from './editor'
+import { embed, leaveEditor, outcome, received, visit } from './application'
+import { collectDownloads, drop, open } from './editor'
 import { draw, isReady, saver, tab, tool } from './pdf'
 
 const ENGINE = /onnx|ort-wasm|recogni[sz]|may-recognize/
 const LIMITS = ['9 MB', 'Korean, English and digits', 'Hanja, Japanese', 'can be wrong']
 
+type Place = Page | FrameLocator
 const openScan = (page: Page, file: Buffer<ArrayBuffer>) =>
   open(page, 'pdf', 'scan.pdf', file, '', 'en')
-const dialog = (page: Page) => page.locator('dialog.co-dialog')
-const press = (page: Page, name: string) =>
+const dialog = (page: Place) => page.locator('dialog.co-dialog')
+const press = (page: Place, name: string) =>
   dialog(page).getByRole('button', { name, exact: true }).click()
-const toast = (page: Page) => page.locator('.pdf-toast')
-const said = (page: Page, words: RegExp | string) =>
+const toast = (page: Place) => page.locator('.pdf-toast')
+const said = (page: Place, words: RegExp | string) =>
   expect(page.getByText(words).first()).toBeVisible({ timeout: 90_000 })
-async function recognize(page: Page) {
+async function recognize(page: Place) {
   await tab(page, 'View')
   await tool(page, 'Recognize text')
 }
-const recognized = (page: Page, number: number) =>
+const recognized = (page: Place, number: number) =>
   page
     .locator('.pdf-page')
     .nth(number - 1)
@@ -65,7 +69,6 @@ async function placesInFile(bytes: Uint8Array): Promise<DrawnWord[]> {
   })
 }
 
-/** The words whose middle no recognized word of the same length covers. A letter can be read wrong. */
 const besideTheirPlace = (places: DrawnWord[], name: string) =>
   linesOn(name)
     .flat()
@@ -78,6 +81,16 @@ const besideTheirPlace = (places: DrawnWord[], name: string) =>
     })
     .map(({ text }) => text)
 
+const picturesIn = async (bytes: Uint8Array) =>
+  (await PDFDocument.load(bytes)).context
+    .enumerateIndirectObjects()
+    .flatMap(([, part]) =>
+      part instanceof PDFRawStream && part.dict.get(PDFName.of('Subtype')) === PDFName.of('Image')
+        ? [Buffer.from(part.contents).toString('base64')]
+        : [],
+    )
+    .sort()
+
 function wordFile(bytes: Uint8Array) {
   const parts = unzipSync(bytes)
   const markup = strFromU8(parts['word/document.xml']!)
@@ -89,6 +102,9 @@ function wordFile(bytes: Uint8Array) {
     koreanRuns: (markup.match(/<w:r[ >].*?<\/w:r>/gs) ?? []).filter((run) => /[가-힣]/.test(run)),
   }
 }
+const ROW_OF_TABLE = ['1', '사무용 의자', '24', '1,234,000']
+const rowsOf = (table: string[][] | undefined) => table?.map((cells) => cells.filter(Boolean))
+
 async function convertToWord(page: Page) {
   await tab(page, 'Home')
   await tool(page, 'PDF Converter')
@@ -108,16 +124,16 @@ test('the words of a scan are read when the person asks, and lie on their places
     sizes.push(request.sizes().then(({ responseBodySize }) => responseBodySize))
   })
   const save = saver(page)
-  const problems = await openScan(page, await scanOf('table-turned-right', 'columns'))
+  const scan = await scanOf('table-turned-right', 'columns')
+  const problems = await openScan(page, scan)
   await isReady(page)
   await recognize(page)
   for (const fact of LIMITS) await expect(dialog(page)).toContainText(fact)
   expect(requests.filter((url) => /\.gz$|recognition\.worker/.test(url))).toEqual([])
   await press(page, 'Cancel')
-  await expect(toast(page)).toHaveCount(0)
-  expect(requests.filter((url) => /\.gz$|recognition\.worker/.test(url))).toEqual([])
-
   await recognize(page)
+  await expect(dialog(page)).toBeVisible()
+  expect(requests.filter((url) => /\.gz$|recognition\.worker/.test(url))).toEqual([])
   await press(page, 'Download and recognize')
   await said(page, 'Recognized 2 of 2 scanned pages')
   const downloaded = (await Promise.all(sizes)).reduce((sum, size) => sum + size, 0)
@@ -135,6 +151,7 @@ test('the words of a scan are read when the person asks, and lie on their places
 
   const saved = await save()
   expect(besideTheirPlace(await placesInFile(saved), 'table-turned-right')).toEqual([])
+  expect(await picturesIn(saved)).toEqual(await picturesIn(scan))
   await expect(page.locator('.pdf-ocr-layer')).toHaveCount(0)
   await expect(found).toHaveText(/^1 ?\/ ?1$/)
   expect(problems).toEqual([])
@@ -154,8 +171,29 @@ test('the person stops, keeps the pages that are done, and goes on with the othe
 
   await recognize(page)
   await expect(dialog(page)).toHaveCount(0)
-  await said(page, /Recognized [1-5] of [1-5] scanned pages/)
+  await said(page, 'Recognized 6 of 6 scanned pages')
   await expect(recognized(page, 1).first()).toBeAttached()
+})
+
+test('a scan that is only viewed is recognized and searched, and there is nothing to save', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const scan = { name: 'scan.pdf', bytes: await scanOf('table') }
+  const frame = await embed(page, baseURL!, 'pdf', scan, { mode: 'viewing', language: 'en' })
+  expect(await outcome(page)).toBe('opened')
+  await isReady(frame)
+  await recognize(frame)
+  await press(frame, 'Download and recognize')
+  await said(frame, 'Recognized 1 of 1 scanned pages')
+  await frame.locator('.pdf-page').first().click()
+  await page.keyboard.press('ControlOrMeta+s')
+  await page.keyboard.press('ControlOrMeta+f')
+  await frame.locator('.pdf-search-input').fill('사무용 의자')
+  await expect(frame.locator('.pdf-search-count')).toHaveText(/^1 ?\/ ?1$/)
+  await expect(dialog(frame)).toHaveCount(0)
+  expect(await received(page)).toEqual([])
 })
 
 test('a save during the recognition does not end it', async ({ page }) => {
@@ -167,7 +205,8 @@ test('a save during the recognition does not end it', async ({ page }) => {
   await press(page, 'Download and recognize')
   await said(page, 'Recognizing scanned pages: 1 / 4')
   await save()
-  await expect(toast(page)).toHaveCount(0, { timeout: 90_000 })
+  await said(page, /Recognized [1-3] of [1-3] scanned pages/)
+  await expect(page.getByText('Unsaved', { exact: true })).toBeVisible()
   for (const number of [2, 3, 4]) {
     await page
       .locator('.pdf-thumb')
@@ -181,6 +220,23 @@ test('a save during the recognition does not end it', async ({ page }) => {
         .first(),
     ).toBeAttached()
   }
+})
+
+test('AutoSave while the question is open does not ask it again', async ({ page, baseURL }) => {
+  await visit(page)
+  const scan = { name: 'scan.pdf', bytes: await scanOf('table') }
+  const frame = await embed(page, baseURL!, 'pdf', scan, { autoSave: true, language: 'en' })
+  expect(await outcome(page)).toBe('opened')
+  await isReady(frame)
+  await draw(page, frame, 'Rectangle', [0.4, 0.4], [0.6, 0.6])
+  await recognize(frame)
+  await expect(dialog(frame)).toContainText('Recognize the text')
+  await leaveEditor(page)
+  await expect.poll(async () => (await received(page)).length).toBe(1)
+  await expect.poll(() => page.evaluate(() => window.unsaved.at(-1))).toBe(false)
+  await press(frame, 'Download and recognize')
+  await said(frame, 'Recognized 1 of 1 scanned pages')
+  await expect(dialog(frame)).toHaveCount(0)
 })
 
 test('the recognition goes on while the tab is behind another one', async ({ page }) => {
@@ -203,13 +259,10 @@ test('an engine that does not start is no page without text, and one that has st
   await recognize(page)
   await press(page, 'Download and recognize')
   await expect(dialog(page)).toContainText('Text recognition could not be started')
-  await press(page, 'OK')
   await expect(page.getByText(/No text was found|No scanned pages/)).toHaveCount(0)
-  await expect(toast(page)).toHaveCount(0)
-
+  await press(page, 'OK')
   await page.unroute(/\.onnx.*\.gz$/)
   await recognize(page)
-  await press(page, 'Download and recognize')
   await said(page, 'Recognized 1 of 1 scanned pages')
 
   await page.reload()
@@ -233,15 +286,69 @@ test('a tilted table becomes one table in Word, with a Korean font, and a photog
   const { tables, pointsInTable, koreanRuns, pictures } = wordFile(await downloads[0]!.bytes)
   expect(tables).toHaveLength(1)
   expect(Math.max(...pointsInTable) - Math.min(...pointsInTable)).toBeLessThanOrEqual(0.5)
-  expect(tables[0]!.map((cells) => cells.filter(Boolean))).toContainEqual([
-    '1',
-    '사무용 의자',
-    '24',
-    '1,234,000',
-  ])
+  expect(rowsOf(tables[0])).toContainEqual(ROW_OF_TABLE)
   expect(koreanRuns.length).toBeGreaterThan(10)
   expect(koreanRuns.filter((run) => !run.includes('w:eastAsia="Malgun Gothic"'))).toEqual([])
   expect(pictures).toBe(1)
+})
+
+test('a scan is converted in the same way after its words were recognized', async ({ page }) => {
+  const downloads = collectDownloads(page)
+  await openScan(page, await scanOf('table-turned-right'))
+  await isReady(page)
+  await recognize(page)
+  await press(page, 'Download and recognize')
+  await said(page, 'Recognized 1 of 1 scanned pages')
+  await convertToWord(page)
+  await expect.poll(() => downloads.length, { timeout: 90_000 }).toBe(1)
+  const { tables, pictures } = wordFile(await downloads[0]!.bytes)
+  expect(tables).toHaveLength(1)
+  expect(rowsOf(tables[0])).toContainEqual(ROW_OF_TABLE)
+  expect(pictures).toBe(0)
+})
+
+test('whoever declines keeps the words that a scan was saved with', async ({ page }) => {
+  const save = saver(page)
+  await openScan(page, await scanOf('table'))
+  await isReady(page)
+  await recognize(page)
+  await press(page, 'Download and recognize')
+  await said(page, 'Recognized 1 of 1 scanned pages')
+  const saved = await save()
+
+  await page.evaluate(() => localStorage.clear())
+  await openScan(page, Buffer.from(saved))
+  await isReady(page)
+  const downloads = collectDownloads(page)
+  await convertToWord(page)
+  await press(page, 'Keep as pictures')
+  await expect.poll(() => downloads.length, { timeout: 30_000 }).toBe(1)
+  const { koreanRuns } = wordFile(await downloads[0]!.bytes)
+  expect(koreanRuns.length).toBeGreaterThan(10)
+})
+
+test('another PDF is not recognized because the one before was', async ({ page }) => {
+  await openScan(page, await scanOf(...Array<string>(4).fill('small-print')))
+  await isReady(page)
+  await recognize(page)
+  await press(page, 'Download and recognize')
+  await said(page, 'Recognizing scanned pages: 1 / 4')
+  await drop(page, fileURLToPath(new URL('../samples/scanned.pdf', import.meta.url)))
+  await expect(page.getByText('Page 1 of 1', { exact: true })).toBeVisible()
+  await draw(page, page, 'Rectangle', [0.4, 0.4], [0.6, 0.6])
+  await expect(page.getByText('Unsaved', { exact: true })).toBeVisible()
+  await expect(toast(page)).toHaveCount(0)
+  await expect(page.locator('.pdf-ocr-layer')).toHaveCount(0)
+})
+
+test('whoever stops at the only page is not told that it has no text', async ({ page }) => {
+  await openScan(page, await scanOf('table'))
+  await isReady(page)
+  await recognize(page)
+  await press(page, 'Download and recognize')
+  await expect(dialog(page)).toHaveCount(0)
+  await toast(page).getByRole('button', { name: 'Cancel' }).click()
+  await said(page, 'Stopped recognizing scanned pages: 0 of 1')
 })
 
 test('whoever keeps the pages as pictures gets pictures, and nothing is downloaded', async ({

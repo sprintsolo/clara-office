@@ -6,7 +6,6 @@ import { runModel, type Answer } from './run-model'
 export interface Letter {
   text: string
   confidence: number
-  /** The column of the drawn strip where the model saw the letter. */
   column: number
 }
 
@@ -19,8 +18,6 @@ export interface ReadStrip {
 const DRAWN_HEIGHT = 48
 const NARROWEST = 16
 const WIDEST = 3200
-/** Widths in steps: the runtime keeps memory for every new width that it meets. */
-const WIDTH_STEP = 160
 const NARROWEST_CANVAS = 320
 const COLOR_LEVELS: Levels = { mean: [0.5, 0.5, 0.5], deviation: [0.5, 0.5, 0.5] }
 const NO_LETTER = 0
@@ -67,7 +64,7 @@ export async function readLine(
 ): Promise<ReadStrip> {
   const drawn = { width: drawnWidth(strip), height: DRAWN_HEIGHT }
   const canvas = {
-    width: Math.max(NARROWEST_CANVAS, Math.ceil(drawn.width / WIDTH_STEP) * WIDTH_STEP),
+    width: Math.max(NARROWEST_CANVAS, drawn.width),
     height: DRAWN_HEIGHT,
   }
   const planes = drawStrip(picture, strip, drawn, canvas, COLOR_LEVELS)
