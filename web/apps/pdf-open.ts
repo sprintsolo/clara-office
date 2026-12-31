@@ -5,6 +5,7 @@ import { readFileSync } from '../runtime/node/fs'
 import { oneAtATime } from '../runtime/one-at-a-time'
 import { askAboutEdits, discard, openDroppedFiles } from '../runtime/open-files'
 import {
+  ASK_FOR_OWNER_PASSWORD,
   CAN_PDF_BE_READ,
   IS_TEXT_LEFT,
   PDF_CAN_BE_READ,
@@ -33,6 +34,11 @@ function putInPlaceOfShown(path: string): void {
 let isTextLeft = false
 ipcMain.on(IS_TEXT_LEFT, (_event, isLeft: boolean) => void (isTextLeft = isLeft))
 
+async function askAboutEditsOfShown() {
+  const { mayGoOn, answer } = await askAboutEdits(() => requestPdfClose(shownPdf().view))
+  return { mayGoOn: mayGoOn && !(answer === 'save' && isTextLeft), answer }
+}
+
 const openPdf = oneAtATime(async (path: string) => {
   if (!pdfs.acceptOrRefuse(path)) return discard(path)
   if (!(await canBeRead(path))) {
@@ -40,8 +46,8 @@ const openPdf = oneAtATime(async (path: string) => {
     return discard(path)
   }
   await betweenCommandsOfAgents(async () => {
-    const { mayGoOn, answer } = await askAboutEdits(() => requestPdfClose(shownPdf().view))
-    if (mayGoOn && !(answer === 'save' && isTextLeft)) return putInPlaceOfShown(path)
+    const { mayGoOn, answer } = await askAboutEditsOfShown()
+    if (mayGoOn) return putInPlaceOfShown(path)
     if (answer === 'save') pdfs.sayNotSaved(path)
     discard(path)
   })
@@ -53,6 +59,12 @@ export async function pickPdf(): Promise<void> {
   })
   if (filePaths[0]) await openPdf(filePaths[0])
 }
+
+/** The document is read again with the password. */
+export const openAsOwner = oneAtATime(async () => {
+  const { mayGoOn } = await askAboutEditsOfShown()
+  if (mayGoOn) post({ type: 'event', channel: ASK_FOR_OWNER_PASSWORD, args: [shownPdf().path] })
+})
 
 export const openDroppedPdfs = (): void =>
   openDroppedFiles(pdfs.isOwn, (_event, path) => openPdf(path), pdfs)

@@ -6,6 +6,7 @@ import { app, shell } from '../runtime/electron-main'
 import { isSaving, serve } from '../runtime/host'
 import { fetchPdfiumWhenContentIsEdited } from './pdf-content-edits'
 import { findShownPdfByFormerNames, moveShownPdf, newPdf, shownPdf, showPdf } from './pdf-document'
+import { readUnlockedCopies, rememberPassword } from './pdf-lock'
 import { drawPdfMenu } from './pdf-menu'
 import { openDroppedPdfs } from './pdf-open'
 import { keepEarlierEdits, refuseChangesWhileReadOnly } from './pdf-read-only'
@@ -20,6 +21,8 @@ serve({
   async open(path) {
     const view = showPdf(path ?? (await newPdf()))
     saveCopiesUnderTheirName()
+    rememberPassword(drawPdfMenu)
+    readUnlockedCopies()
     fetchPdfiumWhenContentIsEdited()
     findShownPdfByFormerNames()
     openDroppedPdfs()

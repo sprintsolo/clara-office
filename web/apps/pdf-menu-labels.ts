@@ -10,6 +10,9 @@ interface PdfMenuLabels {
   print: string
   untitled: string
   saveAsFailed: string
+  ownerPassword: string
+  passwordTooLong: string
+  passwordTooLongDetail: string
 }
 
 export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
@@ -22,6 +25,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: '打印…',
     untitled: '未命名 PDF',
     saveAsFailed: '另存为 PDF 失败',
+    ownerPassword: '输入所有者密码…',
+    passwordTooLong: '密码过长',
+    passwordTooLongDetail: 'PDF 只能使用密码的前 127 个字节。请使用较短的密码。',
   },
   en: {
     file: 'File',
@@ -32,6 +38,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'Print…',
     untitled: 'Untitled PDF',
     saveAsFailed: 'Could not save the PDF copy',
+    ownerPassword: 'Enter Owner Password…',
+    passwordTooLong: 'The password is too long',
+    passwordTooLongDetail:
+      'A PDF uses only the first 127 bytes of a password. Choose a shorter one.',
   },
   vi: {
     file: 'Tệp',
@@ -42,6 +52,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'In…',
     untitled: 'PDF chưa có tiêu đề',
     saveAsFailed: 'Không thể lưu bản sao PDF',
+    ownerPassword: 'Nhập mật khẩu chủ sở hữu…',
+    passwordTooLong: 'Mật khẩu quá dài',
+    passwordTooLongDetail:
+      'Tệp PDF chỉ dùng 127 byte đầu tiên của mật khẩu. Hãy chọn mật khẩu ngắn hơn.',
   },
   tr: {
     file: 'Dosya',
@@ -52,6 +66,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'Yazdır…',
     untitled: 'Adsız PDF',
     saveAsFailed: 'PDF kopyası kaydedilemedi',
+    ownerPassword: 'Sahip parolasını gir…',
+    passwordTooLong: 'Parola çok uzun',
+    passwordTooLongDetail:
+      'Bir PDF, parolanın yalnızca ilk 127 baytını kullanır. Daha kısa bir parola seçin.',
   },
   hu: {
     file: 'Fájl',
@@ -62,6 +80,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'Nyomtatás…',
     untitled: 'Névtelen PDF',
     saveAsFailed: 'Nem sikerült menteni a PDF-másolatot',
+    ownerPassword: 'Tulajdonosi jelszó megadása…',
+    passwordTooLong: 'A jelszó túl hosszú',
+    passwordTooLongDetail:
+      'A PDF a jelszónak csak az első 127 bájtját használja. Válasszon rövidebbet.',
   },
   ja: {
     file: 'ファイル',
@@ -72,6 +94,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: '印刷…',
     untitled: '無題の PDF',
     saveAsFailed: 'PDF のコピーを保存できませんでした',
+    ownerPassword: '所有者パスワードを入力…',
+    passwordTooLong: 'パスワードが長すぎます',
+    passwordTooLongDetail:
+      'PDF で使われるのはパスワードの先頭 127 バイトだけです。短いパスワードを指定してください。',
   },
   ko: {
     file: '파일',
@@ -82,6 +108,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: '인쇄…',
     untitled: '제목 없는 PDF',
     saveAsFailed: 'PDF 복사본을 저장할 수 없습니다',
+    ownerPassword: '소유자 암호 입력…',
+    passwordTooLong: '암호가 너무 깁니다',
+    passwordTooLongDetail:
+      'PDF는 암호의 처음 127바이트(한글 42자)만 사용합니다. 더 짧은 암호를 입력하세요.',
   },
   fr: {
     file: 'Fichier',
@@ -92,6 +122,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'Imprimer…',
     untitled: 'PDF sans titre',
     saveAsFailed: 'Impossible d’enregistrer la copie du PDF',
+    ownerPassword: 'Saisir le mot de passe du propriétaire…',
+    passwordTooLong: 'Le mot de passe est trop long',
+    passwordTooLongDetail:
+      'Un PDF n’utilise que les 127 premiers octets d’un mot de passe. Choisissez-en un plus court.',
   },
   de: {
     file: 'Datei',
@@ -102,6 +136,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'Drucken…',
     untitled: 'Unbenanntes PDF',
     saveAsFailed: 'Die PDF-Kopie konnte nicht gespeichert werden',
+    ownerPassword: 'Eigentümerkennwort eingeben…',
+    passwordTooLong: 'Das Kennwort ist zu lang',
+    passwordTooLongDetail:
+      'Eine PDF-Datei verwendet nur die ersten 127 Byte eines Kennworts. Wählen Sie ein kürzeres.',
   },
   es: {
     file: 'Archivo',
@@ -112,6 +150,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'Imprimir…',
     untitled: 'PDF sin título',
     saveAsFailed: 'No se pudo guardar la copia del PDF',
+    ownerPassword: 'Introducir la contraseña de propietario…',
+    passwordTooLong: 'La contraseña es demasiado larga',
+    passwordTooLongDetail:
+      'Un PDF solo usa los primeros 127 bytes de una contraseña. Elija una más corta.',
   },
   th: {
     file: 'ไฟล์',
@@ -122,6 +164,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'พิมพ์…',
     untitled: 'PDF ไม่มีชื่อ',
     saveAsFailed: 'บันทึกสำเนา PDF ไม่สำเร็จ',
+    ownerPassword: 'ป้อนรหัสผ่านเจ้าของ…',
+    passwordTooLong: 'รหัสผ่านยาวเกินไป',
+    passwordTooLongDetail: 'PDF ใช้เพียง 127 ไบต์แรกของรหัสผ่าน โปรดเลือกรหัสผ่านที่สั้นกว่านี้',
   },
   id: {
     file: 'File',
@@ -132,6 +177,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'Cetak…',
     untitled: 'PDF tanpa judul',
     saveAsFailed: 'Gagal menyimpan salinan PDF',
+    ownerPassword: 'Masukkan Kata Sandi Pemilik…',
+    passwordTooLong: 'Kata sandi terlalu panjang',
+    passwordTooLongDetail:
+      'PDF hanya memakai 127 byte pertama dari kata sandi. Pilih kata sandi yang lebih pendek.',
   },
   ru: {
     file: 'Файл',
@@ -142,6 +191,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'Печать…',
     untitled: 'PDF без названия',
     saveAsFailed: 'Не удалось сохранить копию PDF',
+    ownerPassword: 'Ввести пароль владельца…',
+    passwordTooLong: 'Пароль слишком длинный',
+    passwordTooLongDetail: 'PDF использует только первые 127 байт пароля. Выберите пароль короче.',
   },
   ar: {
     file: 'ملف',
@@ -152,6 +204,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'طباعة…',
     untitled: 'PDF بدون عنوان',
     saveAsFailed: 'تعذّر حفظ نسخة PDF',
+    ownerPassword: 'إدخال كلمة مرور المالك…',
+    passwordTooLong: 'كلمة المرور طويلة جدًا',
+    passwordTooLongDetail: 'يستخدم ملف PDF أول 127 بايت فقط من كلمة المرور. اختر كلمة مرور أقصر.',
   },
   pt: {
     file: 'Arquivo',
@@ -162,6 +217,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'Imprimir…',
     untitled: 'PDF sem título',
     saveAsFailed: 'Falha ao salvar a cópia do PDF',
+    ownerPassword: 'Inserir a senha do proprietário…',
+    passwordTooLong: 'A senha é longa demais',
+    passwordTooLongDetail:
+      'Um PDF usa apenas os primeiros 127 bytes de uma senha. Escolha uma mais curta.',
   },
   it: {
     file: 'File',
@@ -172,6 +231,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'Stampa…',
     untitled: 'PDF senza titolo',
     saveAsFailed: 'Impossibile salvare la copia del PDF',
+    ownerPassword: 'Inserisci la password del proprietario…',
+    passwordTooLong: 'La password è troppo lunga',
+    passwordTooLongDetail:
+      'Un PDF usa solo i primi 127 byte di una password. Scegline una più breve.',
   },
   pl: {
     file: 'Plik',
@@ -182,6 +245,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'Drukuj…',
     untitled: 'PDF bez tytułu',
     saveAsFailed: 'Nie udało się zapisać kopii PDF',
+    ownerPassword: 'Wprowadź hasło właściciela…',
+    passwordTooLong: 'Hasło jest za długie',
+    passwordTooLongDetail: 'Plik PDF używa tylko pierwszych 127 bajtów hasła. Wybierz krótsze.',
   },
   cs: {
     file: 'Soubor',
@@ -192,6 +258,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'Tisk…',
     untitled: 'PDF bez názvu',
     saveAsFailed: 'Kopii PDF se nepodařilo uložit',
+    ownerPassword: 'Zadat heslo vlastníka…',
+    passwordTooLong: 'Heslo je příliš dlouhé',
+    passwordTooLongDetail: 'PDF používá jen prvních 127 bajtů hesla. Zvolte kratší.',
   },
   nl: {
     file: 'Bestand',
@@ -202,6 +271,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'Afdrukken…',
     untitled: 'Naamloze PDF',
     saveAsFailed: 'PDF-kopie kon niet worden opgeslagen',
+    ownerPassword: 'Eigenaarswachtwoord invoeren…',
+    passwordTooLong: 'Het wachtwoord is te lang',
+    passwordTooLongDetail:
+      'Een pdf gebruikt alleen de eerste 127 bytes van een wachtwoord. Kies een korter wachtwoord.',
   },
   ms: {
     file: 'Fail',
@@ -212,6 +285,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'Cetak…',
     untitled: 'PDF tanpa tajuk',
     saveAsFailed: 'Gagal menyimpan salinan PDF',
+    ownerPassword: 'Masukkan Kata Laluan Pemilik…',
+    passwordTooLong: 'Kata laluan terlalu panjang',
+    passwordTooLongDetail:
+      'PDF hanya menggunakan 127 bait pertama kata laluan. Pilih yang lebih pendek.',
   },
   he: {
     file: 'קובץ',
@@ -222,6 +299,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'הדפסה…',
     untitled: 'PDF ללא שם',
     saveAsFailed: 'לא ניתן לשמור את עותק ה-PDF',
+    ownerPassword: 'הזנת סיסמת הבעלים…',
+    passwordTooLong: 'הסיסמה ארוכה מדי',
+    passwordTooLongDetail:
+      'קובץ PDF משתמש רק ב-127 הבתים הראשונים של הסיסמה. יש לבחור סיסמה קצרה יותר.',
   },
   hi: {
     file: 'फ़ाइल',
@@ -232,6 +313,10 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: 'प्रिंट करें…',
     untitled: 'अनाम PDF',
     saveAsFailed: 'PDF की प्रति सहेजी नहीं जा सकी',
+    ownerPassword: 'स्वामी पासवर्ड दर्ज करें…',
+    passwordTooLong: 'पासवर्ड बहुत लंबा है',
+    passwordTooLongDetail:
+      'PDF पासवर्ड के केवल पहले 127 बाइट का उपयोग करता है। छोटा पासवर्ड चुनें।',
   },
   'zh-TW': {
     file: '檔案',
@@ -242,5 +327,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     print: '列印…',
     untitled: '未命名 PDF',
     saveAsFailed: '另存為 PDF 失敗',
+    ownerPassword: '輸入擁有者密碼…',
+    passwordTooLong: '密碼過長',
+    passwordTooLongDetail: 'PDF 只會使用密碼的前 127 個位元組。請使用較短的密碼。',
   },
 }

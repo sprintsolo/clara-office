@@ -10,6 +10,7 @@ import { makeDirs } from '../runtime/fs-tree'
 import { moveFileIfThere, WORK } from '../runtime/host'
 import { existsSync, placeFile } from '../runtime/node/fs'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
+import { forgetPassword } from './pdf-password'
 
 export type PdfView = WebContents & Parameters<typeof pdfFileRenamed>[0]
 
@@ -21,6 +22,7 @@ export function showPdf(path: string): PdfView {
   const view = createPdfView(path).webContents as PdfView
   shown = { view, path }
   formerNames.clear()
+  forgetPassword()
   return view
 }
 

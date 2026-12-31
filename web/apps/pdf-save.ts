@@ -8,7 +8,8 @@ import {
 } from '../../apps/pdf/src/shared/ipc'
 import { dialog, invoke, ipcMain, wrapHandler } from '../runtime/electron-main'
 import { untilSavesEnd } from '../runtime/host'
-import { rmSync } from '../runtime/node/fs'
+import { isLocked } from '../pdf/lock'
+import { copyFileSync, readFileSync, rmSync } from '../runtime/node/fs'
 import { atomicCopyFile } from '../runtime/stub/atomic-write'
 import { moveShownPdf, shownPdf } from './pdf-document'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
@@ -28,9 +29,12 @@ function takeNameBack({ path, of }: Copy): void {
 }
 
 /** GenOffice drops the versions of earlier saves in a second write, and starts a waiting save as soon as this one is answered. */
-async function writeCopy(copy: Copy, request: SavePdfRequest): Promise<SavePdfResult> {
+async function writeCopy(
+  copy: Copy,
+  stage: () => ReturnType<typeof savePdfToPath> | void,
+): Promise<SavePdfResult> {
   try {
-    const skipped = await savePdfToPath(copy.path, STAGE, request)
+    const skipped = await stage()
     await atomicCopyFile(STAGE, copy.path)
     copy.isWritten = true
     return { ok: true, ...skipped }
@@ -45,17 +49,25 @@ async function writeCopy(copy: Copy, request: SavePdfRequest): Promise<SavePdfRe
 export function saveCopiesUnderTheirName(): void {
   wrapHandler(PDF_CHANNELS.save, (save) => async (event, given) => {
     const request = given as SavePdfRequest
-    return copy && request.path === copy.path ? writeCopy(copy, request) : save(event, request)
+    const { path } = request
+    return path === copy?.path
+      ? writeCopy(copy, () => savePdfToPath(path, STAGE, request))
+      : save(event, request)
   })
-  ipcMain.handle(SAVE_COPY_AS_IT_IS, () =>
-    writeCopy(copy!, {
-      path: copy!.path,
-      markups: [],
-      drawings: [],
-      formValues: [],
-      stamps: [],
-    }),
-  )
+  ipcMain.handle(SAVE_COPY_AS_IT_IS, () => {
+    const { path } = copy!
+    return writeCopy(copy!, () =>
+      isLocked(readFileSync(path) as Uint8Array)
+        ? copyFileSync(path, STAGE)
+        : savePdfToPath(path, STAGE, {
+            path,
+            markups: [],
+            drawings: [],
+            formValues: [],
+            stamps: [],
+          }),
+    )
+  })
 }
 
 async function writeWithEdits(target: Copy): Promise<boolean> {

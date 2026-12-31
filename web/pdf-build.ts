@@ -22,6 +22,16 @@ export const PDF_REPLACED_MODULES = [
     importer: `apps/pdf/src/main/${name}.ts`,
     stub: 'stub/atomic-write.ts',
   })),
+  ...['save-pdf', 'pdf-main'].map((name) => ({
+    id: './pdf-crypt',
+    importer: `apps/pdf/src/main/${name}.ts`,
+    stub: 'stub/pdf-crypt.ts',
+  })),
+  {
+    id: './save-pdf',
+    importer: 'apps/pdf/src/main/pdf-main.ts',
+    stub: 'stub/pdf-save-pdf.ts',
+  },
   {
     id: './App',
     importer: 'apps/pdf/src/renderer/main.tsx',
@@ -41,6 +51,21 @@ export const PDF_REPLACED_MODULES = [
     id: './ribbon/PdfRibbon',
     importer: 'apps/pdf/src/renderer/App.tsx',
     stub: 'stub/pdf-ribbon.tsx',
+  },
+  {
+    id: './open-document',
+    importer: 'apps/pdf/src/renderer/App.tsx',
+    stub: 'stub/pdf-open-document.ts',
+  },
+  {
+    id: './PasswordDialog',
+    importer: 'apps/pdf/src/renderer/App.tsx',
+    stub: 'stub/pdf-password-dialog.tsx',
+  },
+  {
+    id: './ProtectionDialog',
+    importer: 'apps/pdf/src/renderer/App.tsx',
+    stub: 'stub/pdf-protection-dialog.tsx',
   },
 ]
 

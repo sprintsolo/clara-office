@@ -3,6 +3,7 @@ import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
 import { wrapHandlers } from '../runtime/electron-main'
 import { isViewing } from '../runtime/host'
 import { shownPdf } from './pdf-document'
+import { doesOwnerForbidChanges } from './pdf-password'
 import { SAVE_COPY_AS_IT_IS } from './pdf-save'
 
 /** GenOffice adds requests with every version. One that is not named here is refused. */
@@ -50,7 +51,7 @@ const REQUESTS_THAT_READ: string[] = [
 const REFUSAL = 'the document is open for viewing only, so it cannot be changed or saved'
 
 /** Whether the document must stay as it is. The page asks the same with `useReadOnly`. */
-export const isReadOnly = (): boolean => isViewing()
+export const isReadOnly = (): boolean => isViewing() || doesOwnerForbidChanges()
 
 let hasEarlierEdits = false
 export async function keepEarlierEdits(id: number, viewing: boolean): Promise<void> {
