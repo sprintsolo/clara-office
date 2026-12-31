@@ -9,6 +9,7 @@ import {
   savePdf,
   writePendingWith,
 } from '../../apps/pdf-hand-over'
+import { isTyping } from '../../apps/pdf-typing'
 import { ipcRenderer } from '../electron-renderer'
 import { useAutoSavePref } from './auto-save'
 
@@ -26,7 +27,7 @@ const autoSaveOfApplication: AutoSaveDefaultApi = {
 function useAutoSave(isUnsaved: boolean, isSaving: boolean): void {
   const [isOn] = useAutoSavePref('aipdf.autoSave', autoSaveOfApplication)
   useAutosave(
-    () => isOn && isUnsaved && !isSaving && !isSavingAs(),
+    () => isOn && isUnsaved && !isSaving && !isSavingAs() && !isTyping(),
     () => void savePdf(true),
   )
 }
@@ -44,7 +45,12 @@ function SaveFailure({ t, reason }: { t: Host['t']; reason: string }) {
   )
 }
 
-const NOTHING_TO_UNDO = { undoStack: [], redoStack: [], written: { undo: 0, redo: 0 } }
+const NOTHING_TO_CHANGE = {
+  undoStack: [],
+  redoStack: [],
+  written: { undo: 0, redo: 0 },
+  redactions: [],
+}
 
 /** GenOffice counts an edit as saved when it is in the file on the in-memory disk. */
 export function PdfRibbon({ h }: { h: Host }) {
@@ -59,7 +65,7 @@ export function PdfRibbon({ h }: { h: Host }) {
       <original.PdfRibbon
         h={{
           ...h,
-          ...(h.readOnly && NOTHING_TO_UNDO),
+          ...(h.readOnly && NOTHING_TO_CHANGE),
           ...(state === 'error' && { saveError: error }),
           dirty,
           saveState,

@@ -10,7 +10,7 @@ import { isAheadOfApplication, keepUntilSaved } from './pdf-kept-writes'
 import { drawPdfMenu } from './pdf-menu'
 import { openDroppedPdfs } from './pdf-open'
 import { keepEarlierEdits, refuseChangesWhileReadOnly } from './pdf-read-only'
-import { isHandedOverAtOnce, saveCopiesUnderTheirName } from './pdf-save'
+import { exportBesideTheDocument, isHandedOverAtOnce, saveCopiesUnderTheirName } from './pdf-save'
 
 const folderOfNewFiles = configuredDefaultSaveDir(app)
 shell.showItemInFolder = () => {}
@@ -22,6 +22,7 @@ serve({
   async open(path) {
     const view = showPdf(path ?? (await newPdf()))
     saveCopiesUnderTheirName()
+    exportBesideTheDocument()
     fetchPdfiumWhenContentIsEdited()
     findShownPdfByFormerNames()
     openDroppedPdfs()

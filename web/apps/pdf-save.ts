@@ -6,9 +6,11 @@ import {
   type SavePdfRequest,
   type SavePdfResult,
 } from '../../apps/pdf/src/shared/ipc'
-import { dialog, invoke, ipcMain, wrapHandler } from '../runtime/electron-main'
-import { untilSavesEnd } from '../runtime/host'
+import { dialog, invoke, ipcMain, wrapHandler, wrapHandlers } from '../runtime/electron-main'
+import { makeDirs } from '../runtime/fs-tree'
+import { untilSavesEnd, WORK } from '../runtime/host'
 import { rmSync } from '../runtime/node/fs'
+import { basename } from '../runtime/node/path'
 import { atomicCopyFile } from '../runtime/stub/atomic-write'
 import { moveShownPdf, shownPdf } from './pdf-document'
 import { applicationHasShownPdf } from './pdf-kept-writes'
@@ -58,6 +60,31 @@ async function writeRedacted(target: string, write: () => unknown): Promise<unkn
 }
 export const isHandedOverAtOnce = (path: string): boolean =>
   path === redacted || path === copy?.path
+
+const EXPORTS: string[] = [PDF_CHANNELS.exportAttachment, PDF_CHANNELS.reduceFileSize]
+const FOLDER_OF_EXPORTS = `${WORK}/exports`
+let exportsInProgress = 0
+const { showSaveDialog } = dialog
+dialog.showSaveDialog = async (...args) => {
+  const chosen = await showSaveDialog(...args)
+  if (!exportsInProgress || chosen.filePath !== shownPdf().path) return chosen
+  makeDirs(FOLDER_OF_EXPORTS)
+  return { ...chosen, filePath: `${FOLDER_OF_EXPORTS}/${basename(chosen.filePath)}` }
+}
+export function exportBesideTheDocument(): void {
+  wrapHandlers(
+    (channel) => EXPORTS.includes(channel),
+    (_channel, handler) =>
+      async (...args) => {
+        exportsInProgress++
+        try {
+          return await handler(...args)
+        } finally {
+          exportsInProgress--
+        }
+      },
+  )
+}
 
 export function saveCopiesUnderTheirName(): void {
   wrapHandler(PDF_CHANNELS.save, (save) => async (event, given) => {

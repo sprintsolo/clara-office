@@ -148,6 +148,54 @@ test('a comment that is still being written is kept when viewing begins', async 
   )
 })
 
+test('a file that is chosen after viewing began changes nothing', async ({ page, baseURL }) => {
+  await visit(page)
+  const frame = await open(page, baseURL)
+  await tab(frame, 'Pages')
+  const [pages] = await Promise.all([page.waitForEvent('filechooser'), tool(frame, 'Import pages')])
+  await set(page, { mode: 'viewing' })
+  await pages.setFiles(SCANNED)
+  await set(page, { mode: 'editing' })
+
+  await tab(frame, 'View')
+  await tool(frame, 'Attachments')
+  const [attachment] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    frame.locator('.pdf-attachments-add').click(),
+  ])
+  await set(page, { mode: 'viewing' })
+  await attachment.setFiles(SCANNED)
+  await set(page, { mode: 'editing' })
+
+  await highlight(page, frame, 'How we run')
+  await expect.poll(() => unsaved(page)).toEqual([true])
+  const { bytes } = await save(page)
+  expect(await pagesIn(bytes)).toEqual([FIRST, ...OTHERS])
+  await expect(frame.locator('.pdf-attachment')).toHaveCount(0)
+})
+
+test('an export under the name of the document is not the document', async ({ page, baseURL }) => {
+  const document = await PDFDocument.load(GUIDE.bytes)
+  await document.attach(Buffer.from('the prices'), GUIDE.name)
+  await visit(page)
+  const withPrices = { ...GUIDE, bytes: Buffer.from(await document.save()) }
+  const frame = await embed(page, baseURL!, 'pdf', withPrices, { mode: 'viewing' })
+  expect(await outcome(page)).toBe('opened')
+  await isReady(frame)
+  await tab(frame, 'View')
+  await tool(frame, 'Attachments')
+  await frame.locator('.pdf-attachment button').first().click()
+  const dialog = frame.locator('.co-dialog')
+  await expect(dialog.locator('input')).toHaveValue('guide')
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(async () => (await received(page)).length).toBe(1)
+  const [exported] = await received(page)
+  expect(exported).toMatchObject({ kind: 'export', name: 'guide.pdf' })
+  expect(Buffer.from(exported!.bytes).toString()).toBe('the prices')
+  expect((await inWorker(page)).equals(withPrices.bytes)).toBe(true)
+  expect(await unsaved(page)).toEqual([])
+})
+
 const pagesIn = async (bytes: Uint8Array) => {
   const pages = (await PDFDocument.load(bytes)).getPages()
   return Promise.all(
@@ -381,6 +429,23 @@ test.describe('AutoSave', () => {
     await tab(frame, 'Home')
     const { bytes } = await save(page, 2)
     expect(await pagesIn(bytes)).toHaveLength(6)
+  })
+
+  test('it waits while a line is being typed, and not after the person leaves', async ({
+    page,
+    baseURL,
+  }) => {
+    await page.clock.install()
+    await visit(page)
+    const frame = await open(page, baseURL, { autoSave: true })
+    await highlight(page, frame, 'How we run')
+    await correct(page, frame, 'How we run', 'How we ran the bakery')
+    await page.clock.runFor(31_000)
+    await expect(frame.locator('.pdf-textedit-input')).toHaveValue('How we ran the bakery')
+    expect(await received(page)).toEqual([])
+    await leaveEditor(page)
+    await expect.poll(async () => (await received(page)).length).toBe(1)
+    expect(await textOf((await received(page))[0]!.bytes, 1)).toContain('How we ran the bakery')
   })
 
   test('the application switches it on and takes it away', async ({ page, baseURL }) => {

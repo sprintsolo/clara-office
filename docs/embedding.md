@@ -137,7 +137,7 @@ The PDF editor has no switch, as in GenOffice, so there AutoSave is on only when
 
 AutoSave works as in GenOffice:
 
-- **When.** Every 30 seconds, and when the person leaves the editor, for example for a button of your page. Nothing comes when everything is stored, or while text is being typed into a cell, a table or a text box. PowerPoint counts the 30 seconds anew when the person begins or ends typing in a text box.
+- **When.** Every 30 seconds, and when the person leaves the editor, for example for a button of your page. Nothing comes when everything is stored, or while text is being typed into a cell, a table, a text box, or a comment or line of a PDF. PowerPoint counts the 30 seconds anew when the person begins or ends typing in a text box.
 - **One at a time.** The editor does not save the document again before you have answered. What the person changes meanwhile comes with the next save.
 - **Not stored.** The editor says so, in the status bar or in a message. The document stays unsaved, and the next AutoSave tries again.
 - **A new document.** Word hands it over after the first 30 seconds with edits, and Excel and PDF like any other, under a name that the editor chose. Excel then does not ask the person for one any more. PowerPoint waits until the presentation has a name: from the first save by the person, or from `rename`.
@@ -175,7 +175,7 @@ await editor.set({ mode: 'viewing', theme: 'dark' })
 
 The person can still choose another unit in the preferences of the Word editor, and switch AutoSave at the top of the Word, Excel and PowerPoint editors unless `showAutoSave` is `false`. Your next change of the setting counts for more. Nothing else in the table is offered to them. Both choices are kept as [what a person sets up](#what-a-person-sets-up), and a setting that your application gives at the start goes before them.
 
-In the PDF editor `measurementUnit` and `showHideFromAi` do nothing. The others work there as in the other editors.
+In the PDF editor `measurementUnit`, `showHideFromAi` and `agents` do nothing. The others work there as in the other editors.
 
 ### Hiding from AI
 

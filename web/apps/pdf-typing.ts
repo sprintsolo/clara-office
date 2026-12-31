@@ -19,6 +19,8 @@ const textAtFirst = new Map<Box, string>()
 export const isTextUnfinished = (): boolean =>
   [...textAtFirst].some(([box, text]) => box.isConnected && box.value !== text)
 
+export const isTyping = (): boolean => document.hasFocus() && isBox(document.activeElement)
+
 const untilShown = () => new Promise((resolve) => setTimeout(resolve))
 
 export async function finishTyping(): Promise<void> {

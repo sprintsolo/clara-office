@@ -1,6 +1,6 @@
 import { pdfIsDirty } from '../../apps/pdf/src/main/pdf-main'
 import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
-import { wrapHandlers } from '../runtime/electron-main'
+import { dialog, wrapHandlers } from '../runtime/electron-main'
 import { isViewing } from '../runtime/host'
 import { SAVE_TO_APPLICATION } from '../runtime/pdf-channels'
 import { shownPdf } from './pdf-document'
@@ -58,6 +58,14 @@ export async function keepEarlierEdits(id: number, viewing: boolean): Promise<vo
 }
 const savesEarlierEdits = (channel: string): boolean =>
   channel === PDF_CHANNELS.save && (hasEarlierEdits &&= pdfIsDirty(shownPdf().view.id))
+
+const { showOpenDialog } = dialog
+/** GenOffice asks for the file of an edit when the request has already begun. */
+dialog.showOpenDialog = async (...args) => {
+  const couldChange = !isReadOnly()
+  const chosen = await showOpenDialog(...args)
+  return couldChange && isReadOnly() ? { canceled: true, filePaths: [] } : chosen
+}
 
 export function refuseChangesWhileReadOnly(): void {
   wrapHandlers(
