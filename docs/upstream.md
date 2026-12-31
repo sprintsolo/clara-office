@@ -81,6 +81,7 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - "without the list of layers, which hides one of them": `layers.ts` there.
   - "without its page labels", "gives the pages behind it the labels of others" and "gives a page that it moves the label of another": `labels.ts` there.
   - "says nothing about the older form that it leaves out": `dropXfa` in `form.ts` there, once GenOffice names it in its answer.
+  - "puts a new field in the wrong place on a page that is turned left": `TURNS` in `web/library/files/pdf/page-edits.ts`, which turns such a page to the right instead.
   - The maintainer keeps the tests for `reduce.ts`, `shown.ts`, `tags.ts` and `fill-records.ts` there, and runs them against `origin/upstream`.
 - **What GenOffice does not do for a locked PDF in the editor yet.** `web/tests/pdf-lock-genoffice.test.ts` does the same for the PDF editor:
   - "saves no edit of a PDF whose trailer has the lock itself": `emptyPdfWith` in `web/pdf/lock.ts`.

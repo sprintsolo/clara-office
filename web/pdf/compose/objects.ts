@@ -74,7 +74,7 @@ export const keyOf = (object: PDFName | Text): string =>
 
 const isWide = ([first, second]: Uint8Array) =>
   (first === 0xfe && second === 0xff) || (first === 0xff && second === 0xfe)
-const isPlain = (text: string) => /^[\x00-\x7f]*$/.test(text)
+const isPlain = (text: string) => /^\p{ASCII}*$/u.test(text)
 const ofBytes = (bytes: string) => PDFHexString.of(Buffer.from(bytes, 'latin1').toString('hex'))
 
 /** Some programs look for a name by its bytes, and others by its text. */

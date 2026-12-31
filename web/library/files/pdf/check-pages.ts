@@ -17,9 +17,10 @@ import { isSameAnnotation, shown } from './check'
 import { Difference, differ, same } from './difference'
 import { ofKind, type Expected } from './effect'
 import type { Look } from './look'
+import { ownValuesOf } from './own-values'
 import { around } from './rects'
 
-export type Input = { look: Look; edit: number | null }
+export type Input = { look: Look; edit: number | null; bytes: Uint8Array }
 
 export class NewPlaces {
   private readonly places: ReadonlyMap<string, number>
@@ -133,16 +134,26 @@ function fieldNow(field: PdfField, input: number, now: NewPlaces, nameNow: NameN
 const isSameChoice = (due: PdfField['value'], is: PdfField['value'] | undefined) =>
   same(due, is) || (due === null && is === false) || (typeof due === 'string' && is === true)
 
-function compareFields(
+const NOT_CHOSEN = ['', 'Off']
+const isOwnValue = ({ kind, value }: PdfField, own: readonly string[]) =>
+  kind === 'text'
+    ? own.includes(String(value))
+    : own.some((each) => NOT_CHOSEN.includes(each) !== Boolean(value))
+
+/** In which order the buttons of a group stand is up to their pages. */
+const inAnyOrder = ({ kind, options }: PdfField) =>
+  kind === 'choice' || !options ? options : [...options].sort()
+
+async function compareFields(
   inputs: readonly Input[],
   is: PdfContent,
   now: NewPlaces,
   nameNow: NameNow,
-): void {
+): Promise<void> {
   const left = new Map(is.fields.map((field) => [field.place.field, field]))
   const byPlace = ({ widgets }: Pick<PdfField, 'widgets'>) =>
     sorted(widgets.map(({ place }) => place))
-  inputs.forEach(({ look, edit }, input) => {
+  for (const [input, { look, edit, bytes }] of inputs.entries())
     for (const field of look.content.fields) {
       const due = fieldNow(field, input, now, nameNow)
       if (!due) continue
@@ -150,14 +161,26 @@ function compareFields(
       left.delete(due.field.place.field)
       const { widgets: _, isCalculated, ...value } = due.field
       const { widgets: __, isCalculated: isCalculatedNow, ...valueNow } = found ?? ({} as PdfField)
+      const isLost = () =>
+        differ(`The new file has lost or changed the field "${field.place.field}".`, edit)
+      if (!found || !same(byPlace(due.field), byPlace(found))) return isLost()
       const hasItsValue =
         due.isWhole || field.kind === 'text'
-          ? same(value, valueNow) && (input > 0 || isCalculated === isCalculatedNow)
+          ? same(
+              { ...value, options: inAnyOrder(field) },
+              { ...valueNow, options: inAnyOrder(found) },
+            ) &&
+            (input > 0 || isCalculated === isCalculatedNow)
           : isSameChoice(value.value, valueNow.value)
-      if (!found || !hasItsValue || !same(byPlace(due.field), byPlace(found)))
-        differ(`The new file has lost or changed the field "${field.place.field}".`, edit)
+      if (hasItsValue) continue
+      if (due.isWhole) return isLost()
+      const pages = new Set(
+        field.widgets.flatMap(({ place: { page } }) =>
+          now.pageOf(input, page) === undefined ? [] : page,
+        ),
+      )
+      if (!isOwnValue(found, await ownValuesOf(bytes, field.place.field, pages))) isLost()
     }
-  })
   const [more] = left.keys()
   if (more !== undefined)
     differ(`The new file has a field "${more}" that should not be there.`, null)
@@ -173,12 +196,12 @@ function compareLabels(inputs: readonly Input[], is: PdfContent, { picks }: NewP
   })
 }
 
-function compared(
+async function compared(
   inputs: readonly Input[],
   after: Look,
   now: NewPlaces,
   renamed: Composed['renamed'],
-): void {
+): Promise<void> {
   const { content: is } = after
   const [{ look: before }] = inputs as [Input]
   if (is.pages.length !== now.picks.length)
@@ -193,7 +216,7 @@ function compared(
   })
   compareLabels(inputs, is, now)
   const nameNow = nameNowBy(renamed)
-  compareFields(inputs, is, now, nameNow)
+  await compareFields(inputs, is, now, nameNow)
   const bookmarks = inputs.flatMap(({ look }, input) => leading(look.content.bookmarks, input, now))
   const inNewFile = new NewPlaces(now.picks.map((_, page) => ({ input: 0, page })))
   if (!hasAll(leading(is.bookmarks, 0, inNewFile), bookmarks))
@@ -215,18 +238,33 @@ function compared(
     if (!same(before.content[part], is[part])) differ(`The new file has other ${part}.`, null)
 }
 
-export function problemWithPages(
+export async function problemWithPages(
   inputs: readonly Input[],
   after: Look,
   now: NewPlaces,
   renamed: Composed['renamed'],
-): Problem | undefined {
+): Promise<Problem | undefined> {
   try {
-    compared(inputs, after, now, renamed)
+    await compared(inputs, after, now, renamed)
   } catch (error) {
     if (!(error instanceof Difference)) throw error
     return error.problem
   }
+}
+
+/** The bookmarks of another file can stand before those of this one. */
+export function bookmarkNow(
+  { bookmark }: { bookmark: readonly number[] },
+  before: PdfContent,
+  after: PdfContent,
+  now: NewPlaces,
+): Place | null {
+  const [index] = bookmark as [number]
+  const { title, target } = before.bookmarks[index]!
+  const due = target && targetNow(target, 0, now)
+  return (
+    after.bookmarks.find((each) => each.title === title && same(each.target, due))?.place ?? null
+  )
 }
 
 export function changesOfPages(

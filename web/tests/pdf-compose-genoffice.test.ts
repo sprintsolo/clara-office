@@ -1,3 +1,4 @@
+import { PDFDocument } from 'pdf-lib'
 import { describe, expect, test } from 'vitest'
 import {
   applySaveRequest,
@@ -111,4 +112,26 @@ test('GenOffice alone gives a page that it moves the label of another', async ()
   const { bytes } = await applySaveRequest(contract, edited({ markups: [], pageOrder: [2, 0, 1] }))
   const { texts, labels } = await partsOf(bytes)
   expect([texts[0], labels![0]]).toEqual(['Contract 3', 'i'])
+})
+
+test('GenOffice alone puts a new field in the wrong place on a page that is turned left', async () => {
+  const rect: [number, number, number, number] = [320, 60, 390, 80]
+  const placeAfter = async (...turns: (90 | -90 | 180)[]) => {
+    const { bytes } = await applySaveRequest(
+      pdfOf([{}]),
+      edited({
+        markups: [],
+        rotations: turns.map((delta) => ({ pageIndex: 0, delta })),
+        formFields: [{ name: 'new', kind: 'text', pageIndex: 0, rect }],
+      }),
+    )
+    const [widget] = (await PDFDocument.load(bytes))
+      .getForm()
+      .getField('new')
+      .acroField.getWidgets()
+    const { x, y, width, height } = widget!.getRectangle()
+    return [x, y, x + width, y + height].map(Math.round)
+  }
+  expect(await placeAfter(180, 90)).toEqual(rect)
+  expect(await placeAfter(-90)).not.toEqual(rect)
 })

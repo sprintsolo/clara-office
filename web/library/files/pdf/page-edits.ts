@@ -29,6 +29,13 @@ function insertionAfter(after: number | null, file: PdfContent): Effect {
 
 const NO_REQUEST = { requestOf: () => ({}) }
 
+/** GenOffice puts a field in the wrong place on a page that is turned by less than nothing. */
+const TURNS = new Map<number, readonly (90 | 180)[]>([
+  [90, [90]],
+  [180, [180]],
+  [-90, [180, 90]],
+])
+
 export const PAGE_EDITS: Readonly<Record<string, PdfRule>> = {
   append_document: rule<{ bytes: unknown }>(
     { bytes },
@@ -126,7 +133,7 @@ export const PAGE_EDITS: Readonly<Record<string, PdfRule>> = {
     },
   ),
   rotatePages: rule<{ pages: readonly number[]; dir: number }>(
-    { pages, dir: oneOf([90, -90, 180]) },
+    { pages, dir: oneOf([...TURNS.keys()]) },
     {},
     {
       placesOf: ({ pages }) => placesOf(pages),
@@ -135,7 +142,9 @@ export const PAGE_EDITS: Readonly<Record<string, PdfRule>> = {
         return { kind: 'rotation', pages, degrees: dir }
       },
       requestOf: ({ pages, dir }) => ({
-        rotations: pages.map((pageIndex) => ({ pageIndex, delta: dir as 90 | -90 | 180 })),
+        rotations: pages.flatMap((pageIndex) =>
+          TURNS.get(dir)!.map((delta) => ({ pageIndex, delta })),
+        ),
       }),
     },
   ),

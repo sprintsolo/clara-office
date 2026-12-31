@@ -113,10 +113,14 @@ export function planOf(
 ): PagePick[] | undefined {
   const insertions = ofKind(expected, 'insertion').map(({ effect }, index) => ({
     after: effect.after,
+    isInstead: effect.replaces.length > 0,
     picks: Array.from({ length: pagesOfAdded[index]! }, (_, page) => ({ input: index + 1, page })),
   }))
+  const inTurn = [true, false].flatMap((isFirst) =>
+    insertions.filter(({ isInstead }) => isInstead === isFirst),
+  )
   const picksAfter = (place: number | null | 'last') =>
-    insertions.flatMap(({ after, picks }) => (after === place ? picks : []))
+    inTurn.flatMap(({ after, picks }) => (after === place ? picks : []))
   const [order] = ofKind(expected, 'order')
   const inOrder = order?.effect.pages ?? Array.from({ length: pages }, (_, page) => page)
   const isOut = (page: number) => expected.some(({ effect }) => leavesOut(effect, page))

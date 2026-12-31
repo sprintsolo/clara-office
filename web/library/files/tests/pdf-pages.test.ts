@@ -8,7 +8,7 @@ import type { Done, Edit } from '../contract'
 import { fill, valuesOf } from './forms'
 import { answerTo, edits, editingProcesses, sample } from './library'
 import { done, insert, link, note, read, replace, textsOf } from './pdf-edits'
-import { pdfOf, text, withXfa } from './pdfs'
+import { pdfOf, stream, text, withXfa } from './pdfs'
 
 const contract = fileWithParts({
   ...{ title: 'Contract', value: 'Kim', attached: 'of the contract', places: [0, 2] },
@@ -240,6 +240,64 @@ describe('an edit', () => {
       ...named,
     })
   })
+})
+
+test('new pages stand behind those that replace a page, in whatever order the edits stand', async () => {
+  const [instead, after] = ['Instead', 'After'].map((words) =>
+    pdfOf([{ drawing: text(words, 20, 200) }]),
+  )
+  const list = [insertPages(1, after!), replacePages([1], instead!)]
+  for (const given of [list, list.toReversed()])
+    expect(await pagesOf(done(await edits(contract, ...given)))).toEqual([
+      ...['Contract 1', 'Instead', 'After', 'Contract 3'],
+    ])
+})
+
+test('a new field stands in its place on a page that is turned left', async () => {
+  const field = { name: 'new', kind: 'text', pageIndex: 0, rect: [320, 60, 390, 80] }
+  const list = [rotate(-90, 0), { op: 'addFormField', field }]
+  const { fields } = await read(done(await edits(contract, ...list)).bytes)
+  expect(fields.find(({ place }) => place.field === 'new')!.widgets).toEqual([
+    expect.objectContaining({ place: { page: 0, rect: field.rect } }),
+  ])
+})
+
+test('the change of the bookmarks names the place that they have in the new file', async () => {
+  const list = [
+    insertPages(null, annex),
+    { op: 'setOutline', outline: [{ title: 'Mine', pageIndex: 0, top: null, children: [] }] },
+  ]
+  const { changes } = done(await edits(contract, ...list))
+  expect(changes.at(-1)).toMatchObject({ edit: 1, after: { bookmark: [3] } })
+})
+
+test('forms that were filled in several times and joined can be taken apart', async () => {
+  const filled = (page: number, value: string, isAgreed: boolean) => [
+    `<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (${value}) /Rect [20 100 200 120] /P ${page} 0 R >>`,
+    `<< /Type /Annot /Subtype /Widget /FT /Btn /T (agree) /V /${isAgreed ? 'Yes' : 'Off'} /AS /${isAgreed ? 'Yes' : 'Off'}
+        /Rect [20 60 40 80] /P ${page} 0 R /AP << /N << /Yes 104 0 R /Off 104 0 R >> >> >>`,
+  ]
+  const file = pdfOf(
+    [{ entries: '/Annots [100 0 R 101 0 R]' }, { entries: '/Annots [102 0 R 103 0 R]' }],
+    [
+      ...[...filled(3, 'Kim', true), ...filled(5, 'Lee', false)],
+      stream('', '/Type /XObject /Subtype /Form /BBox [0 0 20 20]'),
+    ],
+    '/AcroForm << /Fields [100 0 R 101 0 R 102 0 R 103 0 R] /DA (/Helv 12 Tf 0 g) >>',
+  )
+  const valuesAfter = async (edit: Edit) =>
+    valuesOf(await read(done(await edits(file, edit)).bytes))
+  expect(await valuesAfter(extract(0))).toEqual({ name: 'Kim', agree: true })
+  expect(await valuesAfter(extract(1))).toEqual({ name: 'Lee', agree: false })
+})
+
+test('the buttons of a group can change places with their pages', async () => {
+  const document = await PDFDocument.create()
+  const group = document.getForm().createRadioGroup('plan')
+  for (const option of ['basic', 'gold']) group.addOptionToPage(option, document.addPage())
+  group.select('gold')
+  const { bytes } = done(await edits(await document.save(), inOrder(1, 0)))
+  expect(valuesOf(await read(bytes))).toEqual({ plan: 'gold' })
 })
 
 test('a button is chosen when its page stays, and not when it goes', async () => {

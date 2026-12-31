@@ -14,7 +14,14 @@ import {
 import { problemWith } from '../fields'
 import { MADE_BY_XFA_REASON, openAdded } from './added'
 import { compare, type Comparison } from './check'
-import { changesOfPages, lossesOf, NewPlaces, problemWithPages, type Input } from './check-pages'
+import {
+  bookmarkNow,
+  changesOfPages,
+  lossesOf,
+  NewPlaces,
+  problemWithPages,
+  type Input,
+} from './check-pages'
 import { ruleOf, whyNotSupported } from './edits'
 import { ofKind, type Expected } from './effect'
 import { locksOnlyAttachments, ONLY_ATTACHMENTS } from './lock-kinds'
@@ -24,8 +31,6 @@ import type { Turns } from './read'
 import type { Request } from './rule'
 import { savedByGenOffice } from './save'
 import { unlock } from './unlock'
-
-type InputFile = Input & { bytes: Uint8Array }
 
 const SIGNED: EditRefusal = {
   status: 'signed',
@@ -82,9 +87,10 @@ async function open(
 
   const expected: Expected[] = []
   const requests: Request[] = []
-  const inputs: [InputFile, ...InputFile[]] = [{ look: before, edit: null, bytes }]
+  const inputs: [Input, ...Input[]] = [{ look: before, edit: null, bytes }]
   let plan: PagePick[] | undefined
   let composed: Composed | undefined
+  let edited = bytes
   let contentOnly = source
   let comparison: Comparison = { changes: [], lost: [] }
 
@@ -131,25 +137,25 @@ async function open(
         added.map((each) => each.look.content.pages.length),
       )
       const isLeftToGenOffice = !plan || requests.some((request) => Object.keys(request).length)
-      const edited = isLeftToGenOffice ? await savedByGenOffice(bytes, requests) : bytes
+      edited = isLeftToGenOffice ? await savedByGenOffice(bytes, requests) : bytes
       contentOnly = isLeftToGenOffice ? await lockAsBefore(edited) : source
       if (!plan) return contentOnly
       composed = await composePdf([edited, ...added.map((each) => each.bytes)], plan)
       return lockAsBefore(composed.bytes)
     },
     async problemIn(saved) {
-      const edited =
+      const content =
         contentOnly === source
           ? before
           : await look(
               contentOnly,
               turnsBefore((page) => page),
             )
-      if ('reason' in edited) return edited
-      comparison = compare(before, edited, expected)
+      if ('reason' in content) return content
+      comparison = compare(before, content, expected)
       if (comparison.problem) return comparison.problem
       const now = new NewPlaces(plan ?? before.content.pages.map((_, page) => ({ input: 0, page })))
-      const files = [{ look: edited, edit: null }, ...inputs.slice(1)] as const
+      const files = [{ look: content, edit: null, bytes: edited }, ...inputs.slice(1)] as const
       const changes = [
         ...comparison.changes.map((change) => ({ ...change, after: now.of(change.after) })),
         ...changesOfPages(expected, now, files),
@@ -161,7 +167,14 @@ async function open(
         turnsBefore((page) => now.pageOf(0, page)),
       )
       if ('reason' in after) return after
-      comparison = { changes, lost: [...comparison.lost, ...lossesOf(composed!, files)] }
+      comparison = {
+        changes: changes.map((change) =>
+          change.after && 'bookmark' in change.after
+            ? { ...change, after: bookmarkNow(change.after, content.content, after.content, now) }
+            : change,
+        ),
+        lost: [...comparison.lost, ...lossesOf(composed!, files)],
+      }
       return problemWithPages(files, after, now, composed!.renamed)
     },
     changes: () => comparison.changes,

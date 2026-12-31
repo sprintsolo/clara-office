@@ -267,6 +267,18 @@ describe('some pages of a file', () => {
     expect(written).not.toMatch(/a drawing|a heading/)
   })
 
+  test('come without a copy of another page to which only a link leads', async () => {
+    const link = '<< /Type /Annot /Subtype /Link /Rect [20 20 90 40] /Dest [101 0 R /Fit] >>'
+    const page = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Contents 102 0 R >>'
+    const file = pdfOf(
+      [{ drawing: text('Kept', 20, 200), entries: '/Annots [100 0 R]' }, {}],
+      [link, page, stream(text('A copy', 20, 200))],
+    )
+    const { bytes, lost } = await composePdf([file], of(0, 0))
+    expect(await writtenIn(bytes)).not.toContain('A copy')
+    expect(lost).toEqual([])
+  })
+
   test('are not where the file opens when that page is gone', async () => {
     const opensOn = async (picks: PagePick[]) =>
       (await writtenIn((await composePdf([file], picks)).bytes)).match(/OpenAction \[ (\S+)/)?.[1]
