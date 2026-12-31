@@ -351,9 +351,11 @@ test('pages that are taken back leave nothing to save, until they were saved', a
   await undo(frame).click()
   await expect.poll(() => unsaved(page)).toEqual([true, false])
   expect(await asksBeforeLeaving(page)).toBe(false)
+  await expect(frame.getByRole('button', { name: /^Redo/ })).toBeEnabled()
 
   await editPages(page, frame, 'Importing')
   await expect.poll(() => unsaved(page)).toEqual([true, false, true])
+  await expect(undo(frame)).toBeEnabled()
   await save(page)
   await expect.poll(() => unsaved(page)).toEqual([true, false, true, false])
   await undo(frame).click()
