@@ -79,7 +79,8 @@ export async function compose(page: Page, syllables: [steps: string[], done: str
   }
 }
 
-export async function drop(page: Page, ...files: string[]) {
+/** Drags files over the page. Call what it returns to let them go there. */
+export async function drag(page: Page, ...files: string[]) {
   const cdp = await page.context().newCDPSession(page)
   const at = { x: 720, y: 450, data: { items: [], files, dragOperationsMask: 1 } }
   await cdp.send('Input.dispatchDragEvent', { type: 'dragEnter', ...at })
@@ -87,8 +88,15 @@ export async function drop(page: Page, ...files: string[]) {
   // Chrome opens the file in a tab of its own when the page was too busy to take the drag.
   await page.evaluate(() => {})
   await cdp.send('Input.dispatchDragEvent', { type: 'dragOver', ...at })
-  await cdp.send('Input.dispatchDragEvent', { type: 'drop', ...at })
-  await cdp.detach()
+  return async () => {
+    await cdp.send('Input.dispatchDragEvent', { type: 'drop', ...at })
+    await cdp.detach()
+  }
+}
+
+export async function drop(page: Page, ...files: string[]) {
+  const letGo = await drag(page, ...files)
+  await letGo()
 }
 
 export const contents = async (download: Download) => buffer(await download.createReadStream())
