@@ -9,16 +9,18 @@ import { findShownPdfByFormerNames, moveShownPdf, newPdf, shownPdf, showPdf } fr
 import { drawPdfMenu } from './pdf-menu'
 import { openDroppedPdfs } from './pdf-open'
 import { saveCopiesUnderTheirName } from './pdf-save'
+import { isSignedCopy, signWithCertificateFiles } from './pdf-sign'
 
 const folderOfNewFiles = configuredDefaultSaveDir(app)
 shell.showItemInFolder = () => {}
 configurePdfRuntime({ preloadPath: '', openGeneratedPath: () => true })
 
 serve({
-  isDocument: (path) => isSaving() || path === shownPdf().path,
+  isDocument: (path) => isSaving() || path === shownPdf().path || isSignedCopy(path),
   async open(path) {
     const view = showPdf(path ?? (await newPdf()))
     saveCopiesUnderTheirName()
+    signWithCertificateFiles()
     fetchPdfiumWhenContentIsEdited()
     findShownPdfByFormerNames()
     openDroppedPdfs()
