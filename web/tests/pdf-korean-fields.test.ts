@@ -326,7 +326,7 @@ describe('with fonts for the fields', () => {
       fields.getTextField('note').acroField.setValue(PDFHexString.fromText('😀'))
     }
     const rights = { printing: true, modifying: true, annotating: true, copying: true }
-    const encryption = { userPassword: 'pw', permissions: rights }
+    const encryption = { userPassword: 'pw', ownerPassword: '', permissions: rights }
     const saved = await save(
       await form({ asksForAppearances: true, change }),
       [choice('city', '부산')],

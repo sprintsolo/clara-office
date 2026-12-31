@@ -38,7 +38,12 @@ export function writeTextWithOwnFonts(): void {
     PDF_CHANNELS.canDrawText,
     (answer) =>
       (event, text, font, ...style) =>
-        answer(event, inWholeSyllables(text), byName(font as string | undefined), ...style),
+        answer(
+          event,
+          inWholeSyllables(text as string),
+          byName(font as string | undefined),
+          ...style,
+        ),
   )
   wrapHandler(PDF_CHANNELS.validateTextEdits, (validate) => (event, given) => {
     const request = given as ValidateTextEditsRequest
@@ -47,7 +52,7 @@ export function writeTextWithOwnFonts(): void {
   wrapHandler(PDF_CHANNELS.save, (save) => async (event, given) => {
     const request = given as SavePdfRequest
     try {
-      return await noticingFailedFonts(() =>
+      return await noticingFailedFonts(async () =>
         save(event, {
           ...request,
           textEdits: request.textEdits?.map(editByName),
