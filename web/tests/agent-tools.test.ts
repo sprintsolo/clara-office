@@ -20,7 +20,7 @@ beforeAll(async () => {
 })
 afterAll(() => rm(folder, { recursive: true }))
 
-test('each editor but PDF has a command to read, change, undo, tell the selection, go somewhere and save', () => {
+test('each editor has a command to read, change, undo, tell the selection, go somewhere and save', () => {
   const names = Object.values(agentTools).map((tools) => tools.map(({ name }) => name))
   expect(names).toEqual([
     [
@@ -45,8 +45,66 @@ test('each editor but PDF has a command to read, change, undo, tell the selectio
       'save_sheet',
     ],
     ['read_deck', 'apply_slide_ops', 'undo_deck', 'get_deck_selection', 'go_to_slide', 'save_deck'],
-    [],
+    [
+      'get_pdf_overview',
+      'read_pages',
+      'search_text',
+      'find_sensitive_info',
+      'goto_page',
+      'markup_text',
+      'read_annotations',
+      'add_note',
+      'reply_note',
+      'edit_note',
+      'delete_markup',
+      'delete_note',
+      'edit_text',
+      'edit_block',
+      'move_text_block',
+      'insert_text',
+      'add_form_mark',
+      'list_inserted_text',
+      'edit_inserted_text',
+      'move_inserted_text',
+      'delete_inserted_text',
+      'list_page_images',
+      'insert_image',
+      'transform_image',
+      'rotate_image',
+      'replace_image',
+      'flip_image',
+      'set_image_opacity',
+      'crop_image',
+      'remove_image_background',
+      'delete_image',
+      'list_form_fields',
+      'apply_pdf_ops',
+      'insert_blank_page',
+      'set_page_size',
+      'crop_pages',
+      'extract_pages',
+      'split_pdf',
+      'split_pages',
+      'merge_pages',
+      'replace_pages',
+      'get_outline',
+      'set_watermark',
+      'set_header_footer',
+      'undo_pdf',
+      'get_pdf_selection',
+      'save_pdf',
+    ],
   ])
+})
+
+test('no command of the PDF editor speaks of what only the desktop or its AI has', () => {
+  const told = JSON.stringify(agentTools.pdf)
+  for (const other of [
+    /\bapply_ops\b/,
+    /image_search|generate_image|create_document/,
+    /on disk|new tab|default save folder|confirm in a card/,
+  ])
+    expect(told).not.toMatch(other)
 })
 
 test('the commands of the editors fit in one list of tools', () => {

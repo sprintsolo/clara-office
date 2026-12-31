@@ -67,7 +67,9 @@ export function writePendingWith(write: WritePending, isWritingNow: boolean): vo
   isEditorWriting = isWritingNow
 }
 
-export async function savePdf(autosave = false): Promise<void> {
+export async function savePdf(autosave = false): Promise<boolean> {
   if (saving.state === 'error') change({ state: 'idle' })
-  if (await writePending(autosave)) await handOver()
+  if (!(await writePending(autosave))) return false
+  await handOver()
+  return presentSaving().state !== 'error'
 }
