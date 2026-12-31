@@ -35,9 +35,11 @@ export async function readWith(file: Uint8Array, password?: string) {
     const pdf = await loading.promise
     const page = await pdf.getPage(1)
     const { items } = await page.getTextContent()
+    const annotations = await page.getAnnotations()
     return {
       pages: pdf.numPages,
-      kinds: (await page.getAnnotations()).map(({ subtype }) => subtype as string).sort(),
+      kinds: annotations.map(({ subtype }) => subtype as string).sort(),
+      values: annotations.flatMap(({ fieldValue }) => fieldValue ?? []),
       text: items.map((item) => ('str' in item ? item.str : '')).join(' '),
       rights: await pdf.getPermissions(),
     }
@@ -56,11 +58,35 @@ export async function withAttachment(contents: string): Promise<PDFDocument> {
   return document
 }
 
-export async function withCompressedMetadata(words: string): Promise<PDFDocument> {
+export async function withCompressedMetadata(
+  words: string,
+  filter: 'FlateDecode' | 'ASCIIHexDecode' = 'FlateDecode',
+): Promise<PDFDocument> {
   const document = await PDFDocument.load(sample('form.pdf'))
-  const metadata = document.context.flateStream(words, { Type: 'Metadata', Subtype: 'XML' })
+  const dict = { Type: 'Metadata', Subtype: 'XML' }
+  const metadata =
+    filter === 'FlateDecode'
+      ? document.context.flateStream(words, dict)
+      : document.context.stream(`${Buffer.from(words).toString('hex')}>`, {
+          ...dict,
+          Filter: filter,
+        })
   document.catalog.set(PDFName.of('Metadata'), document.context.register(metadata))
   return document
+}
+
+/** PDF.js adds what is filled in to the end of the file, as Firefox does. */
+export async function filledInByPdfJs(file: Uint8Array, password: string, value: string) {
+  const loading = getDocument({ data: new Uint8Array(file), password, verbosity: 0 })
+  try {
+    const pdf = await loading.promise
+    const annotations = await (await pdf.getPage(1)).getAnnotations()
+    const field = annotations.find(({ fieldType }) => fieldType === 'Tx')
+    pdf.annotationStorage.setValue(field.id, { value })
+    return await pdf.saveDocument()
+  } finally {
+    await loading.destroy()
+  }
 }
 
 export async function streamOf(file: Uint8Array, is: (dict: PDFDict) => boolean) {

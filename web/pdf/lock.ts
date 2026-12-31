@@ -8,7 +8,6 @@ import {
   PDFNumber,
   PDFObjectParser,
   PDFRawStream,
-  PDFRef,
   PDFStream,
   PDFString,
   decodePDFRawStream,
@@ -29,16 +28,26 @@ const FPDF_REMOVE_SECURITY = 3
 const MAY_MODIFY = 1 << 3
 
 const name = (text: string) => PDFName.of(text)
-const latin1 = ({ buffer, byteOffset, byteLength }: Uint8Array) =>
-  Buffer.from(buffer, byteOffset, byteLength).toString('latin1')
 
 /** What a PDF says about its lock is the one part that a lock leaves readable. */
 interface Lock {
+  document: PDFContext
   encrypt: PDFDict
   fileId: PDFArray | undefined
 }
 
-function dictionaryAt(bytes: Uint8Array, at: number, context: PDFContext): PDFDict | undefined {
+const loaded = (bytes: Uint8Array) =>
+  PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false })
+
+const HEAD_OF_OBJECT = /^\s*\d+\s+\d+\s+obj\b/
+
+function newestTrailer(bytes: Uint8Array, context: PDFContext): PDFDict | undefined {
+  const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const textAt = (at: number) => file.toString('latin1', at, at + 40)
+  const start = Number(/^startxref\s+(\d+)/.exec(textAt(file.lastIndexOf('startxref')))?.[1])
+  if (Number.isNaN(start)) return undefined
+  const head = HEAD_OF_OBJECT.exec(textAt(start))
+  const at = head ? start + head[0].length : file.indexOf('trailer', start) + 'trailer'.length
   try {
     const found = PDFObjectParser.forBytes(bytes.subarray(at), context).parseObject()
     if (found instanceof PDFStream) return found.dict
@@ -48,83 +57,71 @@ function dictionaryAt(bytes: Uint8Array, at: number, context: PDFContext): PDFDi
   }
 }
 
-const HEAD_OF_OBJECT = /^\s*\d+\s+\d+\s+obj\b/
-
-function newestTrailer(bytes: Uint8Array, text: string, context: PDFContext): PDFDict | undefined {
-  const start = Number(/^startxref\s+(\d+)/.exec(text.slice(text.lastIndexOf('startxref')))?.[1])
-  const head = HEAD_OF_OBJECT.exec(text.slice(start, start + 40))
-  if (head) return dictionaryAt(bytes, start + head[0].length, context)
-  const next = text.indexOf('trailer', start)
-  const at = next < 0 ? text.lastIndexOf('trailer') : next
-  return at < 0 ? undefined : dictionaryAt(bytes, at + 'trailer'.length, context)
-}
-
-function lockOf(bytes: Uint8Array): Lock | undefined {
-  const text = latin1(bytes)
-  const context = PDFContext.create()
-  const find = (value: PDFObject | undefined) => {
-    if (!(value instanceof PDFRef)) return value
-    const heads = text.matchAll(
-      new RegExp(`(?<!\\d)${value.objectNumber}\\s+${value.generationNumber}\\s+obj\\b`, 'g'),
-    )
-    const last = [...heads].at(-1)
-    return last && dictionaryAt(bytes, last.index + last[0].length, context)
-  }
-  const trailer = newestTrailer(bytes, text, context)
-  const encrypt = find(trailer?.get(name('Encrypt')))
-  const fileId = trailer?.get(name('ID'))
+/** pdf-lib keeps the last trailer in the file, which is not the newest one in a file for fast web view. */
+async function lockOf(bytes: Uint8Array): Promise<Lock | undefined> {
+  const { context: document } = await loaded(bytes)
+  const trailer = newestTrailer(bytes, document)
+  const encrypt = document.lookup(trailer?.get(name('Encrypt')) ?? document.trailerInfo.Encrypt)
+  const fileId = document.lookup(trailer?.get(name('ID')) ?? document.trailerInfo.ID)
   if (!(encrypt instanceof PDFDict)) return undefined
-  return { encrypt, fileId: fileId instanceof PDFArray ? fileId : undefined }
+  return { document, encrypt, fileId: fileId instanceof PDFArray ? fileId : undefined }
 }
 
-export const isLocked = (bytes: Uint8Array): boolean => lockOf(bytes) !== undefined
+export const isLocked = async (bytes: Uint8Array): Promise<boolean> =>
+  (await lockOf(bytes)) !== undefined
 
-function written(value: PDFObject): string {
-  if (value instanceof PDFString || value instanceof PDFHexString)
-    return `<${Buffer.from(value.asBytes()).toString('hex')}>`
-  if (value instanceof PDFArray) return `[${value.asArray().map(written).join('')}]`
-  if (value instanceof PDFDict)
-    return `<<${value
-      .entries()
-      .map(([key, entry]) => `${key} ${written(entry)}`)
-      .join(' ')}>>`
-  return String(value)
+const hexOf = (value: PDFObject): string => {
+  if (value instanceof PDFHexString) return value.asString().replace(/\s/g, '')
+  return value instanceof PDFString ? Buffer.from(value.asBytes()).toString('hex') : ''
 }
 
-/** GenOffice reads a lock only where most programs write it, and a small file with that lock has it there. */
-const emptyPdfWith = ({ encrypt, fileId }: Lock): Uint8Array =>
-  Buffer.from(
+/** GenOffice reads a lock only where and how most programs write it, and a small file with that lock has it so. */
+function emptyPdfWith({ encrypt, fileId }: Lock): Uint8Array {
+  const [id, idOfThisVersion = id] = fileId?.asArray().map(hexOf) ?? []
+  return Buffer.from(
     [
       '%PDF-1.7',
       '1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj',
       '2 0 obj <</Type /Pages /Kids [] /Count 0>> endobj',
-      `3 0 obj ${written(encrypt)} endobj`,
-      `trailer <</Root 1 0 R /Size 4 /Encrypt 3 0 R ${fileId ? `/ID ${written(fileId)}` : ''}>>`,
+      `3 0 obj ${encrypt} endobj`,
+      `trailer <</Root 1 0 R /Size 4 /Encrypt 3 0 R ${id === undefined ? '' : `/ID [<${id}> <${idOfThisVersion}>]`}>>`,
       '%%EOF',
     ].join('\n'),
+    'latin1',
   )
+}
 
 const filterOf = ({ encrypt }: Lock, kind: 'StmF' | 'StrF' | 'EFF') => encrypt.get(name(kind))
 
-const isDeflatedWithoutSayingSo = (value: PDFObject): value is PDFRawStream =>
-  value instanceof PDFRawStream &&
-  value.dict.get(name('Type')) === name('Metadata') &&
-  !value.dict.has(name('Filter')) &&
-  value.contents[0] === 'x'.charCodeAt(0)
-const DEFLATED_METADATA = /<<(?![^<>]*\/Filter)[^<>]*\/Type\s*\/Metadata\b[^<>]*>>\s*stream\r?\nx/
+const isMetadata = (value: PDFObject | undefined): value is PDFRawStream =>
+  value instanceof PDFRawStream && value.dict.get(name('Type')) === name('Metadata')
+const HOW_IT_IS_COMPRESSED = [name('Filter'), name('DecodeParms')]
 
-/** PDFium writes compressed metadata as it is, and leaves out that it is compressed. */
-async function withReadableMetadata(bytes: Uint8Array): Promise<Uint8Array> {
-  if (!DEFLATED_METADATA.test(latin1(bytes))) return bytes
-  const document = await PDFDocument.load(bytes, { updateMetadata: false })
-  for (const [ref, value] of document.context.enumerateIndirectObjects()) {
-    if (!isDeflatedWithoutSayingSo(value)) continue
-    value.dict.set(name('Filter'), name('FlateDecode'))
-    const contents = decodePDFRawStream(value).decode()
-    value.dict.delete(name('Filter'))
-    document.context.assign(ref, PDFRawStream.of(value.dict, contents))
+/** PDFium writes compressed metadata as it is, and leaves out how it is compressed. */
+function sayWhatMetadataSays({ context }: PDFDocument, original: PDFContext): boolean {
+  let hasChanged = false
+  for (const [ref, stream] of context.enumerateIndirectObjects()) {
+    const before = original.lookup(ref)
+    if (!isMetadata(stream) || !isMetadata(before)) continue
+    const filter = before.dict.get(name('Filter'))
+    if (!filter || stream.dict.has(name('Filter')) || String(filter).includes('/Crypt')) continue
+    for (const key of HOW_IT_IS_COMPRESSED) {
+      const value = before.dict.get(key)
+      if (value) stream.dict.set(key, value)
+    }
+    const contents = decodePDFRawStream(stream).decode()
+    HOW_IT_IS_COMPRESSED.forEach((key) => stream.dict.delete(key))
+    context.assign(ref, PDFRawStream.of(stream.dict, contents))
+    hasChanged = true
   }
-  return document.save({ useObjectStreams: false })
+  return hasChanged
+}
+
+/** The cross-references of earlier versions stay in what PDFium writes, and still name the lock. */
+function forgetFormerLock({ context }: PDFDocument): boolean {
+  const isNamed = context.trailerInfo.Encrypt !== undefined
+  context.trailerInfo.Encrypt = undefined
+  return isNamed
 }
 
 async function unlockedByPdfium(
@@ -152,7 +149,7 @@ export async function decryptDocument(
   password: string,
   load: LoadPdfium = async () => (await pdfiumOfGenOffice()).loadPdfium(),
 ): Promise<genOffice.DecryptedPdf> {
-  const lock = lockOf(bytes)
+  const lock = await lockOf(bytes)
   if (!lock) return genOffice.decryptDocument(bytes, password)
   const opened = await genOffice.decryptDocument(emptyPdfWith(lock), password)
   const attachments = filterOf(lock, 'EFF')
@@ -160,11 +157,18 @@ export async function decryptDocument(
     throw new Error('the attachments of the document are locked in a way of their own')
   const rights = lock.encrypt.lookup(name('P'), PDFNumber).asNumber()
   const isOpenToPdfium = filterOf(lock, 'StmF') === filterOf(lock, 'StrF')
+  const unlock = async () => {
+    if (!isOpenToPdfium) return (await genOffice.decryptDocument(bytes, password)).bytes
+    const unlocked = await unlockedByPdfium(bytes, password, load)
+    const document = await loaded(unlocked)
+    const changes = [forgetFormerLock(document), sayWhatMetadataSays(document, lock.document)]
+    return changes.includes(true) ? document.save({ useObjectStreams: false }) : unlocked
+  }
+  const unlocked = await unlock()
+  if (await isLocked(unlocked)) throw new Error('the document could not be unlocked')
   return {
     ...opened,
-    bytes: isOpenToPdfium
-      ? await withReadableMetadata(await unlockedByPdfium(bytes, password, load))
-      : (await genOffice.decryptDocument(bytes, password)).bytes,
+    bytes: unlocked,
     permissions: { ...opened.permissions, modifying: (rights & MAY_MODIFY) !== 0 },
   }
 }
@@ -183,6 +187,19 @@ export function encryptDocumentWithOriginalProtection(
 ): void {
   genOffice.encryptDocumentWithOriginalProtection(document, protection)
   if (protection.fileId.length === 0) document.context.trailerInfo.ID = undefined
+}
+
+/** The lock alone tells this, however large the document is. */
+export async function isPasswordOfOwner(bytes: Uint8Array, password: string): Promise<boolean> {
+  const lock = await lockOf(bytes)
+  if (!lock) return false
+  try {
+    const opened = await genOffice.decryptDocument(emptyPdfWith(lock), password)
+    return opened.unlockedAs === 'owner'
+  } catch (error) {
+    if (error instanceof genOffice.WrongPasswordError) return false
+    throw error
+  }
 }
 
 /** Locks a file that was made from an unlocked one with the same passwords and rights. */

@@ -7,6 +7,7 @@ import { kindsOfChangedObjects } from './browser/pdf'
 import {
   edited,
   everythingAllowed,
+  filledInByPdfJs,
   hasType,
   readWith,
   REFUSED,
@@ -39,11 +40,11 @@ for (const [name, user] of [
     const { bytes, protection, unlockedAs } = await decryptDocument(file, user)
     expect(unlockedAs).toBe('user')
     expect((await decryptDocument(file, 'owner')).unlockedAs).toBe('owner')
-    expect(isLocked(bytes)).toBe(false)
+    expect(await isLocked(bytes)).toBe(false)
 
     const { bytes: withEdit } = await applySaveRequest(bytes, edited())
     const saved = await lockAgain(withEdit, protection!)
-    expect(isLocked(saved)).toBe(true)
+    expect(await isLocked(saved)).toBe(true)
     expect(await readWith(saved)).toBe(REFUSED)
     expect(await readWith(saved, 'nope')).toBe(REFUSED)
     const before = (await readWith(file, user)) as { kinds: string[] }
@@ -69,7 +70,7 @@ test('a wrong and a missing password are refused, and neither is repeated', asyn
 
 test('an unlocked PDF is handed back as it is', async () => {
   const file = sample('form.pdf')
-  expect(isLocked(file)).toBe(false)
+  expect(await isLocked(file)).toBe(false)
   expect(await decryptDocument(file, '')).toMatchObject({ bytes: file, neededPassword: false })
 })
 
@@ -95,13 +96,52 @@ test('an attachment keeps its bytes after every save', async () => {
   }
 })
 
-test('compressed metadata can be read after the file was unlocked', async () => {
-  const words = `<x:xmpmeta xmlns:x="adobe:ns:meta/">${'words '.repeat(50)}</x:xmpmeta>`
-  const document = await withCompressedMetadata(words)
-  const { bytes } = await decryptDocument(await lockedWith(document, 'open'), 'open')
-  const stream = await streamOf(bytes, hasType('Metadata'))
-  expect(stream!.dict.has(PDFName.of('Filter'))).toBe(false)
-  expect(Buffer.from(stream!.contents).toString()).toBe(words)
+for (const filter of ['FlateDecode', 'ASCIIHexDecode'] as const)
+  test(`metadata with ${filter} can be read after the file was unlocked`, async () => {
+    const words = `<x:xmpmeta xmlns:x="adobe:ns:meta/">${'words '.repeat(50)}</x:xmpmeta>`
+    const document = await withCompressedMetadata(words, filter)
+    const { bytes } = await decryptDocument(await lockedWith(document, 'open'), 'open')
+    const stream = await streamOf(bytes, hasType('Metadata'))
+    expect(stream!.dict.has(PDFName.of('Filter'))).toBe(false)
+    expect(Buffer.from(stream!.contents).toString()).toBe(words)
+  })
+
+test('a locked PDF for fast web view is edited, also after another program added to it', async () => {
+  const published = sample('form-lock-web-view.pdf')
+  for (const file of [published, await filledInByPdfJs(published, 'open', 'filled in')]) {
+    expect(await isLocked(file)).toBe(true)
+    const { bytes, protection } = await decryptDocument(file, 'open')
+    const { bytes: withEdit } = await applySaveRequest(bytes, edited())
+    const saved = await lockAgain(withEdit, protection!)
+    expect(await readWith(saved)).toBe(REFUSED)
+    const before = (await readWith(file, 'open')) as { kinds: string[] }
+    expect(await readWith(saved, 'open')).toEqual({
+      ...before,
+      kinds: ['Highlight', ...before.kinds],
+    })
+  }
+})
+
+test('the passwords are found however the lock is written down', async () => {
+  const { bytes: contents, protection } = await decryptDocument(
+    sample('form-lock-rc4-128.pdf'),
+    'open',
+  )
+  const written = Buffer.from(await lockAgain(contents, protection!)).toString('latin1')
+  const octal = (byte: string) => `\\${Number.parseInt(byte, 16).toString(8).padStart(3, '0')}`
+  const inOctal = (hex: string) => `(${hex.replace(/../g, octal)})`
+  const otherwise = written
+    .replace(/\/ID \[ <(\w+)>/, (_, id: string) => `/ID [ ${inOctal(id)}`)
+    .replace(/\n\/O </, '/O <\n')
+  expect(otherwise).toMatch(/\/ID \[ \(/)
+  expect(otherwise).toContain('/O <\n')
+  for (const [password, unlockedAs] of [
+    ['open', 'user'],
+    ['owner', 'owner'],
+  ] as const)
+    expect(await decryptDocument(Buffer.from(otherwise, 'latin1'), password)).toMatchObject({
+      unlockedAs,
+    })
 })
 
 test('the right to arrange pages is no right to change them', async () => {

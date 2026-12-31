@@ -42,7 +42,7 @@ function takeNameBack({ path, of }: Copy): void {
 /** GenOffice drops the versions of earlier saves in a second write, and starts a waiting save as soon as this one is answered. */
 async function writeCopy(
   copy: Copy,
-  stage: () => ReturnType<typeof savePdfToPath> | void,
+  stage: () => Promise<Awaited<ReturnType<typeof savePdfToPath>> | void>,
 ): Promise<SavePdfResult> {
   try {
     const skipped = await stage()
@@ -108,8 +108,8 @@ export function saveCopiesUnderTheirName(): void {
   })
   ipcMain.handle(SAVE_COPY_AS_IT_IS, () => {
     const { path } = copy!
-    return writeCopy(copy!, () =>
-      isLocked(readFileSync(path) as Uint8Array)
+    return writeCopy(copy!, async () =>
+      (await isLocked(readFileSync(path) as Uint8Array))
         ? copyFileSync(path, STAGE)
         : savePdfToPath(path, STAGE, {
             path,
