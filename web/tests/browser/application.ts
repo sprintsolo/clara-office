@@ -196,7 +196,8 @@ export const EDITORS = {
     },
   },
 }
-export const NAMES = Object.keys(EDITORS) as (keyof typeof EDITORS)[]
+export type OfficeEditor = keyof typeof EDITORS
+export const NAMES = Object.keys(EDITORS) as OfficeEditor[]
 
 export async function drawTextBox(page: Page, frame: FrameLocator) {
   await frame.locator('button', { hasText: /^Text Box$/ }).click()

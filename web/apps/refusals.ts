@@ -3,12 +3,13 @@ import type { Refusal } from '../runtime/protocol'
 
 export const LARGEST_FILE = 512 * 1024 * 1024
 
-export type Editor = 'Word' | 'Excel' | 'PowerPoint'
+export type Editor = 'Word' | 'Excel' | 'PowerPoint' | 'PDF'
 
 const KOREAN_NAMES: Record<Editor, string> = {
   Word: '워드',
   Excel: '엑셀',
   PowerPoint: '파워포인트',
+  PDF: 'PDF',
 }
 export const inEnglish = (editor: Editor) => ({
   title: 'This file cannot be opened',

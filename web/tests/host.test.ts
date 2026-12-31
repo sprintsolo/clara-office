@@ -34,6 +34,9 @@ function holdCommands(): () => void {
 }
 
 const sender = new WebContents()
+ipcMain.handle('office:save-as', async (_event, name) =>
+  promises.writeFile(`${WORK}/${name}`, Buffer.from('bytes')),
+)
 serve({
   open: async () => sender,
   drawMenu() {},
@@ -219,6 +222,20 @@ test('several files of one command are one set for an application, and stay off 
   expect(await written).toEqual({ ok: true, path: `${WORK}/a.md` })
   expect(existsSync(`${WORK}/a.md`)).toBe(false)
   expect(existsSync(`${WORK}/a.docx`)).toBe(true)
+})
+
+test('of what a save writes, a PDF is an export of Word, Excel and PowerPoint', async () => {
+  const kinds: string[] = []
+  for (const name of ['copy.docx', 'copy.pdf']) {
+    posted.length = 0
+    const written = invoke(sender, 'office:save-as', [name])
+    const { id, saved } = await nextSaved()
+    if ('files' in saved) throw new Error('one file is no set')
+    kinds.push(`${saved.kind} ${saved.name}`)
+    await send({ type: 'answer', id, value: {} })
+    await written
+  }
+  expect(kinds).toEqual(['document copy.docx', 'export copy.pdf'])
 })
 
 test('a set that the application refuses fails the command, and the next one is handed over', async () => {

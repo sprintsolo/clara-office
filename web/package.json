@@ -42,5 +42,5 @@
   "devDependencies": {
     "@types/path-browserify": "^1.0.3"
   },
-  "description": "Web port of GenOffice (https://github.com/genspark-ai/genoffice): Word, Excel and PowerPoint editors that run in the browser with no server."
+  "description": "Web port of GenOffice (https://github.com/genspark-ai/genoffice): Word, Excel, PowerPoint and PDF editors that run in the browser with no server."
 }

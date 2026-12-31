@@ -11,7 +11,7 @@ interface Definition {
   inputSchema: { type: string; additionalProperties: boolean; properties: Record<string, object> }
 }
 let folder: string
-let agentTools: Record<'word' | 'excel' | 'powerpoint', Definition[]>
+let agentTools: Record<'word' | 'excel' | 'powerpoint' | 'pdf', Definition[]>
 beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), 'agent-tools-'))
   await writeAgentTools(folder)
@@ -20,7 +20,7 @@ beforeAll(async () => {
 })
 afterAll(() => rm(folder, { recursive: true }))
 
-test('each editor has a command to read, change, undo, tell the selection, go somewhere and save', () => {
+test('each editor but PDF has a command to read, change, undo, tell the selection, go somewhere and save', () => {
   const names = Object.values(agentTools).map((tools) => tools.map(({ name }) => name))
   expect(names).toEqual([
     [
@@ -45,10 +45,11 @@ test('each editor has a command to read, change, undo, tell the selection, go so
       'save_sheet',
     ],
     ['read_deck', 'apply_slide_ops', 'undo_deck', 'get_deck_selection', 'go_to_slide', 'save_deck'],
+    [],
   ])
 })
 
-test('the commands of the three editors fit in one list of tools', () => {
+test('the commands of the editors fit in one list of tools', () => {
   const all = Object.values(agentTools).flat()
   expect(new Set(all.map(({ name }) => name)).size).toBe(all.length)
   for (const { name, description, inputSchema } of all) {

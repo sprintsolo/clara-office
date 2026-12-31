@@ -1,6 +1,14 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +19,7 @@ import { expect, test } from '@playwright/test'
 import { makePackage } from '../../scripts/package.mjs'
 import { press } from './application'
 import { changedParts } from './editor'
+import { isReady } from './pdf'
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url))
 const BY_PERSON = 'typed by a person '
@@ -55,6 +64,32 @@ test.beforeAll(() => {
   makePackage(join(folder, 'clara-office/web/release'))
 })
 test.afterAll(() => rmSync(folder, { recursive: true }))
+
+test('the server of the README sends what the PDF editor needs', async ({ page }) => {
+  const readme = readFileSync(join(REPO, 'README.md'), 'utf8')
+  const own = join(folder, 'pdf-page')
+  mkdirSync(join(own, 'public/files'), { recursive: true })
+  symlinkSync(join(REPO, 'web/dist'), join(own, 'public/office'))
+  copyFileSync(join(REPO, 'web/tests/samples/guide.pdf'), join(own, 'public/files/report.pdf'))
+  const port = String(await freePort())
+  const write = (file: string, text: string) =>
+    writeFileSync(
+      join(own, file),
+      codeWith(text, readme)
+        .replaceAll('8080', port)
+        .replaceAll('report.docx', 'report.pdf')
+        .replace("editor: 'word'", "editor: 'pdf'"),
+    )
+  write('public/index.html', 'public/index.html')
+  write('server.mjs', '// server.mjs')
+  const running = await start(own, `http://localhost:${port}`)
+  try {
+    await page.goto(`http://localhost:${port}`)
+    await isReady(page.frameLocator('iframe'))
+  } finally {
+    await stop(running)
+  }
+})
 
 for (const name of ['README.md', 'README.ko.md'])
   test(`${name}: its page opens and saves, and an agent works on it`, async ({ page }) => {
