@@ -5,7 +5,18 @@ import { PDFDocument, PDFName } from 'pdf-lib'
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { encryptDocument } from '../../../apps/pdf/src/main/pdf-crypt'
 import { collectDownloads, open, sample } from './editor'
-import { commentsIn, fillForm, GUIDE, highlight, isReady, tab, textOf, tool, valuesIn } from './pdf'
+import {
+  commentsIn,
+  fillForm,
+  goTo,
+  GUIDE,
+  highlight,
+  isReady,
+  tab,
+  textOf,
+  tool,
+  valuesIn,
+} from './pdf'
 
 const PASSWORDS = { userPassword: 'open', ownerPassword: 'owner' }
 const NAME = 'Hong Gildong'
@@ -20,9 +31,13 @@ async function withRoomToShrink(file: Uint8Array) {
   document.catalog.set(PDFName.of('Notes'), document.context.register(stream))
   return document
 }
-async function locked(document: PDFDocument, rights: { copying?: boolean } = {}) {
+async function locked(
+  document: PDFDocument,
+  rights: { copying?: boolean } = {},
+  passwords: { userPassword: string } = PASSWORDS,
+) {
   const all = { printing: true, modifying: true, copying: true, annotating: true }
-  encryptDocument(document, { ...PASSWORDS, permissions: { ...all, ...rights } })
+  encryptDocument(document, { ...passwords, permissions: { ...all, ...rights } })
   return Buffer.from(await document.save({ useObjectStreams: false }))
 }
 
@@ -100,6 +115,12 @@ const bookmarksIn = async (file: Uint8Array) => {
   return outline?.map(({ title }) => title)
 }
 
+async function fieldsOn(number: number, file: Uint8Array): Promise<unknown[]> {
+  const loading = getDocument({ data: new Uint8Array(file), verbosity: 0 })
+  const annotations = await (await (await loading.promise).getPage(number)).getAnnotations()
+  await loading.destroy()
+  return annotations.map(({ fieldValue }) => fieldValue)
+}
 async function coloursOn(number: number, file: Uint8Array): Promise<string[]> {
   const loading = getDocument({ data: new Uint8Array(file), verbosity: 0 })
   const { fnArray, argsArray } = await (
@@ -182,6 +203,8 @@ test('pictures show the edits that are not saved', async ({ page }) => {
   expect(Object.values(after).every(isPng)).toBe(true)
   const isSame = (picture: string) => Buffer.from(before[picture]!).equals(after[picture]!)
   expect(Object.keys(after).filter((picture) => !isSame(picture))).toEqual(['guide-p4.png'])
+  await goTo(page, 1)
+  await highlight(page, page, 'How we run')
   await expect(page.locator('.pdf-toast')).toHaveCount(0)
 })
 
@@ -199,7 +222,7 @@ test('several pages on a sheet show their form fields and comments', async ({ pa
   expect((await coloursOn(1, bytes)).filter((each) => !colours.includes(each))).not.toEqual([])
 })
 
-test('a page is cut into several that keep the form fields', async ({ page }) => {
+test('a page is cut into several that show the form fields', async ({ page }) => {
   const { result } = await start(page)
   await fillForm(page, page, NAME)
   await cutPages(page)
@@ -207,6 +230,7 @@ test('a page is cut into several that keep the form fields', async ({ page }) =>
   expect(name).toBe('guide-split.pdf')
   const pages = (await PDFDocument.load(bytes)).getPages()
   expect(pages).toHaveLength(10)
+  expect(await fieldsOn(7, bytes)).toContain(NAME)
   const [whole] = (await PDFDocument.load(GUIDE.bytes)).getPages()
   expect(pages[0]!.getWidth() * pages[0]!.getHeight()).toBeCloseTo(
     (whole!.getWidth() * whole!.getHeight()) / 2,
@@ -246,6 +270,8 @@ test('readers make no pictures of a PDF whose owner forbids copying', async ({ p
   await expect(question(page)).toContainText('does not allow copying')
   await question(page).getByRole('button').click()
   await expect(question(page)).toHaveCount(0)
+  await makeSmaller(page)
+  await expect(page.locator('.pdf-toast')).toContainText('This file is already small')
   expect(downloads).toHaveLength(0)
 })
 
@@ -275,10 +301,51 @@ test('two PDFs are compared page by page, also when the other one is locked', as
   await expect(page.locator('.pdf-compare')).toContainText('Both documents carry the same text')
 })
 
-test('a locked PDF is compared with one without a password', async ({ page }) => {
+test('a locked PDF is compared with a PDF that has another password, and with one that has none', async ({
+  page,
+}) => {
   await start(page, await locked(await PDFDocument.load(GUIDE.bytes)), 'open')
+  const isTheSameText = () =>
+    expect(page.locator('.pdf-compare')).toContainText('Both documents carry the same text', {
+      timeout: 30_000,
+    })
   await compareWith(page, 'other.pdf', GUIDE.bytes)
-  await expect(page.locator('.pdf-compare')).toContainText('Both documents carry the same text', {
-    timeout: 30_000,
-  })
+  await isTheSameText()
+  const other = await PDFDocument.load(GUIDE.bytes)
+  await compareWith(page, 'locked.pdf', await locked(other, {}, { userPassword: 'theirs' }))
+  await answer(page, 'theirs')
+  await expect(page.locator('.pdf-compare-other')).toHaveText('locked.pdf')
+  await isTheSameText()
+})
+
+test('the person is told why there are no pictures of a PDF whose lock stays', async ({ page }) => {
+  const { downloads } = await start(page, sample('form-attachment-locked.pdf'), 'open')
+  await exportPictures(page)
+  await expect(page.locator('.pdf-toast-notice')).toContainText(
+    'the lock of this PDF cannot be taken off',
+  )
+  expect(downloads).toHaveLength(0)
+})
+
+test('locked PDFs that are opened while Compare asks for a password keep their lock', async ({
+  page,
+}) => {
+  const { result } = await start(page)
+  const file = await locked(await PDFDocument.load(GUIDE.bytes))
+  await compareWith(page, 'other.pdf', file)
+  await expect(passwordOf(page)).toContainText('other.pdf')
+  for (const name of ['first.pdf', 'second.pdf']) {
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.keyboard.press('ControlOrMeta+o'),
+    ])
+    await chooser.setFiles({ name, mimeType: 'application/pdf', buffer: file })
+    await expect(passwordOf(page)).toContainText(name)
+    await answer(page, 'open')
+    await expect(passwordOf(page)).toHaveCount(0)
+    await isReady(page)
+  }
+  await highlight(page, page, 'How we run')
+  await page.keyboard.press('ControlOrMeta+s')
+  await expectSameLock((await result()).bytes, 5)
 })

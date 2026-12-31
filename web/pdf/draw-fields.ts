@@ -23,7 +23,7 @@ type DrawWidget = (
   provider?: unknown,
 ) => void
 
-const LETTER_FIELDS = [PDFTextField, PDFDropdown, PDFOptionList]
+export const LETTER_FIELDS = [PDFTextField, PDFDropdown, PDFOptionList]
 const DEFAULT_APPEARANCE = PDFName.of('DA')
 const NEEDS_APPEARANCES = PDFName.of('NeedAppearances')
 

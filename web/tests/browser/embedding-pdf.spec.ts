@@ -14,7 +14,7 @@ import {
 } from './application'
 import type { EditorSettings } from '../../embed/embed'
 import { certificateFile, issue, PERSON } from '../certificates'
-import { collectDownloads } from './editor'
+import { collectDownloads, sample } from './editor'
 import {
   annotationsIn,
   checkCertificate,
@@ -565,4 +565,23 @@ test('pictures that the application refuses are a failed export', async ({ page,
   await exportPictures(frame)
   await expect(frame.locator('.pdf-toast')).toContainText('The shelf is full')
   expect(await page.evaluate(() => window.receivedSets)).toEqual([])
+})
+
+test('in the viewing mode a PDF is compared with one that has a password', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const frame = await open(page, baseURL, GUIDE, { mode: 'viewing' })
+  await tab(frame, 'View')
+  await tool(frame, 'Compare')
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    frame.locator('.pdf-compare-pick').click(),
+  ])
+  const buffer = sample('form-locked.pdf')
+  await chooser.setFiles({ name: 'locked.pdf', mimeType: 'application/pdf', buffer })
+  await frame.locator('.pdf-pwd-dialog input').fill('open')
+  await page.keyboard.press('Enter')
+  await expect(frame.locator('.pdf-compare-other')).toHaveText('locked.pdf')
 })

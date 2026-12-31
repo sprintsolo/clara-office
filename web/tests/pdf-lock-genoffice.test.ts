@@ -73,7 +73,7 @@ test('GenOffice makes no new file from the pages of a locked PDF', async () => {
   await expect(splitPagesBytes(file, 2)).rejects.toThrow('encrypted')
 })
 
-test('GenOffice compares with no locked PDF', async () => {
+test('GenOffice cannot compare with a locked PDF', async () => {
   await expect(readPdfText(sample('form-locked.pdf'))).rejects.toThrow('could not load')
 })
 

@@ -4,11 +4,21 @@ import { handOverTogether, type Outcome } from '../runtime/host'
 import { readFileSync } from '../runtime/node/fs'
 import { MAY_EXPORT_PICTURES } from '../runtime/pdf-channels'
 import { shownPdf } from './pdf-document'
-import { unlockedForNewFile } from './pdf-unlocked-file'
+import { CannotUnlockError, unlockedForNewFile } from './pdf-unlocked-file'
 
-ipcMain.handle(MAY_EXPORT_PICTURES, async (_event, goOn) => {
-  const shown = readFileSync(shownPdf().path) as Uint8Array
-  return (await unlockedForNewFile(shown, goOn as string)) !== null
+export interface MayExportPictures {
+  may: boolean
+  error?: string
+}
+ipcMain.handle(MAY_EXPORT_PICTURES, async (_event, goOn): Promise<MayExportPictures> => {
+  try {
+    const shown = readFileSync(shownPdf().path) as Uint8Array
+    return { may: (await unlockedForNewFile(shown, goOn as string)) !== null }
+  } catch (error) {
+    if (error instanceof CannotUnlockError)
+      return { may: false, error: 'the lock of this PDF cannot be taken off' }
+    return { may: false, error: error instanceof Error ? error.message : String(error) }
+  }
 })
 
 export function handOverPicturesTogether(): void {

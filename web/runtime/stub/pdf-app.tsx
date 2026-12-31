@@ -7,7 +7,7 @@ import { basename } from '../node/path'
 import {
   ASK_FOR_OWNER_PASSWORD,
   ASK_FOR_PASSWORD_OF_COMPARED,
-  COMPARE_NOTHING,
+  GIVE_UP_COMPARING,
   IS_PASSWORD_OF_COMPARED,
   IS_PASSWORD_OF_OWNER,
   MAY_OPEN_AGAIN,
@@ -58,7 +58,7 @@ export default function App() {
   const startOver = () => {
     setLocked(null)
     setCompared(null)
-    ipcRenderer.send(COMPARE_NOTHING)
+    ipcRenderer.send(GIVE_UP_COMPARING)
     setTurn((present) => present + 1)
   }
   useEffect(() => {
@@ -96,7 +96,7 @@ export default function App() {
           onRight={() => setCompared(null)}
           onClose={() => {
             setCompared(null)
-            ipcRenderer.send(COMPARE_NOTHING)
+            ipcRenderer.send(GIVE_UP_COMPARING)
           }}
         />
       )}

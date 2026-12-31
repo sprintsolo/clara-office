@@ -76,6 +76,7 @@
     "tests/pdf-lock.test.ts",
     "tests/pdf-read-only.test.ts",
     "tests/pdf-sheets-genoffice.test.ts",
+    "tests/pdf-sheets.test.ts",
     "tests/pdf-korean-fields.test.ts",
     "tests/pdf-own-fonts.test.ts",
     "tests/browser/pdf-signatures.spec.ts",

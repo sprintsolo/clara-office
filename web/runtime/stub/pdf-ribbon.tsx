@@ -15,6 +15,7 @@ import {
   savePdf,
   writePendingWith,
 } from '../../apps/pdf-hand-over'
+import type { MayExportPictures } from '../../apps/pdf-pictures'
 import { finishTyping, isTextUnfinished } from '../../apps/pdf-typing'
 import { ipcRenderer } from '../electron-renderer'
 import { MAY_EXPORT_PICTURES } from '../pdf-channels'
@@ -58,27 +59,30 @@ function SaveFailure({ t, reason }: { t: Host['t']; reason: string }) {
 
 interface NewFile {
   make(h: Host): unknown
-  isWritten: boolean
+  areEditsWritten: boolean
 }
 
-/** GenOffice makes a smaller copy of the file as it is, and pictures of the pages from before it was written. */
+/** GenOffice makes a smaller copy without the unsaved edits. Its pictures never end after it has written the edits. */
 function useFileWithEdits(h: Host, refuse: () => void) {
   const [file, setFile] = useState<NewFile | null>(null)
   useEffect(() => {
     if (!file) return
     setFile(null)
     if (h.redactions.length > 0) refuse()
-    else if (file.isWritten || !h.dirty) file.make(h)
+    else if (file.areEditsWritten || !h.dirty) file.make(h)
     else
-      void h.save(false, true).then((isWritten) => {
-        if (isWritten) setFile({ ...file, isWritten })
+      void h.save(false, true).then((areEditsWritten) => {
+        if (areEditsWritten) setFile({ ...file, areEditsWritten })
       })
   }, [file, h, refuse])
   return async (make: NewFile['make']) => {
     await finishTyping()
-    setFile({ make, isWritten: false })
+    setFile({ make, areEditsWritten: false })
   }
 }
+
+const askForPictures = (goOn: string) =>
+  ipcRenderer.invoke(MAY_EXPORT_PICTURES, goOn) as Promise<MayExportPictures>
 
 const NOTHING_TO_CHANGE = {
   undoStack: [],
@@ -97,8 +101,8 @@ export function PdfRibbon({ h }: { h: Host }) {
   const saveState = latest === 'saved' && dirty ? 'idle' : latest
   const isRefused = latest === 'error' && !isOfEditor
   useAutoSave(dirty, saveState === 'saving')
-  const [isMarked, setMarked] = useState(false)
-  const makeFileWithEdits = useFileWithEdits(h, () => setMarked(true))
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const makeFileWithEdits = useFileWithEdits(h, () => setRefusal(h.t('redactStructureBlocked')))
   return (
     <>
       <original.PdfRibbon
@@ -115,18 +119,18 @@ export function PdfRibbon({ h }: { h: Host }) {
           exportImages: (allPages, format) =>
             makeFileWithEdits(async (written) => {
               const goOn = h.t(format === 'jpg' ? 'exportImagesJpg' : 'exportImages')
-              if (await ipcRenderer.invoke(MAY_EXPORT_PICTURES, goOn))
-                await written.exportImages(allPages, format)
+              const { may, error } = await askForPictures(goOn)
+              if (may) await written.exportImages(allPages, format)
+              else if (error) setRefusal(`${h.t('saveFailed')}: ${error}`)
             }),
           reduceFileSize: () => makeFileWithEdits((written) => written.reduceFileSize()),
+          openExtractDlg: () => void finishTyping().then(h.openExtractDlg),
           openMergePagesDlg: () => void finishTyping().then(h.openMergePagesDlg),
           setSplitPagesDlg: (isOpen) => void finishTyping().then(() => h.setSplitPagesDlg(isOpen)),
         }}
       />
       {isRefused && <SaveFailure t={h.t} reason={error} />}
-      {isMarked && (
-        <Notice t={h.t} text={h.t('redactStructureBlocked')} onRead={() => setMarked(false)} />
-      )}
+      {refusal && <Notice t={h.t} text={refusal} onRead={() => setRefusal(null)} />}
     </>
   )
 }
