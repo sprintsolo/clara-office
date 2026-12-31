@@ -3,13 +3,20 @@ import type { PdfApi } from '../../apps/pdf/src/shared/ipc'
 export type LockCheck = Awaited<ReturnType<PdfApi['checkPdfPassword']>>
 type Opened = Extract<LockCheck, { ok: true }> & { password: string }
 
-let opened: Opened | null = null
-export const openedWith = (password: string, lock: Extract<LockCheck, { ok: true }>): void =>
-  void (opened = { ...lock, password })
-export const forgetPassword = (): void => void (opened = null)
+let lock: Opened | 'closed' | null = null
+let tellOfChange = (): void => {}
+export const onLockChange = (listener: () => void): void => void (tellOfChange = listener)
 
-/** What opened the shown PDF, or null when it is not locked, or was not opened yet. */
-export const passwordOfShownPdf = (): string | null => opened && opened.password
-export const isOpenedByUser = (): boolean => opened?.unlockedAs === 'user'
-export const doesOwnerForbidChanges = (): boolean =>
-  isOpenedByUser() && !opened!.permissions.modifying
+function change(next: typeof lock): void {
+  lock = next
+  tellOfChange()
+}
+export const checkedLock = (password: string, check: LockCheck): void =>
+  change(check.ok ? { ...check, password } : 'closed')
+export const forgetLock = (): void => change(null)
+
+const opened = (): Opened | null => (lock === 'closed' ? null : lock)
+export const passwordOfShownPdf = (): string | null => opened()?.password ?? null
+export const isOpenedByUser = (): boolean => opened()?.unlockedAs === 'user'
+export const isClosedToChanges = (): boolean =>
+  lock === 'closed' || (isOpenedByUser() && !opened()!.permissions.modifying)

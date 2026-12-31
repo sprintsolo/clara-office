@@ -133,14 +133,14 @@ A command that makes several files hands them over in one call, with `files` in 
 
 With the setting `autoSave` the editor saves by itself, and calls `onSave` with the document as after a save by the person. The person can switch it at the top of the editor. To rule out saves that nobody asked for, set `showAutoSave` to `false`: the switch is then gone and AutoSave is off, whatever `autoSave` says and whatever the person chose before. One save in Word is no AutoSave and stays: GenOffice saves a document that has a name when the person inserts a section break, because the new section takes effect with the save.
 
-The PDF editor does not follow these settings yet. See [What is different in the PDF editor](#what-is-different-in-the-pdf-editor).
+The PDF editor has no switch, as in GenOffice, so there AutoSave is on only when your application sets `autoSave` to `true`, and `showAutoSave: false` keeps it off.
 
 AutoSave works as in GenOffice:
 
-- **When.** Every 30 seconds, and when the person leaves the editor, for example for a button of your page. Nothing comes when everything is stored, or while text is being typed into a cell, a table or a text box. PowerPoint counts the 30 seconds anew when the person begins or ends typing in a text box.
+- **When.** Every 30 seconds, and when the person leaves the editor, for example for a button of your page. Nothing comes when everything is stored, or while text is being typed into a cell, a table, a text box, or a comment or line of a PDF. PowerPoint counts the 30 seconds anew when the person begins or ends typing in a text box.
 - **One at a time.** The editor does not save the document again before you have answered. What the person changes meanwhile comes with the next save.
 - **Not stored.** The editor says so, in the status bar or in a message. The document stays unsaved, and the next AutoSave tries again.
-- **A new document.** Word hands it over after the first 30 seconds with edits, and Excel like any other, under a name that the editor chose. Excel then does not ask the person for one any more. PowerPoint waits until the presentation has a name: from the first save by the person, or from `rename`.
+- **A new document.** Word hands it over after the first 30 seconds with edits, and Excel and PDF like any other, under a name that the editor chose. Excel then does not ask the person for one any more. PowerPoint waits until the presentation has a name: from the first save by the person, or from `rename`.
 - **Files that are converted.** A workbook in another format than `.xlsx` or `.xlsm` waits for the first save by the person, and a `.csv` file is never saved by itself, because it would lose what the format cannot hold. A `.ppt`, `.odp` or `.otp` file waits for the first edit, and its new form comes with the AutoSave after it.
 
 ## Unsaved edits
@@ -148,6 +148,8 @@ AutoSave works as in GenOffice:
 `onUnsavedChange(true)` comes shortly after an edit, and `onUnsavedChange(false)` after your application stored the document. It is only called when the answer changes, and the first call is with `true`. Opening a file is no edit, also when the editor converts it, as it does with a `.ppt`, `.odp` or `.otp` file. Your application still has the file that it gave. The person can save the new form without an edit, and `onSave` gets it.
 
 Taking an edit back does not always take the `true` back. The editors decide this as in GenOffice. Taking back an edit that is stored already is an edit too, because your file still has it.
+
+A PDF counts as unsaved also after an edit that GenOffice writes to the file at once, such as imported, replaced, cropped or resized pages. The editor keeps the changed file to itself until somebody saves. When you remove the editor before that, your file is as it was. Taking such an edit back takes the `true` back, too.
 
 ## Settings
 
@@ -173,9 +175,11 @@ await editor.set({ mode: 'viewing', theme: 'dark' })
 
 The person can still choose another unit in the preferences of the Word editor, and switch AutoSave at the top of the Word, Excel and PowerPoint editors unless `showAutoSave` is `false`. Your next change of the setting counts for more. Nothing else in the table is offered to them. Both choices are kept as [what a person sets up](#what-a-person-sets-up), and a setting that your application gives at the start goes before them.
 
+In the PDF editor `measurementUnit`, `showHideFromAi` and `agents` do nothing. The others work there as in the other editors.
+
 ### Hiding from AI
 
-The right-click menus let the person hide a part of the document from AI. The mark is kept in the file, and [agents](#agents) that work through `runAgentCommand` see a placeholder. An agent that reads the file in another way does not keep to the mark unless you make it. If yours does not, set `showHideFromAi` to `false`, so that nobody relies on it.
+In Word, Excel and PowerPoint the right-click menus let the person hide a part of the document from AI. The mark is kept in the file, and [agents](#agents) that work through `runAgentCommand` see a placeholder. An agent that reads the file in another way does not keep to the mark unless you make it. If yours does not, set `showHideFromAi` to `false`, so that nobody relies on it.
 
 The entry is then gone from every menu. The marks that a file has stay in it, and `runAgentCommand` still keeps to them. In Word the person can still take a mark off, with an entry of its own. In Excel and PowerPoint the same entry does both, so the marks stay until you show it again.
 
@@ -185,7 +189,7 @@ While `mode` is `'viewing'`, no command, shortcut, paste or drop changes the doc
 
 - **Word** shows its Read Mode, without the button that leaves it. The ribbon is hidden, and its application menu stays, for saving, printing and exporting.
 - **PowerPoint** is in its read-only state, without its Edit Anyway button. The commands stay on the screen, and the editor says that the presentation is read-only when one of them would change it.
-- **PDF** does not have this state yet. The document stays editable.
+- **PDF** is in the state in which GenOffice shows a protected document. The commands that change it stay on the screen and are gray. Searching, zooming, comparing, copying text, printing, Save As and the export as pictures work. Extracting and splitting pages do not, as in GenOffice.
 - **Excel** has no such state in GenOffice, so this is an addition. The ribbon is hidden here too, except for the application menu. Selecting, scrolling, finding, zooming, copying and changing between sheets work.
 
 A `.ppt`, `.odp` or `.otp` file that opens in this state opens at once. For editing, the editor first asks whether to convert it.
@@ -335,9 +339,9 @@ After an error the editor shows the reason and nothing else. An empty document i
 
 ## What is different in the PDF editor
 
-- **`mode: 'viewing'` does not stop edits yet.** The setting is accepted, and the person can still change and save the document. Do not rely on it.
-- **AutoSave cannot be switched.** `autoSave` and `showAutoSave` are accepted and do nothing yet. As in GenOffice, the editor saves by itself after the person saved once, and not before. So `onSave` can come without a click from then on.
-- **`measurementUnit` and `showHideFromAi` do nothing.** GenOffice's PDF editor does not ask for the unit, and has no entry that hides something from AI. `author`, `language` and `theme` work as in the other editors.
+- **The person has no AutoSave switch,** because GenOffice's PDF editor has none. Your application decides with `autoSave`. GenOffice saves a PDF by itself after the first save by the person. Here it does not, unless `autoSave` is `true`.
+- **`measurementUnit` and `showHideFromAi` do nothing.** GenOffice's PDF editor does not ask for the unit, and has no entry that hides something from AI.
+- **Printing and exporting do not save.** GenOffice writes the edits to the file first, so that the output has them. Here they are in the output too, and the document stays unsaved.
 - **A save adds to the file.** The changes come behind the bytes that you gave, as GenOffice writes them. A file with a password is written anew. As in GenOffice, a copy made with Save As leaves the earlier versions out when they take up more than a sixth of the file, unless the file is signed.
 - **Text that is being written counts as unsaved**, although a comment or a corrected line is in the document only when the person has finished it.
 - **A password stays with the file.** The person is asked for it, and what `onSave` gets is locked with it. A PDF whose owner forbids changes can only be read, until the person enters the password of the owner with `Enter Owner Password…` in the File menu. The owner can also set, change or remove the password in the editor, and `onSave` then gets the bytes of that. The editor does not tell your application about it. A PDF that is locked with a certificate ends as `damaged`.

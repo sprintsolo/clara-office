@@ -1,12 +1,10 @@
-import { pdfIsDirty } from '../../apps/pdf/src/main/pdf-main'
 import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
-import { wrapHandlers } from '../runtime/electron-main'
+import { dialog, ipcMain, wrapHandlers } from '../runtime/electron-main'
 import { isViewing } from '../runtime/host'
-import { shownPdf } from './pdf-document'
-import { doesOwnerForbidChanges } from './pdf-password'
+import { ARE_EDITS_PENDING, SAVE_TO_APPLICATION } from '../runtime/pdf-channels'
+import { isClosedToChanges } from './pdf-password'
 import { SAVE_COPY_AS_IT_IS } from './pdf-save'
 
-/** GenOffice adds requests with every version. One that is not named here is refused. */
 const REQUESTS_THAT_READ: string[] = [
   PDF_CHANNELS.consumePending,
   PDF_CHANNELS.readFile,
@@ -47,18 +45,33 @@ const REQUESTS_THAT_READ: string[] = [
   PDF_CHANNELS.printerDuplex,
   PDF_CHANNELS.printerOptions,
   SAVE_COPY_AS_IT_IS,
+  SAVE_TO_APPLICATION,
 ]
 const REFUSAL = 'the document is open for viewing only, so it cannot be changed or saved'
 
-/** Whether the document must stay as it is. The page asks the same with `useReadOnly`. */
-export const isReadOnly = (): boolean => isViewing() || doesOwnerForbidChanges()
+export const isReadOnly = (): boolean => isViewing() || isClosedToChanges()
 
-let hasEarlierEdits = false
-export async function keepEarlierEdits(id: number, viewing: boolean): Promise<void> {
-  hasEarlierEdits = viewing && pdfIsDirty(id)
+let areEditsPending = false
+let mayBeSaved = false
+let wasReadOnly = false
+/** Only edits from before the document became read-only may still be saved. */
+export function letEarlierEditsBeSaved(): void {
+  if (isReadOnly() !== wasReadOnly) mayBeSaved = !wasReadOnly && areEditsPending
+  wasReadOnly = isReadOnly()
 }
-const savesEarlierEdits = (channel: string): boolean =>
-  channel === PDF_CHANNELS.save && (hasEarlierEdits &&= pdfIsDirty(shownPdf().view.id))
+ipcMain.on(ARE_EDITS_PENDING, (_event, arePending: boolean) => {
+  areEditsPending = arePending
+  mayBeSaved &&= arePending
+})
+const savesEarlierEdits = (channel: string): boolean => channel === PDF_CHANNELS.save && mayBeSaved
+
+const { showOpenDialog } = dialog
+/** GenOffice asks for the file of an edit when the request has already begun. */
+dialog.showOpenDialog = async (...args) => {
+  const couldChange = !isReadOnly()
+  const chosen = await showOpenDialog(...args)
+  return couldChange && isReadOnly() ? { canceled: true, filePaths: [] } : chosen
+}
 
 export function refuseChangesWhileReadOnly(): void {
   wrapHandlers(

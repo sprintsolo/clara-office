@@ -1,5 +1,6 @@
 import { ipcRenderer } from '../runtime/electron-renderer'
-import { IS_TEXT_LEFT } from '../runtime/pdf-channels'
+import { ARE_EDITS_PENDING, IS_TEXT_LEFT } from '../runtime/pdf-channels'
+import { onSavingChange, presentSaving } from './pdf-hand-over'
 
 type Box = HTMLTextAreaElement | HTMLInputElement
 const LINE_OF_TEXT = '.pdf-textedit-input'
@@ -18,24 +19,38 @@ const textAtFirst = new Map<Box, string>()
 export const isTextUnfinished = (): boolean =>
   [...textAtFirst].some(([box, text]) => box.isConnected && box.value !== text)
 
+const OK_OF_FORM_FIELD = '.pdf-formdesign-props .primary'
+
 const untilShown = () => new Promise((resolve) => setTimeout(resolve))
 
-/** GenOffice drops the text of an open box when the document may no longer change. */
 export async function finishTyping(): Promise<void> {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
   await untilShown()
   for (const box of [...textAtFirst.keys()].filter(({ isConnected }) => isConnected)) {
     if (box.matches(LINE_OF_TEXT)) box.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
-    else box.parentElement!.querySelector<HTMLElement>('.primary')!.click()
+    else {
+      const buttons = [...box.parentElement!.querySelectorAll<HTMLButtonElement>('.pdf-modal-btn')]
+      buttons
+        .reverse()
+        .find(({ disabled }) => !disabled)!
+        .click()
+    }
     await untilShown()
   }
+  document.querySelector<HTMLElement>(OK_OF_FORM_FIELD)?.click()
+  await untilShown()
 }
 
 /** GenOffice's menu saves nothing, and its close asks nothing, while no edit is reported. */
 export function tellWorkerOfUnfinishedText(): void {
   const { setDirty, sendCloseSaveResult } = window.pdfApi
   let isDocumentEdited = false
-  const tell = () => setDirty(isDocumentEdited || isTextUnfinished())
+  const tell = () => {
+    const areEditsPending = isDocumentEdited || isTextUnfinished()
+    ipcRenderer.send(ARE_EDITS_PENDING, areEditsPending)
+    setDirty(areEditsPending || presentSaving().isAheadOfApplication)
+  }
+  onSavingChange(tell)
   window.pdfApi.setDirty = (dirty) => {
     isDocumentEdited = dirty
     tell()

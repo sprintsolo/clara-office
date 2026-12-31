@@ -6,12 +6,23 @@ import {
   type SavePdfRequest,
   type SavePdfResult,
 } from '../../apps/pdf/src/shared/ipc'
-import { dialog, invoke, ipcMain, wrapHandler } from '../runtime/electron-main'
-import { untilSavesEnd } from '../runtime/host'
+import {
+  dialog,
+  invoke,
+  ipcMain,
+  untilCallsInProgressEnd,
+  wrapHandler,
+  wrapHandlers,
+} from '../runtime/electron-main'
+import { makeDirs } from '../runtime/fs-tree'
+import { untilSavesEnd, WORK } from '../runtime/host'
 import { isLocked } from '../pdf/lock'
 import { copyFileSync, readFileSync, rmSync } from '../runtime/node/fs'
+import { basename } from '../runtime/node/path'
+import { RENAME } from '../runtime/protocol'
 import { atomicCopyFile } from '../runtime/stub/atomic-write'
 import { moveShownPdf, shownPdf } from './pdf-document'
+import { applicationHasShownPdf } from './pdf-kept-writes'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
 
 export const SAVE_COPY_AS_IT_IS = 'pdf:save-as'
@@ -37,6 +48,7 @@ async function writeCopy(
     const skipped = await stage()
     await atomicCopyFile(STAGE, copy.path)
     copy.isWritten = true
+    applicationHasShownPdf()
     return { ok: true, ...skipped }
   } catch (error) {
     takeNameBack(copy)
@@ -46,13 +58,53 @@ async function writeCopy(
   }
 }
 
+/** GenOffice removes what is redacted for good, and only after the person agreed to save that. */
+let redacted: string | null = null
+async function writeRedacted(target: string, write: () => unknown): Promise<unknown> {
+  redacted = target
+  try {
+    const result = (await write()) as SavePdfResult
+    if (result.ok) applicationHasShownPdf()
+    return result
+  } finally {
+    redacted = null
+  }
+}
+export const isHandedOverAtOnce = (path: string): boolean =>
+  path === redacted || path === copy?.path
+
+const EXPORTS: string[] = [PDF_CHANNELS.exportAttachment, PDF_CHANNELS.reduceFileSize]
+const FOLDER_OF_EXPORTS = `${WORK}/exports`
+let exportsInProgress = 0
+const { showSaveDialog } = dialog
+dialog.showSaveDialog = async (...args) => {
+  const chosen = await showSaveDialog(...args)
+  if (!exportsInProgress || chosen.filePath !== shownPdf().path) return chosen
+  makeDirs(FOLDER_OF_EXPORTS)
+  return { ...chosen, filePath: `${FOLDER_OF_EXPORTS}/${basename(chosen.filePath)}` }
+}
+export function exportBesideTheDocument(): void {
+  wrapHandlers(
+    (channel) => EXPORTS.includes(channel),
+    (_channel, handler) =>
+      async (...args) => {
+        exportsInProgress++
+        try {
+          return await handler(...args)
+        } finally {
+          exportsInProgress--
+        }
+      },
+  )
+}
+
 export function saveCopiesUnderTheirName(): void {
   wrapHandler(PDF_CHANNELS.save, (save) => async (event, given) => {
     const request = given as SavePdfRequest
-    const { path } = request
-    return path === copy?.path
-      ? writeCopy(copy, () => savePdfToPath(path, STAGE, request))
-      : save(event, request)
+    const { path, targetPath, redactions } = request
+    const write = () => save(event, request)
+    if (path === copy?.path) return writeCopy(copy, () => savePdfToPath(path, STAGE, request))
+    return redactions ? writeRedacted(targetPath ?? path, write) : write()
   })
   ipcMain.handle(SAVE_COPY_AS_IT_IS, () => {
     const { path } = copy!
@@ -70,6 +122,29 @@ export function saveCopiesUnderTheirName(): void {
   })
 }
 
+let copying: Promise<unknown> = Promise.resolve()
+const EDITS_WRITTEN_AT_ONCE: string[] = [
+  PDF_CHANNELS.insertBlankPage,
+  PDF_CHANNELS.insertPdf,
+  PDF_CHANNELS.replacePages,
+  PDF_CHANNELS.cropPages,
+  PDF_CHANNELS.setPageSize,
+  PDF_CHANNELS.mergePages,
+  PDF_CHANNELS.splitPages,
+  PDF_CHANNELS.restoreFile,
+]
+const isWrittenAtOnce = (channel: string): boolean => EDITS_WRITTEN_AT_ONCE.includes(channel)
+export function keepNameWhilePagesChange(): void {
+  wrapHandlers(isWrittenAtOnce, (_channel, handler) => async (...args) => {
+    await copying
+    return handler(...args)
+  })
+  wrapHandler(RENAME, (rename) => async (...args) => {
+    await untilCallsInProgressEnd(isWrittenAtOnce)
+    return rename(...args)
+  })
+}
+
 async function writeWithEdits(target: Copy): Promise<boolean> {
   const { view } = shownPdf()
   copy = target
@@ -84,6 +159,11 @@ async function writeWithEdits(target: Copy): Promise<boolean> {
   }
 }
 
+async function storeCopy(target: Copy): Promise<void> {
+  moveShownPdf(target.path)
+  if (!(await writeWithEdits(target))) takeNameBack(target)
+}
+
 let isSavingAs = false
 export async function savePdfAs(): Promise<void> {
   if (isSavingAs) return
@@ -96,10 +176,11 @@ export async function savePdfAs(): Promise<void> {
       filters: [{ name: 'PDF', extensions: ['pdf'] }],
     })
     if (!filePath) return
+    await untilCallsInProgressEnd(isWrittenAtOnce)
     await untilSavesEnd()
-    const target = { path: filePath, of: shownPdf().path, isWritten: false }
-    moveShownPdf(filePath)
-    if (!(await writeWithEdits(target))) takeNameBack(target)
+    const stored = storeCopy({ path: filePath, of: shownPdf().path, isWritten: false })
+    copying = stored.catch(() => {})
+    await stored
   } finally {
     isSavingAs = false
     setPdfSaveAsInFlight(view, false)

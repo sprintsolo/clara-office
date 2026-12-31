@@ -13,6 +13,7 @@ import {
 } from '../runtime/pdf-channels'
 import { filesOf } from './office-open'
 import { shownPdf, showPdf } from './pdf-document'
+import { handOverShownPdf } from './pdf-kept-writes'
 
 const pdfs = filesOf('PDF', ['pdf'])
 
@@ -36,7 +37,8 @@ ipcMain.on(IS_TEXT_LEFT, (_event, isLeft: boolean) => void (isTextLeft = isLeft)
 
 async function askAboutEditsOfShown() {
   const { mayGoOn, answer } = await askAboutEdits(() => requestPdfClose(shownPdf().view))
-  return { mayGoOn: mayGoOn && !(answer === 'save' && isTextLeft), answer }
+  const isSaved = async () => !isTextLeft && (await handOverShownPdf())
+  return { mayGoOn: mayGoOn && (answer !== 'save' || (await isSaved())), answer }
 }
 
 const openPdf = oneAtATime(async (path: string) => {

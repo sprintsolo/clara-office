@@ -2,21 +2,18 @@ import { getUiLang } from '@genoffice/i18n'
 import { createPdfView } from '../../apps/pdf/src/main/pdf-main'
 import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
 import { dialog, ipcMain, wrapHandler } from '../runtime/electron-main'
-import { placeFile, readFileSync, statSync } from '../runtime/node/fs'
+import { placeFile, readFileSync, rmSync, statSync } from '../runtime/node/fs'
 import { PASSWORD_IS_TOO_LONG } from '../runtime/pdf-channels'
 import { decryptDocument } from '../runtime/stub/pdf-crypt'
 import { shownPdf, type PdfView } from './pdf-document'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
-import { openedWith, passwordOfShownPdf, type LockCheck } from './pdf-password'
+import { checkedLock, passwordOfShownPdf, type LockCheck } from './pdf-password'
 
 /** GenOffice asks for the lock of a document each time that it reads the document. */
-export function rememberPassword(onChange: () => void): void {
+export function rememberPassword(): void {
   wrapHandler(PDF_CHANNELS.checkPdfPassword, (check) => async (event, path, password) => {
     const lock = (await check(event, path, password)) as LockCheck
-    if (lock.ok && path === shownPdf().path) {
-      openedWith(password as string, lock)
-      onChange()
-    }
+    if (path === shownPdf().path) checkedLock(password as string, lock)
     return lock
   })
 }
@@ -26,7 +23,6 @@ ipcMain.on(PASSWORD_IS_TOO_LONG, () => {
   dialog.showErrorBox(passwordTooLong, passwordTooLongDetail)
 })
 
-const UNLOCKED = '/tmp/unlocked.pdf'
 const READ_FROM_FILE = [
   PDF_CHANNELS.validateTextEdits,
   PDF_CHANNELS.listPageImages,
@@ -37,25 +33,41 @@ const READ_FROM_FILE = [
   PDF_CHANNELS.surveyPages,
 ]
 
-let reader: PdfView | undefined
-let copy: { of: string; isPlaced: Promise<void> } | undefined
+interface UnlockedCopy {
+  of: string
+  path: string
+  reader: Promise<PdfView>
+}
+let copy: UnlockedCopy | undefined
+let copies = 0
 
-async function placeUnlockedCopy(path: string, password: string): Promise<void> {
-  const { bytes } = await decryptDocument(readFileSync(path) as Uint8Array, password)
-  placeFile(UNLOCKED, bytes)
+async function placeUnlockedCopy(from: string, password: string, to: string): Promise<PdfView> {
+  const { bytes } = await decryptDocument(readFileSync(from) as Uint8Array, password)
+  placeFile(to, bytes)
+  return createPdfView(to).webContents as PdfView
 }
 
-async function readerOfUnlockedCopy(path: string, password: string): Promise<PdfView> {
-  const { size, mtimeMs } = statSync(path)!
+function discard({ path, reader }: UnlockedCopy): void {
+  reader.then(
+    (view) => {
+      view.destroy()
+      rmSync(path)
+    },
+    () => {},
+  )
+}
+
+function unlockedCopy(from: string, password: string): UnlockedCopy {
+  const { size, mtimeMs } = statSync(from)!
   const of = JSON.stringify([shownPdf().view.id, size, mtimeMs, password])
-  if (copy?.of !== of) copy = { of, isPlaced: placeUnlockedCopy(path, password) }
-  try {
-    await copy.isPlaced
-  } catch (error) {
-    copy = undefined
-    throw error
-  }
-  return (reader ??= createPdfView(UNLOCKED).webContents as PdfView)
+  if (copy?.of === of) return copy
+  if (copy) discard(copy)
+  const path = `/tmp/unlocked-${++copies}.pdf`
+  const made: UnlockedCopy = { of, path, reader: placeUnlockedCopy(from, password, path) }
+  made.reader.catch(() => {
+    if (copy === made) copy = undefined
+  })
+  return (copy = made)
 }
 
 /** GenOffice looks into the file for these without the password. */
@@ -65,10 +77,10 @@ export function readUnlockedCopies(): void {
       const path = request instanceof Object ? (request as { path: unknown }).path : request
       const password = passwordOfShownPdf()
       if (password === null || path !== shownPdf().path) return read(event, request)
-      const sender = await readerOfUnlockedCopy(shownPdf().path, password)
+      const unlocked = unlockedCopy(path, password)
       return read(
-        { ...(event as object), sender },
-        request instanceof Object ? { ...request, path: UNLOCKED } : UNLOCKED,
+        { ...(event as object), sender: await unlocked.reader },
+        request instanceof Object ? { ...request, path: unlocked.path } : unlocked.path,
       )
     })
 }

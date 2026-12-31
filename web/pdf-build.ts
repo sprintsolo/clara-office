@@ -47,6 +47,11 @@ export const PDF_REPLACED_MODULES = [
     importer: 'apps/pdf/src/renderer/App.tsx',
     stub: 'stub/pdf-autosave.ts',
   },
+  ...['App.tsx', 'DrawLayer.tsx'].map((name) => ({
+    id: './modal-open',
+    importer: `apps/pdf/src/renderer/${name}`,
+    stub: 'stub/pdf-modal-open.ts',
+  })),
   {
     id: './ribbon/PdfRibbon',
     importer: 'apps/pdf/src/renderer/App.tsx',
@@ -88,13 +93,12 @@ export const PDF_BUILT_IN_AI: BuiltInAi = {
   separators: ['ribbon-sep'],
 }
 
-const WHERE_EDITS_ARE_REFUSED = [
+const WHERE_THE_DOCUMENT_CHANGES = [
   ['const readOnly =\n', 'const readOnly = useReadOnly() ||\n'],
   ['const undo = () => {\n', 'const undo = () => {\n    if (readOnly) return\n'],
   ['const redo = () => {\n', 'const redo = () => {\n    if (readOnly) return\n'],
 ] as const
 
-/** GenOffice asks one condition of its own whether a document may change, and nothing outside of its window can answer. */
 export function readOnlyWhileViewing(repo: string): Plugin {
   const editor = resolve(repo, 'apps/pdf/src/renderer/App.tsx')
   const answer = resolve(repo, 'web/apps/pdf-viewing.ts')
@@ -105,7 +109,7 @@ export function readOnlyWhileViewing(repo: string): Plugin {
     transform(code, id) {
       if (id !== editor) return null
       let changed = `import { useReadOnly } from ${JSON.stringify(answer)}\n${code}`
-      for (const [original, replacement] of WHERE_EDITS_ARE_REFUSED) {
+      for (const [original, replacement] of WHERE_THE_DOCUMENT_CHANGES) {
         if (code.split(original).length !== 2)
           this.error(`the PDF editor refuses edits in another way: ${original.trim()}`)
         changed = changed.replace(original, replacement)
