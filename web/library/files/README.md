@@ -225,7 +225,7 @@ for (const { place, kind, value, options } of form.content.fields)
 const answer = await edit({
   source,
   edits: [
-    { op: 'setFormValue', value: { name: 'name', kind: 'text', value: '김하늘' } },
+    { op: 'setFormValue', value: { name: 'name', kind: 'text', value: 'Kim Haneul' } },
     { op: 'setFormValue', value: { name: 'agree', kind: 'checkbox', checked: true } },
     { op: 'setFormValue', value: { name: 'city', kind: 'choice', value: 'Seoul' } },
     {
@@ -273,7 +273,7 @@ const answer = await edit({
     {
       op: 'setStamps',
       cfg: {
-        wm: { text: '대외비', angle: 45, opacity: 0.15 },
+        wm: { text: 'Confidential', angle: 45, opacity: 0.15 },
         hf: { headerLeft: 'Supply contract', footerRight: '{page} / {total}' },
       },
     },

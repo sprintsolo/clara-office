@@ -20,7 +20,7 @@ export type PageOfPictures = {
   seen: ReadonlyMap<EditedPicture, Seen>
 }
 
-const [TEXT, PATH, SHADING, FORM] = [1, 2, 4, 5]
+const [PATH, SHADING, FORM] = [2, 4, 5]
 const INVISIBLE = 3
 const CELLS = 8
 const SMALLEST_FOR_A_GRID = 2 * CELLS
