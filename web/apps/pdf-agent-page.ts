@@ -13,7 +13,7 @@ import { pdfTools, withNamesOfThisList } from './agent-tools/pdf'
 import { PDF_COMMANDS_THAT_READ } from './agent-tools/pdf-reading'
 import { runTool } from './agent-tools/tool'
 import { noteChange, undoLatestChange } from './pdf-agent-changes'
-import { present, untilDrawn, untilOpen, untilRibbonShows } from './pdf-editor-for-agent'
+import { present, untilDrawn, untilFileRests, untilOpen } from './pdf-editor-for-agent'
 import { presentSaving, savePdf } from './pdf-hand-over'
 import { isTextUnfinished } from './pdf-typing'
 
@@ -22,7 +22,6 @@ type Input = Record<string, unknown>
 const USER_IS_TYPING =
   'the user is typing in a comment or a line of text, and this command could lose what they type. ' +
   'Read the PDF again and retry in a moment.'
-const STILL_SAVING = 'the PDF is still being saved. Retry in a moment.'
 const PICTURE_NOT_READ =
   'the picture could not be read; pass a png, jpg or gif picture as a base64 data:image/ address. ' +
   'The page loads no picture from another site.'
@@ -144,7 +143,7 @@ function toldForAPage(output: string): string {
 }
 
 async function untilNothingInterrupts(): Promise<void> {
-  await untilRibbonShows(({ saveState }) => saveState !== 'saving', STILL_SAVING)
+  await untilFileRests()
   if (isTextUnfinished()) throw new Error(USER_IS_TYPING)
 }
 

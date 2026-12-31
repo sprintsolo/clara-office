@@ -59,7 +59,7 @@ The tools change files on the disk. They do not reach a document that is open in
 
 ## Work on the documents that are open in the browser
 
-With `clara-office connect` Claude Code reads the document that you are looking at, changes it, takes its own changes back, knows what you have selected, shows you a place, and saves. The editor has to be open in its own tab, not inside another application, and the browser has to run on the same computer.
+With `clara-office connect` Claude Code reads the document that you are looking at, changes it, takes its own changes back, knows what you have selected, shows you a place, and saves. This works in the Word, Excel, PowerPoint and PDF editors. The editor has to be open in its own tab, not inside another application, and the browser has to run on the same computer.
 
 Set it up once, with the address of the site that shows the editors:
 
@@ -78,6 +78,8 @@ Then, for each document:
 5. Ask for a change: "Shorten the second paragraph." `Agent connected` stands beside the ☰ button as long as the connection is on. In a view that covers this button, such as a slide show or Word's Read Mode, it stands near the upper corner on the other side. The audience of a slide show sees it too. Switch the connection off before the show if they should not.
 
 A code works once, for one document, for ten minutes. For several documents ask for a code each. Claude Code lists them with their editor and file name, and names the document in every call, so two Word documents are not mixed up. A document that was never saved has no name.
+
+**For a PDF with a password,** enter the password in the editor yourself. The agent works on the open document and never gets the password. What the agent wants to do with whole pages, such as cropping them or taking some out into a new file, the editor asks you about first.
 
 **It ends** when you press `Agent connected` and then `Switch Off`, when you close or reload the tab, when you open another document in it, and when Claude Code ends. A command that already runs when you switch off can still finish. The commands that wait behind it do not run. To go on, use a new code.
 

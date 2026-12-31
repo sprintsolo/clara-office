@@ -1,5 +1,6 @@
 import type { PdfAppDeps } from '../../apps/pdf/src/renderer/ai/tools'
 import type { PdfRibbonHost } from '../../apps/pdf/src/renderer/ribbon/host'
+import { isFileChanging } from './pdf-file-changes'
 
 interface Panel {
   api: PdfAppDeps
@@ -36,6 +37,12 @@ export const untilOpen = () =>
     () => panel?.api.doc() != null && ribbon !== null,
     LONGEST_OPENING_MS,
     'the PDF is not open yet: it is still being read, or the user has to enter its password. Retry in a moment.',
+  )
+export const untilFileRests = () =>
+  until(
+    () => !isFileChanging(),
+    LONGEST_WAIT_MS,
+    'the PDF is still being saved or changed. Retry in a moment.',
   )
 export const untilRibbonShows = (isSo: (shown: PdfRibbonHost) => boolean, reason: string) =>
   until(() => isSo(present().ribbon), LONGEST_WAIT_MS, reason)
