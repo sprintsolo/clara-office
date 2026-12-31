@@ -194,16 +194,23 @@ export const withGradientFromBlackToWhite = () =>
     },
   ])
 
-type Layers = { onPage?: string; shown?: string }
-export const withLayers = ({ onPage = '100 0 R', shown = '/OFF [100 0 R]' }: Layers = {}) =>
+type Layers = { onPage?: string; shown?: string; called?: string; usage?: string; entries?: string }
+export const withLayers = ({
+  onPage = '100 0 R',
+  shown = '/OFF [100 0 R]',
+  called = 'Own',
+  usage = '',
+  entries = '',
+}: Layers = {}) =>
   pdfOf(
     [
       {
-        drawing: `${text('Seen', 20, 200)}/OC /Own BDC ${text('Hidden', 20, 100)}EMC\n`,
-        resources: `/Properties << /Own ${onPage} >>`,
+        drawing: `${text('Seen', 20, 200)}/OC /${called} BDC ${text('Hidden', 20, 100)}EMC\n`,
+        resources: `/Properties << /${called} ${onPage} >>`,
+        entries,
       },
     ],
-    ['<< /Type /OCG /Name (Answers) >>', '<< /Type /OCG /Name (Questions) >>'],
+    [`<< /Type /OCG /Name (Answers) ${usage} >>`, '<< /Type /OCG /Name (Questions) >>'],
     `/OCProperties << /OCGs [100 0 R 101 0 R] /D << /Order [100 0 R 101 0 R] ${shown} >> >>`,
   )
 
