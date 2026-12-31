@@ -6,7 +6,7 @@ import { isHistoryTransaction } from '@tiptap/pm/history'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { activeTracking, TRACK_IGNORE } from './revisions'
 import type { PmNode as JsonNode } from './convert'
-import { anchorOf, sdtShellOf } from './control-ends'
+import { anchorOf, sdtShellOf, shellAround } from './control-ends'
 
 /**
  * Modified by clara-office: a new file.
@@ -17,8 +17,11 @@ import { anchorOf, sdtShellOf } from './control-ends'
  * `docxIndex`, which the joined paragraph takes from the second one here.
  */
 type Attrs = PmNode['attrs']
-/** `joinedTo`: the paragraph in front of one that undo takes out of it */
-type Part = { pos: number; end: Attrs; isFirst?: boolean; joinedTo?: number }
+/**
+ * `joinedTo`: the paragraph in front of one that undo takes out of it.
+ * `isLeft`: only the line that Enter made behind the paragraph was deleted.
+ */
+type Part = { pos: number; end: Attrs; isFirst?: boolean; joinedTo?: number; isLeft?: boolean }
 
 function partsOfParagraphs(
   transactions: readonly Transaction[],
@@ -41,6 +44,7 @@ function partsOfParagraphs(
           joinedTo: joinedTo === undefined ? undefined : map.map(joinedTo),
         }))
       if (!(step instanceof ReplaceStep)) return
+      if (!isHistory) found.push(...partsBeforeLines(tr.docs[at]!, step))
       const { content, openEnd } = step.slice
       if (content.firstChild?.isBlock && !openEnd) return
       const [$from, $to] = [tr.docs[at]!.resolve(step.from), tr.docs[at]!.resolve(step.to)]
@@ -72,6 +76,19 @@ function partsOfParagraphs(
   return found
 }
 
+function partsBeforeLines(doc: PmNode, { from, to }: ReplaceStep): Part[] {
+  const found: Part[] = []
+  doc.nodesBetween(from, to, (line, pos) => {
+    const previous = doc.resolve(pos).nodeBefore
+    const start = pos - (previous?.nodeSize ?? 0)
+    const isDeleted = from <= pos && pos + line.nodeSize <= to && start < from
+    if (isDeleted && line.attrs.endsForPrevious && previous && !previous.attrs.endsSection)
+      found.push({ pos: start, end: line.attrs, isLeft: true })
+    return false
+  })
+  return found
+}
+
 /** whether the file has something at the paragraph that only one of its parts may have */
 const hasPlacedParts = (attrs: Attrs) =>
   attrs.endsSection ||
@@ -99,7 +116,7 @@ export function keepSectionEnds(
 ): Transaction | null {
   const { tr } = state
   const give = (pos: number, end: Attrs, isPutBefore?: boolean) => {
-    const { attrs } = tr.doc.nodeAt(pos)!
+    const { attrs, content } = tr.doc.nodeAt(pos)!
     const { docxIndex, docxEpoch, endsSection, sectPrChange } = end
     tr.setNodeMarkup(pos, undefined, {
       ...attrs,
@@ -109,14 +126,17 @@ export function keepSectionEnds(
         endsSection,
         sectPrChange,
         sdtShell: end.sdtShell ?? shellInPlace(attrs),
+        endsForPrevious: !!end.endsForPrevious && !content.size,
       },
       ...(isPutBefore && { isPutBefore }),
     })
   }
   const parts = partsOfParagraphs(transactions, !!activeTracking(state))
-  for (const { pos, end, isFirst, joinedTo } of parts) {
+  const isMoved = ({ docxIndex }: Attrs) =>
+    tr.doc.children.some(({ attrs }) => attrs.endsSection && attrs.docxIndex === docxIndex)
+  for (const { pos, end, isFirst, joinedTo, isLeft } of parts) {
     const node = tr.doc.nodeAt(pos)
-    if (!node?.isTextblock) continue
+    if (!node?.isTextblock || (isLeft && isMoved(end))) continue
     if (joinedTo !== undefined) {
       if (tr.doc.nodeAt(joinedTo)?.attrs.docxIndex != null) continue
       if (!end.sdtShell || node.attrs.sdtShell || !node.attrs.endsSection) continue
@@ -152,9 +172,19 @@ export function keepEmptySectionEnds(
     const isEmptyEnd = node.attrs?.endsSection && !node.content?.length
     if (!isEmptyEnd || read.type !== 'docProtected') return read
     const { docxIndex, docxEpoch } = read.attrs ?? {}
-    const shell = blocks.find((block) => block.docxIndex === docxIndex)?.sdtShell
+    const block = blocks.find((each) => each.docxIndex === docxIndex)
+    const shell = block && shellAround(block)
     const sdtShell = shell ? JSON.stringify(shell) : null
-    return { ...node, attrs: { ...node.attrs, docxIndex, docxEpoch, sdtShell, isPutBefore: false } }
+    const place = node.attrs!.docxIndex
+    const isPart = place != null && before[at - 1]?.attrs?.docxIndex === place
+    const endsForPrevious = isPart || !!node.attrs!.endsForPrevious
+    return {
+      ...node,
+      attrs: {
+        ...node.attrs,
+        ...{ docxIndex, docxEpoch, sdtShell, endsForPrevious, isPutBefore: false },
+      },
+    }
   })
   return { ...next, content }
 }

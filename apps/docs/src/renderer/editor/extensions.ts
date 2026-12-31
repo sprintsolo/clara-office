@@ -573,6 +573,8 @@ const anchorAttrs = {
   endsSection: { default: false, rendered: false },
   /** Enter in front of a paragraph made this one, which has the docxIndex of that paragraph */
   isPutBefore: { default: false, rendered: false },
+  /** Enter made this empty line at the end of a section, which the one before it ends without it */
+  endsForPrevious: { default: false, rendered: false },
   /** what Enter does when the paragraph is the only one that its content control may have */
   enterInControl: { default: null as string | null, rendered: false },
   /** move revision type: 'from' (content moved away) or 'to' (content moved here) */

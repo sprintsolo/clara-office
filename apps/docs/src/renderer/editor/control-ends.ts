@@ -37,9 +37,17 @@ export const isSameControl = (one: SdtShell, other: SdtShell) =>
 const isAlike = (one: SdtShell, other: SdtShell) =>
   isSameControl({ ...one, group: other.group }, other)
 
+/** `sdtShell` of a paragraph in several controls is the outermost alone, unless it has a group */
+export function shellAround({ sdtShell, sdtShells }: Block): SdtShell | undefined {
+  if (!sdtShell || !sdtShells || sdtShell.group !== undefined) return sdtShell
+  const openXml = sdtShells.map((each) => each.openXml).join('')
+  const closeXml = sdtShells.map((each) => each.closeXml).reverse()
+  return { ...sdtShell, openXml, closeXml: closeXml.join('') }
+}
+
 /** undo gives a block the ends back that it had before a save, and the file may have others now */
 export function refreshedShell(shell: NodeShell | undefined, original: Block | undefined) {
-  const now = original?.sdtShell
+  const now = original && shellAround(original)
   return shell && now && isAlike(shell, now) ? { ...now } : shell
 }
 
@@ -157,9 +165,11 @@ export function wrapControlsAroundNewBlocks(
   let fromFile: number | undefined
   const finish = () => {
     const [first, last] = [run[0], run.at(-1)]
-    const isWhole =
-      first !== undefined && blocks[first]!.shell!.group === undefined && !isWritten(blocks[first]!)
-    if (first !== undefined && (fromFile === undefined ? isWhole : run.length > 1)) {
+    const isWhole = (block: InControl) => block.shell!.group === undefined && !isWritten(block)
+    if (
+      first !== undefined &&
+      (fromFile === undefined ? isWhole(blocks[first]!) : run.length > 1)
+    ) {
       const shell = blocks[fromFile ?? first]!.shell!
       const ends = fromFile === undefined ? shell : takeEnds(fromFile)
       const holder = HOLDS_ONE_PARAGRAPH.test(ends.openXml) ? (fromFile ?? first) : undefined
