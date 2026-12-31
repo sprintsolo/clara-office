@@ -5,9 +5,11 @@ import {
   PDFDocument,
   PDFHexString,
   PDFName,
+  PDFNull,
   PDFNumber,
   PDFObjectParser,
   PDFRawStream,
+  PDFRef,
   PDFStream,
   PDFString,
   decodePDFRawStream,
@@ -19,6 +21,7 @@ import { isKeptWhole } from './password-length'
 
 const pdfiumOfGenOffice = () => import('../../apps/pdf/src/main/text-edit')
 export type LoadPdfium = () => Promise<Pdfium>
+const loadPdfiumOfGenOffice: LoadPdfium = async () => (await pdfiumOfGenOffice()).loadPdfium()
 
 type PdfiumThatUnlocks = Pdfium & {
   _FPDF_SaveAsCopy(document: number, writer: number, flags: number): number
@@ -56,6 +59,18 @@ function newestTrailer(bytes: Uint8Array, context: PDFContext): PDFDict | undefi
   }
 }
 
+/** A lock may name objects of the document, which a small file with that lock does not have. */
+function inOnePiece(value: PDFObject, document: PDFContext): PDFObject {
+  if (value instanceof PDFRef) {
+    const named = document.lookup(value)
+    return named ? inOnePiece(named, document) : PDFNull
+  }
+  if (!(value instanceof PDFDict)) return value
+  const whole = PDFDict.withContext(document)
+  for (const [key, part] of value.entries()) whole.set(key, inOnePiece(part, document))
+  return whole
+}
+
 /** pdf-lib keeps the last trailer in the file, which is not the newest one in a file for fast web view. */
 async function lockOf(bytes: Uint8Array): Promise<Lock | undefined> {
   const { context: document } = await loaded(bytes)
@@ -63,7 +78,8 @@ async function lockOf(bytes: Uint8Array): Promise<Lock | undefined> {
   const encrypt = document.lookup(trailer?.get(name('Encrypt')) ?? document.trailerInfo.Encrypt)
   const fileId = document.lookup(trailer?.get(name('ID')) ?? document.trailerInfo.ID)
   if (!(encrypt instanceof PDFDict)) return undefined
-  return { document, encrypt, fileId: fileId instanceof PDFArray ? fileId : undefined }
+  const whole = inOnePiece(encrypt, document) as PDFDict
+  return { document, encrypt: whole, fileId: fileId instanceof PDFArray ? fileId : undefined }
 }
 
 export const isLocked = async (bytes: Uint8Array): Promise<boolean> =>
@@ -144,14 +160,16 @@ async function unlockedByPdfium(
   })
 }
 
+/** PDFium refuses a lock that treats texts and streams differently. */
+const isKnownToPdfium = (lock: Lock) => filterOf(lock, 'StmF') === filterOf(lock, 'StrF')
+
 async function contentsWithoutLock(
   bytes: Uint8Array,
   password: string,
   lock: Lock,
   load: LoadPdfium,
 ): Promise<Uint8Array> {
-  const hasOneKindOfLock = filterOf(lock, 'StmF') === filterOf(lock, 'StrF')
-  if (!hasOneKindOfLock) return (await genOffice.decryptDocument(bytes, password)).bytes
+  if (!isKnownToPdfium(lock)) return (await genOffice.decryptDocument(bytes, password)).bytes
   const unlocked = await unlockedByPdfium(bytes, password, load)
   const document = await loaded(unlocked)
   const changes = [forgetFormerLock(document), sayWhatMetadataSays(document, lock.document)]
@@ -164,7 +182,7 @@ const openLock = (lock: Lock, password: string) =>
 export async function decryptDocument(
   bytes: Uint8Array,
   password: string,
-  load: LoadPdfium = async () => (await pdfiumOfGenOffice()).loadPdfium(),
+  load = loadPdfiumOfGenOffice,
 ): Promise<genOffice.DecryptedPdf> {
   const lock = await lockOf(bytes)
   if (!lock) return genOffice.decryptDocument(bytes, password)
@@ -187,6 +205,18 @@ export function encryptDocument(document: PDFDocument, protection: genOffice.Pdf
   if (!isKeptWhole(userPassword) || !isKeptWhole(ownerPassword))
     throw new Error('the password is too long for a PDF')
   genOffice.encryptDocument(document, protection)
+}
+
+export async function assertOpensWith(
+  password: string,
+  bytes: Uint8Array,
+  load = loadPdfiumOfGenOffice,
+): Promise<void> {
+  const lock = await lockOf(bytes)
+  if (!lock) throw new Error('the file that was to be locked has no lock')
+  if (!isKnownToPdfium(lock)) return void (await genOffice.decryptDocument(bytes, password))
+  const { chainPdfium, withDocument } = await pdfiumOfGenOffice()
+  await chainPdfium(async () => withDocument(await load(), bytes, async () => {}, password))
 }
 
 /** The key of an older lock is made from the ID of the file, or from its absence. */
