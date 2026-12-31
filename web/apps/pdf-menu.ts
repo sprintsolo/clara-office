@@ -7,7 +7,7 @@ import { isEmbedded, isViewing } from '../runtime/host'
 import { FINISH_SAVE, OPEN_EMPTY_PDF } from '../runtime/pdf-channels'
 import { shownPdf } from './pdf-document'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
-import { openAsOwner, pickPdf } from './pdf-open'
+import { askForOwnerPassword, pickPdf } from './pdf-open'
 import { isOpenedByUser } from './pdf-password'
 import { savePdfAs } from './pdf-save'
 
@@ -28,7 +28,7 @@ export function drawPdfMenu(): void {
     { type: 'separator' },
   ]
   const ownerPassword: Template = [
-    { label: labels.ownerPassword, click: () => void openAsOwner() },
+    { label: labels.ownerPassword, click: askForOwnerPassword },
     { type: 'separator' },
   ]
   Menu.setApplicationMenu(

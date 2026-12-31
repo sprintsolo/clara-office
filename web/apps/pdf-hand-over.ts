@@ -60,7 +60,12 @@ ipcRenderer.on(FINISH_SAVE, handOver)
 
 type WritePending = (autosave?: boolean) => Promise<boolean>
 let writePending: WritePending = async () => true
-export const writePendingWith = (write: WritePending): void => void (writePending = write)
+let isEditorWriting = false
+export const isWriting = (): boolean => isEditorWriting
+export function writePendingWith(write: WritePending, isWritingNow: boolean): void {
+  writePending = write
+  isEditorWriting = isWritingNow
+}
 
 export async function savePdf(autosave = false): Promise<void> {
   if (saving.state === 'error') change({ state: 'idle' })

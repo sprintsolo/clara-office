@@ -1,7 +1,12 @@
 import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
 import { dialog, ipcMain, wrapHandlers } from '../runtime/electron-main'
 import { isViewing } from '../runtime/host'
-import { ARE_EDITS_PENDING, SAVE_TO_APPLICATION } from '../runtime/pdf-channels'
+import {
+  ARE_EDITS_PENDING,
+  IS_PASSWORD_OF_OWNER,
+  MAY_OPEN_AGAIN,
+  SAVE_TO_APPLICATION,
+} from '../runtime/pdf-channels'
 import { isClosedToChanges } from './pdf-password'
 import { SAVE_COPY_AS_IT_IS } from './pdf-save'
 
@@ -46,6 +51,8 @@ const REQUESTS_THAT_READ: string[] = [
   PDF_CHANNELS.printerOptions,
   SAVE_COPY_AS_IT_IS,
   SAVE_TO_APPLICATION,
+  IS_PASSWORD_OF_OWNER,
+  MAY_OPEN_AGAIN,
 ]
 const REFUSAL = 'the document is open for viewing only, so it cannot be changed or saved'
 

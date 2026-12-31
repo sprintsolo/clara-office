@@ -7,10 +7,13 @@ import { askAboutEdits, discard, openDroppedFiles } from '../runtime/open-files'
 import {
   ASK_FOR_OWNER_PASSWORD,
   CAN_PDF_BE_READ,
+  IS_PASSWORD_OF_OWNER,
   IS_TEXT_LEFT,
+  MAY_OPEN_AGAIN,
   PDF_CAN_BE_READ,
   SHOW_ANOTHER_PDF,
 } from '../runtime/pdf-channels'
+import { isPasswordOfOwner } from '../pdf/lock'
 import { filesOf } from './office-open'
 import { shownPdf, showPdf } from './pdf-document'
 import { handOverShownPdf } from './pdf-kept-writes'
@@ -62,10 +65,15 @@ export async function pickPdf(): Promise<void> {
   if (filePaths[0]) await openPdf(filePaths[0])
 }
 
-/** The document is read again with the password. */
-export const openAsOwner = oneAtATime(async () => {
-  const { mayGoOn } = await askAboutEditsOfShown()
-  if (mayGoOn) post({ type: 'event', channel: ASK_FOR_OWNER_PASSWORD, args: [shownPdf().path] })
+export const askForOwnerPassword = (): void =>
+  post({ type: 'event', channel: ASK_FOR_OWNER_PASSWORD, args: [shownPdf().path] })
+ipcMain.handle(IS_PASSWORD_OF_OWNER, (_event, password) =>
+  isPasswordOfOwner(readFileSync(shownPdf().path) as Uint8Array, password as string),
+)
+ipcMain.handle(MAY_OPEN_AGAIN, async () => {
+  const { mayGoOn, answer } = await askAboutEditsOfShown()
+  if (!mayGoOn && answer === 'save') pdfs.sayNotSaved(shownPdf().path)
+  return mayGoOn
 })
 
 export const openDroppedPdfs = (): void =>

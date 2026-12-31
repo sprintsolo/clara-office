@@ -1,10 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import OriginalApp from '../../../apps/pdf/src/renderer/App'
 import { PasswordDialog } from '../../../apps/pdf/src/renderer/PasswordDialog'
 import { answerNextQuestionWith } from '../../apps/pdf-owner-password'
 import { ipcRenderer } from '../electron-renderer'
 import { basename } from '../node/path'
-import { ASK_FOR_OWNER_PASSWORD, SHOW_ANOTHER_PDF } from '../pdf-channels'
+import {
+  ASK_FOR_OWNER_PASSWORD,
+  IS_PASSWORD_OF_OWNER,
+  MAY_OPEN_AGAIN,
+  SHOW_ANOTHER_PDF,
+} from '../pdf-channels'
 
 interface QuestionProps {
   path: string
@@ -15,6 +20,8 @@ interface QuestionProps {
 function OwnerPasswordQuestion({ path, onOwner, onClose }: QuestionProps) {
   const [password, setPassword] = useState('')
   const [isWrong, setWrong] = useState(false)
+  const isClosed = useRef(false)
+  useEffect(() => () => void (isClosed.current = true), [])
   return (
     <PasswordDialog
       fileName={basename(path)}
@@ -25,8 +32,9 @@ function OwnerPasswordQuestion({ path, onOwner, onClose }: QuestionProps) {
         setWrong(false)
       }}
       onSubmit={async () => {
-        const lock = await window.pdfApi.checkPdfPassword(path, password)
-        if (lock.ok && lock.unlockedAs === 'owner') return onOwner(password)
+        const isOfOwner = await ipcRenderer.invoke(IS_PASSWORD_OF_OWNER, password)
+        if (isClosed.current) return
+        if (isOfOwner) return onOwner(password)
         setPassword('')
         setWrong(true)
       }}
@@ -58,7 +66,9 @@ export default function App() {
       {locked !== null && (
         <OwnerPasswordQuestion
           path={locked}
-          onOwner={(password) => {
+          onOwner={async (password) => {
+            setLocked(null)
+            if (!(await ipcRenderer.invoke(MAY_OPEN_AGAIN))) return
             answerNextQuestionWith(password)
             startOver()
           }}
