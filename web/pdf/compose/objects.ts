@@ -1,9 +1,11 @@
 import {
+  decodePDFRawStream,
   PDFArray,
   PDFDict,
   PDFHexString,
   PDFName,
   PDFNull,
+  PDFRawStream,
   PDFRef,
   PDFStream,
   PDFString,
@@ -38,6 +40,13 @@ export const textAt = (dict: PDFDict | undefined, key: string): string | undefin
   return isText(value) ? value.decodeText() : undefined
 }
 
+/** A page and a field take from those above them what they do not have themselves. */
+export function withParents(dict: PDFDict | undefined): PDFDict[] {
+  const all = new Set<PDFDict>()
+  for (let above = dict; above && !all.has(above); above = dictAt(above, 'Parent')) all.add(above)
+  return [...all]
+}
+
 export function ownDictAt(dict: PDFDict, key: string): PDFDict {
   const found = dictAt(dict, key)
   if (found) return found
@@ -55,6 +64,10 @@ export function keepOnly(array: PDFArray, isKept: (item: PDFObject) => boolean):
   for (let index = array.size() - 1; index >= 0; index--)
     if (!isKept(array.get(index))) array.remove(index)
 }
+
+/** pdf-lib can not decompress a stream without a byte. */
+export const bytesIn = (stream: PDFRawStream): Uint8Array =>
+  stream.contents.length ? decodePDFRawStream(stream).decode() : stream.contents
 
 export const keyOf = (object: PDFName | Text): string =>
   Array.from(object.asBytes(), (byte) => String.fromCharCode(byte)).join('')

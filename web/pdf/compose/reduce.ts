@@ -1,34 +1,16 @@
-import { decodePDFRawStream, PDFDict, PDFRawStream, PDFRef, type PDFDocument } from 'pdf-lib'
+import { PDFRawStream, PDFRef, type PDFDict, type PDFDocument } from 'pdf-lib'
 import { dropWhatNothingRefersTo } from '../unreferenced'
 import { dropActions, dropWaysTo, writeDestinations } from './destinations'
 import { dropFields, keepOnlyFontsInUse } from './form'
 import { dropLayers } from './layers'
-import { at, dictAt, dictOf, itemsAt, name } from './objects'
+import { at, bytesIn, dictAt, dictOf, itemsAt, name } from './objects'
+import { pageAt } from './pages'
 import { rectOf, type LostPlace, type Source } from './source'
 import { keepOnlyShown } from './shown'
 import { dropTags } from './tags'
 
-const pageAt = ({ context }: PDFDocument, ref: PDFRef) => context.lookup(ref, PDFDict)
 const annotationsOf = (document: PDFDocument, page: PDFRef) =>
   itemsAt(pageAt(document, page), 'Annots')
-
-const INHERITED = ['Resources', 'MediaBox', 'CropBox', 'Rotate'].map(name)
-
-/** A page takes these from the tree of pages, which is written again. */
-export function keepInheritedOn({ document, chosen }: Source): void {
-  for (const ref of chosen) {
-    const page = pageAt(document, ref)
-    const seen = new Set([page])
-    for (let above = dictAt(page, 'Parent'); above; above = dictAt(above, 'Parent')) {
-      if (seen.has(above)) break
-      seen.add(above)
-      for (const key of INHERITED) {
-        const value = above.get(key)
-        if (value && !page.has(key)) page.set(key, value)
-      }
-    }
-  }
-}
 
 function lookForLostLinks(
   { document, pages, chosen }: Source,
@@ -51,13 +33,22 @@ export function dropArticles({ document, chosen, lose }: Source): void {
   if (document.catalog.delete(name('Threads'))) lose('articles')
 }
 
-/** A program keeps its own copy of what it made here, and the pages of a site that it took. */
-function dropApplicationData({ document, chosen, lose }: Source): void {
+/** The names by which pages, bookmarks and scripts find something. The others are for programs. */
+const KEPT_NAMES = ['Dests', 'EmbeddedFiles', 'JavaScript'].map(name)
+const OF_PROGRAMS = ['PieceInfo', 'DPartRoot', 'SpiderInfo'].map(name)
+
+/** A program can keep its own copy of the pages that it made here. */
+export function dropApplicationData({ document, chosen, lose }: Source): void {
   const { catalog } = document
-  const owners = [catalog, ...Array.from(chosen, (page) => pageAt(document, page))]
-  const had = owners.map((owner) => owner.delete(name('PieceInfo'))).includes(true)
-  for (const key of ['IDS', 'URLS']) dictAt(catalog, 'Names')?.delete(name(key))
-  if (had) lose('applicationData')
+  const names = dictAt(catalog, 'Names')
+  if (names?.delete(name('Templates'))) lose('templates')
+  const others = names?.keys().filter((key) => !KEPT_NAMES.includes(key)) ?? []
+  for (const page of chosen) pageAt(document, page).delete(name('DPart'))
+  const had = [
+    ...OF_PROGRAMS.map((key) => catalog.delete(key)),
+    ...others.map((key) => names!.delete(key)),
+  ]
+  if (had.includes(true)) lose('applicationData')
 }
 
 const SMALL_PICTURES = /<(\w+):Thumbnails\b[^>]*>.*?<\/\1:Thumbnails>/gs
@@ -66,7 +57,7 @@ const SMALL_PICTURES = /<(\w+):Thumbnails\b[^>]*>.*?<\/\1:Thumbnails>/gs
 function dropPictureInMetadata({ catalog, context }: PDFDocument): void {
   const metadata = at(catalog, 'Metadata')
   if (!(metadata instanceof PDFRawStream)) return
-  const packet = new TextDecoder().decode(decodePDFRawStream(metadata).decode())
+  const packet = new TextDecoder().decode(bytesIn(metadata))
   const without = packet.replace(SMALL_PICTURES, '')
   if (without === packet) return
   const stream = context.stream(new TextEncoder().encode(without), {
@@ -78,7 +69,6 @@ function dropPictureInMetadata({ catalog, context }: PDFDocument): void {
 
 export function reduce(source: Source): void {
   const { document, chosen, gone, destinations, lose } = source
-  const { catalog } = document
   if (!gone.size) return
   const staying = new Set(Array.from(chosen, (page) => annotationsOf(document, page)).flat())
   for (const page of [...gone])
@@ -89,13 +79,12 @@ export function reduce(source: Source): void {
   if (lostLinks.length) lose('links', lostLinks)
   writeDestinations(document, destinations.named)
   dropArticles(source)
-  dropFields(document, gone)
-  dropTags(document, chosen, gone)
+  dropFields(document, gone, staying)
+  if (dropTags(document, chosen, gone)) lose('tags')
   dropApplicationData(source)
+  const own = Array.from(chosen, (page) => pageAt(document, page).delete(name('PieceInfo')))
+  if (own.includes(true)) lose('applicationData')
   dropPictureInMetadata(document)
-  const names = dictAt(catalog, 'Names')
-  names?.delete(name('Pages'))
-  if (names?.delete(name('Templates'))) lose('templates')
   dropLayers(document, keepOnlyShown(document, chosen), gone)
   dropWhatNothingRefersTo(document, (ref) => gone.has(ref))
   keepOnlyFontsInUse(document)

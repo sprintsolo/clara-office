@@ -106,14 +106,9 @@ type NameNow = (what: 'field' | 'attachment', input: number, name: string) => st
 
 const nameNowBy =
   (renamed: Composed['renamed']): NameNow =>
-  (what, input, name) => {
-    const [root, ...rest] = what === 'field' ? name.split('.') : [name]
-    const found = renamed.find(
-      (each) => each.what === what && each.input === input && [root, name].includes(each.before),
-    )
-    if (!found) return name
-    return found.before === name ? found.after : [found.after, ...rest].join('.')
-  }
+  (what, input, name) =>
+    renamed.find((each) => each.what === what && each.input === input && each.before === name)
+      ?.after ?? name
 
 function fieldNow(field: PdfField, input: number, now: NewPlaces, nameNow: NameNow) {
   const widgets = field.widgets.flatMap((widget) => {
@@ -158,11 +153,11 @@ function compareFields(
 }
 
 function compareLabels(inputs: readonly Input[], is: PdfContent, { picks }: NewPlaces): void {
-  const labels = picks.map(({ input, page }) => inputs[input]!.look.content.pages[page]!.label)
-  const hasLabels = labels.some((label) => label !== undefined)
-  labels.forEach((label, page) => {
-    const due = label ?? (hasLabels ? String(page + 1) : undefined)
-    if (due !== is.pages[page]!.label)
+  picks.forEach(({ input, page: was }, page) => {
+    const { label: before } = inputs[input]!.look.content.pages[was]!
+    const { label } = is.pages[page]!
+    const isNumbered = before === undefined && label === String(page + 1)
+    if (label !== before && !isNumbered)
       differ(`Page ${page} of the new file has another label.`, null)
   })
 }
@@ -278,12 +273,15 @@ const REASONS: Readonly<Record<LostPart, string>> = {
   applicationData: 'What a program kept for itself of the pages that it made is left out.',
 }
 
+const WORDS_FOR_SEVERAL_PAGES =
+  'Words that a screen reader says for a part on several pages are left out, because some of the pages are. What the parts are is still there.'
+
 export const lossesOf = ({ lost }: Composed, inputs: readonly Input[]): Loss[] =>
   lost.map(({ input, what, places }) => {
     const { edit } = inputs[input]!
     return {
       what,
-      reason: REASONS[what],
+      reason: what === 'tags' && edit === null ? WORDS_FOR_SEVERAL_PAGES : REASONS[what],
       ...(edit !== null && { edit }),
       places: places.map(({ page, rect }) => ({ page, ...(rect && { rect: rect as PdfRect }) })),
     }

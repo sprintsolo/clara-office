@@ -52,6 +52,7 @@ export function addLayers({ catalog }: PDFDocument, added: PDFDict | undefined):
   if (!layers.length) return
   const properties = ownDictAt(catalog, PROPERTIES)
   setItems(properties, 'OCGs', [...itemsAt(properties, 'OCGs'), ...layers])
+  setItems(properties, 'Configs', [...itemsAt(properties, 'Configs'), ...itemsAt(added, 'Configs')])
   const settings = ownDictAt(properties, 'D')
   const addedSettings = dictAt(added, 'D')
   const [wasOn, isOn] = [isOnIn(addedSettings), isOnIn(settings)]

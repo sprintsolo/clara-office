@@ -173,6 +173,15 @@ describe('the pages of the file', () => {
     expect(await partsOf(answer.bytes)).toEqual(await partsOf(contract))
   })
 
+  test('can be some without a label', async () => {
+    const cover = fileWithParts({
+      ...{ title: 'Book', value: 'Kim', attached: 'of the book', places: [0, 2] },
+      labels: '0 << >> 1 << /S /D >>',
+    })
+    const answer = done(await edits(cover, remove(2), emptyPage(0)))
+    expect((await partsOf(answer.bytes)).labels).toEqual(['', '2', '1'])
+  })
+
   test('are turned where they have other edits as well', async () => {
     const file = sample('contract.pdf')
     const before = await read(file)

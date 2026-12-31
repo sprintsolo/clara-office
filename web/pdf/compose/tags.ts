@@ -12,7 +12,8 @@ import {
 } from './objects'
 
 const TREE = 'StructTreeRoot'
-const SPOKEN_OR_TITLE = ['Alt', 'ActualText', 'E', 'T'].map(name)
+const TITLE = name('T')
+const SPOKEN = ['Alt', 'ActualText', 'E'].map(name)
 
 type Stays = 'yes' | 'partly' | 'no' | 'empty'
 const together = (parts: readonly Stays[]): Stays => {
@@ -44,9 +45,15 @@ function keepOnlyLooksInUse(tree: PDFDict): void {
   for (const look of looks.keys()) if (!used.has(look)) looks.delete(look)
 }
 
-export function dropTags({ catalog, context }: PDFDocument, chosen: Refs, gone: Set<PDFRef>): void {
+/** Gives back whether words that a screen reader says are gone from the pages that stay. */
+export function dropTags(
+  { catalog, context }: PDFDocument,
+  chosen: Refs,
+  gone: Set<PDFRef>,
+): boolean {
   const tree = dictAt(catalog, TREE)
-  if (!tree) return
+  if (!tree) return false
+  let hasLostWords = false
   const seen = new Set<PDFObject>()
 
   const stays = (entry: PDFObject, pageAbove: PDFObject | undefined): Stays => {
@@ -66,14 +73,17 @@ export function dropTags({ catalog, context }: PDFDocument, chosen: Refs, gone: 
   const ofElement = (entry: PDFObject, element: PDFDict, page: PDFObject | undefined): Stays => {
     const parts = partsOf(element).map((part) => ({ part, stays: stays(part, page) }))
     const found = together(parts.map(({ stays }) => stays))
-    const saysSomething = SPOKEN_OR_TITLE.some((key) => element.has(key))
+    const saysSomething = [TITLE, ...SPOKEN].some((key) => element.has(key))
     const all = found === 'empty' && saysSomething && page && !chosen.has(page) ? 'no' : found
     if (all === 'no') {
       if (entry instanceof PDFRef) gone.add(entry)
       return all
     }
     keepParts(element, parts)
-    if (all === 'partly') for (const key of SPOKEN_OR_TITLE) element.delete(key)
+    if (all === 'partly') {
+      element.delete(TITLE)
+      for (const key of SPOKEN) if (element.delete(key)) hasLostWords = true
+    }
     return all
   }
 
@@ -86,7 +96,7 @@ export function dropTags({ catalog, context }: PDFDocument, chosen: Refs, gone: 
   if (!parts.some((each) => each.stays !== 'no')) {
     catalog.delete(name(TREE))
     catalog.delete(name('MarkInfo'))
-    return
+    return false
   }
   keepParts(tree, parts)
 
@@ -102,6 +112,7 @@ export function dropTags({ catalog, context }: PDFDocument, chosen: Refs, gone: 
   tree.set(name('ParentTree'), context.obj({ Nums: byContent }))
   const byId = entriesOf(dictAt(tree, 'IDTree'), 'Names').filter(([, element]) => !isGone(element))
   setNames(tree, 'IDTree', byId)
+  return hasLostWords
 }
 
 /** Its tags would be numbered like those of the file that it is added to. */

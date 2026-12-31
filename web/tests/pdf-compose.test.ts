@@ -274,6 +274,158 @@ test('a link goes on to the address that its file has in two parts', async () =>
   )
 })
 
+describe('the pages of a form', () => {
+  const buttonsOn = async (options: readonly string[], chosen: string) => {
+    const document = await PDFDocument.create()
+    const group = document.getForm().createRadioGroup('plan')
+    for (const option of options) group.addOptionToPage(option, document.addPage())
+    group.select(chosen)
+    return document.save()
+  }
+  const chosenIn = async (file: Uint8Array) => {
+    const group = (await PDFDocument.load(file)).getForm().getRadioGroup('plan')
+    return [group.getSelected(), group.getOptions()]
+  }
+
+  test('keep the chosen button of a group, and none when it was on another page', async () => {
+    const file = await buttonsOn(['basic', 'gold', 'platinum'], 'gold')
+    const { bytes } = await composePdf([file], of(0, 1, 2))
+    expect(await chosenIn(bytes)).toEqual(['gold', ['gold', 'platinum']])
+    const { bytes: others } = await composePdf([file], of(0, 0, 2))
+    expect(await chosenIn(others)).toEqual([undefined, ['basic', 'platinum']])
+  })
+
+  test('keep the chosen button of a group that viewers draw themselves', async () => {
+    const button = (page: number, look: string) =>
+      `<< /Type /Annot /Subtype /Widget /Parent 100 0 R /AS /${look} /Rect [20 20 40 40] /P ${page} 0 R >>`
+    const file = pdfOf(
+      [{ entries: '/Annots [101 0 R]' }, { entries: '/Annots [102 0 R]' }],
+      [
+        '<< /FT /Btn /Ff 49152 /T (plan) /V /b /Kids [101 0 R 102 0 R] >>',
+        ...[button(3, 'Off'), button(5, 'b')],
+      ],
+      '/AcroForm << /Fields [100 0 R] >>',
+    )
+    const written = await writtenIn((await composePdf([file], of(0, 1))).bytes)
+    expect(written).toMatch(/\/V \/b\b/)
+  })
+
+  const field = (more: string) =>
+    `<< /Type /Annot /Subtype /Widget /FT /Tx /Rect [20 100 200 120] ${more} >>`
+  const formOf = (first: string, ...others: string[]) =>
+    pdfOf(
+      [{ drawing: text('A form', 20, 200), entries: '/Annots [100 0 R]' }],
+      [first, ...others],
+      `/AcroForm << /Fields [${others.length ? '101 0 R' : '100 0 R'}] >>`,
+    )
+
+  test('keep names apart, whichever way they are written', async () => {
+    const inOne = formOf(field('/T (person.name) /V (Kim)'))
+    const inTwo = formOf(
+      field('/T (name) /V (Lee) /Parent 101 0 R'),
+      '<< /T (person) /Kids [100 0 R] >>',
+    )
+    const orders = { inOne: [inOne, inTwo], inTwo: [inTwo, inOne] }
+    for (const [first, files] of Object.entries(orders)) {
+      const { bytes, renamed } = await composePdf(files, [...of(0, 0), ...of(1, 0)])
+      const [own, added] = first === 'inOne' ? ['Kim', 'Lee'] : ['Lee', 'Kim']
+      expect((await partsOf(bytes)).fields).toEqual([
+        `person.name = ${own} on 0`,
+        `person_2.name = ${added} on 1`,
+      ])
+      expect(renamed).toEqual([
+        { input: 1, what: 'field', before: 'person.name', after: 'person_2.name' },
+      ])
+    }
+  })
+
+  test('keep names apart when a place does not say of what field it is', async () => {
+    const quartz = formOf(
+      field('/T (name) /V (Kim)'),
+      '<< /T (name) /FT /Tx /V (Kim) /Kids [100 0 R] >>',
+    )
+    const { bytes } = await composePdf([quartz, quartz], [...of(0, 0), ...of(1, 0)])
+    const names = (await writtenIn(bytes)).match(/\/T .*/g)!
+    expect(new Set(names).size).toBe(2)
+    expect(names).toHaveLength(4)
+  })
+
+  test('keep the field of a page that says it is on another one', async () => {
+    const file = pdfOf(
+      [{ entries: '/Annots [100 0 R]' }, { entries: '/Annots [100 0 R]' }],
+      [field('/T (name) /V (Kim) /P 3 0 R')],
+      '/AcroForm << /Fields [100 0 R] >>',
+    )
+    const { bytes } = await composePdf([file], of(0, 1))
+    expect(await writtenIn(bytes)).toContain('/V (Kim)')
+    expect((await PDFDocument.load(bytes)).getForm().getFields()).toHaveLength(1)
+  })
+
+  test('do not ask viewers to draw fields that are not there any more', async () => {
+    const asking = pdfOf(
+      [{ entries: '/Annots [100 0 R]' }, {}],
+      [field('/T (name) /P 3 0 R')],
+      '/AcroForm << /Fields [100 0 R] /NeedAppearances true >>',
+    )
+    const { bytes } = await composePdf([asking, contract], [...of(0, 1), ...ANNEX])
+    expect(await asksForAppearances(bytes)).toBe(false)
+  })
+})
+
+test('a page that a file has in two places is two pages', async () => {
+  const twice = Buffer.from(
+    Buffer.from(pdfOf([{ drawing: text('Same', 20, 200) }, { drawing: text('Other', 20, 200) }]))
+      .toString('latin1')
+      .replace('/Kids [3 0 R 5 0 R]', '/Kids [3 0 R 3 0 R]'),
+    'latin1',
+  )
+  const textsOf = async (files: Uint8Array[], picks: PagePick[]) =>
+    (await partsOf((await composePdf(files, picks)).bytes)).texts
+  expect(await textsOf([twice], of(0, 1))).toEqual(['Same'])
+  expect(await textsOf([contract, twice], [...of(0, 0), ...of(1, 0, 1)])).toEqual([
+    ...['Contract 1', 'Same', 'Same'],
+  ])
+})
+
+test('an empty page can have content without a byte', async () => {
+  const empty = '<< /Length 0 /Filter /FlateDecode >>\nstream\n\nendstream'
+  const file = pdfOf([{ entries: '/Contents 100 0 R' }, {}], [empty])
+  expect((await partsOf((await composePdf([file], of(0, 0))).bytes)).texts).toEqual([''])
+})
+
+test('what programs keep of pages for themselves does not stay, and is named', async () => {
+  const kept = (words: string) => stream(words, '/Type /XObject /Subtype /Form /BBox [0 0 9 9]')
+  const file = pdfOf(
+    [{ entries: '/DPart 102 0 R' }, { entries: '/DPart 103 0 R' }],
+    [
+      kept('% a stamp'),
+      '<< /Type /DPartRoot /DPartRootNode 104 0 R >>',
+      '<< /Type /DPart /Parent 104 0 R /DPM << /Customer (first one) >> >>',
+      '<< /Type /DPart /Parent 104 0 R /DPM << /Customer (second one) >> >>',
+      '<< /Type /DPart /Parent 101 0 R /DParts [[102 0 R 103 0 R]] >>',
+    ],
+    '/Names << /AP << /Names [(Stamp) 100 0 R] >> >> /DPartRoot 101 0 R',
+  )
+  const { bytes, lost } = await composePdf([file], of(0, 0))
+  expect(await writtenIn(bytes)).not.toMatch(/a stamp|second one/)
+  expect(lost).toEqual([{ input: 0, what: 'applicationData', places: [] }])
+})
+
+test('words that a screen reader says for several pages are named when they go', async () => {
+  const file = pdfOf(
+    [{ entries: '/StructParents 0' }, { entries: '/StructParents 1' }],
+    [
+      '<< /Type /StructTreeRoot /K [101 0 R] >>',
+      `<< /Type /StructElem /S /Figure /P 100 0 R /Alt (A chart of two pages)
+        /K [<< /Type /MCR /Pg 3 0 R /MCID 0 >> << /Type /MCR /Pg 5 0 R /MCID 0 >>] >>`,
+    ],
+    '/MarkInfo << /Marked true >> /StructTreeRoot 100 0 R',
+  )
+  const { bytes, lost } = await composePdf([file], of(0, 0))
+  expect(await writtenIn(bytes)).not.toContain('A chart')
+  expect(lost).toEqual([{ input: 0, what: 'tags', places: [] }])
+})
+
 test('what the new file can not have is named', async () => {
   const script = '<< /S /JavaScript /JS (this.getField\\("name"\\).value = 1) >>'
   const file = pdfOf(

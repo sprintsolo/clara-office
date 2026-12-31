@@ -1,4 +1,4 @@
-import { PDFDict, PDFName, PDFNumber, PDFPageTree, type PDFRef } from 'pdf-lib'
+import { PDFName } from 'pdf-lib'
 import { writeDestinations } from './compose/destinations'
 import { dropXfa } from './compose/form'
 import { join } from './compose/join'
@@ -6,7 +6,8 @@ import { writeLabels } from './compose/labels'
 import { at, cutReferencesTo, name } from './compose/objects'
 import { insertBookmarks, movedTo, withoutPages, writeOutline } from './compose/outline'
 import { readFillRecords, writeFillRecords } from './compose/fill-records'
-import { keepInheritedOn, reduce } from './compose/reduce'
+import { keepInheritedOn, writePages } from './compose/pages'
+import { reduce } from './compose/reduce'
 import { openSource, type LostPart, type LostPlace, type Source } from './compose/source'
 import './names'
 import { dropWhatNothingRefersTo } from './unreferenced'
@@ -23,15 +24,6 @@ export type Renamed = {
 }
 export type Lost = { input: number; what: LostPart; places: readonly LostPlace[] }
 export type Composed = { bytes: Uint8Array; renamed: Renamed[]; lost: Lost[] }
-
-function writePages({ catalog, context }: Source['document'], pages: readonly PDFRef[]): void {
-  const tree = PDFPageTree.withContext(context)
-  const ref = context.register(tree)
-  tree.set(name('Kids'), context.obj([...pages]))
-  tree.set(name('Count'), PDFNumber.of(pages.length))
-  for (const page of pages) context.lookup(page, PDFDict).set(name('Parent'), ref)
-  catalog.set(name('Pages'), ref)
-}
 
 const highestVersion = (sources: readonly Source[]): string | undefined =>
   sources
@@ -55,15 +47,16 @@ export async function composePdf(
   const sources = await Promise.all(
     inputs.map((bytes, input) => {
       const pages = picks.flatMap((pick) => (pick.input === input ? pick.page : []))
-      return openSource(bytes, new Set(pages), (what, places = []) =>
-        lost.push({ input, what, places }),
-      )
+      return openSource(bytes, new Set(pages), (what, places = []) => {
+        if (!lost.some((other) => other.input === input && other.what === what))
+          lost.push({ input, what, places })
+      })
     }),
   )
   const version = highestVersion(sources)
   const fills = sources.map(({ document }) => readFillRecords(document))
   for (const source of sources) {
-    keepInheritedOn(source)
+    keepInheritedOn(source.document, source.chosen)
     reduce(source)
     if (dropXfa(source.document)) source.lose('xfa')
   }

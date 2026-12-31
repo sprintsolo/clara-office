@@ -1,5 +1,4 @@
 import {
-  decodePDFRawStream,
   PDFArray,
   PDFDict,
   PDFName,
@@ -9,7 +8,7 @@ import {
   type PDFDocument,
   type PDFObject,
 } from 'pdf-lib'
-import { at, dictAt, dictOf, name } from './objects'
+import { at, bytesIn, dictAt, dictOf, name } from './objects'
 
 const [SLASH, SPACE, HIGHEST_ASCII] = [0x2f, 0x20, 0x7f]
 const DELIMITERS = new Set(Array.from('()<>[]{}/%', (sign) => sign.charCodeAt(0)))
@@ -17,7 +16,7 @@ const endsName = (byte: number | undefined) =>
   byte === undefined || byte <= SPACE || byte === HIGHEST_ASCII || DELIMITERS.has(byte)
 
 function possibleNamesIn(stream: PDFRawStream): Set<PDFName> {
-  const bytes = decodePDFRawStream(stream).decode()
+  const bytes = bytesIn(stream)
   const names = new Set<string>()
   for (let at = bytes.indexOf(SLASH); at >= 0; at = bytes.indexOf(SLASH, at + 1)) {
     let end = at + 1

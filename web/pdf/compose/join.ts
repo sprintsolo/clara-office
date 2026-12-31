@@ -12,7 +12,7 @@ import { addLayers } from './layers'
 import { moveObjects } from './move'
 import { cutReferencesTo, dictAt, name } from './objects'
 import { withoutPages, writeOutline } from './outline'
-import { dropArticles } from './reduce'
+import { dropApplicationData, dropArticles } from './reduce'
 import type { Source } from './source'
 import { forgetTags } from './tags'
 
@@ -38,8 +38,7 @@ export function join(
   const names = dictAt(catalog, 'Names')
   const hasOwnScripts = names?.has(name('JavaScript')) || catalog.has(name('AA'))
   if (dropActions(document, actsOnTheForm).size || hasOwnScripts) lose('scripts')
-  if (names?.has(name('Templates'))) lose('templates')
-  if (catalog.has(name('PieceInfo'))) lose('applicationData')
+  dropApplicationData(added)
   if (catalog.has(name('OutputIntents'))) lose('colorProfile')
   rename('field', separateForm(document, base.document))
   rename(

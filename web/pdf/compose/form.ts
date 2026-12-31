@@ -20,22 +20,30 @@ import {
   ownDictAt,
   setItems,
   textAt,
+  withParents,
+  type Refs,
 } from './objects'
 
 const FORM = 'AcroForm'
 export const formOf = ({ catalog }: PDFDocument) => dictAt(catalog, FORM)
 
+const typeOf = (field: PDFDict) =>
+  withParents(field)
+    .map((each) => at(each, 'FT'))
+    .find(Boolean)
+
 function forgetChoiceThatIsGone(field: PDFDict): void {
   const chosen = at(field, 'V')
   if (!(chosen instanceof PDFName)) return
   const canShow = itemsAt(field, 'Kids').some((kid) => {
-    const looks = dictAt(dictAt(dictOf(field.context.lookup(kid)), 'AP'), 'N')
-    return looks?.has(chosen)
+    const button = dictOf(field.context.lookup(kid))
+    const [looks, look] = [dictAt(dictAt(button, 'AP'), 'N'), at(button, 'AS')]
+    return looks?.has(chosen) || look === chosen || (!looks && !look)
   })
   if (!canShow) field.set(name('V'), name('Off'))
 }
 
-export function dropFields(document: PDFDocument, gone: Set<PDFRef>): void {
+export function dropFields(document: PDFDocument, gone: Set<PDFRef>, staying: Refs): void {
   const { context } = document
   const form = formOf(document)
   if (!form) return
@@ -49,17 +57,25 @@ export function dropFields(document: PDFDocument, gone: Set<PDFRef>): void {
     const left = kids.filter(stays)
     const isGone =
       (entry instanceof PDFRef && gone.has(entry)) ||
-      (page instanceof PDFRef && gone.has(page)) ||
+      (page instanceof PDFRef && gone.has(page) && !staying.has(entry)) ||
       (kids.length > 0 && left.length === 0)
     if (isGone && entry instanceof PDFRef) gone.add(entry)
     if (!isGone && left.length < kids.length) {
       setItems(field, 'Kids', left)
+      const options = itemsAt(field, 'Opt')
+      if (typeOf(field) === name('Btn') && options.length === kids.length)
+        setItems(
+          field,
+          'Opt',
+          options.filter((_, index) => left.includes(kids[index]!)),
+        )
       forgetChoiceThatIsGone(field)
     }
     return !isGone
   }
-  setItems(form, 'Fields', itemsAt(form, 'Fields').filter(stays))
-  if (!form.has(name('Fields'))) form.set(name('Fields'), context.obj([]))
+  const fields = itemsAt(form, 'Fields').filter(stays)
+  form.set(name('Fields'), context.obj(fields))
+  if (!fields.length) form.delete(name('NeedAppearances'))
   setItems(
     form,
     'CO',
@@ -146,6 +162,37 @@ function renameFonts(document: PDFDocument, base: PDFDict | undefined): void {
   }
 }
 
+const kidsOf = (field: PDFDict | undefined, key: 'Fields' | 'Kids'): PDFDict[] =>
+  itemsAt(field, key).flatMap((kid) => dictOf(field!.context.lookup(kid)) ?? [])
+
+/** Programs find the name of a field upwards from its places, and not each of these is listed or says what it is a part of. */
+function rootsOf(form: PDFDict | undefined): PDFDict[] {
+  const fields = new Set(kidsOf(form, 'Fields'))
+  for (const field of fields) for (const kid of kidsOf(field, 'Kids')) fields.add(kid)
+  return [...new Set(Array.from(fields, (field) => withParents(field).at(-1)!))]
+}
+
+/** A dot parts the names of a field and of those above it, and some programs write it into one name. */
+const firstPartOf = (title: string | undefined) => title?.split('.', 1)[0]
+
+function namesUnder(root: PDFDict): string[] {
+  const names = new Set<string>()
+  const seen = new Set<PDFDict>()
+  const follow = (field: PDFDict, above: string) => {
+    if (seen.has(field)) return
+    seen.add(field)
+    const title = textAt(field, 'T')
+    const full = title === undefined ? above : above ? `${above}.${title}` : title
+    const named = kidsOf(field, 'Kids').filter(
+      (part) => part.has(name('T')) && part.has(name('Parent')),
+    )
+    if (!named.length) names.add(full)
+    for (const part of named) follow(part, full)
+  }
+  follow(root, '')
+  return [...names]
+}
+
 /**
  * Fields of one name are one field to a PDF program, and so those whose name is taken get another
  * one.
@@ -157,26 +204,27 @@ export function separateForm(
   const form = formOf(document)
   const own = formOf(base)
   renameFonts(document, own)
-  const fieldsIn = (of: PDFDict | undefined) =>
-    itemsAt(of, 'Fields').flatMap((field) => dictOf(of!.context.lookup(field)) ?? [])
-  const fields = fieldsIn(form)
-  const taken = new Set(fieldsIn(own).map((field) => textAt(field, 'T')))
-  const names = new Set(fields.map((field) => textAt(field, 'T')))
+  const fields = rootsOf(form)
+  const taken = new Set(rootsOf(own).map((field) => firstPartOf(textAt(field, 'T'))))
+  const names = new Set(fields.map((field) => firstPartOf(textAt(field, 'T'))))
   const renamed = new Map<string, string>()
+  const fullNames = new Map<string, string>()
   for (const field of fields) {
     for (const key of ['DA', 'Q']) {
       const given = form!.get(name(key))
       if (given && !field.has(name(key))) field.set(name(key), given)
     }
-    const before = textAt(field, 'T')
-    if (before === undefined || !taken.has(before)) continue
+    const title = textAt(field, 'T')
+    const first = firstPartOf(title)
+    if (title === undefined || first === undefined || !taken.has(first)) continue
     const isTaken = (text: string) => taken.has(text) || names.has(text)
-    const after = renamed.get(before) ?? freeName(before, isTaken)
+    const after = renamed.get(first) ?? freeName(first, isTaken)
     names.add(after)
-    renamed.set(before, after)
-    field.set(name('T'), PDFHexString.fromText(after))
+    renamed.set(first, after)
+    for (const each of namesUnder(field)) fullNames.set(each, after + each.slice(first.length))
+    field.set(name('T'), PDFHexString.fromText(after + title.slice(first.length)))
   }
-  return Array.from(renamed, ([before, after]) => ({ before, after }))
+  return Array.from(fullNames, ([before, after]) => ({ before, after }))
 }
 
 const hasFields = (form: PDFDict | undefined) => itemsAt(form, 'Fields').length > 0
