@@ -20,6 +20,7 @@ const NAMES: Record<EditorName, string> = {
   word: 'Word',
   excel: 'Excel',
   powerpoint: 'PowerPoint',
+  pdf: 'PDF',
 }
 
 const instructionsFor = (site: string) =>

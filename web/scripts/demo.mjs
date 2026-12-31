@@ -6,7 +6,6 @@ import { execFileSync } from 'node:child_process'
 import { constants, cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { samplePdf } from './sample-pdf.mjs'
 
 const web = resolve(fileURLToPath(import.meta.url), '../..')
 const samples = join(web, 'demo/samples')
@@ -42,6 +41,7 @@ export async function makeDemo(out) {
     run(...create, '--out', file)
     if (apply) run(...apply.toSpliced(2, 0, file))
   }
+  const { samplePdf } = await import('./sample-pdf.mjs')
   writeFileSync(join(out, 'samples/guide.pdf'), await samplePdf())
 }
 

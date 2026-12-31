@@ -212,7 +212,7 @@ const tools = agentTools.word // [{ name, description, inputSchema }, …] for y
 const answer = await editor.runAgentCommand('read_document', {})
 ```
 
-- **Not for PDF.** The PDF editor has no commands yet, so every command is refused there.
+- **Not for PDF.** The PDF editor has no commands yet, so `agentTools.pdf` is an empty list and every command is refused there.
 - **You allow it.** Without the setting `agents` every command is refused. You can switch it on and off at any time.
 - **`agent-tools.js`** and `agent-tools.d.ts` are in the build, beside `embed.js`. The file is plain data without dependencies, for a browser and for Node.js. Each tool has a `name`, a `description` and an `inputSchema` in JSON Schema, which is the form in which MCP servers and the APIs of language models take tools. No name occurs twice, so the tools of several editors fit into one list. Take the file again when you take a new build.
 - **`runAgentCommand(name, input)`** resolves with an answer that can be written as JSON. It rejects when the command is refused, and then nothing has changed. There are two exceptions, and the message names them: a batch of Excel operations of which one failed after others were applied, and a command that timed out, for example because your application took more than two minutes to store a file. Pass the message of the error on to the agent: it says why, and what to do instead. Commands run one after the other.
