@@ -95,13 +95,14 @@ export interface EditorSettings {
 /** Text or bytes. Text may be given back as its bytes in UTF-8. */
 export type PersonalValue = string | ArrayBuffer | Uint8Array
 
-/** What a person set up in the editors: options, keyboard, dictionary, templates and themes. */
+/** What a person set up in the editors: options, keyboard, dictionary, templates, themes and signatures. */
 export interface PersonalSettings {
   /** Everything that `onChange` handed over for this person, by its name. */
   items: Record<string, PersonalValue>
   /**
    * Stores one item under its name, or deletes it when the value is `null`. Calls for the same name
-   * come one after the other. A template or a theme counts as saved when the promise resolves.
+   * come one after the other. A template, a theme or a signature counts as saved when the promise
+   * resolves.
    */
   onChange(name: string, value: string | Uint8Array | null): void | Promise<void>
 }

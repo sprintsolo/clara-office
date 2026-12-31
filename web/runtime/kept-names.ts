@@ -125,8 +125,13 @@ export interface KeptFile {
   name: string
   bytes: Uint8Array
 }
-const KEPT_FILE = /^(?:Templates\/[^/\\]+\.(?:dotx|potx)|Themes\/[^/\\]+\.thmx)$/i
-export const isKeptFile = (name: string): boolean => KEPT_FILE.test(name)
+export const SIGNATURES = 'pdf-signatures.json'
+export const KEPT_FILE_PREFIXES: readonly string[] = [
+  ...KEPT_FOLDERS.map((each) => `${each}/`),
+  SIGNATURES,
+]
+const IN_FOLDER = /^(?:Templates\/[^/\\]+\.(?:dotx|potx)|Themes\/[^/\\]+\.thmx)$/i
+export const isKeptFile = (name: string): boolean => name === SIGNATURES || IN_FOLDER.test(name)
 export const nameOfKeptFile = (path: string): string | undefined => {
   const name = path.slice(USER_DATA.length + 1)
   return path.startsWith(`${USER_DATA}/`) && isKeptFile(name) ? name : undefined

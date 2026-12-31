@@ -13,6 +13,7 @@ import {
   pickFiles,
   showMessage,
   coverPageForGood,
+  leaveEscapeToMessages,
   type Filter,
   type MessageOptions,
 } from './dialog'
@@ -41,7 +42,7 @@ import {
   writeKeptText,
 } from './kept'
 import { askToForgetEverything, askWhereToSave } from './kept-dialogs'
-import { APP_SETTINGS, KEYBOARDS, type KeptFolder } from './kept-names'
+import { APP_SETTINGS, KEYBOARDS } from './kept-names'
 import { changeLanguage, inChosenLanguage, language, onMac } from './language'
 import { takeHandover, type HandedDocument } from './new-tab'
 import {
@@ -113,6 +114,7 @@ const hasUnsavedEdits = (page: EditorPage) => unsaved || hasUndeliveredFile() ||
 export async function startPage(page: EditorPage): Promise<void> {
   if (!('process' in globalThis))
     Object.assign(globalThis, { process: { platform: onMac ? 'darwin' : 'linux', env: {} } })
+  leaveEscapeToMessages()
   const query = new URLSearchParams(location.search)
   if (isChildWindow(query)) {
     const labels = inChosenLanguage(LABELS)
@@ -360,7 +362,14 @@ async function openPage(
           return { error: error instanceof Error ? error.message : String(error) }
         }
       },
-      'kept-files': (folder) => readKeptFiles(folder as KeptFolder),
+      async 'kept-files'(prefix) {
+        try {
+          return { files: await readKeptFiles(prefix as string) }
+        } catch (error) {
+          console.error(error)
+          return { error: error instanceof Error ? error.message : String(error) }
+        }
+      },
       async agent(options) {
         const { command, input } = options as { command: CommandInPage; input: unknown }
         try {
