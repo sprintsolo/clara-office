@@ -5,10 +5,12 @@ import {
   degrees,
   endPath,
   PDFDocument,
+  PDFOperator,
   popGraphicsState,
   pushGraphicsState,
   rectangle,
   type PDFImage,
+  type PDFOperatorNames,
   type PDFPage,
 } from 'pdf-lib'
 import { getDocument, OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs'
@@ -202,6 +204,32 @@ describe('the saved page shows new pixels of a picture as the screen did', () =>
     const bytes = await replaced(await halfShown(), WIDE, twoColors(BLUE, RED))
     expect(isNear(await colorOnPage(bytes, 60, 300), BLUE)).toBe(true)
     expect(isNear(await colorOnPage(bytes, 240, 300), RED)).toBe(true)
+  })
+
+  test.each([
+    ['in the shape of an L', '50 250 m 150 250 l 150 280 l 80 280 l 80 350 l 50 350 l h W n'],
+    ['with a hole', '50 250 100 100 re 70 270 60 60 re W* n'],
+    ['in two parts', '50 250 40 100 re 110 250 40 100 re W n'],
+  ])('and one that is clipped %s does not disappear', async (_, frame) => {
+    const page = await pageWith((page, picture) => {
+      page.pushOperators(pushGraphicsState(), PDFOperator.of(frame as PDFOperatorNames))
+      page.drawImage(picture, { x: 50, y: 250, width: 100, height: 100 })
+      page.pushOperators(popGraphicsState())
+    })
+    const bytes = await replaced(page, PLACE, pictureOf(255))
+    expect(isNear(await colorOnPage(bytes, 55, 265), RED)).toBe(true)
+  })
+
+  test('after one in a round frame was cropped', async () => {
+    const page = await pageWith((page, picture) => {
+      const frame =
+        '150 300 m 150 327.6 127.6 350 100 350 c 72.4 350 50 327.6 50 300 c 50 272.4 72.4 250 100 250 c 127.6 250 150 272.4 150 300 c h W n'
+      page.pushOperators(pushGraphicsState(), PDFOperator.of(frame as PDFOperatorNames))
+      page.drawImage(picture, { x: 50, y: 250, width: 100, height: 100 })
+      page.pushOperators(popGraphicsState())
+    })
+    const bytes = await replaced(page, PLACE, pictureOf(255), [50, 250, 100, 350])
+    expect(isNear(await colorOnPage(bytes, 97, 347), RED)).toBe(true)
   })
 
   test('when it had been turned and saved before', async () => {

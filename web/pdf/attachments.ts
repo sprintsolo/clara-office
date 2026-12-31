@@ -41,9 +41,8 @@ function partsOf(object: PDFObject | undefined): PDFObject[] {
 }
 
 function dropWhatNothingRefersTo({ context }: PDFDocument): void {
-  const { Root, Info } = context.trailerInfo
   const found = new Set<PDFRef>()
-  const left: (PDFObject | undefined)[] = [Root, Info]
+  const left: (PDFObject | undefined)[] = Object.values(context.trailerInfo)
   while (left.length > 0) {
     const next = left.pop()
     if (!(next instanceof PDFRef)) for (const part of partsOf(next)) left.push(part)
@@ -62,10 +61,15 @@ const attached = ({ catalog }: PDFDocument): PDFObject[] =>
     ?.lookupMaybe(PDFName.of('Names'), PDFArray)
     ?.asArray() ?? []
 
-function dropFromAssociatedFiles({ catalog }: PDFDocument, removed: PDFObject[]): void {
-  const files = catalog.lookupMaybe(PDFName.of('AF'), PDFArray)
-  for (let index = (files?.size() ?? 0) - 1; index >= 0; index--)
-    if (removed.includes(files!.get(index))) files!.remove(index)
+/** ISO 32000-2, 14.13: the document, a page, a picture and others may name files as belonging to them. */
+function dropFromAssociatedFiles({ context }: PDFDocument, removed: PDFObject[]): void {
+  for (const [, object] of context.enumerateIndirectObjects()) {
+    const dict = object instanceof PDFStream ? object.dict : object
+    const files = dict instanceof PDFDict && dict.lookup(PDFName.of('AF'))
+    if (!(files instanceof PDFArray)) continue
+    for (let index = files.size() - 1; index >= 0; index--)
+      if (removed.includes(files.get(index))) files.remove(index)
+  }
 }
 
 export function applyAttachments(pdf: PDFDocument, changes: PdfAttachmentOps): void {

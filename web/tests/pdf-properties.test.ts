@@ -1,7 +1,9 @@
 import {
   decodePDFRawStream,
   PDFDocument,
+  PDFInvalidObject,
   PDFName,
+  PDFString,
   type PDFContext,
   type PDFRawStream,
   type PDFStream,
@@ -131,6 +133,21 @@ describe('the properties of a document', () => {
     expect(metadata).toContain('최종본')
     for (const kept of ['한빛상사', '>용역<', '<rdf:li>계약<', '<pdf:Keywords>계약<'])
       expect(metadata).toContain(kept)
+  })
+
+  test('that name keywords with an empty one between them stay when the title is changed', async () => {
+    const before = await PDFDocument.load(await contract(OF_LIBREOFFICE))
+    before.getInfoDict().set(PDFName.of('Keywords'), PDFString.of('a,, b'))
+    const document = await changed(await before.save(), { title: 'new', keywords: 'a,, b' })
+    expect(metadataStreams(document)[0]).toContain('<pdf:Keywords>계약<')
+  })
+
+  test('are changed although the old ones cannot be read', async () => {
+    const before = await PDFDocument.load(await contract(OF_LIBREOFFICE))
+    const unreadable = PDFInvalidObject.of(Buffer.from('<< /Title --5 >>'))
+    before.context.trailerInfo.Info = before.context.register(unreadable)
+    const document = await changed(await before.save(), { title: '최종본' })
+    expect(document.getTitle()).toBe('최종본')
   })
 
   test('are changed where the metadata writes them as attributes', async () => {
