@@ -1,4 +1,5 @@
 import { deflateSync } from 'node:zlib'
+import { PDFDocument } from 'pdf-lib'
 
 type PageGiven = {
   drawing?: string | Buffer
@@ -204,3 +205,10 @@ export const withLayerOff = () =>
     ['<< /Type /OCG /Name (Answers) >>'],
     '/OCProperties << /OCGs [100 0 R] /D << /Order [100 0 R] /OFF [100 0 R] >> >>',
   )
+
+/** A black page whose lower left corner is at 500, 100. */
+export async function blackPageElsewhere(): Promise<Uint8Array> {
+  const document = await PDFDocument.load(pdfOf([{ drawing: '0 g 500 100 400 300 re f' }]))
+  document.getPage(0).setMediaBox(500, 100, 400, 300)
+  return document.save({ useObjectStreams: false })
+}

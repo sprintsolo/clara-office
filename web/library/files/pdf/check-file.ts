@@ -1,4 +1,4 @@
-import type { Change, Loss, PdfContent, PdfPage, PdfRect, Place } from '../contract'
+import type { Change, Loss, PdfBookmark, PdfContent, PdfPage, PdfRect, Place } from '../contract'
 import { differ, same } from './difference'
 import type { EffectOf } from './effect'
 
@@ -48,11 +48,13 @@ const LOST: Readonly<Record<Exclude<Loss['what'], 'tags' | 'calculation'>, strin
   attachments: 'The new file does not have these attached files.',
   properties: 'The new file does not have these properties. Set them with an edit of its own.',
   fields:
-    'The new file has no form. Its fields are seen with their values, and are no longer filled in.',
+    'The new file has no form. Its fields are seen with their values, and are no longer filled in. One that is not meant for printing, or that the file can not show, is not seen.',
   comments:
     'The comments and markings are drawn on the page and are a part of it. A note is seen as its sign, without its text. One that is not meant for printing, or of which the file holds no picture, is not seen.',
   labels: 'The new file numbers its pages from 1.',
 }
+const withChildren = (bookmarks: readonly PdfBookmark[]): PdfBookmark[] =>
+  bookmarks.flatMap((bookmark) => [bookmark, ...withChildren(bookmark.children)])
 const NO_TAGS = 'The new file does not say what its text is, for a screen reader.'
 
 function lossesOf(before: PdfContent, after: PdfContent): Loss[] {
@@ -63,7 +65,7 @@ function lossesOf(before: PdfContent, after: PdfContent): Loss[] {
   const comments = before.pages.flatMap(({ annotations }) => annotations)
   const keepsComments = keepsAny(({ annotations }) => annotations)
   const places: Record<keyof typeof LOST, Place[]> = {
-    bookmarks: before.bookmarks.map(({ place }) => place),
+    bookmarks: withChildren(before.bookmarks).map(({ place }) => place),
     links: links
       .filter(({ target }) => !keepsAddresses || typeof target !== 'string')
       .map(({ place }) => place),

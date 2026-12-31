@@ -15,6 +15,7 @@ import type { DrawingInput, SavePdfRequest } from '../../../../apps/pdf/src/shar
 import { drawn } from './drawn'
 import { sample } from './library'
 import {
+  blackPageElsewhere,
   onCalibratedGrey,
   pdfOf,
   rowOfCells,
@@ -295,6 +296,13 @@ test('GenOffice leaves a gradient where it was on a page of another size', async
   const isAtItsMiddle = expect.closeTo(128, -1)
   expect((await drawn(withGradientFromBlackToWhite()))(200, 150)).toEqual(isAtItsMiddle)
   expect((await drawn(twiceAsLarge, [800, 600]))(400, 300)).toBeGreaterThan(250)
+})
+
+test('GenOffice leaves a page out of its sheet whose corner is not at 0, 0', async () => {
+  const source = await blackPageElsewhere()
+  expect((await drawn(source))(200, 150)).toBe(0)
+  const sheet = await mergePagesBytes(source, IN_PAIRS)
+  expect((await drawn(sheet, [300, 400]))(75, 200)).toBe(255)
 })
 
 test.each([

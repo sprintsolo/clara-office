@@ -5,7 +5,14 @@ import { drawn } from './drawn'
 import { fill, formOf, textField } from './forms'
 import { bytesOf, editingProcesses, edits, sample } from './library'
 import { done, note, read, replace, setMetadata, textsOf } from './pdf-edits'
-import { blackPictureOf, pdfOf, text, withGradientFromBlackToWhite, withLayerOff } from './pdfs'
+import {
+  blackPageElsewhere,
+  blackPictureOf,
+  pdfOf,
+  text,
+  withGradientFromBlackToWhite,
+  withLayerOff,
+} from './pdfs'
 
 const contract = sample('contract.pdf')
 const form = sample('form.pdf')
@@ -134,6 +141,12 @@ describe('pages get another size', () => {
 })
 
 describe('several pages are printed on one sheet', () => {
+  test('wherever the corner of a page is', async () => {
+    const edit: Edit = { op: 'mergePages', perSheet: 2 }
+    const sheet = bytesOf(await edits(await blackPageElsewhere(), edit))
+    expect((await drawn(sheet, [300, 400]))(75, 200)).toBe(0)
+  })
+
   test('in rows or in columns, with a line between them', async () => {
     const at = async (edit: object) => {
       const bytes = bytesOf(await edits(twoPages, { op: 'mergePages', perSheet: 4, ...edit }))
@@ -168,6 +181,9 @@ describe('several pages are printed on one sheet', () => {
     expect(answer.lost!.map(({ what }) => what)).toEqual(
       expect.arrayContaining(['bookmarks', 'links', 'attachments', 'properties', 'comments']),
     )
+    expect(answer.lost!.find(({ what }) => what === 'bookmarks')!.places).toEqual([
+      ...[{ bookmark: [0] }, { bookmark: [0, 0] }, { bookmark: [1] }],
+    ])
   })
 })
 
