@@ -10,6 +10,7 @@ import type {
 } from '../contract'
 import type { Problem } from '../editing'
 import { compareForm } from './check-form'
+import { compareOutside } from './check-outside'
 import { Difference, differ, onlyEditOf, same } from './difference'
 import { PROPERTIES } from './edits'
 import { ofKind, type EffectOf, type Expected } from './effect'
@@ -322,8 +323,6 @@ function compareProperties(
 
 function compareRest(before: PdfContent, after: PdfContent): void {
   const parts = {
-    bookmarks: 'the bookmarks',
-    attachments: 'the attached files',
     allowed: 'what the file allows',
     hasTags: 'the accessibility tags',
     hasXfa: 'the older form of the kind XFA',
@@ -342,7 +341,11 @@ function compared(before: Look, after: Look, expected: readonly Expected[]): Com
   compareRest(was, is)
   const form = compareForm(before.widgets, after.widgets, expected)
   const properties = ofKind(expected, 'properties')
-  const changes = [...form.changes, ...compareProperties(was.properties, is.properties, properties)]
+  const changes = [
+    ...form.changes,
+    ...compareOutside(was, is, expected),
+    ...compareProperties(was.properties, is.properties, properties),
+  ]
   const pagesWithoutTags: PagePlace[] = []
   for (const [page, old] of was.pages.entries()) {
     const now = is.pages[page]!

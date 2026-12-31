@@ -31,6 +31,7 @@ function combined(requests: readonly Request[]): Omit<SavePdfRequest, 'path'> {
     ...(requests.some(({ metadata }) => metadata) && {
       metadata: Object.assign({}, ...requests.map(({ metadata }) => metadata)),
     }),
+    outline: requests.find(({ outline }) => outline)?.outline,
     annotationAuthor: AUTHOR,
     formValues: [],
     stamps: [],

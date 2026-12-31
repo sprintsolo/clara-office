@@ -3,6 +3,7 @@ import type { SavePdfRequest } from '../../../../apps/pdf/src/shared/ipc'
 import '../../../pdf/names'
 import { setPropertiesAsGiven } from '../../../pdf/properties-in-xmp'
 import { dropWhatNothingRefersTo } from '../../../pdf/unreferenced'
+import { changeAttachments } from './attach'
 import { changeForm } from './fill'
 import type { Request } from './rule'
 
@@ -72,6 +73,7 @@ export async function writtenWhole(
     parseSpeed: WITHOUT_LIMIT,
   })
   if (changes.metadata) setPropertiesAsGiven(document, changes.metadata)
+  changeAttachments(document, requests)
   dropWhatIsGone(document, changes, changeForm(document, requests))
   const written = await document.save({
     useObjectStreams: Buffer.from(appended.buffer, appended.byteOffset, appended.length).includes(

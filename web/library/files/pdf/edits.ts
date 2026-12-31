@@ -50,6 +50,7 @@ import {
   type PdfRule,
 } from './rule'
 import { FORM_EDITS } from './form-edits'
+import { OUTSIDE_EDITS } from './outside-edits'
 
 const LARGEST_FONT = 1_000
 const THICKEST_LINE = 1_000
@@ -480,10 +481,11 @@ const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
     },
   ),
   ...FORM_EDITS,
+  ...OUTSIDE_EDITS,
 }
 
 const UNSAVED = 'It changes an edit that is not saved yet. Pass the edit as it is meant to be.'
-const LATER = 'This version does not edit forms, pictures and pages.'
+const LATER = 'This version does not add, turn, sort or delete pages.'
 const ON_UNSAVED = new Set([
   ...['removeMarkup', 'removeDrawing', 'setNoteContents', 'moveDrawing', 'setDrawingRect'],
   ...['removeTextEdit', 'removeTextInsert', 'patchTextInsert', 'setImageEditRect'],
@@ -499,10 +501,11 @@ export function whyNotSupported(edit: Edit): string | undefined {
   return `"${edit?.op}" is not supported in a PDF. ${isKnown ? reasonAgainst(edit.op) : 'GenOffice has no such edit.'}`
 }
 
-const usageWithoutAdviceOnTools = (op: string) => OP_DOCS[op]!.sig.split(' — ')[0]!
+const withoutAdviceOnTools = (usage: string) => usage.split(' — ')[0]!
+const usageOf = (op: string) => PDF_EDITS[op]!.usage ?? withoutAdviceOnTools(OP_DOCS[op]!.sig)
 
 export const pdfEdits = (): Supported[] => {
-  const names = Object.keys(OP_DOCS)
+  const names = [...new Set([...Object.keys(OP_DOCS), ...Object.keys(PDF_EDITS)])]
   const reasons = Object.fromEntries(names.map((op) => [op, reasonAgainst(op)]))
-  return possibleEdits(names, PDF_EDITS, reasons, usageWithoutAdviceOnTools)
+  return possibleEdits(names, PDF_EDITS, reasons, usageOf)
 }
