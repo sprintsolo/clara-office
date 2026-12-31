@@ -1,3 +1,5 @@
+import { dialogTitle } from '@genoffice/ui'
+import { t } from '../../apps/pdf/src/renderer/i18n/locale'
 import { showMessage } from '../runtime/dialog'
 import { inChosenLanguage } from '../runtime/language'
 import koreanUrl from '../pdf/ClaraSansKR-Regular.ttf.gz?url'
@@ -42,10 +44,18 @@ function bringLetters(): Promise<void> {
   return letters
 }
 
-const isWithKorean = (button: HTMLButtonElement) =>
-  [...(button.closest(DRAWN_AS_PICTURES)?.querySelectorAll<HTMLInputElement>(FIELDS) ?? [])].some(
-    ({ value }) => KOREAN.test(value),
+/** GenOffice has one dialog for the text that it draws on a form and the text that it saves with a font. */
+const isSavedWithFont = (dialog: Element) =>
+  (['insertTextTitle', 'editInsertedText'] as const).some(
+    (title) => dialog.getAttribute('aria-label') === dialogTitle(t(title)),
   )
+function isWithKorean(button: HTMLButtonElement): boolean {
+  const dialog = button.closest(DRAWN_AS_PICTURES)
+  if (!dialog || isSavedWithFont(dialog)) return false
+  return [...dialog.querySelectorAll<HTMLInputElement>(FIELDS)].some(({ value }) =>
+    KOREAN.test(value),
+  )
+}
 
 const waiting = new WeakSet<HTMLButtonElement>()
 async function pressWithLetters(button: HTMLButtonElement): Promise<void> {
@@ -66,8 +76,10 @@ async function pressWithLetters(button: HTMLButtonElement): Promise<void> {
 /** GenOffice draws headers, watermarks and typed signatures as pictures, and a canvas does not wait for a font. */
 export function drawKoreanLettersOnPictures(): void {
   window.addEventListener('input', ({ target }) => {
-    if (target instanceof Element && target.matches(`${DRAWN_AS_PICTURES} :is(${FIELDS})`))
-      if (KOREAN.test((target as HTMLInputElement).value)) bringLetters().catch(() => {})
+    if (!(target instanceof Element && target.matches(FIELDS))) return
+    const dialog = target.closest(DRAWN_AS_PICTURES)
+    if (!dialog || isSavedWithFont(dialog)) return
+    if (KOREAN.test((target as HTMLInputElement).value)) bringLetters().catch(() => {})
   })
   window.addEventListener(
     'click',
