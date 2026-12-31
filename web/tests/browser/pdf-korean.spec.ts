@@ -236,7 +236,8 @@ test('fields are found on a form of paper, moved, changed, removed and filled in
   await drag(page.locator('.pdf-formdesign-handle.is-se'), 0, 60)
   await settings.getByLabel('Multi-line').check()
 
-  const first = await save(done)
+  await done()
+  const first = await save()
   expect(await valuesIn(first)).toEqual({ name: '홍길동', city: undefined })
   expect(await linesIn(first, 'name')).toEqual(['홍길동'])
   const [name, city] = [await rectangleOf(first, 'name'), await rectangleOf(first, 'city')]
@@ -252,7 +253,8 @@ test('fields are found on a form of paper, moved, changed, removed and filled in
 
   await tab(page, 'Form Design')
   await drag(designed('name'), 60, 0)
-  const third = await save(done)
+  await done()
+  const third = await save()
   expect((await rectangleOf(third, 'name')).x).toBeGreaterThan(name.x + 20)
   expect(await linesIn(third, 'name')).toEqual(['홍길동'])
   expect(problems).toEqual([])

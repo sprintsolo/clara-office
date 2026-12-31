@@ -4,13 +4,20 @@ import { configuredDefaultSaveDir } from '@genoffice/electron-utils'
 import { configurePdfRuntime, pdfIsDirty } from '../../apps/pdf/src/main/pdf-main'
 import { changePropertiesInXmpToo } from '../pdf/properties-in-xmp'
 import { app, shell } from '../runtime/electron-main'
-import { isSaving, serve } from '../runtime/host'
+import { serve } from '../runtime/host'
 import { fetchPdfiumWhenContentIsEdited } from './pdf-content-edits'
 import { findShownPdfByFormerNames, moveShownPdf, newPdf, shownPdf, showPdf } from './pdf-document'
+import { isAheadOfApplication, keepUntilSaved } from './pdf-kept-writes'
 import { drawPdfMenu } from './pdf-menu'
 import { openDroppedPdfs } from './pdf-open'
 import { drawFieldsWithOwnFonts, writeTextWithOwnFonts } from './pdf-own-fonts'
-import { saveCopiesUnderTheirName } from './pdf-save'
+import { letEarlierEditsBeSaved, refuseChangesWhileReadOnly } from './pdf-read-only'
+import {
+  keepNameWhilePagesChange,
+  exportBesideTheDocument,
+  isHandedOverAtOnce,
+  saveCopiesUnderTheirName,
+} from './pdf-save'
 import { isSignedCopy, signWithCertificateFiles } from './pdf-sign'
 
 const folderOfNewFiles = configuredDefaultSaveDir(app)
@@ -20,21 +27,26 @@ drawFieldsWithOwnFonts()
 changePropertiesInXmpToo()
 
 serve({
-  isDocument: (path) => isSaving() || path === shownPdf().path || isSignedCopy(path),
+  isDocument: (path) => isHandedOverAtOnce(path) || path === shownPdf().path || isSignedCopy(path),
+  keepUntilSaved: (path, copyBytes) => !isHandedOverAtOnce(path) && keepUntilSaved(path, copyBytes),
   async open(path) {
     const view = showPdf(path ?? (await newPdf()))
     saveCopiesUnderTheirName()
+    exportBesideTheDocument()
     writeTextWithOwnFonts()
     signWithCertificateFiles()
     fetchPdfiumWhenContentIsEdited()
     findShownPdfByFormerNames()
+    keepNameWhilePagesChange()
     openDroppedPdfs()
+    refuseChangesWhileReadOnly()
     drawPdfMenu()
     return view
   },
   isOpenDocumentOutsideWork: (_id, path) => path.startsWith(`${folderOfNewFiles}/`),
-  hasUnsavedEdits: pdfIsDirty,
+  hasUnsavedEdits: (id) => pdfIsDirty(id) || isAheadOfApplication(),
   drawMenu: drawPdfMenu,
+  setViewing: letEarlierEditsBeSaved,
   rename(_id, _from, to) {
     moveShownPdf(to(shownPdf().path).replace(/\.pdf(?=\.pdf$)/i, ''))
     return shownPdf().path
