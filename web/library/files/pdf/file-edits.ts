@@ -8,18 +8,25 @@ import {
   type MergePagesOptions,
 } from '../../../../apps/pdf/src/main/save-pdf'
 import { withDrawnAnnotations } from '../../../pdf/drawn-annotations'
+import { hasHiddenLayers } from '../../../pdf/layers'
 import { scalePatternsOf } from '../../../pdf/patterns'
 import { dropWhatNothingRefersTo } from '../../../pdf/unreferenced'
 import type { PdfRect } from '../contract'
-import { WrongPlace } from '../editing'
+import { EditRefused, WrongPlace } from '../editing'
 import { flag, integer, list, object, oneOf, password } from '../fields'
 import { ofKind, type Effect, type Expected } from './effect'
 import { formOf } from './form'
-import { assertHidesNoLayers } from './layers'
 import { whyNotLockedWith } from './passwords'
 import { isTurnedOver, page, pageOf, rect, rule, WRONG_WAY, type PdfRule } from './rule'
 
 type Permissions = PdfProtection['permissions']
+
+const WOULD_SHOW_LAYERS =
+  'The pages have layers that are switched off, and what is on them would be seen in the new file.'
+function assertHidesNoLayers(document: PDFDocument): void {
+  if (hasHiddenLayers(document))
+    throw new EditRefused({ status: 'unsupported', edit: 0, reason: WOULD_SHOW_LAYERS })
+}
 
 const PAPER_IN_POINTS = {
   A3: [842, 1191],

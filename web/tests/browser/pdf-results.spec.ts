@@ -4,6 +4,7 @@ import { strFromU8, unzipSync } from 'fflate'
 import { PDFDocument, PDFName } from 'pdf-lib'
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { encryptDocument } from '../../../apps/pdf/src/main/pdf-crypt'
+import { withLayers } from '../../library/files/tests/pdfs'
 import { collectDownloads, open, sample } from './editor'
 import {
   commentsIn,
@@ -200,6 +201,20 @@ test('nothing is made from pages with marks that are not removed yet', async ({ 
     await make(page)
     const notice = page.locator('.pdf-toast-notice')
     await expect(notice).toContainText(/redact/i)
+    await notice.getByRole('button').click()
+    await expect(notice).toHaveCount(0)
+  }
+  expect(downloads).toHaveLength(0)
+})
+
+test('no sheets and no parts are made of pages with a hidden layer', async ({ page }) => {
+  const document = await PDFDocument.load(withLayers())
+  document.addPage()
+  const { downloads } = await start(page, await document.save())
+  for (const make of [putPagesOnSheets, cutPages]) {
+    await make(page)
+    const notice = page.locator('.pdf-toast-notice')
+    await expect(notice).toContainText('This PDF has hidden layers')
     await notice.getByRole('button').click()
     await expect(notice).toHaveCount(0)
   }

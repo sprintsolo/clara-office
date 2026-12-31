@@ -71,7 +71,7 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - "puts the end of a changed text where its space was": `hasItsSpaces` in `letters.ts`.
   - "leaves a gradient where it was on a page of another size": `web/pdf/patterns.ts`, and its call in `resize` of `web/library/files/pdf/file-edits.ts`.
   - "leaves a page out of its sheet whose corner is not at 0, 0": `moveCornersToZero` in `web/pdf/drawn-annotations.ts`.
-  - "leaves out of its sheets that a layer is switched off" and the same of its parts: `layers.ts`.
+  - "leaves out of its sheets that a layer is switched off" and the same of its parts: `web/pdf/layers.ts`, with `assertHidesNoLayers` in `web/library/files/pdf/file-edits.ts` and `withoutHiddenLayers` in `web/runtime/stub/pdf-save-pdf.ts`.
   - "crops no page that is not there, and says nothing": nothing to remove. `pageOf` in `rule.ts` also serves the other edits.
   - "changes the colours of a page with a changed text": `pictures.ts`, and what `check.ts` and `look.ts` do with it.
   - "moves the other cells of a row with a changed text": the comparison stays, because it also shows that an edit did what it was asked for. Remove only the sentence about it in the README of the package.

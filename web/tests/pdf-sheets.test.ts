@@ -1,6 +1,9 @@
+import { getUiLang } from '@genoffice/i18n'
 import { PDFBool, PDFDocument, PDFName, PDFString } from 'pdf-lib'
 import { expect, test } from 'vitest'
-import { mergePagesBytes } from '../runtime/stub/pdf-save-pdf'
+import { PDF_MENU_LABELS } from '../apps/pdf-menu-labels'
+import { withLayers } from '../library/files/tests/pdfs'
+import { mergePagesBytes, splitPagesBytes } from '../runtime/stub/pdf-save-pdf'
 import { readWith } from './locked-pdfs'
 
 async function withAnswers(...answers: string[]) {
@@ -34,4 +37,14 @@ test('pages that share their contents keep their own fields on a sheet', async (
   const shared = document.context.register(document.context.obj([]))
   for (const { node } of document.getPages()) node.set(PDFName.Contents, shared)
   expect(await wordsOnSheet(document)).toEqual(['one', 'two'])
+})
+
+const IN_PAIRS = { perSheet: 2, direction: 'horizontal', separator: false } as const
+test.each([
+  ['sheets', (file: Uint8Array) => mergePagesBytes(file, IN_PAIRS), 1],
+  ['parts', (file: Uint8Array) => splitPagesBytes(file, 2), 2],
+])('pages with a hidden layer make no %s, and the reason is said', async (_, make, pages) => {
+  await expect(make(withLayers())).rejects.toThrow(PDF_MENU_LABELS[getUiLang()].hiddenLayers)
+  const made = await make(withLayers({ shown: '' }))
+  expect((await PDFDocument.load(made)).getPageCount()).toBe(pages)
 })

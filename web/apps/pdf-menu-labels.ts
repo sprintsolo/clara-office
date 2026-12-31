@@ -17,6 +17,7 @@ interface PdfMenuLabels {
   passwordNotTypedDetail: string
   limitsNobody: string
   limitsNobodyDetail: string
+  hiddenLayers: string
   cannotPrint: string
   cannotPrintDetail: string
 }
@@ -40,6 +41,7 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: '这些限制不会起作用',
     limitsNobodyDetail:
       '只有当所有者密码与打开文件的密码不同时，读者才会受到限制。请输入所有者密码，或允许所有操作。',
+    hiddenLayers: '此 PDF 有隐藏的图层，而此命令会使它们显示出来，因此没有创建新文件。',
     cannotPrint: '无法打印此 PDF',
     cannotPrintDetail: '只有所有者可以打印。如果您知道所有者密码，请在“文件”菜单中输入。',
   },
@@ -62,6 +64,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'These limits would stop nobody',
     limitsNobodyDetail:
       'Readers are held to the limits only when the owner password differs from the password that opens the file. Enter an owner password, or allow everything.',
+    hiddenLayers:
+      'This PDF has hidden layers, and this command would show them. No new file was made.',
     cannotPrint: 'This PDF cannot be printed',
     cannotPrintDetail:
       'Only its owner may print it. If you know the password of the owner, enter it from the File menu.',
@@ -85,6 +89,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'Các giới hạn này không ngăn được ai',
     limitsNobodyDetail:
       'Người đọc chỉ bị giới hạn khi mật khẩu chủ sở hữu khác với mật khẩu mở tệp. Hãy nhập mật khẩu chủ sở hữu hoặc cho phép tất cả.',
+    hiddenLayers:
+      'PDF này có các lớp bị ẩn và lệnh này sẽ làm chúng hiện ra. Không có tệp mới nào được tạo.',
     cannotPrint: 'Không thể in tệp PDF này',
     cannotPrintDetail:
       'Chỉ chủ sở hữu mới được in. Nếu bạn biết mật khẩu chủ sở hữu, hãy nhập từ menu Tệp.',
@@ -108,6 +114,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'Bu sınırlamalar kimseyi durdurmaz',
     limitsNobodyDetail:
       'Okuyucular yalnızca sahip parolası dosyayı açan paroladan farklıysa sınırlanır. Bir sahip parolası girin ya da her şeye izin verin.',
+    hiddenLayers:
+      'Bu PDF’de gizli katmanlar var ve bu komut onları görünür yapardı. Yeni dosya oluşturulmadı.',
     cannotPrint: 'Bu PDF yazdırılamaz',
     cannotPrintDetail:
       'Yalnızca sahibi yazdırabilir. Sahip parolasını biliyorsanız Dosya menüsünden girin.',
@@ -131,6 +139,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'Ezek a korlátozások senkit sem állítanának meg',
     limitsNobodyDetail:
       'Az olvasókra csak akkor vonatkoznak, ha a tulajdonosi jelszó eltér a fájlt megnyitó jelszótól. Adjon meg tulajdonosi jelszót, vagy engedélyezzen mindent.',
+    hiddenLayers:
+      'Ebben a PDF-ben rejtett rétegek vannak, és ez a parancs láthatóvá tenné őket. Nem készült új fájl.',
     cannotPrint: 'Ez a PDF nem nyomtatható',
     cannotPrintDetail:
       'Csak a tulajdonosa nyomtathatja ki. Ha ismeri a tulajdonosi jelszót, adja meg a Fájl menüben.',
@@ -154,6 +164,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'この制限は誰にも効きません',
     limitsNobodyDetail:
       '読者に制限がかかるのは、所有者のパスワードがファイルを開くパスワードと異なる場合だけです。所有者のパスワードを入力するか、すべての操作を許可してください。',
+    hiddenLayers:
+      'この PDF には非表示のレイヤーがあり、このコマンドを実行すると表示されてしまいます。新しいファイルは作成されませんでした。',
     cannotPrint: 'この PDF は印刷できません',
     cannotPrintDetail:
       '印刷できるのは所有者だけです。所有者パスワードをご存じの場合は、［ファイル］メニューから入力してください。',
@@ -177,6 +189,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: '이 제한은 지켜지지 않습니다',
     limitsNobodyDetail:
       '제한은 소유자 비밀번호가 열기 비밀번호와 다를 때만 지켜집니다. 소유자 비밀번호를 입력하거나 모든 작업을 허용하세요.',
+    hiddenLayers:
+      '이 PDF에는 숨겨진 레이어가 있고, 이 명령은 그것을 보이게 만듭니다. 새 파일을 만들지 않았습니다.',
     cannotPrint: '이 PDF는 인쇄할 수 없습니다',
     cannotPrintDetail:
       '소유자만 인쇄할 수 있습니다. 소유자 암호를 알고 있으면 파일 메뉴에서 입력하세요.',
@@ -200,6 +214,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'Ces limites n’arrêteraient personne',
     limitsNobodyDetail:
       'Les lecteurs n’y sont soumis que si le mot de passe propriétaire est différent de celui qui ouvre le fichier. Saisissez un mot de passe propriétaire ou autorisez tout.',
+    hiddenLayers:
+      'Ce PDF contient des calques masqués, et cette commande les rendrait visibles. Aucun fichier n’a été créé.',
     cannotPrint: 'Ce PDF ne peut pas être imprimé',
     cannotPrintDetail:
       'Seul son propriétaire peut l’imprimer. Si vous connaissez le mot de passe du propriétaire, saisissez-le depuis le menu Fichier.',
@@ -223,6 +239,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'Diese Einschränkungen würden niemanden aufhalten',
     limitsNobodyDetail:
       'Sie gelten für Leser nur, wenn sich das Besitzer-Kennwort von dem Kennwort unterscheidet, das die Datei öffnet. Geben Sie ein Besitzer-Kennwort ein, oder erlauben Sie alles.',
+    hiddenLayers:
+      'Diese PDF hat ausgeblendete Ebenen, und dieser Befehl würde sie sichtbar machen. Es wurde keine neue Datei erstellt.',
     cannotPrint: 'Diese PDF-Datei kann nicht gedruckt werden',
     cannotPrintDetail:
       'Nur der Eigentümer darf sie drucken. Wenn Sie das Eigentümerkennwort kennen, geben Sie es über das Menü „Datei“ ein.',
@@ -246,6 +264,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'Estos límites no detendrían a nadie',
     limitsNobodyDetail:
       'Los lectores solo quedan sujetos a ellos si la contraseña de propietario es distinta de la que abre el archivo. Introduzca una contraseña de propietario o permita todo.',
+    hiddenLayers:
+      'Este PDF tiene capas ocultas y este comando las mostraría. No se ha creado ningún archivo.',
     cannotPrint: 'Este PDF no se puede imprimir',
     cannotPrintDetail:
       'Solo su propietario puede imprimirlo. Si conoce la contraseña de propietario, introdúzcala desde el menú Archivo.',
@@ -268,6 +288,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'ข้อจำกัดเหล่านี้จะไม่มีผลกับใคร',
     limitsNobodyDetail:
       'ผู้อ่านจะถูกจำกัดก็ต่อเมื่อรหัสผ่านเจ้าของต่างจากรหัสผ่านที่ใช้เปิดไฟล์ โปรดป้อนรหัสผ่านเจ้าของ หรืออนุญาตทุกอย่าง',
+    hiddenLayers:
+      'PDF นี้มีเลเยอร์ที่ซ่อนอยู่ และคำสั่งนี้จะทำให้เลเยอร์เหล่านั้นแสดงขึ้นมา จึงไม่ได้สร้างไฟล์ใหม่',
     cannotPrint: 'ไม่สามารถพิมพ์ PDF นี้ได้',
     cannotPrintDetail:
       'เฉพาะเจ้าของเท่านั้นที่พิมพ์ได้ หากคุณทราบรหัสผ่านเจ้าของ ให้ป้อนจากเมนูไฟล์',
@@ -291,6 +313,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'Batasan ini tidak akan menghentikan siapa pun',
     limitsNobodyDetail:
       'Pembaca hanya dibatasi jika kata sandi pemilik berbeda dari kata sandi yang membuka file. Masukkan kata sandi pemilik, atau izinkan semuanya.',
+    hiddenLayers:
+      'PDF ini memiliki lapisan tersembunyi, dan perintah ini akan menampilkannya. Tidak ada file baru yang dibuat.',
     cannotPrint: 'PDF ini tidak dapat dicetak',
     cannotPrintDetail:
       'Hanya pemiliknya yang boleh mencetak. Jika Anda mengetahui kata sandi pemilik, masukkan dari menu File.',
@@ -313,6 +337,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'Эти ограничения никого не остановят',
     limitsNobodyDetail:
       'Они действуют на читателей, только если пароль владельца отличается от пароля, который открывает файл. Введите пароль владельца или разрешите всё.',
+    hiddenLayers:
+      'В этом PDF есть скрытые слои, и эта команда сделала бы их видимыми. Новый файл не создан.',
     cannotPrint: 'Этот PDF нельзя напечатать',
     cannotPrintDetail:
       'Печатать его может только владелец. Если вы знаете пароль владельца, введите его через меню «Файл».',
@@ -335,6 +361,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'لن تمنع هذه القيود أحدًا',
     limitsNobodyDetail:
       'لا تسري القيود على القراء إلا إذا اختلفت كلمة مرور المالك عن كلمة المرور التي تفتح الملف. أدخل كلمة مرور للمالك، أو اسمح بكل شيء.',
+    hiddenLayers:
+      'يحتوي ملف PDF هذا على طبقات مخفية، وسيؤدي هذا الأمر إلى إظهارها. لم يتم إنشاء ملف جديد.',
     cannotPrint: 'لا يمكن طباعة ملف PDF هذا',
     cannotPrintDetail:
       'يمكن لمالكه فقط طباعته. إذا كنت تعرف كلمة مرور المالك، فأدخلها من قائمة ملف.',
@@ -358,6 +386,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'Esses limites não impediriam ninguém',
     limitsNobodyDetail:
       'Os leitores só ficam sujeitos a eles quando a senha do proprietário é diferente da que abre o arquivo. Insira uma senha do proprietário ou permita tudo.',
+    hiddenLayers:
+      'Este PDF tem camadas ocultas, e este comando as mostraria. Nenhum arquivo novo foi criado.',
     cannotPrint: 'Este PDF não pode ser impresso',
     cannotPrintDetail:
       'Somente o proprietário pode imprimi-lo. Se você souber a senha do proprietário, insira-a pelo menu Arquivo.',
@@ -381,6 +411,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'Questi limiti non fermerebbero nessuno',
     limitsNobodyDetail:
       'I lettori sono soggetti ai limiti solo se la password del proprietario è diversa da quella che apre il file. Inserisci una password del proprietario oppure consenti tutto.',
+    hiddenLayers:
+      'Questo PDF contiene livelli nascosti e questo comando li renderebbe visibili. Non è stato creato alcun file.',
     cannotPrint: 'Questo PDF non può essere stampato',
     cannotPrintDetail:
       'Solo il proprietario può stamparlo. Se conosci la password del proprietario, inseriscila dal menu File.',
@@ -403,6 +435,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'Te ograniczenia nikogo nie powstrzymają',
     limitsNobodyDetail:
       'Czytających obowiązują one tylko wtedy, gdy hasło właściciela różni się od hasła otwierającego plik. Wprowadź hasło właściciela albo zezwól na wszystko.',
+    hiddenLayers:
+      'Ten plik PDF ma ukryte warstwy, a to polecenie by je pokazało. Nie utworzono nowego pliku.',
     cannotPrint: 'Tego pliku PDF nie można wydrukować',
     cannotPrintDetail:
       'Może go wydrukować tylko właściciel. Jeśli znasz hasło właściciela, wprowadź je z menu Plik.',
@@ -425,6 +459,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'Tato omezení by nikoho nezastavila',
     limitsNobodyDetail:
       'Čtenáři se jimi musí řídit jen tehdy, když se heslo vlastníka liší od hesla, které soubor otevírá. Zadejte heslo vlastníka, nebo povolte vše.',
+    hiddenLayers:
+      'Toto PDF má skryté vrstvy a tento příkaz by je zobrazil. Nový soubor nebyl vytvořen.',
     cannotPrint: 'Tento soubor PDF nelze vytisknout',
     cannotPrintDetail:
       'Vytisknout ho může jen vlastník. Pokud znáte heslo vlastníka, zadejte ho z nabídky Soubor.',
@@ -448,6 +484,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'Deze beperkingen houden niemand tegen',
     limitsNobodyDetail:
       'Ze gelden voor lezers alleen als het eigenaarswachtwoord verschilt van het wachtwoord waarmee het bestand opent. Voer een eigenaarswachtwoord in, of sta alles toe.',
+    hiddenLayers:
+      'Deze PDF heeft verborgen lagen en deze opdracht zou ze zichtbaar maken. Er is geen nieuw bestand gemaakt.',
     cannotPrint: 'Deze pdf kan niet worden afgedrukt',
     cannotPrintDetail:
       'Alleen de eigenaar mag deze afdrukken. Als u het eigenaarswachtwoord kent, voert u het in via het menu Bestand.',
@@ -471,6 +509,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'Had ini tidak akan menghalang sesiapa',
     limitsNobodyDetail:
       'Pembaca hanya dihadkan apabila kata laluan pemilik berbeza daripada kata laluan yang membuka fail. Masukkan kata laluan pemilik, atau benarkan semuanya.',
+    hiddenLayers:
+      'PDF ini mempunyai lapisan tersembunyi, dan perintah ini akan memaparkannya. Tiada fail baharu dibuat.',
     cannotPrint: 'PDF ini tidak boleh dicetak',
     cannotPrintDetail:
       'Hanya pemiliknya boleh mencetak. Jika anda tahu kata laluan pemilik, masukkannya daripada menu Fail.',
@@ -494,6 +534,7 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'ההגבלות האלה לא יעצרו איש',
     limitsNobodyDetail:
       'הן חלות על הקוראים רק כאשר סיסמת הבעלים שונה מהסיסמה שפותחת את הקובץ. יש להזין סיסמת בעלים, או לאפשר הכול.',
+    hiddenLayers: 'ב-PDF הזה יש שכבות מוסתרות, והפקודה הזאת הייתה מציגה אותן. לא נוצר קובץ חדש.',
     cannotPrint: 'לא ניתן להדפיס את קובץ ה-PDF הזה',
     cannotPrintDetail:
       'רק הבעלים רשאי להדפיס אותו. אם ידועה לך סיסמת הבעלים, יש להזין אותה מתפריט קובץ.',
@@ -517,6 +558,8 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: 'ये सीमाएँ किसी को नहीं रोकेंगी',
     limitsNobodyDetail:
       'पाठकों पर सीमाएँ तभी लागू होती हैं जब मालिक का पासवर्ड फ़ाइल खोलने वाले पासवर्ड से अलग हो। मालिक का पासवर्ड दर्ज करें, या सब कुछ की अनुमति दें।',
+    hiddenLayers:
+      'इस PDF में छिपी हुई लेयर हैं और यह कमांड उन्हें दिखा देता। कोई नई फ़ाइल नहीं बनाई गई।',
     cannotPrint: 'इस PDF को प्रिंट नहीं किया जा सकता',
     cannotPrintDetail:
       'केवल इसका स्वामी इसे प्रिंट कर सकता है। अगर आपको स्वामी पासवर्ड पता है, तो उसे फ़ाइल मेनू से दर्ज करें।',
@@ -539,6 +582,7 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobody: '這些限制不會有作用',
     limitsNobodyDetail:
       '只有當擁有者密碼與開啟檔案的密碼不同時，讀者才會受到限制。請輸入擁有者密碼，或允許所有操作。',
+    hiddenLayers: '此 PDF 有隱藏的圖層，而此命令會使它們顯示出來，因此沒有建立新檔案。',
     cannotPrint: '無法列印此 PDF',
     cannotPrintDetail: '只有擁有者可以列印。如果您知道擁有者密碼，請從「檔案」功能表輸入。',
   },

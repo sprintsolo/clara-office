@@ -194,20 +194,20 @@ export const withGradientFromBlackToWhite = () =>
     },
   ])
 
-export const withLayerOff = () =>
+type Layers = { onPage?: string; shown?: string }
+export const withLayers = ({ onPage = '100 0 R', shown = '/OFF [100 0 R]' }: Layers = {}) =>
   pdfOf(
     [
       {
-        drawing: `${text('Seen', 20, 200)}/OC /Off BDC ${text('Hidden', 20, 100)}EMC\n`,
-        resources: '/Properties << /Off 100 0 R >>',
+        drawing: `${text('Seen', 20, 200)}/OC /Own BDC ${text('Hidden', 20, 100)}EMC\n`,
+        resources: `/Properties << /Own ${onPage} >>`,
       },
     ],
-    ['<< /Type /OCG /Name (Answers) >>'],
-    '/OCProperties << /OCGs [100 0 R] /D << /Order [100 0 R] /OFF [100 0 R] >> >>',
+    ['<< /Type /OCG /Name (Answers) >>', '<< /Type /OCG /Name (Questions) >>'],
+    `/OCProperties << /OCGs [100 0 R 101 0 R] /D << /Order [100 0 R 101 0 R] ${shown} >> >>`,
   )
 
-/** A black page whose lower left corner is at 500, 100. */
-export async function blackPageElsewhere(): Promise<Uint8Array> {
+export async function blackPageWithCornerAt500And100(): Promise<Uint8Array> {
   const document = await PDFDocument.load(pdfOf([{ drawing: '0 g 500 100 400 300 re f' }]))
   document.getPage(0).setMediaBox(500, 100, 400, 300)
   return document.save({ useObjectStreams: false })

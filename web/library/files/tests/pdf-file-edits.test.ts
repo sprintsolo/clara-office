@@ -6,12 +6,12 @@ import { fill, formOf, textField } from './forms'
 import { bytesOf, editingProcesses, edits, sample } from './library'
 import { done, note, read, replace, setMetadata, textsOf } from './pdf-edits'
 import {
-  blackPageElsewhere,
+  blackPageWithCornerAt500And100,
   blackPictureOf,
   pdfOf,
   text,
   withGradientFromBlackToWhite,
-  withLayerOff,
+  withLayers,
 } from './pdfs'
 
 const contract = sample('contract.pdf')
@@ -143,7 +143,7 @@ describe('pages get another size', () => {
 describe('several pages are printed on one sheet', () => {
   test('wherever the corner of a page is', async () => {
     const edit: Edit = { op: 'mergePages', perSheet: 2 }
-    const sheet = bytesOf(await edits(await blackPageElsewhere(), edit))
+    const sheet = bytesOf(await edits(await blackPageWithCornerAt500And100(), edit))
     expect((await drawn(sheet, [300, 400]))(75, 200)).toBe(0)
   })
 
@@ -211,10 +211,21 @@ test.each<Edit>([
   { op: 'mergePages', perSheet: 2 },
   { op: 'splitPages', perPage: 2 },
 ])('$op does not show what a layer hides', async (edit) => {
-  expect(await edits(withLayerOff(), edit)).toEqual({
+  expect(await edits(withLayers(), edit)).toEqual({
     ...{ status: 'unsupported', edit: 0 },
     reason: expect.stringContaining('layers that are switched off'),
   })
+})
+
+test.each([
+  ['all on', { shown: '' }],
+  ['off on none of the pages', { shown: '/OFF [101 0 R]' }],
+])('pages with layers that are %s are put on sheets', async (_, layers) => {
+  const [answer, parts] = [
+    await edits(withLayers(layers), { op: 'mergePages', perSheet: 2 }),
+    await edits(withLayers(layers), { op: 'splitPages', perPage: 2 }),
+  ]
+  expect([answer.status, parts.status]).toEqual(['done', 'done'])
 })
 
 describe('a page is cut into parts', () => {

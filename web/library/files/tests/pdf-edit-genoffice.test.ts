@@ -15,12 +15,12 @@ import type { DrawingInput, SavePdfRequest } from '../../../../apps/pdf/src/shar
 import { drawn } from './drawn'
 import { sample } from './library'
 import {
-  blackPageElsewhere,
+  blackPageWithCornerAt500And100,
   onCalibratedGrey,
   pdfOf,
   rowOfCells,
   withGradientFromBlackToWhite,
-  withLayerOff,
+  withLayers,
   withPageNumberInParts,
   withSmallDigitInName,
   withTags,
@@ -299,19 +299,19 @@ test('GenOffice leaves a gradient where it was on a page of another size', async
 })
 
 test('GenOffice leaves a page out of its sheet whose corner is not at 0, 0', async () => {
-  const source = await blackPageElsewhere()
+  const source = await blackPageWithCornerAt500And100()
   expect((await drawn(source))(200, 150)).toBe(0)
   const sheet = await mergePagesBytes(source, IN_PAIRS)
   expect((await drawn(sheet, [300, 400]))(75, 200)).toBe(255)
 })
 
 test.each([
-  ['sheets', () => mergePagesBytes(withLayerOff(), IN_PAIRS)],
-  ['parts', () => splitPagesBytes(withLayerOff(), 2)],
+  ['sheets', () => mergePagesBytes(withLayers(), IN_PAIRS)],
+  ['parts', () => splitPagesBytes(withLayers(), 2)],
 ])('GenOffice leaves out of its %s that a layer is switched off', async (_, made) => {
   const layersOf = async (file: Uint8Array) =>
     (await PDFDocument.load(file)).catalog.has(PDFName.of('OCProperties'))
-  expect(await layersOf(withLayerOff())).toBe(true)
+  expect(await layersOf(withLayers())).toBe(true)
   expect(await layersOf(await made())).toBe(false)
 })
 
