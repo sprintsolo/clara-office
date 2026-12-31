@@ -64,8 +64,8 @@ const texts = inChosenLanguage({
 })
 const MAKES_A_NEW_FILE = ['extract_pages', 'split_pdf', 'split_pages', 'merge_pages']
 const ASKS_THE_USER = [...MAKES_A_NEW_FILE, 'set_page_size', 'crop_pages', 'replace_pages']
-/** GenOffice reads the file without its password for all but this one. */
-const TAKES_LOCKED_PDFS = 'extract_pages'
+/** GenOffice reads the file without its password for these. */
+const TAKES_NO_LOCKED_PDFS = ['set_page_size', 'crop_pages', 'replace_pages', 'split_pdf']
 
 async function askUser(name: string, { summary }: FileOpConfirm): Promise<boolean> {
   const detail = [
@@ -180,7 +180,8 @@ function assertNoFieldIsSetUp(): void {
 async function assertCanBeDone(name: string): Promise<void> {
   assertNoFieldIsSetUp()
   if (present().ribbon.redactions.length > 0) throw new Error(MARKED_FOR_REDACTION)
-  if (name !== TAKES_LOCKED_PDFS && (await isLockedOnceSaved())) throw new Error(NOT_WHILE_LOCKED)
+  if (TAKES_NO_LOCKED_PDFS.includes(name) && (await isLockedOnceSaved()))
+    throw new Error(NOT_WHILE_LOCKED)
 }
 
 async function bringLettersToDraw(input: Input): Promise<void> {

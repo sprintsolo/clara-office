@@ -152,11 +152,15 @@ test('the owner opens what is forbidden to its readers, and an agent edits it', 
   const frame = await openLocked(page, baseURL!, 'contract-locked.pdf', CONTRACT.owner)
   expect(await told(page, 'get_pdf_overview')).not.toContain('does not allow')
   await ask(page, 'insert_text', { page: 1, text: 'from the agent', x: 100, y: 100 })
-  const copied = ask(page, 'extract_pages', { pages: '1' })
-  await whileAsked(frame, 'Confirm', copied)
+  for (const [command, input] of [
+    ['extract_pages', { pages: '1' }],
+    ['split_pages', { per_page: 2 }],
+    ['merge_pages', { per_sheet: 2 }],
+  ] as const)
+    await whileAsked(frame, 'Confirm', ask(page, command, input))
   await ask(page, 'save_pdf')
   const files = await received(page)
-  expect(files.map(({ kind }) => kind)).toEqual(['export', 'document'])
+  expect(files.map(({ kind }) => kind)).toEqual(['export', 'export', 'export', 'document'])
   for (const { bytes } of files) {
     expect(await contentsOf(bytes)).toBe('PasswordException')
     for (const password of Object.values(CONTRACT))
@@ -177,8 +181,6 @@ test('what the editor cannot do with a locked PDF is refused before the person i
     ['crop_pages', { pages: '1', left: 0, top: 0, right: 1, bottom: 0.5 }],
     ['replace_pages', { pages: '1' }],
     ['split_pdf', { pages_per_file: 1 }],
-    ['split_pages', { per_page: 2 }],
-    ['merge_pages', { per_sheet: 2 }],
   ] as const)
     expect(await refusal(page, name, input), name).toContain('protected with a password')
   await expect(question(frame)).toHaveCount(0)
@@ -203,10 +205,18 @@ test('a password that the person removes or sets counts for an agent before it i
     await field.fill('new')
   await protection.getByRole('button', { name: 'Apply' }).click()
   await expect(protection).toHaveCount(0)
-  expect(await refusal(page, 'split_pages', { per_page: 2 })).toContain('protected with a password')
+  expect(await refusal(page, 'split_pdf', { pages_per_file: 1 })).toContain(
+    'protected with a password',
+  )
   await expect(question(frame)).toHaveCount(0)
   await ask(page, 'undo_pdf')
   expect(await told(page, 'list_form_fields')).toContain('current value: 홍길동 Hong')
+  await whileAsked(frame, 'Confirm', ask(page, 'merge_pages', { per_sheet: 2 }))
+  const [sheets] = await received(page)
+  expect(await contentsOf(sheets!.bytes, FORM.user)).toBe('PasswordException')
+  expect(await contentsOf(sheets!.bytes, 'new')).toMatchObject({
+    text: expect.stringContaining('홍길동 Hong'),
+  })
 })
 
 test('an agent never learns the password, and waits for the person to enter it', async ({

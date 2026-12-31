@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url'
+import { deflateSync } from 'node:zlib'
 import { expect, type Frame, type FrameLocator, type Locator, type Page } from '@playwright/test'
 import {
   PDFArray,
@@ -155,6 +156,14 @@ export async function picturesOn(bytes: Uint8Array, number: number, password?: s
     }
   }
   return pictures
+}
+
+export async function withRoomToShrink(file: Uint8Array) {
+  const document = await PDFDocument.load(file)
+  const contents = deflateSync('words that repeat '.repeat(20_000), { level: 0 })
+  const stream = document.context.stream(contents, { Filter: 'FlateDecode' })
+  document.catalog.set(PDFName.of('Notes'), document.context.register(stream))
+  return document
 }
 
 declare global {

@@ -18,8 +18,10 @@ import {
   sheet,
   tab,
   textOf,
+  tool,
   valuesIn,
   watchDrawnLetters,
+  withRoomToShrink,
 } from './pdf'
 import { ask, everythingRead, openForAgent, question, refusal, told, whileAsked } from './pdf-agent'
 
@@ -353,6 +355,40 @@ test('pages that an agent takes out reach the application as a file of their own
   const pages = (await Promise.all(made)).map((pdf) => pdf.getPageCount())
   expect(pages).toEqual([3, 2, 10, 3])
   expect(await told(page, 'get_pdf_overview')).toContain('5 pages')
+})
+
+test('files that the person makes have what the agent changed, and it stays unsaved', async ({
+  page,
+  baseURL,
+}) => {
+  const document = await withRoomToShrink(GUIDE.bytes)
+  const bytes = Buffer.from(await document.save({ useObjectStreams: false }))
+  const frame = await openForAgent(page, baseURL!, { name: 'guide.pdf', bytes })
+  await isReady(frame)
+  const pictures = async () => {
+    const sets = () => page.evaluate(() => window.receivedSets)
+    const { length } = await sets()
+    await tab(frame, 'Home')
+    await tool(frame, 'PDF Converter')
+    await frame.getByRole('menuitem', { name: 'Export as PNG' }).click()
+    await expect.poll(async () => (await sets()).length, { timeout: 30_000 }).toBe(length + 1)
+    return (await sets())[length]!.files.map(({ bytes }) => bytes.join())
+  }
+  const before = await pictures()
+  await ask(page, 'insert_text', insertion)
+  const after = await pictures()
+  expect(after.map((picture, i) => picture === before[i])).toEqual([true, true, true, true, false])
+
+  await ask(page, 'edit_text', { page: 2, old_text: 'eight weeks', new_text: 'nine weeks' })
+  await tab(frame, 'Pages')
+  await tool(frame, 'Reduce file size')
+  await question(frame).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(async () => (await received(page)).length).toBe(1)
+  const [smaller] = await received(page)
+  expect(smaller).toMatchObject({ name: 'guide-small.pdf', kind: 'export' })
+  expect(await textOf(smaller!.bytes, 2)).toContain('nine weeks')
+  expect(await textOf(smaller!.bytes, 5)).toContain(BY_AGENT)
+  expect(await page.evaluate(() => window.unsaved.at(-1))).toBe(true)
 })
 
 test('an agent saves the PDF, and hears when the application refuses the file', async ({

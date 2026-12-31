@@ -1,9 +1,11 @@
+import { PDFArray, PDFDocument, PDFName } from 'pdf-lib'
+import { flattenPrintableAnnotations } from '../../../apps/pdf/src/main/print-imposition'
 import * as original from '../../../apps/pdf/src/main/save-pdf'
-import { passwordOfShownPdf } from '../../apps/pdf-password'
+import { lockedAsBefore } from '../../apps/pdf-locked-again'
 import { loadPdfium } from '../../apps/pdf-pdfium'
-import { assertOpensWith, lockAgain } from '../../pdf/lock'
+import { drawPresentValues } from '../../pdf/draw-fields'
+import { assertOpensWith } from '../../pdf/lock'
 import { readFile, rename, rm } from '../node/fs-promises'
-import { decryptDocument } from './pdf-crypt'
 
 export * from '../../../apps/pdf/src/main/save-pdf'
 
@@ -23,12 +25,29 @@ export const savePdfToPath: typeof original.savePdfToPath = async (source, targe
   }
 }
 
-export async function extractPagesBytes(bytes: Uint8Array, pages: number[]): Promise<Uint8Array> {
-  const password = passwordOfShownPdf() ?? ''
-  const opened = await decryptDocument(bytes, password)
-  const extracted = await original.extractPagesBytes(opened.bytes, pages)
-  if (!opened.protection) return extracted
-  const locked = await lockAgain(extracted, opened.protection)
-  await assertOpensWith(password, locked, loadPdfium)
-  return locked
+export const extractPagesBytes: typeof original.extractPagesBytes = (file, pages) =>
+  lockedAsBefore(file, (unlocked) => original.extractPagesBytes(unlocked, pages))
+
+export const splitPagesBytes: typeof original.splitPagesBytes = (file, perPage) =>
+  lockedAsBefore(file, (unlocked) => original.splitPagesBytes(unlocked, perPage))
+
+/** GenOffice adds the drawing to the list of contents, which pages can share. */
+function giveEachPageItsContents(document: PDFDocument): void {
+  for (const { node } of document.getPages()) {
+    const contents = node.Contents()
+    if (contents instanceof PDFArray) node.set(PDFName.Contents, contents.clone())
+  }
 }
+
+async function withDrawnAnnotations(file: Uint8Array): Promise<Uint8Array> {
+  const document = await PDFDocument.load(file, { updateMetadata: false })
+  await drawPresentValues(document)
+  giveEachPageItsContents(document)
+  flattenPrintableAnnotations(document)
+  return document.save({ useObjectStreams: false, updateFieldAppearances: false })
+}
+
+export const mergePagesBytes: typeof original.mergePagesBytes = (file, options) =>
+  lockedAsBefore(file, async (unlocked) =>
+    original.mergePagesBytes(await withDrawnAnnotations(unlocked), options),
+  )
