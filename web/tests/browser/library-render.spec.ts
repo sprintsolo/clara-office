@@ -273,6 +273,125 @@ async function editedBy(library: { folder: string; node: string }, request: Edit
   return edited
 }
 
+const LONGER_THAN_GENOFFICE_WAITS_MS = 4000
+
+/** GenOffice puts the charts and pictures of a sheet on the page 100 ms after the sheet is shown. */
+const PUTS_VISUALS_LATE = `{
+  const { setTimeout } = window
+  window.setTimeout = (run, ms, ...rest) =>
+    setTimeout(run, ms === 100 ? ${LONGER_THAN_GENOFFICE_WAITS_MS} : ms, ...rest)
+}`
+
+const READS_PICTURES_LATE = `{
+  const slowDown = () => {
+    if (!window.desktopApi) return setTimeout(slowDown)
+    const { readWorkbookMedia } = window.desktopApi
+    window.desktopApi.readWorkbookMedia = async (request) => {
+      await new Promise((resolve) => setTimeout(resolve, ${LONGER_THAN_GENOFFICE_WAITS_MS}))
+      return readWorkbookMedia(request)
+    }
+  }
+  slowDown()
+}`
+
+function withShapeFilledByPicture(): Uint8Array {
+  const DRAWING = 'http://schemas.openxmlformats.org/drawingml/2006'
+  const OFFICE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+  const shape = `<oneCellAnchor><from><col>3</col><colOff>0</colOff><row>20</row><rowOff>0</rowOff></from>
+    <ext cx="900000" cy="900000"/><sp macro="" textlink=""><nvSpPr><cNvPr id="7" name="Shape 7"/><cNvSpPr/></nvSpPr>
+    <spPr xmlns:a="${DRAWING}/main"><a:xfrm><a:off x="0" y="0"/><a:ext cx="900000" cy="900000"/></a:xfrm>
+    <a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:blipFill><a:blip xmlns:r="${OFFICE}" r:embed="rId9"/>
+    <a:stretch><a:fillRect/></a:stretch></a:blipFill></spPr></sp><clientData/></oneCellAnchor>`
+  const workbook = changed('sales.xlsx', (parts) => {
+    const put = (part: string, before: string, text: string) => {
+      parts[part] = parts[part]!.replace(before, `${text}${before}`)
+    }
+    put('xl/drawings/drawing1.xml', '</wsDr>', shape)
+    put(
+      'xl/drawings/_rels/drawing1.xml.rels',
+      '</Relationships>',
+      `<Relationship Id="rId9" Type="${OFFICE}/image" Target="../media/image1.png"/>`,
+    )
+    put('[Content_Types].xml', '<Override', '<Default Extension="png" ContentType="image/png"/>')
+  })
+  const picture = PNG.sync.write(new PNG({ width: 8, height: 8, fill: true }))
+  return zipSync({ ...unzipSync(workbook), 'xl/media/image1.png': new Uint8Array(picture) })
+}
+
+async function renderedWith(
+  library: Library,
+  [editor, script]: readonly ['docs.html' | 'sheets.html', string],
+  request: Parameters<Library['rendered']>[0],
+) {
+  const pages = join(library.installed, 'pages')
+  const [page, added] = [join(pages, editor), join(pages, 'added.js')]
+  const original = readFileSync(page, 'utf8')
+  writeFileSync(added, script)
+  writeFileSync(page, original.replace('<script', '<script src="./added.js"></script><script'))
+  try {
+    return await library.rendered(request)
+  } finally {
+    writeFileSync(page, original)
+    rmSync(added)
+  }
+}
+
+for (const [what, script] of [
+  ['puts the charts on a sheet', PUTS_VISUALS_LATE],
+  ['reads the pictures', READS_PICTURES_LATE],
+] as const)
+  test(`nothing is missing on a sheet when a busy computer ${what} late`, async ({ library }) => {
+    const { files, leftOut } = await renderedWith(library, ['sheets.html', script], {
+      source: withShapeFilledByPicture(),
+      as: { pictures: 'all' },
+    })
+    expect(files.map(({ shows }) => shows)).toEqual([
+      [{ sheet: '매출', range: 'A1:F37' }],
+      [{ sheet: '요약', range: 'A1:I25' }],
+      [{ sheet: '요약', range: 'J1:L25' }],
+    ])
+    expect(leftOut).toEqual([])
+  })
+
+test('the chart of the sheet that was open when the workbook was saved is not missing', async ({
+  library,
+}) => {
+  const source = changed('sales.xlsx', (parts) => {
+    parts['xl/workbook.xml'] = parts['xl/workbook.xml']!.replace('activeTab="0"', 'activeTab="1"')
+  })
+  const { files, leftOut } = await library.rendered({ source, as: { pictures: 'all' } })
+  expect(files.map(({ shows }) => shows)).toEqual([
+    [{ sheet: '매출', range: 'A1:F37' }],
+    [{ sheet: '요약', range: 'A1:I16' }],
+    [{ sheet: '요약', range: 'J1:L16' }],
+  ])
+  expect(leftOut).toEqual([])
+})
+
+/** GenOffice divides a document into pages again, some time after a font has come. */
+const DIVIDES_AGAIN_IN_PRINT = `{
+  const { setTimeout } = window
+  const print = matchMedia('print')
+  window.setTimeout = (run, ms, ...rest) =>
+    print.matches ? queueMicrotask(() => run(...rest)) : setTimeout(run, ms, ...rest)
+  const turn = new MessageChannel()
+  turn.port1.onmessage = () => {
+    if (print.matches) document.fonts.dispatchEvent(new Event('loadingdone'))
+    turn.port2.postMessage(0)
+  }
+  turn.port2.postMessage(0)
+}`
+
+test('no page of a Word file is lost when a font comes while it is printed', async ({
+  library,
+}) => {
+  const { files } = await renderedWith(library, ['docs.html', DIVIDES_AGAIN_IN_PRINT], {
+    source: sample('report.docx'),
+    as: 'pdf',
+  })
+  expect((await read(Buffer.from(files[0]!.bytes))).sizes).toHaveLength(4)
+})
+
 test('what an edit answers as "after" is a place for pictures of the new file', async ({
   library,
 }) => {

@@ -12,6 +12,7 @@ import { setModuleLang } from '../src/renderer/i18n/locale'
 import { fullLoadGate } from '../src/renderer/reorder-gate'
 import type { LazyWorkbookState, UniverRuntime } from '../src/renderer/univer-state'
 import { preloadEntireWorkbook } from '../src/renderer/univer-sync'
+import type { InstalledVisualFrame } from '../src/renderer/WorkbookVisuals'
 
 /// Sheets the fake preload loaded on their own.
 const loadedSheets = vi.hoisted(() => new Set<string>())
@@ -26,6 +27,14 @@ vi.mock('../src/renderer/univer-sync', async (importOriginal) => {
     fullyLoadedSheetIds: () => [...loadedSheets],
   }
 })
+
+/// Frames of the visuals that the fake install has put on a sheet.
+const installedFrames = vi.hoisted(() => new Map<string, InstalledVisualFrame[]>())
+
+vi.mock('../src/renderer/WorkbookVisuals', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/renderer/WorkbookVisuals')>()),
+  installedVisualFrames: (sheetId: string) => installedFrames.get(sheetId) ?? [],
+}))
 
 type FileSheet = LazyWorkbookState['file']['sheets'][number]
 
@@ -554,6 +563,42 @@ describe('headless export (outPath): every sheet, formulas settled', () => {
     expect(h.sheet2.activate).toHaveBeenCalledTimes(1)
     expect(h.sheet1.activate).toHaveBeenCalledTimes(1)
     expect(messages).toContain('Exported D:/book.pdf.')
+  })
+
+  // Modified by clara-office: this test
+  it('waits for a visual until it is installed, on the page and has all it shows', async () => {
+    vi.useFakeTimers()
+    const LONGER_THAN_ANY_LIMIT_MS = 60_000
+    const h = headlessContext()
+    const state = h.ctx.lazyWorkbookRef.current!
+    const visual = { id: 'chart-1', sheetId: 'sheet-2', kind: 'chart' }
+    ;(state.file as unknown as { visuals: unknown[] }).visuals = [visual]
+    const pdf = handleExportPdf(h.ctx, 'D:/book.pdf')
+    const comesLate = async (step: () => void) => {
+      await vi.advanceTimersByTimeAsync(LONGER_THAN_ANY_LIMIT_MS)
+      expect(exportPdfMock).not.toHaveBeenCalled()
+      step()
+    }
+
+    const corner = { fromRow: 1, fromColumn: 1, toRow: 3, toColumn: 3, marginX: 0, marginY: 0 }
+    const frame = { visual, ...corner, width: 90, height: 60 } as unknown as InstalledVisualFrame
+    await comesLate(() => {
+      installedFrames.set('sheet-2', [frame])
+      state.installedVisualSheetId = 'sheet-2'
+    })
+    const node = document.createElement('div')
+    node.dataset.printVisual = visual.id
+    node.innerHTML = '<div data-chart-hydrating="true"></div>'
+    await comesLate(() => document.body.append(node))
+    await comesLate(() => (node.innerHTML = '<div class="xlsx-visual-loading"></div>'))
+    await comesLate(() => (node.innerHTML = '<svg data-fill-loading="true"></svg>'))
+    await comesLate(() => (node.innerHTML = '<svg>every point</svg>'))
+    await vi.advanceTimersByTimeAsync(LONGER_THAN_ANY_LIMIT_MS)
+
+    expect(await pdf).toBe(true)
+    expect(exportPdfMock.mock.calls[0]![0].html).toContain('every point')
+    node.remove()
+    installedFrames.clear()
   })
 
   it('the ribbon export still prints the active sheet only', async () => {
