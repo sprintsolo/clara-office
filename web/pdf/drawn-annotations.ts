@@ -1,4 +1,4 @@
-import { PDFArray, PDFDocument, PDFName } from 'pdf-lib'
+import { PDFArray, PDFName, type PDFDocument } from 'pdf-lib'
 import { flattenPrintableAnnotations } from '../../apps/pdf/src/main/print-imposition'
 import { drawPresentValues } from './draw-fields'
 
@@ -10,8 +10,7 @@ function giveEachPageItsContents(document: PDFDocument): void {
   }
 }
 
-export async function withDrawnAnnotations(file: Uint8Array): Promise<Uint8Array> {
-  const document = await PDFDocument.load(file, { updateMetadata: false })
+export async function withDrawnAnnotations(document: PDFDocument): Promise<Uint8Array> {
   await drawPresentValues(document)
   giveEachPageItsContents(document)
   flattenPrintableAnnotations(document)

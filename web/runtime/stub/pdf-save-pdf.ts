@@ -1,3 +1,4 @@
+import { PDFDocument } from 'pdf-lib'
 import * as original from '../../../apps/pdf/src/main/save-pdf'
 import { lockedAsBefore } from '../../apps/pdf-locked-again'
 import { loadPdfium } from '../../apps/pdf-pdfium'
@@ -30,6 +31,7 @@ export const splitPagesBytes: typeof original.splitPagesBytes = (file, perPage) 
   lockedAsBefore(file, (unlocked) => original.splitPagesBytes(unlocked, perPage))
 
 export const mergePagesBytes: typeof original.mergePagesBytes = (file, options) =>
-  lockedAsBefore(file, async (unlocked) =>
-    original.mergePagesBytes(await withDrawnAnnotations(unlocked), options),
-  )
+  lockedAsBefore(file, async (unlocked) => {
+    const document = await PDFDocument.load(unlocked, { updateMetadata: false })
+    return original.mergePagesBytes(await withDrawnAnnotations(document), options)
+  })
