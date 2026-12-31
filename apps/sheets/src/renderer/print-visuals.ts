@@ -42,6 +42,17 @@ function laidOut(doc: Document, id: string): boolean {
   )
 }
 
+const READING_POINTS_OR_PICTURE =
+  '[data-chart-hydrating], .xlsx-visual-loading, [data-fill-loading]'
+
+/// Modified by clara-office: for the export without a window.
+export function areVisualsDrawn(doc: Document, frames: readonly InstalledVisualFrame[]): boolean {
+  return frames.every((frame) => {
+    const node = doc.querySelector(`[data-print-visual="${frame.visual.id}"]`)
+    return node?.querySelector(READING_POINTS_OR_PICTURE) === null
+  })
+}
+
 /// Float DOM attaches a beat after install; wait for every frame's node to
 /// exist and lay out (charts that never paint, e.g. an empty figure, still
 /// have their frame) and for charts still reading their points from the
