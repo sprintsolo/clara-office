@@ -1,19 +1,16 @@
-import { PDFDocument, type PDFForm } from 'pdf-lib'
+import { PDFDocument, type PDFImage } from 'pdf-lib'
 import { savePdfToPath, type SavePdfSkips } from '../../../../apps/pdf/src/main/save-pdf'
-import type { SavePdfRequest, TextEditInput } from '../../../../apps/pdf/src/shared/ipc'
+import type {
+  DrawingInput,
+  SavePdfRequest,
+  TextEditInput,
+} from '../../../../apps/pdf/src/shared/ipc'
 import { readFileSync, rmSync, writeFileSync } from '../../../runtime/node/fs'
 import { EditFailure } from '../editing'
-import type { Request } from './edits'
+import type { Request } from './rule'
 import { writtenWhole } from './whole-file'
 
 const AUTHOR = 'Clara Office'
-const FORM_WITHOUT_FIELDS = { getFields: () => [] } as Partial<PDFForm> as PDFForm
-/**
- * GenOffice draws each field without a picture of its own at every save, in another font, and pdf-lib drops the XFA of a
- * form that it opens.
- */
-PDFDocument.prototype.getForm = () => FORM_WITHOUT_FIELDS
-
 const GENOFFICE_VERIFY_FAILURE =
   /^save-verify-failed pages=([\d,]+): (.*); the file was not written$/
 
@@ -36,12 +33,14 @@ function combined(requests: readonly Request[]): Omit<SavePdfRequest, 'path'> {
     noteEdits: all(({ noteEdits }) => noteEdits),
     textEdits: all(({ textEdits }) => textEdits),
     textInserts: all(({ textInserts }) => textInserts),
+    imageEdits: all(({ imageEdits }) => imageEdits),
+    stamps: all(({ stamps }) => stamps),
     ...(requests.some(({ metadata }) => metadata) && {
       metadata: Object.assign({}, ...requests.map(({ metadata }) => metadata)),
     }),
+    outline: requests.find(({ outline }) => outline)?.outline,
     annotationAuthor: AUTHOR,
     formValues: [],
-    stamps: [],
   }
 }
 
@@ -54,6 +53,18 @@ async function saved(file: Uint8Array, request: Omit<SavePdfRequest, 'path'>) {
   } finally {
     rmSync(path, { force: true })
   }
+}
+
+const { embedPng } = PDFDocument.prototype
+const embedded = new WeakMap<PDFDocument, Map<string, Promise<PDFImage>>>()
+/** GenOffice embeds the picture of a watermark or a stamp again for each page that shows it. */
+PDFDocument.prototype.embedPng = function (this: PDFDocument, png) {
+  if (typeof png !== 'string') return embedPng.call(this, png)
+  const known = embedded.get(this) ?? new Map<string, Promise<PDFImage>>()
+  embedded.set(this, known)
+  const image = known.get(png) ?? embedPng.call(this, png)
+  known.set(png, image)
+  return image
 }
 
 const overlap = ({ rect: a }: TextEditInput, { rect: b }: TextEditInput) =>
@@ -79,12 +90,16 @@ async function editOf(
 }
 
 async function failureIn(
-  { skippedTextEdits, skippedTextInserts }: SavePdfSkips,
+  { skippedTextEdits, skippedTextInserts, skippedImageEdits, skippedStampMoves }: SavePdfSkips,
   requests: readonly Request[],
   file: Uint8Array,
 ): Promise<EditFailure | undefined> {
   const [text] = skippedTextEdits
   const [insert] = skippedTextInserts
+  const [picture] = skippedImageEdits
+  const [stamp] = skippedStampMoves
+  const failureOf = (edit: number, { reason }: { reason: string }) =>
+    new EditFailure('apply', edit, `${reason}.`)
   if (text) {
     const texts = requests.flatMap(({ textEdits = [] }, edit) =>
       textEdits.map((input) => ({ edit, input })),
@@ -92,9 +107,23 @@ async function failureIn(
     const { edit, earlierEdit } = await editOf(text, texts, file)
     return new EditFailure('apply', edit, text.reason, earlierEdit)
   }
-  if (!insert) return
-  const edits = requests.flatMap(({ textInserts = [] }, edit) => textInserts.map(() => edit))
-  return new EditFailure('apply', edits[insert.editIndex]!, insert.reason)
+  if (insert) {
+    const edits = requests.flatMap(({ textInserts = [] }, edit) => textInserts.map(() => edit))
+    return new EditFailure('apply', edits[insert.editIndex]!, insert.reason)
+  }
+  if (picture) {
+    const edits = requests.flatMap(({ imageEdits = [] }, edit) => imageEdits.map(() => edit))
+    return failureOf(edits[picture.editIndex]!, picture)
+  }
+  if (!stamp) return
+  const isMoved = (drawing: DrawingInput) =>
+    drawing.kind === 'image' &&
+    drawing.pageIndex === stamp.pageIndex &&
+    drawing.saved?.rect === stamp.rect
+  return failureOf(
+    requests.findIndex(({ drawings = [] }) => drawings.some(isMoved)),
+    stamp,
+  )
 }
 
 function lostWords(error: unknown, requests: readonly Request[]): EditFailure | undefined {
@@ -103,8 +132,8 @@ function lostWords(error: unknown, requests: readonly Request[]): EditFailure | 
   if (!pages) return
   const isOn = ({ pageIndex }: { pageIndex: number }) =>
     pages.split(',').includes(String(pageIndex + 1))
-  const edits = requests.flatMap(({ textEdits = [], textInserts = [] }, edit) =>
-    [...textEdits, ...textInserts].some(isOn) ? edit : [],
+  const edits = requests.flatMap(({ textEdits = [], textInserts = [], imageEdits = [] }, edit) =>
+    [...textEdits, ...textInserts, ...imageEdits].some(isOn) ? edit : [],
   )
   return new EditFailure('save', edits.length === 1 ? edits[0]! : null, `${reason}.`)
 }
@@ -118,7 +147,7 @@ export async function savedByGenOffice(
     const { skipped, bytes } = await saved(file, request)
     const failure = await failureIn(skipped, requests, file)
     if (failure) throw failure
-    return await writtenWhole(bytes, request)
+    return await writtenWhole(bytes, request, requests)
   } catch (error) {
     throw lostWords(error, requests) ?? error
   }

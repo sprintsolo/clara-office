@@ -1,3 +1,4 @@
+import { dateFormatFromActions } from '../../../../apps/pdf/src/renderer/date-format'
 import { annotationsOn } from '../../pdf/annotations'
 import type { OpenPdf } from '../../pdf/open'
 import { utf16, type Pdfium } from '../../pdf/pdfium'
@@ -14,11 +15,14 @@ const KINDS = new Map<number, PdfField['kind']>([
   [6, 'text'],
   [7, 'signature'],
 ])
-const [READ_ONLY, REQUIRED] = [1 << 0, 1 << 1]
+const [READ_ONLY, REQUIRED, TAKES_OTHER_TEXT] = [1 << 0, 1 << 1, 1 << 18]
+/** The moments of a script in fpdf_annot.h. */
+const [KEYSTROKE, FORMAT, CALCULATE] = [12, 13, 15]
 const NOT_CHOSEN = ['', 'Off']
 
-type Widget = Omit<PdfField, 'options' | 'widgets'> & {
+export type Widget = Omit<PdfField, 'options' | 'widgets'> & {
   options: string[]
+  isChosen?: boolean
   widget: PdfField['widgets'][number]
 }
 
@@ -39,6 +43,14 @@ function readWidget(
   const text = utf16(pdfium, (start, bytes) =>
     pdfium.FPDFAnnot_GetFormFieldValue(form, annotation, start, bytes),
   )
+  const scriptAt = (moment: number) =>
+    utf16(pdfium, (start, bytes) =>
+      pdfium.FPDFAnnot_GetFormAdditionalActionJavaScript(form, annotation, moment, start, bytes),
+    )
+  const dateFormat =
+    kind === 'text' &&
+    dateFormatFromActions({ Keystroke: [scriptAt(KEYSTROKE)], Format: [scriptAt(FORMAT)] })
+  const objectNumber = pdfium.EPDFAnnot_GetObjectNumber(annotation)
   const read = (
     value: PdfField['value'],
     options: string[] = [],
@@ -48,9 +60,17 @@ function readWidget(
     kind,
     value,
     options,
+    ...(kind === 'choice' && flags & TAKES_OTHER_TEXT && { takesOtherText: true }),
+    ...(dateFormat && { dateFormat }),
+    ...((kind === 'text' || kind === 'choice') &&
+      scriptAt(CALCULATE) && { isCalculated: true as const }),
     required: Boolean(flags & REQUIRED),
     readOnly: Boolean(flags & READ_ONLY),
-    widget: { place: { page: pageIndex, rect }, ...widget },
+    widget: {
+      place: { page: pageIndex, rect },
+      ...widget,
+      ...(objectNumber && { widgetId: `${objectNumber}R` }),
+    },
   })
   if (kind === 'signature') return read(null)
   if (kind === 'text') return read(text)
@@ -58,9 +78,12 @@ function readWidget(
     const option = utf16(pdfium, (start, bytes) =>
       pdfium.FPDFAnnot_GetFormFieldExportValue(form, annotation, start, bytes),
     )
-    const isChosen = pdfium.FPDFAnnot_IsChecked(form, annotation)
+    const isChosen = Boolean(pdfium.FPDFAnnot_IsChecked(form, annotation))
     const value = NOT_CHOSEN.includes(text) ? null : text
-    return read(isChosen ? option || text : value, option ? [option] : [], option ? { option } : {})
+    return {
+      ...read(isChosen ? option || text : value, option ? [option] : [], option ? { option } : {}),
+      isChosen,
+    }
   }
   const count = Math.max(0, pdfium.FPDFAnnot_GetOptionCount(form, annotation))
   const options = Array.from({ length: count }, (_, index) =>
@@ -88,13 +111,14 @@ export function readFieldsOn(
 /** A field can stand in several places, and every radio button is one of them. */
 function fieldOf(widgets: readonly Widget[]): PdfField {
   const chosen = widgets.find(({ value }) => value !== null)
-  const { widget: _, options: __, ...field } = chosen ?? widgets[0]!
-  const options = [...new Set(widgets.flatMap((each) => each.options))]
+  const { widget: _, options: own, isChosen: __, ...field } = chosen ?? widgets[0]!
+  const options =
+    field.kind === 'choice' ? own : [...new Set(widgets.flatMap((each) => each.options))]
   if (field.kind === 'checkbox' && options.length < 2)
     return {
       ...field,
       value: field.value !== null,
-      widgets: widgets.map(({ widget: { place } }) => ({ place })),
+      widgets: widgets.map(({ widget: { option: ___, ...widget } }) => widget),
     }
   return {
     ...field,

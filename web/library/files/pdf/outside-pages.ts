@@ -1,5 +1,5 @@
 import type { OpenPdf } from '../../pdf/open'
-import { utf16, type Pdfium } from '../../pdf/pdfium'
+import { utf16, withRoom, type Pdfium } from '../../pdf/pdfium'
 import type { PdfBookmark, PdfContent } from '../contract'
 import { attachedFile } from './attached-file'
 import { targetOf } from './targets'
@@ -16,6 +16,34 @@ const PROPERTIES = {
 const PERMISSIONS = { change: 1 << 3, annotate: 1 << 5, copy: 1 << 4, print: 1 << 2 }
 /** The kinds of forms in fpdf_formfill.h that are XFA. */
 const XFA = [2, 3]
+/** The views in fpdf_doc.h that fit a width or a rectangle, and which of their numbers is the top. */
+const TOP_IN_A_VIEW = new Map([
+  [3, 0],
+  [5, 3],
+  [7, 0],
+])
+
+function topOf(pdfium: Pdfium, document: number, bookmark: number): number | undefined {
+  const action = pdfium.FPDFBookmark_GetAction(bookmark)
+  const destination = action
+    ? pdfium.FPDFAction_GetDest(document, action)
+    : pdfium.FPDFBookmark_GetDest(document, bookmark)
+  if (!destination) return
+  return withRoom(pdfium, 6 * 4, (start) => {
+    const [hasX, hasY, hasZoom, x, y, zoom] = [0, 1, 2, 3, 4, 5].map((each) => start + each * 4)
+    pdfium.memory.HEAP32[hasY! >> 2] = 0
+    const isKnown = pdfium.FPDFDest_GetLocationInPage(
+      destination,
+      ...([hasX, hasY, hasZoom, x, y, zoom] as [number, number, number, number, number, number]),
+    )
+    const rounded = (at: number) => Math.round(pdfium.memory.HEAPF32[at >> 2]! * 1_000) / 1_000
+    if (isKnown && pdfium.memory.HEAP32[hasY! >> 2]) return rounded(y!)
+    const [count, numbers] = [start, start + 4]
+    const place = TOP_IN_A_VIEW.get(pdfium.FPDFDest_GetView(destination, count, numbers))
+    if (place === undefined || pdfium.memory.HEAP32[count >> 2]! <= place) return
+    return rounded(numbers + place * 4)
+  })
+}
 
 export function readBookmarks(pdfium: Pdfium, { document }: OpenPdf): PdfBookmark[] {
   const seen = new Set<number>()
@@ -30,12 +58,14 @@ export function readBookmarks(pdfium: Pdfium, { document }: OpenPdf): PdfBookmar
         action: pdfium.FPDFBookmark_GetAction(bookmark),
         destination: pdfium.FPDFBookmark_GetDest(document, bookmark),
       })
+      const top = topOf(pdfium, document, bookmark)
       bookmarks.push({
         place,
         title: utf16(pdfium, (start, bytes) =>
           pdfium.FPDFBookmark_GetTitle(bookmark, start, bytes),
         ),
         ...(target && { target }),
+        ...(top !== undefined && { top }),
         children: under(bookmark, place.bookmark),
       })
       next = pdfium.FPDFBookmark_GetNextSibling(document, bookmark)

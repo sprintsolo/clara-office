@@ -266,7 +266,7 @@ const decks = [...[10, 100, 300].map((slides) => ({ slides })), { slides: 40, pi
 const LINES_OF_A_PAGE = 45
 const LATIN = WORDS.filter((word) => /^[a-z]+$/.test(word))
 const lineBy = (random) => times(13, () => LATIN[random(LATIN.length)]).join(' ')
-function pdf({ pages, seed, isScan }) {
+function pdf({ pages, seed, isScan, fields = 0 }) {
   const random = randomFrom(seed)
   const [width, height] = [1654, 2339]
   const packed = (data, entries = '') => {
@@ -279,8 +279,14 @@ function pdf({ pages, seed, isScan }) {
     return packed(paper, entries)
   }
   const lines = () => times(LINES_OF_A_PAGE, () => `(${lineBy(random)}) Tj T*`).join('\n')
+  const firstField = 4 + pages * 3
+  const onEachPage = fields / pages
+  const refsFrom = (first, count) => times(count, (at) => `${first + at} 0 R`).join(' ')
+  const form = fields
+    ? `/AcroForm << /DA (/Helv 11 Tf 0 g) /DR << /Font << /Helv 3 0 R >> >> /Fields [${refsFrom(firstField, fields)}] >>`
+    : ''
   const objects = [
-    ['<< /Type /Catalog /Pages 2 0 R >>'],
+    [`<< /Type /Catalog /Pages 2 0 R ${form} >>`],
     [
       `<< /Type /Pages /Count ${pages} /Kids [${times(pages, (at) => `${4 + at * 3} 0 R`).join(' ')}] >>`,
     ],
@@ -290,7 +296,7 @@ function pdf({ pages, seed, isScan }) {
       const resources = isScan ? `/XObject << /Scan ${own + 2} 0 R >>` : '/Font << /F 3 0 R >>'
       return [
         [
-          `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${own + 1} 0 R /Resources << ${resources} >> >>`,
+          `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${own + 1} 0 R /Resources << ${resources} >> /Annots [${refsFrom(firstField + at * onEachPage, onEachPage)}] >>`,
         ],
         packed(
           isScan ? '595 0 0 842 0 0 cm /Scan Do' : `BT /F 11 Tf 16 TL 60 780 Td ${lines()} ET`,
@@ -298,6 +304,13 @@ function pdf({ pages, seed, isScan }) {
         isScan ? scan() : ['null'],
       ]
     }).flat(),
+    ...times(fields, (at) => {
+      const [page, row] = [Math.floor(at / onEachPage), at % onEachPage]
+      const bottom = 780 - row * 16
+      return [
+        `<< /Type /Annot /Subtype /Widget /F 4 /P ${4 + page * 3} 0 R /Rect [400 ${bottom} 560 ${bottom + 14}] /FT /Tx /T (field ${at}) /V (value ${at}) >>`,
+      ]
+    }),
   ]
   const written = [Buffer.from('%PDF-1.7\n')]
   let length = written[0].length
@@ -352,6 +365,16 @@ const noteOf = ({ pages }) => ({
     contents: '확인했다.',
     color: [1, 0.8, 0],
   },
+})
+
+const stampsOnAllPages = {
+  op: 'setStamps',
+  cfg: { wm: { text: '사본' }, hf: { headerLeft: '계약서', pageNumber: true } },
+}
+const formOf = (fields) => ({ pages: fields / 40, seed: 7, fields })
+const valueOf = (at) => ({
+  op: 'setFormValue',
+  value: { name: `field ${at}`, kind: 'text', value: `값 ${at}` },
 })
 
 const pdfs = [
@@ -417,6 +440,11 @@ export const MEASURED = [
     { name: `${name}: new text`, make: () => pdf(given), edits: one(newTextOf(given)) },
     { name: `${name}: one comment`, make: () => pdf(given), edits: one(noteOf(given)) },
     {
+      name: `${name}: watermark, header and page numbers`,
+      make: () => pdf(given),
+      edits: one(stampsOnAllPages),
+    },
+    {
       name: `${name}: pictures of all pages`,
       make: () => pdf(given),
       as: { pictures: 'all' },
@@ -427,6 +455,18 @@ export const MEASURED = [
       make: () => pdf(given),
       as: { pictures: [{ page: given.pages >> 1 }] },
       isPdf: true,
+    },
+  ]),
+  ...[40, 1_000].flatMap((fields) => [
+    {
+      name: `PDF, a form of ${count(fields)} fields: one value`,
+      make: () => pdf(formOf(fields)),
+      edits: one(valueOf(0)),
+    },
+    {
+      name: `PDF, a form of ${count(fields)} fields: all values`,
+      make: () => pdf(formOf(fields)),
+      edits: () => times(fields, valueOf),
     },
   ]),
 ]

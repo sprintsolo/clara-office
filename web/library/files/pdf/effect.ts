@@ -1,5 +1,5 @@
 import type { MetadataInput } from '../../../../apps/pdf/src/shared/ipc'
-import type { PdfRect, PdfTarget } from '../contract'
+import type { PdfBookmark, PdfField, PdfRect, PdfTarget } from '../contract'
 
 type IndexOnPage = number
 type NameByItsEdit = string
@@ -17,13 +17,35 @@ export type Effect =
       page: number
       annotation: string
       text: string
+      rect?: PdfRect
       name?: string
       answers?: IndexOnPage | NameByItsEdit
     }
   | { kind: 'link'; page: number; target: PdfTarget }
   | { kind: 'deletion'; page: number; annotation: IndexOnPage; withAnswers: readonly IndexOnPage[] }
   | { kind: 'comment'; page: number; annotation: IndexOnPage; text: string }
+  | { kind: 'move'; page: number; annotation: IndexOnPage; rect: PdfRect }
   | { kind: 'properties'; values: MetadataInput }
+  | {
+      kind: 'picture'
+      page: number
+      before: PdfRect | null
+      after: PdfRect | null
+      layer?: 'belowText' | 'aboveText'
+      /** Of a picture that stays the same one. */
+      quarterTurns?: number
+    }
+  | { kind: 'stamps' }
+  | { kind: 'value'; field: string; value: PdfField['value'] }
+  | { kind: 'newField'; field: PdfField }
+  | {
+      kind: 'widget'
+      field: string
+      index: number
+      change: { rect?: PdfRect; required?: boolean } | 'removal'
+    }
+  | { kind: 'bookmarks'; bookmarks: readonly PdfBookmark[] }
+  | { kind: 'attachment'; name: string; added?: { size: number; description?: string } }
 
 export type EffectOf<Kind extends Effect['kind']> = Extract<Effect, { kind: Kind }>
 export type Expected<Kind extends Effect['kind'] = Effect['kind']> = {

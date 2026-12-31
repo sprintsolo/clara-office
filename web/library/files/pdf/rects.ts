@@ -6,6 +6,9 @@ export const rounded = ([left, bottom, right, top]: PdfRect): PdfRect => {
   return [round(left), round(bottom), round(right), round(top)]
 }
 
+export const distance = (a: PdfRect, b: PdfRect) =>
+  Math.max(...a.map((side, index) => Math.abs(side - b[index]!)))
+
 /** Reads an FS_RECTF, which is left, top, right, bottom, whichever of two sides is the greater. */
 export function rectFrom(
   pdfium: Pdfium,
