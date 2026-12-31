@@ -4,7 +4,7 @@ Reads and edits Office files and PDFs from a Node.js program, with no screen and
 
 This is a port of [GenOffice](https://github.com/genspark-ai/genoffice), the open-source office suite by Genspark (Mainfunc, Inc.). It changes files with the same code as the clara-office editors. It is an independent project and is not affiliated with or endorsed by Genspark.
 
-It reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind: a deck to a deck, a document to a document, and a workbook to a workbook. In a PDF it replaces and adds text, adds, changes and deletes comments, adds links, shapes and drawings, and sets the properties. It does not fill in forms, and does not change pictures or pages yet.
+It reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind: a deck to a deck, a document to a document, and a workbook to a workbook. In a PDF it replaces and adds text, adds, changes and deletes comments, adds links, shapes and drawings, and sets the properties. It also joins PDFs, and takes out, turns and sorts their pages. It does not fill in forms, and does not change pictures yet.
 
 It needs Node.js 26 or later, on macOS or Linux, and refuses to load on an earlier version. Node.js 26 is the first long-term version that can keep a process off the network. Nobody has tried it on Windows, where memory would have to be measured in another way.
 
@@ -192,7 +192,7 @@ else console.error(answer.status, answer.reason)
 | `deleteSavedAnnot` | Deletes a comment or a drawing, and the answers to it                                                                                                                               |
 | `setMetadata`      | Sets `title`, `author`, `subject` and `keywords`. An empty text clears one                                                                                                          |
 
-`capabilities().pdf` has all their fields. It also lists the edits of GenOffice's PDF editor that are not supported here, such as those of forms, pictures and pages.
+`capabilities().pdf` has all their fields. It also lists the edits of GenOffice's PDF editor that are not supported here, such as those of forms and pictures.
 
 - **Nothing on the page moves.** A PDF has letters at places and no paragraphs. A longer text runs on to the right, over what stands there, and is `failed` when it runs over the edge of the page. Write `\n` in it where a new line starts, and look at the page with `clara-office-render`.
 - **A corrected line keeps its font** when that font has all the letters. Otherwise it gets another one from the package, so that a server needs none. For Korean letters that is Clara Sans KR. It has all 11,172 modern syllables and the Chinese characters of the Korean standard KS X 1001, in one weight. For Latin letters it is one as wide as Arial, Times New Roman, Courier New, Calibri or Cambria, whichever is closest. `newFont` and `font` choose `arial`, `times` or `courier`. A letter that no font here has, such as an emoji, is `failed`.
@@ -204,6 +204,59 @@ else console.error(answer.status, answer.reason)
 - **The new file holds nothing that an edit replaced or deleted.** It is written as a whole and does not carry its former version with it. One thing can stay: words that the tags of the file give to a screen reader in the place of a text (`/ActualText`). `lost` names the page then.
 
 `lost` is a list. Its entry with `what: 'tags'` says that a screen reader is no longer told what the text on the pages in `places` is, such as a heading. The text itself is there. The field is only in the answer when something is lost. Everything else is still there, or the answer is not `done`.
+
+## Change the pages of a PDF
+
+```js
+const answer = await edit({
+  source: await readFile('contract.pdf'),
+  edits: [
+    { op: 'deletePage', pageIndex: 4 },
+    { op: 'rotatePages', pages: [2], dir: 90 },
+    { op: 'insert_pages', after: 2, bytes: await readFile('annex.pdf') },
+  ],
+})
+
+if (answer.status === 'done') {
+  await writeFile('contract-with-annex.pdf', answer.bytes)
+  for (const { what, before, after } of answer.renamed ?? []) console.log(what, before, after)
+  for (const { reason } of answer.lost ?? []) console.log(reason)
+}
+```
+
+| Edit              | What it does                                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `append_document` | Puts the pages of another PDF, `bytes`, after the last one                                                         |
+| `insert_pages`    | Puts the pages of another PDF after the page `after`, or before the first one with `null`                          |
+| `replace_pages`   | Takes out `pages`, and puts the pages of another PDF in the place of the first of them                             |
+| `extract_pages`   | Leaves only `pages`, in the order of the list                                                                      |
+| `deletePage`      | Takes out the page `pageIndex`                                                                                     |
+| `setPageOrder`    | Puts the pages in the order of `order`, which has each page of the file once                                       |
+| `insertBlankPage` | Adds an empty page after the page `after`, or before the first one with `null`. `width` and `height` are in points |
+| `rotatePages`     | Turns `pages` by `dir`: `90` clockwise, `-90` or `180`. It adds to the turn that a page has                        |
+
+- **Every page number means the file as you passed it in.** So the example deletes the fifth page, and the annex follows the third one, in whatever order the edits stand. An edit that needs a page which another one takes out is `failed`, and `earlierEdit` names the other. So is a second order in one list. For a change of the new pages, call `edit` once more with the new file.
+- **To split a file**, call `edit` with `extract_pages` once for each part.
+- **What belongs to a page goes with it**, from both files: bookmarks, links, form fields with their values, comments, layers and page labels.
+- **Attached files belong to the whole PDF** and not to a page. Those of both files are in the new one, and each part of a file that you split has all of them. Look at `attachments` before you pass a part on.
+- **A name that both files use gets a number in the second one**: the field `name` becomes `name_2`, and the attached file `prices.csv` becomes `prices (2).csv`. `renamed` of the answer lists each of them, with the number of the edit in `edit`, so that your program finds the values again. A field with the same name in both files would be one field with one value.
+- **What only the pages had that you take out is not in the new file**: their text, pictures, comments, bookmarks and form fields. A picture or a font that a page you keep uses as well stays. A form field on several pages stays with the pages that are left. The title and the other properties stay, and an attached file or a bookmark that leads to a page you keep can still say something about the others.
+- **The properties, the lock and the settings for viewers are those of the first file.** Those of the second one stay behind.
+- **A second file that has a password or a signature is `unsupported`**, and so is one whose pages are a form of the older kind XFA. A first file that is signed is `signed`. The owner of a locked PDF has to permit changes, as for every other edit.
+
+`lost` names what could not go along. An entry with `edit` is about the second file of that edit, and one without about yours. `places` has the pages, when it is about some of them.
+
+| `what`            | What it is                                                                                                                                   |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `links`           | Links on pages that stay, which led to a page that is not in the new file. They are still there, and lead nowhere                            |
+| `tags`            | The accessibility tags of a second file. Those of the first one stay, also when pages are taken out                                          |
+| `scripts`         | Scripts of a second file that act on its form or on the whole file. They find fields by their names, which can be other ones now             |
+| `xfa`             | The description of a form in the older kind XFA, beside the fields. The fields and their values are there                                    |
+| `looksOfFields`   | How fields looked. One of the files asks viewers to draw all fields again, and a PDF can ask that only for all of them. The values are there |
+| `articles`        | The order in which a viewer leads a reader through columns                                                                                   |
+| `templates`       | Hidden pages from which scripts make new ones                                                                                                |
+| `colorProfile`    | The color profile that the pages of a second file were meant to be printed with. Their colors can look slightly different                    |
+| `applicationData` | What a program kept for itself of the pages that it made                                                                                     |
 
 ## Open a file that has a password
 
@@ -340,14 +393,14 @@ Every file that comes back also asks the program that opens it to calculate it a
 
 [The guide](https://github.com/sprintsolo/clara-office/blob/main/docs/library.md#what-each-answer-means) says what each status means and what to do about it.
 
-| `status`      | What it carries                                                                                                                                                                                                            |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `done`        | `bytes`, `format`, and `changes`: each place that changed, with the number of its edit, `before` in your file and `after` in the new one. `lost` for a PDF that [lost something](#correct-a-pdf). `read` carries `content` |
-| `unsupported` | `edit`: the number of the edit, or `null` for the file itself. `reason`                                                                                                                                                    |
-| `failed`      | `edit`, `step`, `reason`, `places`: the places in your file that were meant, and `earlierEdit`: the edit that is in the way, or `null`                                                                                     |
-| `tooLarge`    | `limit`: `size`, `time` or `memory`. `reason`                                                                                                                                                                              |
-| `locked`      | `password`: `missing`, `wrong` or `owner`. `reason`. [Open a file that has a password](#open-a-file-that-has-a-password) says more                                                                                         |
-| `signed`      | `reason`. Only for an edit of a PDF that somebody signed                                                                                                                                                                   |
+| `status`      | What it carries                                                                                                                                                                                                                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `done`        | `bytes`, `format`, and `changes`: each place that changed, with the number of its edit, `before` in your file and `after` in the new one. `lost` for a PDF that [lost something](#correct-a-pdf), and `renamed` for one that got [the pages of another](#change-the-pages-of-a-pdf). `read` carries `content` |
+| `unsupported` | `edit`: the number of the edit, or `null` for the file itself. `reason`                                                                                                                                                                                                                                       |
+| `failed`      | `edit`, `step`, `reason`, `places`: the places in your file that were meant, and `earlierEdit`: the edit that is in the way, or `null`                                                                                                                                                                        |
+| `tooLarge`    | `limit`: `size`, `time` or `memory`. `reason`                                                                                                                                                                                                                                                                 |
+| `locked`      | `password`: `missing`, `wrong` or `owner`. `reason`. [Open a file that has a password](#open-a-file-that-has-a-password) says more                                                                                                                                                                            |
+| `signed`      | `reason`. Only for an edit of a PDF that somebody signed                                                                                                                                                                                                                                                      |
 
 Only `done` carries bytes, and the types do not let you take them from another answer. Either every edit is in the file, or no file comes back. Edits are counted from 0.
 
@@ -586,6 +639,7 @@ For a PDF:
 - A page whose text an edit changes is drawn before and after, and both pictures are the same outside of the old and the new text.
 - The new text is on the page, inside its edges, in the place of the old one, and with its spaces. A new comment or drawing is on the page as well.
 - The fields with their values, the bookmarks, the attached files, the properties, what the file permits with your password, and whether it has accessibility tags and a form of the older kind XFA are the same. Tags that a page has lost are in `lost`.
+- When pages were added, taken out, turned or sorted, each page of the new file is compared in this way with the one that it comes from, in either file. Every field, bookmark and attached file of both files that belongs there is there, and each page has its label.
 
 If any of this is not so, the answer is `failed` with the step `check`, and no file comes back.
 

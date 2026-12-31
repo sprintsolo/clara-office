@@ -6,7 +6,7 @@ Two packages for Node.js work on Office files and PDFs without an editor, an off
 | --------------------- | ------------------------------------ | ---------- | ---- | ----- | --- |
 | `clara-office-files`  | Reads a file                         | yes        | yes  | yes   | yes |
 | `clara-office-files`  | Edits it                             | yes        | yes  | yes   | yes |
-| `clara-office-files`  | Appends another file                 | yes        | yes  | yes   | no  |
+| `clara-office-files`  | Appends another file                 | yes        | yes  | yes   | yes |
 | `clara-office-render` | Makes pictures of the pages you name | yes        | yes  | yes   | yes |
 | `clara-office-render` | Makes a PDF of a file                | yes        | yes  | yes   |     |
 
@@ -250,8 +250,9 @@ for (const { page, bytes } of drawn.files) await writeFile(`page-${page + 1}.png
 
 - **Nothing else on the page moves.** A longer text runs on to the right, over what stands there. Look at the picture before you pass the file on.
 - **`failed` can mean that this page can not be corrected** without harm to the rest of it. `reason` says so. A comment is always possible then.
-- **`lost` names what is gone without an edit asking for it**: the tags that a screen reader uses.
-- **Links, shapes, drawings, answers to comments and the properties of the file** are edits as well. [The package describes them](../web/library/files/README.md#correct-a-pdf). It does not fill in forms or change pictures and pages yet.
+- **`lost` names what is gone without an edit asking for it**, such as the tags that a screen reader uses.
+- **Links, shapes, drawings, answers to comments and the properties of the file** are edits as well. [The package describes them](../web/library/files/README.md#correct-a-pdf). It does not fill in forms or change pictures yet.
+- **Pages** are added from another PDF, extracted, deleted, sorted and turned. Bookmarks, links, form fields with their values, layers and page labels go with them, and nothing of a page that was left out is in the new file. An attached file belongs to the whole PDF, so each part of a file that you split has all of them. [The package describes it](../web/library/files/README.md#change-the-pages-of-a-pdf).
 - **A signed PDF is not changed.** The answer is `signed`.
 
 ## A file that has a password
@@ -296,7 +297,7 @@ A call throws only when you passed a wrong argument, or when its process or the 
 
 | `status`      | Meaning                                                   | What to do                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `done`        | The work is finished, and the new file was read again     | Take `bytes` or `files`. `changes`, `staleFormulas`, `lost`, `leftOut` and `substitutedFonts` say what a person should know about them                                                                                                                                                                                                                                                                                        |
+| `done`        | The work is finished, and the new file was read again     | Take `bytes` or `files`. `changes`, `staleFormulas`, `lost`, `renamed`, `leftOut` and `substitutedFonts` say what a person should know about them                                                                                                                                                                                                                                                                             |
 | `unsupported` | The library does not do this, whatever you try            | Do not try again. `reason` says what stands in the way, and `edit` which edit it was. For an appended file, the cause is nearly always in that file, for example its macros. Leave the edit out, or give the task to another program                                                                                                                                                                                          |
 | `failed`      | The library does this, and here it did not work           | Look at `step`. At `address` and `apply` the list of edits is wrong: `edit` and `places` say where, and `earlierEdit` which edit is in the way. At `open` the file is damaged. At `recalculate` a formula could not be calculated: show a person the cells in `places`, or pass `allowStaleFormulas`. At `check` the result was not what the edits ask for, so it was thrown away. Please report that, and `save` and `crash` |
 | `tooLarge`    | The file reached a limit                                  | Raise `timeMs` or `memoryMb` when `limit` is `time` or `memory` and the server has more to give. Otherwise, and always at `size`, tell the person that the file is too large. [How large a file can be](#how-large-a-file-can-be) has the numbers                                                                                                                                                                             |
