@@ -8,7 +8,7 @@ import { insertByName } from '../apps/pdf-font-choice'
 import { findSystemFont } from '../runtime/stub/pdf-font-locate'
 
 vi.mock('../../apps/pdf/src/main/font-locate', () => import('../runtime/stub/pdf-font-locate'))
-vi.mock('../runtime/network', () => ({
+vi.mock('../runtime/fetch-sync', () => ({
   fetchSync: (url: string) =>
     readFileSync(
       url.startsWith('/@fs/')

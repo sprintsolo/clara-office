@@ -45,12 +45,19 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - Other programs that are asked to draw values which the file shows: `drawAllInsteadOfAsking` in `web/pdf/draw-fields.ts`.
   - The font of a form that is replaced, and the size of a new field: `keepingFontOfField` there.
   - Letters cut off in a field of several lines: `fitted` there.
+  - The code of a choice that is drawn instead of its name: `shownIn` there.
   - Values that are left out silently: `web/apps/pdf-letters-without-font.ts`, and `noticingFailedFonts` and `stopIfFontFailed` in `web/runtime/pdf-fonts.ts`.
   - New texts that share a font: `insertByName` in `web/apps/pdf-font-choice.ts`.
   - The covered text: `web/apps/pdf-form-layer.css`.
 
   `web/pdf/draw-fields.ts` wraps a private method of `pdf-lib` (`updateWidgetAppearance`). When `pdf-lib` gets another version, the same test files show whether it still fits.
 
+- **The packages in `web/library`.** `npm run build:library` stops with "nothing imports ... any more" when a module of ours no longer takes the place of the one that it is meant for. Look for where GenOffice or the dependency does that work now, and change the entry in `web/library/files/build.mjs`, or remove it with our module when it is no longer needed.
+- **What GenOffice does not do for a PDF yet.** `web/library/files/tests/pdf-genoffice.test.ts` runs GenOffice's code without ours and expects each problem to be there. A test that fails means that GenOffice, or the PDFium that it brings, has solved it. Then remove ours, and the test with it:
+  - "does not say that a PDF needs more memory" and "draws nothing, and says nothing": `assertEnoughMemory` and what it listens to in `web/library/pdf/pdfium.ts`. Only when both fail.
+  - "draws no Korean text": `web/library/pdf/fonts.ts`, `korean-font.ttf.gz` beside it and `web/scripts/korean-font.py`.
+  - "of which only the attachments are locked": `locksOnlyAttachments` in `web/library/files/pdf/index.ts`.
+- **The Korean font for PDFs.** When GenOffice's own Korean font changed, run `uv run web/scripts/korean-font.py`.
 - **Command line.** If `npm run build:cli` says that a GenOffice file "no longer says" something, read the new text and update `web/cli/text.mjs`; also check for new commands and conversions in `web/cli/commands.ts`.
 - **Third-party notices.** If a build stops at other people's work without an entry, inspect the file: add genuinely third-party code or generated assets to `COPIED` in `web/scripts/copied.mjs` (with license and source), or add a targeted exemption to `NOT_COPIED` if it is only a comment or URL.
 - **Unit guards and command inventories.** Run `cd web && npm test && npm run test:cli`. Update `web/tests/docs-questions.test.ts` for newly added preload IPC channels or imports, `web/tests/kept-names.test.ts` (`web/runtime/kept-names.ts`) for new `localStorage` keys, `web/apps/docs-viewing-commands.ts` / `web/apps/sheets-viewing.ts` if viewing mode needs new read-only commands, and `web/tests/compare/commands/{,sheets/,slides/}specs.ts` when GenOffice adds or removes editor commands.

@@ -1,6 +1,6 @@
 {
   "extends": "../../../packages/cli/tsconfig.json",
-  "compilerOptions": { "lib": ["ES2024", "DOM", "DOM.Iterable"] },
+  "compilerOptions": { "lib": ["ES2024", "DOM", "DOM.Iterable"], "types": ["node", "electron"] },
   "include": [
     "**/*.ts",
     "../../../apps/docs/src/renderer/env.d.ts",

@@ -1,6 +1,6 @@
 import harfbuzzUrl from '../../node_modules/harfbuzzjs/dist/harfbuzz-subset.wasm?url'
 import pdfiumUrl from '../../node_modules/@embedpdf/pdfium/dist/pdfium.wasm?url'
-import { fetchSync } from './network'
+import { fetchSync } from './fetch-sync'
 import { existsSync, placeFile } from './node/fs'
 
 const FILES = {

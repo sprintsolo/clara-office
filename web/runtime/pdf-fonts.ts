@@ -1,4 +1,4 @@
-import { fetchSync } from './network'
+import { fetchSync } from './fetch-sync'
 import { gunzipSync } from './node/zlib'
 import koreanUrl from '../pdf/ClaraSansKR-Regular.ttf.gz?url'
 

@@ -5,14 +5,16 @@ import type {
   EditRequest,
   Format,
   ReadAnswer,
+  FileRequest,
   ReadRequest,
   Refusal,
 } from './contract'
 import { documentEdits, editDocument, readDocumentFile } from './docx'
 import { deckEdits, editDeck, readDeckFile } from './pptx'
+import { editPdf, pdfEdits, readPdf } from './pdf'
 import { unlock, type Unlocked } from './lock'
 import { recognise } from './recognise'
-import { assertFile, filesToAppend, ownCopyOf, viewForThisCall } from './request'
+import { assertRead, filesToAppend, ownCopyOf, viewForThisCall } from './request'
 import { leastMemoryMb, tooMuchText } from './size'
 import { editWorkbook, readWorkbookFile, workbookEdits } from './xlsx'
 
@@ -22,10 +24,16 @@ const FORMATS = {
   docx: { edit: editDocument, read: readDocumentFile },
   pptx: { edit: editDeck, read: readDeckFile },
   xlsx: { edit: editWorkbook, read: readWorkbookFile },
+  pdf: { edit: editPdf, read: readPdf },
+}
+const ONLY_A_PDF_IS_SEARCHED: Refusal = {
+  status: 'unsupported',
+  edit: null,
+  reason: 'Only a PDF is searched. Leave out "find", and look in the content.',
 }
 
 async function open(
-  { source, password }: ReadRequest,
+  { source, password }: FileRequest,
   call: 'edit' | 'read',
   mostMb: number,
   toAppend: readonly Uint8Array[] = [],
@@ -57,13 +65,15 @@ export async function edit(request: EditRequest, mostMb = Infinity): Promise<Edi
 /** Does the work of `read` in this process. */
 export async function read(request: ReadRequest): Promise<ReadAnswer>
 export async function read(request: ReadRequest, mostMb = Infinity): Promise<ReadAnswer> {
-  const { source, password } = request
-  assertFile({ source, password })
+  const { source, password, find } = request
+  assertRead({ source, password, find })
   const opened = await open({ source, password }, 'read', mostMb)
-  return 'status' in opened ? opened : opened.read(opened.bytes)
+  if ('status' in opened) return opened
+  if (find && opened.read !== readPdf) return ONLY_A_PDF_IS_SEARCHED
+  return opened.read(opened.bytes, { password, find })
 }
 
 /** Does the work of `capabilities` in this process. */
 export async function capabilities(): Promise<Capabilities> {
-  return { docx: await documentEdits(), xlsx: workbookEdits(), pptx: deckEdits() }
+  return { docx: await documentEdits(), xlsx: workbookEdits(), pptx: deckEdits(), pdf: pdfEdits() }
 }

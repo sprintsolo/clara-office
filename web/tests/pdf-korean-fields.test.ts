@@ -58,23 +58,21 @@ async function form({
   return document.save({ updateFieldAppearances: false })
 }
 
+const NO_EDITS: SavePdfRequest = {
+  path: '',
+  markups: [],
+  drawings: [],
+  stamps: [],
+  formValues: [],
+  formFields: [],
+}
+
 const save = async (
   bytes: Uint8Array,
   formValues: FormValueInput[],
   formFields: FormFieldInput[] = [],
   protection: Partial<SavePdfRequest> = {},
-) =>
-  (
-    await applySaveRequest(bytes, {
-      path: '',
-      markups: [],
-      drawings: [],
-      stamps: [],
-      formValues,
-      formFields,
-      ...protection,
-    })
-  ).bytes
+) => (await applySaveRequest(bytes, { ...NO_EDITS, formValues, formFields, ...protection })).bytes
 
 const text = (name: string, value: string): FormValueInput => ({ name, kind: 'text', value })
 const choice = (name: string, value: string): FormValueInput => ({ name, kind: 'choice', value })
@@ -96,6 +94,15 @@ const memo: FormFieldInput = {
   multiLine: true,
 }
 
+function listOfCountries(fields: PDFForm, page: PDFPage): void {
+  fields.removeField(fields.getField('note'))
+  const country = fields.createDropdown('note')
+  country.addToPage(page, { x: 20, y: 100, width: 200, height: 20 })
+  const name = PDFHexString.fromText('South Korea')
+  country.acroField.setOptions([{ value: PDFHexString.fromText('KR'), display: name }])
+  country.acroField.dict.set(PDFName.of('V'), PDFHexString.fromText('KR'))
+}
+
 async function appearanceNamedFor(bytes: Uint8Array, name: string) {
   const field = (await PDFDocument.load(bytes)).getForm().getField(name).acroField
   return field.getWidgets()[0]!.getDefaultAppearance() ?? field.getDefaultAppearance()
@@ -109,9 +116,16 @@ describe('GenOffice alone (docs/upstream.md says what to remove when it fails)',
   })
 
   test('saves a value that no font can draw, and does not say so', async () => {
-    const saved = await save(await form(), [text('name', '😀')])
+    const request = { ...NO_EDITS, formValues: [text('name', '😀')] }
+    const { bytes: saved, ...reported } = await applySaveRequest(await form(), request)
+    expect(Object.values(reported).flat()).toEqual([])
     expect((await PDFDocument.load(saved)).getForm().getTextField('name').getText()).toBe('😀')
     expect(await linesIn(saved, 'name')).toEqual(['Name'])
+  })
+
+  test('draws the code of a choice instead of its name', async () => {
+    const saved = await save(await form({ change: listOfCountries }), [choice('note', 'KR')])
+    expect(await linesIn(saved, 'note')).toEqual(['KR'])
   })
 
   test('cannot add a list that has a Korean value chosen', async () => {
@@ -190,24 +204,13 @@ describe('with fonts for the fields', () => {
         fields.getTextField('note').acroField.setValue(PDFString.of('1234'))
       },
     ],
+    ['the name of a choice', 'South Korea', listOfCountries],
     [
-      'the name of a choice',
-      'South Korea',
-      (fields, page) => {
-        fields.removeField(fields.getField('note'))
-        const country = fields.createDropdown('note')
-        country.addToPage(page, { x: 20, y: 100, width: 200, height: 20 })
-        const name = PDFHexString.fromText('South Korea')
-        country.acroField.setOptions([{ value: PDFHexString.fromText('KR'), display: name }])
-        country.acroField.dict.set(PDFName.of('V'), PDFHexString.fromText('KR'))
-      },
-    ],
-    [
-      'a number in the format of its script',
-      '1,234,000 won',
+      'the value of a field with a script, when the program that set it left the drawing to others',
+      '1234000',
       (fields) => {
         const amount = fields.getTextField('note')
-        amount.setText('1,234,000 won')
+        amount.setText('900,000 won')
         fields.updateFieldAppearances()
         amount.acroField.setValue(PDFString.of('1234000'))
         const format = { F: { S: 'JavaScript', JS: PDFString.of('AFNumber_Format(0)') } }
@@ -232,6 +235,16 @@ describe('with fonts for the fields', () => {
     const saved = await save(await form({ change }), [text('note', '서울')])
     expect(await appearanceNamedFor(saved, 'note')).toBeUndefined()
     expect(await contentOfField(saved, 'note')).toMatch(/0 0 1 rg\n\/ClaraSansKR 9 Tf/)
+  })
+
+  test.each([11, 0])('a font of size %s that is named with an escape is kept', async (size) => {
+    const appearance = `0 g \\057Helv ${size} Tf`
+    const saved = await save(await form({ note: { ...NOTE, appearance } }), [
+      text('note', '서울\n부산'),
+    ])
+    expect(await appearanceNamedFor(saved, 'note')).toBe(appearance)
+    expect(await contentOfField(saved, 'note')).toMatch(/\/ClaraSansKR 1[12] Tf/)
+    expect(await linesIn(saved, 'note')).toEqual(['서울', '부산'])
   })
 
   test.each(['\u00a0', '\u2005', '\u202f', '\u3000'])(
