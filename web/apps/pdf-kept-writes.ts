@@ -1,10 +1,10 @@
 import { invoke, ipcMain, moveToPageAndStore, post } from '../runtime/electron-main'
 import { readFileSync } from '../runtime/node/fs'
 import { basename } from '../runtime/node/path'
-import { HAND_OVER, IS_AHEAD_OF_APPLICATION } from '../runtime/pdf-channels'
+import { SAVE_TO_APPLICATION, IS_AHEAD_OF_APPLICATION } from '../runtime/pdf-channels'
 import { shownPdf, type PdfView } from './pdf-document'
 
-/** GenOffice writes some edits at once. They stay on the in-memory disk until somebody saves. */
+/** GenOffice writes some edits at once. */
 interface Kept {
   view: PdfView
   ofApplication: Buffer
@@ -24,13 +24,15 @@ function keep(change: Kept | null): void {
 }
 export const applicationHasShownPdf = (): void => keep(null)
 
-export function keepUntilSaved(path: string, copyBytes: () => Uint8Array<ArrayBuffer>): void {
-  const { view } = shownPdf()
+export function keepUntilSaved(path: string, copyBytes: () => Uint8Array<ArrayBuffer>): boolean {
+  const { view, path: shown } = shownPdf()
+  if (path !== shown) return false
   const ofApplication = keptOfShown()?.ofApplication ?? read(path)
   keep({ view, ofApplication, isAhead: !ofApplication.equals(Buffer.from(copyBytes().buffer)) })
+  return true
 }
 
-ipcMain.handle(HAND_OVER, async (): Promise<HandedOver> => {
+ipcMain.handle(SAVE_TO_APPLICATION, async (): Promise<HandedOver> => {
   if (!isAheadOfApplication()) return { ok: true }
   const { view, path } = shownPdf()
   const bytes = read(path)
@@ -46,4 +48,4 @@ ipcMain.handle(HAND_OVER, async (): Promise<HandedOver> => {
   return { ok: true }
 })
 export const handOverShownPdf = async (): Promise<boolean> =>
-  ((await invoke(shownPdf().view, HAND_OVER, [])) as HandedOver).ok
+  ((await invoke(shownPdf().view, SAVE_TO_APPLICATION, [])) as HandedOver).ok

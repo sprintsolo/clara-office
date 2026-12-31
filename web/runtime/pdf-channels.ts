@@ -5,5 +5,4 @@ export const OPEN_EMPTY_PDF = 'pdf:open-empty'
 export const IS_TEXT_LEFT = 'pdf:is-text-left'
 export const IS_AHEAD_OF_APPLICATION = 'pdf:is-ahead-of-application'
 export const FINISH_SAVE = 'pdf:finish-save'
-/** The name makes it wait its turn among the saves. */
-export const HAND_OVER = 'pdf:save-to'
+export const SAVE_TO_APPLICATION = 'pdf:save-to'

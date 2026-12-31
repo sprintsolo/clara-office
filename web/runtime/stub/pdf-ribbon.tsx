@@ -48,10 +48,10 @@ const NOTHING_TO_UNDO = { undoStack: [], redoStack: [], written: { undo: 0, redo
 
 /** GenOffice counts an edit as saved when it is in the file on the in-memory disk. */
 export function PdfRibbon({ h }: { h: Host }) {
-  const { isAhead, state, error } = useSyncExternalStore(onSavingChange, presentSaving)
+  const { isAheadOfApplication, state, error } = useSyncExternalStore(onSavingChange, presentSaving)
   useLayoutEffect(() => writePendingWith(h.save))
-  const dirty = h.dirty || isAhead
-  const ofEditor = h.saveState === 'saved' && isAhead ? 'idle' : h.saveState
+  const dirty = h.dirty || isAheadOfApplication
+  const ofEditor = h.saveState === 'saved' && isAheadOfApplication ? 'idle' : h.saveState
   const saveState = state === 'idle' ? ofEditor : state
   useAutoSave(dirty, saveState === 'saving')
   return (

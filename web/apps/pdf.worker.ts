@@ -18,11 +18,7 @@ configurePdfRuntime({ preloadPath: '', openGeneratedPath: () => true })
 
 serve({
   isDocument: (path) => isHandedOverAtOnce(path) || path === shownPdf().path,
-  keepsUntilSaved(path, copyBytes) {
-    if (isHandedOverAtOnce(path) || path !== shownPdf().path) return false
-    keepUntilSaved(path, copyBytes)
-    return true
-  },
+  keepUntilSaved: (path, copyBytes) => !isHandedOverAtOnce(path) && keepUntilSaved(path, copyBytes),
   async open(path) {
     const view = showPdf(path ?? (await newPdf()))
     saveCopiesUnderTheirName()

@@ -21,7 +21,6 @@ export const isTextUnfinished = (): boolean =>
 
 const untilShown = () => new Promise((resolve) => setTimeout(resolve))
 
-/** GenOffice drops the text of an open box when the document may no longer change. */
 export async function finishTyping(): Promise<void> {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
   await untilShown()
@@ -36,7 +35,8 @@ export async function finishTyping(): Promise<void> {
 export function tellWorkerOfUnfinishedText(): void {
   const { setDirty, sendCloseSaveResult } = window.pdfApi
   let isDocumentEdited = false
-  const tell = () => setDirty(isDocumentEdited || isTextUnfinished() || presentSaving().isAhead)
+  const tell = () =>
+    setDirty(isDocumentEdited || isTextUnfinished() || presentSaving().isAheadOfApplication)
   onSavingChange(tell)
   window.pdfApi.setDirty = (dirty) => {
     isDocumentEdited = dirty
