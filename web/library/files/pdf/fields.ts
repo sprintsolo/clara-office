@@ -58,11 +58,9 @@ function readWidget(
     const option = utf16(pdfium, (start, bytes) =>
       pdfium.FPDFAnnot_GetFormFieldExportValue(form, annotation, start, bytes),
     )
-    return read(
-      NOT_CHOSEN.includes(text) ? null : text,
-      option ? [option] : [],
-      option ? { option } : {},
-    )
+    const isChosen = pdfium.FPDFAnnot_IsChecked(form, annotation)
+    const value = NOT_CHOSEN.includes(text) ? null : text
+    return read(isChosen ? option || text : value, option ? [option] : [], option ? { option } : {})
   }
   const count = Math.max(0, pdfium.FPDFAnnot_GetOptionCount(form, annotation))
   const options = Array.from({ length: count }, (_, index) =>
@@ -89,7 +87,8 @@ export function readFieldsOn(
 
 /** A field can stand in several places, and every radio button is one of them. */
 function fieldOf(widgets: readonly Widget[]): PdfField {
-  const { widget: _, options: __, ...field } = widgets[0]!
+  const chosen = widgets.find(({ value }) => value !== null)
+  const { widget: _, options: __, ...field } = chosen ?? widgets[0]!
   const options = [...new Set(widgets.flatMap((each) => each.options))]
   if (field.kind === 'checkbox' && options.length < 2)
     return {

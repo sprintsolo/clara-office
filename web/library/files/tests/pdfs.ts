@@ -87,12 +87,16 @@ export const blackPictureOf = (width: number, height: number, size: readonly [nu
     ],
   )
 
-/** A comment whose text a viewer has to draw, because the file has no picture of it. */
-export const freeTextOf = (words: string, flags = 4) =>
+/** Without `look`, a viewer has to draw the text of the comment. */
+export const freeTextOf = (
+  words: string,
+  { flags = 4, look }: { flags?: number; look?: string } = {},
+) =>
   pdfOf(
     [{ entries: '/Annots [100 0 R]' }],
     [
-      `<< /Type /Annot /Subtype /FreeText /Rect [20 20 380 60] /F ${flags} /DA (/Helv 12 Tf 0 g) /Contents <feff${utf16Of(words)}> >>`,
+      `<< /Type /Annot /Subtype /FreeText /Rect [20 20 380 60] /F ${flags} /DA (/Helv 12 Tf 0 g) /Contents <feff${utf16Of(words)}> ${look ? '/AP << /N 101 0 R >>' : ''} >>`,
+      stream(look ?? '', '/Type /XObject /Subtype /Form /BBox [0 0 360 40]'),
     ],
   )
 

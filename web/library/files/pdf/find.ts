@@ -21,7 +21,8 @@ function patternOf(text: string): RegExp {
         const isHyphen = new RegExp(HYPHEN).test(letter)
         const written = isHyphen ? HYPHEN : letter.replace(SPECIAL, '\\$&')
         if (!next) return written
-        const breaksHere = isHyphen || [letter, next].some((each) => EAST_ASIAN.test(each))
+        if (isHyphen) return `${written}${NEXT_ROW}?`
+        const breaksHere = [letter, next].some((each) => EAST_ASIAN.test(each))
         return `${written}(?:${HYPHEN}${breaksHere ? '?' : ''}${NEXT_ROW})?`
       })
       .join('')

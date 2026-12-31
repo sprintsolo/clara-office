@@ -117,12 +117,14 @@ test('Korean text in a font that the file does not have is drawn', async ({ libr
   expect(cp949.substitutedFonts).toEqual([{ wanted: '굴림', used: 'GenOffice Sans KR' }])
   const japanese = await named('日本', 'HeiseiMin-W3', 'Japan1', 'UniJIS-UCS2-H')
   expect(japanese.leftOut).toEqual(missing)
-  const comment = (words: string, flags?: number) =>
-    library.rendered({ source: freeTextOf(words, flags), as: all }, NO_CHROMIUM)
+  const comment = (words: string, more?: Parameters<typeof freeTextOf>[1]) =>
+    library.rendered({ source: freeTextOf(words, more), as: all }, NO_CHROMIUM)
   expect((await comment('Checked')).leftOut).toEqual([])
   expect((await comment('Checked 확인')).leftOut).toEqual(missing)
-  const hidden = 2
+  const hidden = { flags: 2 }
   expect((await comment('Checked 확인', hidden)).leftOut).toEqual([])
+  const drawnAsLines = { look: '10 10 m 50 30 l S' }
+  expect((await comment('Checked 확인', drawnAsLines)).leftOut).toEqual([])
 })
 
 test('a PDF with a password is drawn with it, and without it is locked', async ({ library }) => {

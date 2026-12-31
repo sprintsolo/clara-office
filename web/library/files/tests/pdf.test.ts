@@ -174,9 +174,10 @@ test('a form is read with what was filled in', async () => {
 })
 
 test.each([
-  ['radio', ['0', '1'], '/Ff 49152 /Opt [(Card) (Bank)]'],
-  ['checkbox', ['Card', 'Bank'], ''],
-])('of %s buttons with one name, the chosen one is told', async (kind, names, entries) => {
+  ['radio', ['0', '1'], '/Ff 49152 /Opt [(Card) (Bank)]', ['Card', 'Bank']],
+  ['radio', ['0', '1'], '/Ff 49152 /Opt [(On) (Off)]', ['On', 'Off']],
+  ['checkbox', ['Card', 'Bank'], '', ['Card', 'Bank']],
+])('of %s buttons with one name, the chosen one is told', async (kind, names, entries, options) => {
   const [, chosen] = names
   const button = (name: string, index: number) =>
     `<< /Type /Annot /Subtype /Widget /Parent 100 0 R /Rect [${20 + 40 * index} 20 ${40 + 40 * index} 40] /AS /${name === chosen ? name : 'Off'} /AP << /N << /${name} 103 0 R /Off 103 0 R >> >> >>`
@@ -194,9 +195,9 @@ test.each([
   expect(fields).toMatchObject([
     {
       kind,
-      value: 'Bank',
-      options: ['Card', 'Bank'],
-      widgets: [{ option: 'Card' }, { option: 'Bank' }],
+      value: options[1],
+      options,
+      widgets: options.map((option) => ({ option })),
     },
   ])
 })
@@ -310,6 +311,12 @@ describe('find', () => {
     expect(await findIn(lines, 'Total price')).toEqual([])
   })
 
+  test('rows of hyphens do not keep the search busy', async () => {
+    const rows = Array.from({ length: 60 }, (_, row) => text('--', 20, 290 - row * 4))
+    const small = rows.join('').replaceAll('/F 12', '/F 4')
+    expect(await findIn(small, '-'.repeat(121))).toEqual([])
+  })
+
   test('a text is taken as it is written, and not as a pattern', async () => {
     const found = await findIn(text('a.c abc \\(1+1\\)', 20, 200), 'a.c', '(1+1)')
     expect(found.map((match) => match.text)).toEqual(['a.c', '(1+1)'])
@@ -380,6 +387,7 @@ describe('a PDF with a password', () => {
     for (const [name, password] of [
       ['contract-locked.pdf', '열려라 café'.normalize('NFD')],
       ['form-older-lock.pdf', 'pré€x'],
+      ['form-older-lock.pdf', 'pré€x'.normalize('NFD')],
     ] as const)
       expect(await answerTo(sample(name), { password }), name).toMatchObject({ status: 'done' })
     const other = await answerTo(sample('form-older-lock.pdf'), { password: 'pré€y' })

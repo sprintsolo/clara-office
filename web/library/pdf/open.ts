@@ -39,11 +39,9 @@ function inPdfDocEncoding(password: string): Buffer | undefined {
 
 /** Locks before AES-256 take PDFDocEncoding, and AES-256 the normalized text (RFC 4013). */
 function waysToWrite(password: string): Buffer[] {
-  const ways = [
-    Buffer.from(password),
-    inPdfDocEncoding(password),
-    Buffer.from(password.normalize('NFKC')),
-  ].flatMap((way) => way?.subarray(0, MOST_BYTES_OF_PASSWORD) ?? [])
+  const ways = [password, password.normalize('NFKC')]
+    .flatMap((text) => [Buffer.from(text), inPdfDocEncoding(text) ?? []].flat())
+    .map((way) => way.subarray(0, MOST_BYTES_OF_PASSWORD))
   return [...new Map(ways.map((way) => [way.toString('hex'), way])).values()]
 }
 

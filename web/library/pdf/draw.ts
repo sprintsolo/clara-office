@@ -138,8 +138,24 @@ function drawnBy(pdfium: Pdfium, object: number): Drawn[] {
   ).flat()
 }
 
-/** What the text of a comment is drawn in. PDFium draws it itself when the file has no picture of it. */
-function fontsOfComment(pdfium: Pdfium, annotation: number): Fonts {
+const NORMAL_LOOK = 0
+
+/** PDFium draws the other ones itself once the page is open, and no longer says so. */
+function commentsWithLook(pdfium: Pdfium, { document }: OpenPdf, page: number): Set<number> {
+  const count = pdfium.EPDFPage_GetAnnotCountRaw(document, page)
+  const all = Array.from({ length: count }, (_, index) => index)
+  return new Set(
+    all.filter((index) => {
+      const annotation = pdfium.EPDFPage_GetAnnotRaw(document, page, index)
+      if (!annotation) return false
+      const hasLook = pdfium.EPDFAnnot_HasAppearanceStream(annotation, NORMAL_LOOK)
+      pdfium.FPDFPage_CloseAnnot(annotation)
+      return hasLook
+    }),
+  )
+}
+
+function fontsOfComment(pdfium: Pdfium, annotation: number, hasLook: boolean): Fonts {
   if (pdfium.FPDFAnnot_GetFlags(annotation) & (HIDDEN | NO_VIEW))
     return { substitutedFonts: [], lacksLetters: false }
   const count = Math.max(0, pdfium.FPDFAnnot_GetObjectCount(annotation))
@@ -149,6 +165,7 @@ function fontsOfComment(pdfium: Pdfium, annotation: number): Fonts {
   const fonts = [...new Set(drawn.flatMap(({ font }) => font || []))]
   const isTextKnown =
     pdfium.FPDFAnnot_GetSubtype(annotation) === FREE_TEXT &&
+    (fonts.length > 0 || !hasLook) &&
     drawn.every(({ kind }) => kind === TEXT || kind === PATH) &&
     fonts.every((font) => isNotInFile(pdfium, font))
   const text = isTextKnown
@@ -164,10 +181,12 @@ function fontsOfComment(pdfium: Pdfium, annotation: number): Fonts {
   }
 }
 
-function fontsNotInFile(pdfium: Pdfium, page: number): Fonts {
+function fontsNotInFile(pdfium: Pdfium, page: number, withLook: ReadonlySet<number>): Fonts {
   const all = [
     fontsOfText(pdfium, page),
-    ...annotationsOn(pdfium, page, (annotation) => fontsOfComment(pdfium, annotation)),
+    ...annotationsOn(pdfium, page, (annotation, index) =>
+      fontsOfComment(pdfium, annotation, withLook.has(index)),
+    ),
   ]
   return {
     substitutedFonts: all.flatMap(({ substitutedFonts }) => substitutedFonts),
@@ -184,12 +203,13 @@ export const drawPages = (
     connectKoreanFont(pdfium)
     return withPdf(pdfium, file, password, (pdf) => {
       pdfium.FPDF_SetFormFieldHighlightAlpha(pdf.form, NO_HIGHLIGHT)
-      return choose(pdf.pages).map((index) =>
-        withPage(pdfium, pdf, index, (page) => ({
+      return choose(pdf.pages).map((index) => {
+        const withLook = commentsWithLook(pdfium, pdf, index)
+        return withPage(pdfium, pdf, index, (page) => ({
           page: index,
           bytes: pictureOf(pdfium, pdf, page, index),
-          ...fontsNotInFile(pdfium, page),
-        })),
-      )
+          ...fontsNotInFile(pdfium, page, withLook),
+        }))
+      })
     })
   })
