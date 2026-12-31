@@ -125,13 +125,10 @@ export type Change = {
 
 /** What an edit takes away beside what it is asked for, because GenOffice can not keep it. */
 export type Loss = {
-  /**
-   * `tags`: what the text is, for a screen reader, such as a heading. The text itself is there.
-   * `xfa`: the second form, of the older kind XFA, that some forms have beside their `fields`.
-   */
-  what: 'tags' | 'xfa'
+  /** What the text is, for a screen reader, such as a heading. The text itself is there. */
+  what: 'tags'
   reason: string
-  /** In the file as it was passed in. None when it is the whole file. */
+  /** In the file as it was passed in. */
   places: readonly Place[]
 }
 

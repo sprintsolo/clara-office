@@ -10,9 +10,9 @@ import type {
 } from '../contract'
 import type { Problem } from '../editing'
 import { PROPERTIES } from './edits'
-import { ofKind, type Expected } from './effect'
-import { isWithin, lettersOfEdits, placesOfTexts } from './letters'
-import type { Look } from './look'
+import { ofKind, type EffectOf, type Expected } from './effect'
+import { areaOf, isAt, isWithin, lettersOfEach, lettersOfEdits } from './letters'
+import type { CloseLook, LetterOnPage, Look } from './look'
 import { looksOtherwise } from './pictures'
 import { rounded } from './rects'
 
@@ -26,24 +26,37 @@ class Difference extends Error {
 
 const TAGS =
   'The new text has no accessibility tags, or the text beside it has lost them, so a screen reader does not know what it is.'
-const XFA = 'The older form of the kind XFA is gone, and the fields are still there.'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const differ = (reason: string, edit: number | null, ...places: Place[]): never => {
   throw new Difference({ reason, edit, places })
 }
-/** The edit that is to blame, when there is only one that it can be. */
-const only = (expected: readonly { edit: number }[]) =>
+const onlyEditOf = (expected: readonly { edit: number }[]) =>
   expected.length === 1 ? expected[0]!.edit : null
 
 const cannotChange = (page: number, harm: string) =>
-  `The text of page ${page} can not be changed: elsewhere on the page ${harm}. Leave this text as it is, and say the change in a comment.`
+  `The text of page ${page} can not be changed: ${harm}. Leave this text as it is, and say the change in a comment.`
 
-/** GenOffice draws letters that stand out of their boxes, such as slanted ones. */
-const OVERHANG = 0.35
+const OVERHANG_OF_SLANTED_LETTERS = 0.35
 const withOverhang = ([left, bottom, right, top]: PdfRect): PdfRect => {
-  const more = (top - bottom) * OVERHANG
+  const more = (top - bottom) * OVERHANG_OF_SLANTED_LETTERS
   return [left - more, bottom - more, right + more, top + more]
+}
+
+function placeOfNew({ near, replaces }: EffectOf<'text'>): PdfRect {
+  const [left, bottom, right, top] = replaces!.rect
+  const [x, y] = [near[0] - left, near[1] - bottom]
+  return [left + x, bottom + y, right + x, top + y]
+}
+
+const SHARE_WITHOUT_INK = 0.25
+function isCut([left, bottom, right, top]: PdfRect, page: PdfRect): boolean {
+  const [x, y] = [(right - left) * SHARE_WITHOUT_INK, (top - bottom) * SHARE_WITHOUT_INK]
+  const [lowest, highest]: [PdfRect, PdfRect] = [
+    [left + x, bottom + y, left + x, bottom + y],
+    [right - x, top - y, right - x, top - y],
+  ]
+  return !isWithin(lowest, page) || !isWithin(highest, page)
 }
 
 function comparePage(before: Look, after: Look, page: number, expected: readonly Expected[]) {
@@ -54,7 +67,7 @@ function comparePage(before: Look, after: Look, page: number, expected: readonly
     if (!same(was[part], is[part]))
       differ(`The new file has another ${part} of page ${page}.`, null, place)
   if (before.pictures[page] !== after.pictures[page])
-    differ(`The new file has other pictures on page ${page}.`, only(texts), place)
+    differ(`The new file has other pictures on page ${page}.`, onlyEditOf(texts), place)
   if (texts.length) return compareTexts(before, after, page, texts)
   if (!same(was.lines, is.lines))
     differ(`The new file has another text on page ${page}.`, null, place)
@@ -76,42 +89,82 @@ function compareTexts(
       .join('')
       .slice(0, 40)
       .toWellFormed()
-    differ(cannotChange(page, `the letters "${letters}" are lost or move`), only(expected), {
-      page,
-      rect: rounded(lost[0]!.rect),
-    })
+    differ(
+      cannotChange(page, `elsewhere on the page the letters "${letters}" are lost or move`),
+      onlyEditOf(expected),
+      {
+        page,
+        rect: rounded(lost[0]!.rect),
+      },
+    )
   }
-  const places = placesOfTexts(added, effects)
-  if (!places)
-    return differ(`Page ${page} of the new file does not show the new text.`, only(expected), {
-      page,
-    })
+  const lettersOf = lettersOfEach(added, effects)
+  if (!lettersOf)
+    return differ(
+      `Page ${page} of the new file does not show the new text.`,
+      onlyEditOf(expected),
+      {
+        page,
+      },
+    )
   const box = after.content.pages[page]!.box
   for (const { edit, effect } of expected) {
-    const rect = places.get(effect)
-    const isCut = added.some((letter) => !isWithin(letter.rect, box))
-    if (isCut && rect)
-      differ(`The new text runs over the edge of page ${page}.`, edit, { page, rect })
+    const letters = lettersOf.get(effect)!
+    if (letters.some(({ rect }) => isCut(rect, box)))
+      differ(`The new text runs over the edge of page ${page}.`, edit, {
+        page,
+        rect: areaOf(letters),
+      })
+  }
+  for (const { edit, effect } of expected) {
+    const [first] = lettersOf.get(effect)!
+    if (first && effect.replaces && !isWithin(first.rect, withOverhang(placeOfNew(effect))))
+      differ(cannotChange(page, 'the new text does not stand in the place of the old one'), edit, {
+        page,
+        rect: effect.replaces.rect,
+      })
+  }
+  const gap = is.unreadable.find((rect) => !was.unreadable.some((other) => isAt(other, rect)))
+  if (gap) {
+    const itsText = expected.find(({ effect }) => {
+      const letters = lettersOf.get(effect)!
+      return letters.length && isWithin(gap, areaOf(letters))
+    })
+    differ(
+      'The font of the text has no space, or another letter of the new text, that can be written again. Pass "newFont" to write the text in another font.',
+      itsText?.edit ?? onlyEditOf(expected),
+      { page, rect: rounded(gap) },
+    )
   }
   const areas = [...replaced, ...added].map(({ rect }) => withOverhang(rect))
   if (looksOtherwise(was.picture, is.picture, areas))
     differ(
-      cannotChange(page, 'a colour, a line or a picture becomes another one'),
-      only(expected),
+      cannotChange(page, 'elsewhere on the page a colour, a line or a picture becomes another one'),
+      onlyEditOf(expected),
       { page },
     )
   const changes = expected.map(({ edit, effect }): Change => {
-    const rect = places.get(effect)
+    const letters = lettersOf.get(effect)!
     return {
       edit,
       before: effect.replaces ? { page, rect: effect.replaces.rect } : null,
-      after: rect ? { page, rect } : null,
+      after: letters.length ? { page, rect: areaOf(letters) } : null,
     }
   })
-  const inserted = effects.every(({ replaces }) => !replaces) ? added.length : 0
-  const hasLostTags =
-    was.untagged !== null && (is.untagged === null || is.untagged - inserted > was.untagged)
-  return { changes, hasLostTags }
+  const inserted = effects.flatMap((effect) => (effect.replaces ? [] : lettersOf.get(effect)!))
+  return { changes, hasLostTags: hasLostTags(was.untagged, is.untagged, { inserted, replaced }) }
+}
+
+type TextWithoutTags = CloseLook['untagged']
+function hasLostTags(
+  was: TextWithoutTags,
+  is: TextWithoutTags,
+  { inserted, replaced }: Record<'inserted' | 'replaced', readonly LetterOnPage[]>,
+): boolean {
+  if (!was) return false
+  const isReplaced = (letter: PdfRect) => replaced.some(({ rect }) => isWithin(letter, rect))
+  const left = was.letters.filter((letter) => !isReplaced(letter)).length
+  return !is || is.others > was.others || is.letters.length - inserted.length > left
 }
 
 const shown = ({ kind, text }: { kind: string; text?: string }) =>
@@ -122,9 +175,12 @@ function compareAnnotations(was: PdfPage, is: PdfPage, expected: readonly Expect
   const deletions = ofKind(expected, 'deletion', page)
   const comments = ofKind(expected, 'comment', page)
   const additions = ofKind(expected, 'annotation', page)
-  const editOf = new Map(
-    deletions.flatMap(({ edit, effect }) => effect.withAnswers.map((index) => [index, edit])),
-  )
+  const editOf = new Map([
+    ...deletions.flatMap(({ edit, effect }) =>
+      effect.withAnswers.map((index): [number, number] => [index, edit]),
+    ),
+    ...deletions.map(({ edit, effect }): [number, number] => [effect.annotation, edit]),
+  ])
   const kept = was.annotations.flatMap((_, index) => (editOf.has(index) ? [] : index))
   const newIndexOf = new Map(kept.map((index, now) => [index, now]))
   const changes: Change[] = [...editOf].map(([index, edit]) => ({
@@ -145,12 +201,14 @@ function compareAnnotations(was: PdfPage, is: PdfPage, expected: readonly Expect
     if (!isSameAnnotation(due, after))
       differ(
         `The new file has lost or changed ${shown(before)} on page ${page}.`,
-        comment?.edit ?? only(deletions),
+        comment?.edit ?? onlyEditOf(deletions),
         before.place,
       )
     if (comment)
       changes.push({ edit: comment.edit, before: before.place, after: after.place as Place })
   }
+  const isOnPage = ({ rect }: PagePlace) =>
+    rect![0] < is.box[2] && rect![2] > is.box[0] && rect![1] < is.box[3] && rect![3] > is.box[1]
   const left = new Map(
     is.annotations.flatMap((each, index) => (index < kept.length ? [] : [[index, each]])),
   )
@@ -171,6 +229,8 @@ function compareAnnotations(was: PdfPage, is: PdfPage, expected: readonly Expect
           page,
         },
       )
+    if (!isOnPage(found.place))
+      differ(`The new ${effect.annotation} is outside of page ${page}.`, edit, found.place)
     left.delete(index!)
     if (effect.name !== undefined) named.set(effect.name, index!)
     changes.push({ edit, before: null, after: found.place })
@@ -178,7 +238,7 @@ function compareAnnotations(was: PdfPage, is: PdfPage, expected: readonly Expect
   if (left.size)
     differ(
       `Page ${page} of the new file has an annotation that should not be there.`,
-      only(deletions),
+      onlyEditOf(deletions),
       { page },
     )
   return changes
@@ -226,8 +286,8 @@ function compareProperties(
   is: Properties,
   expected: readonly Expected<'properties'>[],
 ): Change[] {
-  const names = new Set([...Object.keys(was), ...Object.keys(is)]) as Set<keyof Properties>
   const due: Properties = Object.assign({}, was, ...expected.map(({ effect }) => effect.values))
+  const names = new Set([...Object.keys(due), ...Object.keys(is)]) as Set<keyof Properties>
   const editOf = (name: string) =>
     expected.findLast(({ effect }) => Object.hasOwn(effect.values, name))?.edit ?? null
   for (const name of names)
@@ -248,6 +308,7 @@ function compareRest(before: PdfContent, after: PdfContent): void {
     attachments: 'the attached files',
     allowed: 'what the file allows',
     hasTags: 'the accessibility tags',
+    hasXfa: 'the older form of the kind XFA',
   } as const
   for (const [part, called] of Object.entries(parts))
     if (!same(before[part as keyof typeof parts], after[part as keyof typeof parts]))
@@ -274,17 +335,12 @@ function compared(before: Look, after: Look, expected: readonly Expected[]): Com
     )
     if (texts.hasLostTags) pagesWithoutTags.push({ page })
   }
-  const hasLostXfa = was.hasXfa && !is.hasXfa
-  const lost: Loss[] = [
-    ...(pagesWithoutTags.length
-      ? [{ what: 'tags' as const, reason: TAGS, places: pagesWithoutTags }]
-      : []),
-    ...(hasLostXfa ? [{ what: 'xfa' as const, reason: XFA, places: [] }] : []),
-  ]
+  const lost: Loss[] = pagesWithoutTags.length
+    ? [{ what: 'tags', reason: TAGS, places: pagesWithoutTags }]
+    : []
   return { changes: changes.sort((a, b) => a.edit! - b.edit!), lost }
 }
 
-/** The new file as it was opened again, against the file that was passed in and what the edits ask for. */
 export function compare(before: Look, after: Look, expected: readonly Expected[]): Comparison {
   try {
     return compared(before, after, expected)

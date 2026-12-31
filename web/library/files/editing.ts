@@ -5,6 +5,7 @@ import type {
   EditRefusal,
   Failed,
   Format,
+  Loss,
   Place,
   Refusal,
 } from './contract'
@@ -44,6 +45,7 @@ export type Editing = {
   save(): Promise<Uint8Array>
   problemIn(saved: Uint8Array): Promise<Problem | undefined>
   changes(): Change[]
+  lost?(): Loss[]
   close?(): void
 }
 
@@ -95,7 +97,11 @@ export async function editFile(
     step = 'check'
     const problem = await editing.problemIn(bytes)
     if (problem) return { status: 'failed', step, earlierEdit: null, ...problem }
-    return { status: 'done', format, bytes, changes: editing.changes() }
+    const lost = editing.lost?.()
+    return {
+      ...{ status: 'done', format, bytes, changes: editing.changes() },
+      ...(lost?.length && { lost }),
+    }
   } catch (error) {
     if (error instanceof EditRefused) return error.answer
     if (!(error instanceof EditFailure)) return refusalOf(error, step)

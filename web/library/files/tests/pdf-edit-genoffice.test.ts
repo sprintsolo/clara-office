@@ -1,14 +1,32 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
+import {
+  decodePDFRawStream,
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFHexString,
+  PDFName,
+  PDFRawStream,
+  PDFRef,
+  PDFString,
+} from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { afterAll, describe, expect, test } from 'vitest'
 import { savePdfToPath } from '../../../../apps/pdf/src/main/save-pdf'
 import { loadPdfium, withDocument } from '../../../../apps/pdf/src/main/text-edit'
 import type { DrawingInput, SavePdfRequest } from '../../../../apps/pdf/src/shared/ipc'
 import { sample } from './library'
-import { onCalibratedGrey, pdfOf, rowOfCells, withTags, withXfa } from './pdfs'
+import {
+  onCalibratedGrey,
+  pdfOf,
+  rowOfCells,
+  withFormattedNote,
+  withSmallDigitInName,
+  withTags,
+  withXfa,
+} from './pdfs'
 
 const folder = mkdtempSync(join(tmpdir(), 'genoffice-alone-'))
 afterAll(() => rmSync(folder, { recursive: true }))
@@ -55,7 +73,47 @@ const replaced = (rect: readonly number[], oldText: string, newText: string) => 
     },
   ],
 })
+const added = {
+  ...{ pageIndex: 0, text: 'x', fontSize: 11 },
+  color: [0, 0, 0] as [number, number, number],
+}
+const PRICE = 'Total price: 12,500,000 KRW'
+const withLooks = (looks: object) => ({
+  textEdits: [
+    {
+      ...replaced([62.83, 688.08, 215, 699.48], PRICE, PRICE).textEdits[0]!,
+      fontSize: 11,
+      ...looks,
+    },
+  ],
+})
 const comment = { objNum: 900, rect: [1, 1, 9, 9] as [number, number, number, number] }
+
+const streamsOf = async (file: Uint8Array) =>
+  (await PDFDocument.load(file)).context
+    .enumerateIndirectObjects()
+    .flatMap(([, each]) => (each instanceof PDFRawStream ? textOf(each) : []))
+    .join()
+
+describe('GenOffice says nothing about a look that it leaves out', () => {
+  const BLUE: [number, number, number] = [0, 0, 255]
+  const isBlue = async (looks: object) => {
+    const { skipped, bytes } = await savedAlone(contract, withLooks(looks))
+    expect(skipped).toEqual([])
+    return (await streamsOf(bytes)).includes('0 0 1 rg')
+  }
+
+  test('of letters that the text does not have', async () => {
+    const runOf = (start: number, end: number) => ({ styleRuns: [{ start, end, color: BLUE }] })
+    expect(await isBlue(runOf(0, 5))).toBe(true)
+    expect(await isBlue(runOf(100, 200))).toBe(false)
+  })
+
+  test('of a text that moves', async () => {
+    expect(await isBlue({ newColor: BLUE })).toBe(true)
+    expect(await isBlue({ newColor: BLUE, translate: [9, 9] })).toBe(false)
+  })
+})
 
 describe('GenOffice says nothing about what it leaves out', () => {
   test.each<[string, Partial<SavePdfRequest>]>([
@@ -72,6 +130,7 @@ describe('GenOffice says nothing about what it leaves out', () => {
       'marked text without its corners',
       { markups: [{ pageIndex: 0, type: 'highlight', color: [1, 1, 0], quads: [[1, 2, 3]] }] },
     ],
+    ['a text beyond the edge of the page', { textInserts: [{ ...added, origin: [900, 900] }] }],
     ['a link to a page that is not there', { drawings: [link({ destPage: 99 })] }],
     [
       'the deletion of a comment that is not there',
@@ -88,6 +147,11 @@ describe('GenOffice says nothing about what it leaves out', () => {
       (await annotationsOf(file)).map(({ subtype }) => subtype)
     expect(await kinds(bytes)).toEqual(await kinds(contract))
   })
+})
+
+test('GenOffice puts a note where nobody sees it', async () => {
+  const { bytes } = await savedAlone(contract, { drawings: [note({ at: [900, 900] })] })
+  expect((await annotationsOf(bytes)).length).toBe((await annotationsOf(contract)).length + 1)
 })
 
 test('GenOffice makes a comment of its own of an answer to none', async () => {
@@ -113,12 +177,8 @@ test('GenOffice writes the label of a measure in Latin letters only', async () =
     ...{ from: [10, 90], to: [90, 90], label: '약 7 cm' },
   }
   const { bytes } = await savedAlone(contract, { drawings: [measure] })
-  const { context } = await PDFDocument.load(bytes)
-  const drawings = context
-    .enumerateIndirectObjects()
-    .flatMap(([, each]) => (each instanceof PDFRawStream ? textOf(each) : []))
   const LAST_BYTE_OF_THE_LETTER = String.fromCharCode('약'.charCodeAt(0) & 0xff)
-  expect(drawings.join()).toContain(`(${LAST_BYTE_OF_THE_LETTER} 7 cm) Tj`)
+  expect(await streamsOf(bytes)).toContain(`(${LAST_BYTE_OF_THE_LETTER} 7 cm) Tj`)
 })
 
 test('GenOffice drops the commas of the keywords', async () => {
@@ -197,14 +257,68 @@ test('GenOffice takes the tags from a changed text', async () => {
   expect(await tagsOf(tagged.bytes)).toBe(1)
 })
 
-test('GenOffice takes the XFA from a form with a new note', async () => {
-  const hasXfa = async (file: Uint8Array) => {
-    const { catalog } = await PDFDocument.load(file)
-    return catalog.getAcroForm()!.dict.has(PDFName.of('XFA'))
+describe('GenOffice changes a form with a new note', () => {
+  const formOf = async (file: Uint8Array) => {
+    const { catalog, context } = await PDFDocument.load(file)
+    const { dict } = catalog.getAcroForm()!
+    const [field] = dict.lookup(PDFName.of('Fields'), PDFArray).asArray()
+    return { dict, field: context.lookup(field, PDFDict) }
   }
-  expect(await hasXfa(withXfa())).toBe(true)
-  expect(await hasXfa((await savedAlone(withXfa(), { drawings: [note()] })).bytes)).toBe(false)
+
+  test('and draws its fields again', async () => {
+    const { bytes } = await savedAlone(withXfa(), { drawings: [note()] })
+    const appearance = PDFName.of('AP')
+    expect((await formOf(withXfa())).field.has(appearance)).toBe(false)
+    expect((await formOf(bytes)).field.has(appearance)).toBe(true)
+  })
+
+  test.each([false, true])('and takes its XFA, which makes the pages: %s', async (makesPages) => {
+    const file = withXfa({ makesPages })
+    const { skipped, bytes } = await savedAlone(file, { drawings: [note()] })
+    expect(skipped).toEqual([])
+    const xfa = PDFName.of('XFA')
+    expect((await formOf(file)).dict.has(xfa)).toBe(true)
+    expect((await formOf(bytes)).dict.has(xfa)).toBe(false)
+  })
 })
+
+test('GenOffice writes a name with a small hexadecimal digit as another one', async () => {
+  const { bytes } = await savedAlone(withSmallDigitInName(), { drawings: [note()] })
+  expect(Buffer.from(bytes).toString('latin1')).toContain('/Ink#23e9')
+})
+
+test('GenOffice keeps the former words of a changed comment with their looks', async () => {
+  const { bytes } = await savedAlone(withFormattedNote(), {
+    noteEdits: [
+      {
+        ...{ pageIndex: 0, objNum: 100, rect: [20, 100, 40, 120] },
+        ...{ oldContents: 'Old', contents: 'New' },
+      },
+    ],
+  })
+  const { context } = await PDFDocument.load(bytes)
+  const comment = context.lookup(PDFRef.of(100), PDFDict)
+  expect(comment.lookup(PDFName.of('Contents'), PDFHexString).decodeText()).toBe('New')
+  expect(comment.lookup(PDFName.of('RC'), PDFString).decodeText()).toContain('Old')
+})
+
+test('GenOffice loses the spaces of a changed text, and says nothing', async () => {
+  const { skipped, bytes } = await savedAlone(contract, {
+    ...replaced([62.83, 751.89, 212.83, 772.67], '물품 공급 계약서', '물품 계약서'),
+  })
+  expect(skipped).toEqual([])
+  const words = await wordsOf(bytes)
+  expect(words).toContain('계약서')
+  expect(words).not.toContain('물품 계약서')
+})
+
+async function wordsOf(file: Uint8Array): Promise<string> {
+  const loading = getDocument({ data: new Uint8Array(file), verbosity: 0 })
+  const page = await (await loading.promise).getPage(1)
+  const { items } = await page.getTextContent()
+  await loading.destroy()
+  return items.map((item) => ('str' in item ? item.str : '')).join('')
+}
 
 async function tagsOf(file: Uint8Array): Promise<number> {
   const loading = getDocument({ data: new Uint8Array(file), verbosity: 0 })

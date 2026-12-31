@@ -2,7 +2,7 @@ import { PDFDocument, PDFName, type PDFRawStream, decodePDFRawStream } from 'pdf
 import { afterEach, describe, expect, test } from 'vitest'
 import { OP_DOCS } from '../../../../apps/pdf/src/shared/op-docs'
 import { readWith } from '../../../tests/locked-pdfs'
-import type { Edit } from '../contract'
+import type { Edit, PagePlace, PdfText } from '../contract'
 import { bytesOf, editingProcesses, edits, run, sample } from './library'
 import {
   annotOf,
@@ -107,6 +107,55 @@ describe('text', () => {
   })
 })
 
+test('of the same words in several places, the edit that can not be done is named', async () => {
+  const twice = pdfOf([{ drawing: text('Acme', 20, 200) + text('Acme', 20, 100) }])
+  const content = await read(twice)
+  const [first, second] = content.pages[0]!.lines
+  const change = ({ place }: PdfText, newText: string): Edit => ({
+    op: 'putTextEdit',
+    input: { pageIndex: 0, rect: place.rect, oldText: 'Acme', newText, fontSize: 12 },
+  })
+  expect(await edits(twice, change(first!, '\u{12000}'), change(second!, 'Valid'))).toMatchObject({
+    status: 'failed',
+    edit: 0,
+    earlierEdit: null,
+  })
+  expect(
+    await edits(twice, change(first!, 'One'), change(first!, 'Two'), change(second!, 'Three')),
+  ).toMatchObject({ status: 'failed', edit: 1, earlierEdit: 0 })
+  const all = 'Total price: 12,500,000 KRW'
+  const { place } = lineOf(await read(contract), all)
+  const part = change({ place } as PdfText, 'x') as Edit & { input: object }
+  part.input = { ...part.input, oldText: '12,500,000' }
+  expect(await edits(contract, replace(await read(contract), all, 'All'), part)).toMatchObject({
+    status: 'failed',
+    edit: 1,
+    earlierEdit: 0,
+  })
+})
+
+test('the same words in two places are each named at their own', async () => {
+  const before = await read(contract)
+  const change = (words: string) => replace(before, words, '6,000,000')
+  const { changes } = done(await edits(contract, change('7,500,000'), change('5,000,000')))
+  for (const { before: was, after: is } of changes)
+    expect((is as PagePlace).rect![1]).toBeCloseTo((was as PagePlace).rect![1], 0)
+})
+
+test('a field that is undefined is left out', async () => {
+  const turned = insert('turned', { pageIndex: 3, origin: [100, 100], rotate: undefined })
+  const properties = setMetadata({ title: undefined, author: 'New' })
+  const { bytes, changes } = done(await edits(contract, turned, properties))
+  const after = await read(bytes)
+  const [left, bottom, right, top] = lineOf(after, 'turned', 3).place.rect
+  expect(top - bottom).toBeGreaterThan(right - left)
+  expect(after.properties).toMatchObject({
+    title: (await read(contract)).properties.title,
+    author: 'New',
+  })
+  expect(changes).toHaveLength(2)
+})
+
 describe('comments, links and drawings', () => {
   test('are added, and an answer stands with its comment', async () => {
     const before = await read(contract)
@@ -188,19 +237,21 @@ describe('comments, links and drawings', () => {
 
   test('go with their answers, also when an edit names those as well', async () => {
     const { annotations } = (await read(contract)).pages[0]!
-    const answer = done(
-      await edits(
-        contract,
-        { op: 'deleteSavedAnnot', annot: annotations[0]!.annot },
-        { op: 'deleteSavedAnnot', annot: annotations[1]!.annot },
-      ),
-    )
-    const after = await read(answer.bytes)
-    expect(after.pages[0]!.annotations.map(({ kind }) => kind)).toEqual(['highlight'])
-    expect(answer.changes.map(({ before }) => before)).toEqual([
-      annotations[0]!.place,
-      annotations[1]!.place,
-    ])
+    for (const order of [
+      [0, 1],
+      [1, 0],
+    ]) {
+      const deletions = order.map((index) => ({
+        op: 'deleteSavedAnnot',
+        annot: annotations[index]!.annot,
+      }))
+      const answer = done(await edits(contract, ...deletions))
+      const after = await read(answer.bytes)
+      expect(after.pages[0]!.annotations.map(({ kind }) => kind)).toEqual(['highlight'])
+      expect(answer.changes.map(({ before }) => before)).toEqual(
+        order.map((index) => annotations[index]!.place),
+      )
+    }
   })
 })
 

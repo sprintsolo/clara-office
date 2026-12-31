@@ -1,15 +1,17 @@
 import { PDFDict, PDFDocument, PDFName, PDFRawStream, PDFString, decodePDFRawStream } from 'pdf-lib'
 import { afterEach, describe, expect, test } from 'vitest'
 import { issue, PERSON } from '../../../tests/certificates'
-import { readWith, REFUSED } from '../../../tests/locked-pdfs'
+import { everythingAllowed, readWith, REFUSED } from '../../../tests/locked-pdfs'
 import { signedBy } from '../../../tests/signed-pdfs'
-import type { Edit } from '../contract'
+import type { Edit, PagePlace } from '../contract'
+import { encryptDocument } from '../../../pdf/lock'
 import { answerTo, bytesOf, editingProcesses, edits, sample } from './library'
 import {
   annotOf,
   done,
   draw,
   insert,
+  lineOf,
   link,
   markup,
   note,
@@ -17,7 +19,16 @@ import {
   replace,
   setMetadata,
 } from './pdf-edits'
-import { onCalibratedGrey, rowOfCells, withTags, withXfa } from './pdfs'
+import {
+  onCalibratedGrey,
+  pdfOf,
+  rowOfCells,
+  text,
+  withFormattedNote,
+  withSmallDigitInName,
+  withTags,
+  withXfa,
+} from './pdfs'
 
 const contract = sample('contract.pdf')
 const form = sample('form.pdf')
@@ -48,6 +59,20 @@ describe('an edit that can not be done', () => {
       'over the edge',
     ],
     [
+      'text that the edge cuts in half',
+      insert('x', { origin: [60, 838] }),
+      'check',
+      'over the edge',
+    ],
+    ['a note below the page', note('x', { at: [594, 0] }), 'check', 'outside of page 0'],
+    [
+      'a line as thick as a page',
+      draw({ kind: 'line', from: [10, 10], to: [50, 50], width: 9e15 }),
+      'apply',
+      'at most 1000',
+    ],
+    ['a date without an end', note('x', { createdMs: 9e15 }), 'apply', 'at most'],
+    [
       'a label that is not Latin',
       draw({ kind: 'measure', from: [10, 90], to: [90, 90], label: '약 7 cm' }),
       'apply',
@@ -55,7 +80,7 @@ describe('an edit that can not be done', () => {
     ],
     ['a name for later edits', { ...note('x'), as: 'mine' }, 'apply', '"as" is not a field'],
     ['a font that is not offered', insert('x', { font: 'Futura' }), 'apply', 'one of arial, times'],
-    ['no property', setMetadata({}), 'apply', 'at least one property'],
+    ['no property', setMetadata({ title: undefined }), 'apply', 'at least one property'],
     ['new text without its fields', { op: 'addTextInsert' }, 'apply', 'input'],
     ['properties without their field', { op: 'setMetadata' }, 'apply', 'metadata'],
     ['a comment that is not named', { op: 'deleteSavedAnnot' }, 'apply', 'annot'],
@@ -68,6 +93,47 @@ describe('an edit that can not be done', () => {
       reason: expect.stringContaining(reason),
     })
     expect(answer).not.toHaveProperty('bytes')
+  })
+
+  test('is told when a look would have no effect', async () => {
+    const price = 'Total price: 12,500,000 KRW'
+    const content = await read(contract)
+    for (const [more, reason] of [
+      [{ styleRuns: [{ start: 2, end: 90, bold: true }] }, 'pieces of "newText"'],
+      [{ styleRuns: [{ start: 3, end: 2, bold: true }] }, 'pieces of "newText"'],
+      [{ translate: [9, 9], newColor: [0, 0, 0] }, '"newColor" does not go with "translate"'],
+      [{ origin: [9, 9] }, '"input.origin" is not a field'],
+    ] as const)
+      expect(await edits(contract, replace(content, price, price, more))).toMatchObject({
+        status: 'failed',
+        edit: 0,
+        step: 'apply',
+        reason: expect.stringContaining(reason),
+      })
+  })
+
+  test('is told when the font has no space to write, and another font writes the text', async () => {
+    const title = (more: object) => replace(content, '물품 공급 계약서', '물품 계약서', more)
+    const content = await read(contract)
+    expect(await edits(contract, note('x'), title({}))).toMatchObject({
+      status: 'failed',
+      edit: 1,
+      step: 'check',
+      reason: expect.stringContaining('Pass "newFont"'),
+    })
+    const bytes = bytesOf(await edits(contract, title({ newFont: 'arial' })))
+    expect(await readWith(bytes)).toMatchObject({ text: expect.stringContaining('물품 계약서') })
+  })
+
+  test('is told by its own number when another text of the page is right', async () => {
+    const beyond = insert('to the right', { origin: [560, 30] })
+    expect(await edits(contract, insert('fine'), beyond)).toMatchObject({
+      status: 'failed',
+      edit: 1,
+      places: [
+        { page: 0, rect: [560, expect.any(Number), expect.any(Number), expect.any(Number)] },
+      ],
+    })
   })
 
   test('is told when the comment is another one, or taken by an earlier edit', async () => {
@@ -115,6 +181,19 @@ describe('an edit that can not be done', () => {
     expect(await edits(file, note('Sum'))).toMatchObject({ status: 'done' })
   })
 
+  test('is told when GenOffice would put the new text in another place', async () => {
+    const file = rowOfCells()
+    const { rect } = lineOf(await read(file), '1,582').place as PagePlace
+    const answer = await edits(file, replace(await read(file), '1,582', '1,600'))
+    expect(answer).toMatchObject({
+      status: 'failed',
+      edit: 0,
+      step: 'check',
+      reason: expect.stringContaining('does not stand in the place of the old one'),
+      places: [{ page: 0, rect }],
+    })
+  })
+
   test('is told when GenOffice would move the other cells of a row', async () => {
     const file = rowOfCells()
     const answer = await edits(file, replace(await read(file), '1,485', 'About 1,500'))
@@ -137,20 +216,56 @@ describe('what an edit takes away beside what it changes', () => {
       { what: 'tags', reason: expect.stringContaining('screen reader'), places: [{ page: 0 }] },
     ])
     expect(done(await edits(file, note('x'), insert('More'))).lost).toBeUndefined()
+    const withMore = withTags(text('A line without tags', 20, 100))
+    const content = await read(withMore)
+    const remove = replace(content, 'A line without tags', '')
+    expect(done(await edits(withMore, remove, insert('More'))).lost).toBeUndefined()
+    const change = replace(content, 'The first paragraph', 'New')
+    expect(done(await edits(withMore, remove, change)).lost).toHaveLength(1)
   })
 
-  test('the older form is named, and a file that it makes the pages of is not edited', async () => {
-    const answer = done(await edits(withXfa(), note('x')))
-    expect(answer.lost).toEqual([
-      { what: 'xfa', reason: expect.stringContaining('fields are still there'), places: [] },
-    ])
-    expect((await read(answer.bytes)).fields).toMatchObject([{ value: 'Kim' }])
+  test('a file that an older form makes the pages of is not edited', async () => {
     expect(await edits(withXfa({ makesPages: true }), note('x'))).toMatchObject({
       status: 'unsupported',
       edit: null,
       reason: expect.stringContaining('XFA'),
     })
   })
+})
+
+describe('what no edit names is written as it was', () => {
+  const written = async (file: Uint8Array) =>
+    Buffer.from(bytesOf(await edits(file, note('x'), setMetadata({ title: 'New' })))).toString(
+      'latin1',
+    )
+
+  test('fields without a picture of their own, and the older form beside them', async () => {
+    const { context } = await PDFDocument.load(Buffer.from(await written(withXfa()), 'latin1'))
+    const dictionaries = context
+      .enumerateIndirectObjects()
+      .flatMap(([, each]) => (each instanceof PDFDict ? each : []))
+    const field = dictionaries.find((each) => each.get(PDFName.of('T')))!
+    expect(field.has(PDFName.of('AP'))).toBe(false)
+    expect(field.has(PDFName.of('DA'))).toBe(false)
+    expect(dictionaries.some((each) => each.has(PDFName.of('XFA')))).toBe(true)
+  })
+
+  test('names, the version and the way in which objects are stored', async () => {
+    const file = withSmallDigitInName()
+    file.set(Buffer.from('%PDF-1.4'))
+    const now = await written(file)
+    expect(now).toMatch(/\/Ink#e9/i)
+    expect(now).not.toContain('#23')
+    expect(now.slice(0, 8)).toBe('%PDF-1.4')
+    expect(now).not.toContain('/ObjStm')
+  })
+})
+
+test('a changed comment does not keep its former words with their looks', async () => {
+  const file = withFormattedNote()
+  const { annot } = (await read(file)).pages[0]!.annotations[0]!
+  const change: Edit = { op: 'editSavedNote', annot: annot!, contents: 'New' }
+  expect(Buffer.from(bytesOf(await edits(file, change))).toString('latin1')).not.toContain('Old')
 })
 
 test('a new file holds nothing of what an edit deleted or replaced', async () => {
@@ -184,15 +299,23 @@ const contentsOf = (stream: PDFRawStream) => {
   }
 }
 
+async function lockedWithoutComments(): Promise<Uint8Array> {
+  const document = await PDFDocument.load(pdfOf([{}]))
+  const permissions = { ...everythingAllowed, annotating: false }
+  encryptDocument(document, { userPassword: 'open', ownerPassword: 'owner', permissions })
+  return document.save({ useObjectStreams: false })
+}
+
 describe('a locked file', () => {
   const words = '잠긴 채로'
+  const [open, owner] = ['open', 'owner']
   test.each([
-    ['form-locked.pdf', 'open', 'owner'],
-    ['form-lock-aes-256.pdf', 'open', 'owner'],
-    ['form-lock-rc4-128.pdf', 'open', 'owner'],
-    ['form-lock-rc4-40.pdf', 'open', 'owner'],
-    ['form-lock-without-id.pdf', 'open', 'owner'],
-  ])('%s stays locked with both of its passwords', async (name, open, owner) => {
+    'form-locked.pdf',
+    'form-lock-aes-256.pdf',
+    'form-lock-rc4-128.pdf',
+    'form-lock-rc4-40.pdf',
+    'form-lock-without-id.pdf',
+  ])('%s stays locked with both of its passwords', async (name) => {
     const source = sample(name)
     const before = await Promise.all([open, owner].map((each) => read(source, each)))
     for (const password of [open, owner]) {
@@ -229,6 +352,24 @@ describe('a locked file', () => {
     const { bytes } = done(await answer('owner'))
     expect((await read(bytes, '열려라 café')).allowed.change).toBe(false)
     expect(await readWith(bytes)).toBe(REFUSED)
+  })
+
+  test('is commented by its owner alone when it forbids comments', async () => {
+    const source = await lockedWithoutComments()
+    const answer = (password: string | undefined, edit: Edit) =>
+      answerTo({ request: { source, password, edits: [edit] } })
+    expect(await answer('open', note('x'))).toMatchObject({ status: 'locked', password: 'owner' })
+    expect(await answer('open', insert('x'))).toMatchObject({ status: 'done' })
+    expect(await answer('owner', note('x'))).toMatchObject({ status: 'done' })
+  })
+
+  test('says when a password is written as only older locks write it', async () => {
+    const [source, password] = [sample('form-older-lock.pdf'), 'pré€x']
+    expect(await answerTo({ request: { source, password, edits: [note('x')] } })).toEqual({
+      status: 'unsupported',
+      edit: null,
+      reason: expect.stringContaining('Another password of the file can work'),
+    })
   })
 
   test('says which password is missing or wrong', async () => {

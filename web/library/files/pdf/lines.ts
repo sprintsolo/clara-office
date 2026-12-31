@@ -96,8 +96,7 @@ function placedAlong(
   }
 }
 
-/** The function without its wrapper gives an unsigned number as a signed one. */
-export const codeOf = (pdfium: Pdfium, text: number, index: number): number =>
+export const unsignedCodeOf = (pdfium: Pdfium, text: number, index: number): number =>
   pdfium.FPDFText_GetUnicode(text, index) >>> 0
 
 function* glyphsOf(pdfium: Pdfium, text: number, room: number): Generator<Glyph | 'end' | 'space'> {
@@ -105,7 +104,7 @@ function* glyphsOf(pdfium: Pdfium, text: number, room: number): Generator<Glyph 
   const doubleAt = (index: number) => pdfium.memory.HEAPF64[(room >> 3) + index]!
   const count = pdfium.FPDFText_CountChars(text)
   for (let index = 0; index < count; index++) {
-    const code = codeOf(pdfium, text, index)
+    const code = unsignedCodeOf(pdfium, text, index)
     const isHyphen = HYPHENS_AT_THE_END.includes(code)
     if (!isHyphen && (!code || code > HIGHEST_LETTER)) continue
     const letter = isHyphen ? '-' : String.fromCodePoint(code)

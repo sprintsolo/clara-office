@@ -35,7 +35,7 @@ import {
   text,
   word,
 } from '../fields'
-import { own, place, possibleEdits, type Fields, type Rule } from '../rules'
+import { both, own, place, possibleEdits, type Fields, type Rule } from '../rules'
 import { ofKind, type Effect, type Expected } from './effect'
 
 export type Request = Partial<Omit<SavePdfRequest, 'path'>>
@@ -43,24 +43,27 @@ type PdfRule<Given = Edit> = Omit<Rule, 'problem'> & {
   problem?(edit: Given): string | false | undefined
   /** GenOffice writes the content of the page again, and can harm what no edit names. */
   rewritesPage?: true
+  /** The owner of a locked file can forbid it apart from other changes. */
+  annotates?: true
   placesOf(edit: Given): Place[]
   /** Throws a WrongPlace when the file does not have what the edit names. */
   effectOf(edit: Given, file: PdfContent, earlier: readonly Expected[]): Effect
   requestOf(edit: Given, file: PdfContent): Request
 }
 
-/** ISO 32000-1, annex C: the longest side of a page. */
-const FARTHEST = 14_400
+const LONGEST_SIDE_OF_A_PAGE = 14_400
 const LARGEST_FONT = 1_000
+const THICKEST_LINE = 1_000
+const LAST_FOUR_DIGIT_YEAR = Date.UTC(9999, 0)
 
 const page = place('page')
-const coordinate = number(-FARTHEST, FARTHEST)
+const coordinate = number(-LONGEST_SIDE_OF_A_PAGE, LONGEST_SIDE_OF_A_PAGE)
 const point = exactly(2, coordinate)
 const rect = exactly(4, coordinate)
 const share = exactly(3, number(0, 1))
 const color = exactly(3, integer(0, 255))
 const fontSize = number(0.1, LARGEST_FONT)
-const width = number(0)
+const width = number(0, THICKEST_LINE)
 const MARKED = ['highlight', 'underline', 'squiggly', 'strikeout']
 const COMMENTS = ['note', ...MARKED]
 const ANNOTATIONS = [
@@ -86,13 +89,12 @@ function pageOf(file: PdfContent, index: unknown): PdfPage {
   const found = Number.isInteger(index) && file.pages[index as number]
   if (found) return found
   const last = file.pages.length - 1
-  throw new WrongPlace(`The file has no page ${String(index)}: its pages are 0 to ${last}.`)
+  throw new WrongPlace(`The file has no page ${JSON.stringify(index)}: its pages are 0 to ${last}.`)
 }
 
 const isTurnedOver = ([left, bottom, right, top]: PdfRect) => left > right || bottom > top
 const WRONG_WAY = 'a "rect" is left, bottom, right, top, with the smaller number first.'
 
-/** An annotation there would be in the file, and nobody would see it. */
 function assertOnPage({ place, box }: PdfPage, points: readonly (readonly number[])[]): void {
   const [left, bottom, right, top] = box
   const isRight = Math.min(...points.map(([x]) => x!)) > right
@@ -131,8 +133,7 @@ function assertFree(
   { isDeletion = false } = {},
 ): void {
   const isIn = ({ effect }: Expected) =>
-    (effect.kind === 'deletion' &&
-      (effect.annotation === index || (!isDeletion && effect.withAnswers.includes(index)))) ||
+    (effect.kind === 'deletion' && !isDeletion && effect.withAnswers.includes(index)) ||
     (effect.kind === 'comment' && effect.annotation === index) ||
     (isDeletion && effect.kind === 'annotation' && effect.answers === index)
   const other = earlier.find(
@@ -158,7 +159,7 @@ const placeOf = ({ pageIndex, rect }: { pageIndex: number; rect?: PdfRect }): Pl
 })
 
 /** A PDF keeps an address in ASCII, and ends it at a bracket without its other half. */
-export function addressOf(url: string): string | undefined {
+function addressOf(url: string): string | undefined {
   if (!URL.canParse(url)) return
   return new URL(url).href.replace(/[()\\]/g, (sign) => `%${sign.charCodeAt(0).toString(16)}`)
 }
@@ -190,7 +191,7 @@ const DRAWINGS = [
     { color: share, at: point, contents: text },
     {
       author: word,
-      createdMs: integer(0),
+      createdMs: integer(0, LAST_FOUR_DIGIT_YEAR),
       localId: word,
       replyToLocalId: word,
       replyToSaved: annotation(COMMENTS),
@@ -223,11 +224,10 @@ function pointsOf(drawing: Drawing['drawing']): readonly (readonly number[])[] {
   }
 }
 
-/** GenOffice writes the label in a font that has these letters alone. */
-const LATIN = /^[ -~\u00a0-\u00ff]*$/
+const SAME_BYTE_IN_WINANSI = /^[ -~\u00a0-\u00ff]*$/
 
 function wrongDrawing({ drawing }: Drawing): string | false | undefined {
-  if (drawing.kind === 'measure' && !LATIN.test(drawing.label))
+  if (drawing.kind === 'measure' && !SAME_BYTE_IN_WINANSI.test(drawing.label))
     return 'the "label" of a measure takes Latin letters only. Write another language in a note.'
   if ('rect' in drawing && isTurnedOver(drawing.rect)) return WRONG_WAY
   if (drawing.kind === 'ink' && drawing.paths.some((path) => path.length % 2))
@@ -238,22 +238,17 @@ function wrongDrawing({ drawing }: Drawing): string | false | undefined {
     if (drawing.url !== undefined && !addressOf(drawing.url))
       return '"url" must be a whole address, such as https://example.com.'
   }
-  if (drawing.kind === 'note')
-    return (
-      drawing.replyToSaved &&
-      drawing.replyToLocalId !== undefined &&
-      'pass "replyToSaved" or "replyToLocalId", not both.'
-    )
+  if (drawing.kind === 'note') return both(drawing, 'replyToSaved', 'replyToLocalId')
 }
 
-function targetOf(
+function targetOfLink(
   { url, destPage }: Extract<DrawingInput, { kind: 'link' }>,
   file: PdfContent,
 ): PdfTarget {
   if (url !== undefined) return addressOf(url)!
   if (Number.isInteger(destPage) && file.pages[destPage! - 1]) return { page: destPage! - 1 }
   throw new WrongPlace(
-    `The file has no page ${destPage} for "destPage", which counts from 1 to ${file.pages.length}.`,
+    `The file has no page ${JSON.stringify(destPage)} for "destPage", which counts from 1 to ${file.pages.length}.`,
   )
 }
 
@@ -314,9 +309,23 @@ function asGenOfficeTakesIt(drawing: Drawing['drawing']): DrawingInput {
 
 export const PROPERTIES = ['title', 'author', 'subject', 'keywords'] as const
 const FONT_FOR_KOREAN =
-  'Korean letters are in Clara Sans KR, which has one weight, and new text is in one font.'
+  'Korean letters are in Clara Sans KR, which has one weight and no italic, and new text is in one font.'
 const TEXT_DOES_NOT_FLOW =
   'The other text of the page stays where it is, also when the new text is longer. "newText" has \\n where a new line starts.'
+
+function wrongTextEdit({ input }: { input: TextEditInput }): string | false {
+  if (isTurnedOver(input.rect)) return WRONG_WAY
+  const { translate, newText, styleRuns = [] } = input
+  const ends = [0, ...styleRuns.flatMap(({ start, end }) => [start, end]), newText.length]
+  if (ends.some((end, index) => end > (ends[index + 1] ?? end)))
+    return '"styleRuns" are pieces of "newText", in its order, that do not overlap.'
+  const looks = ['newFontSize', 'newColor', 'newFont', 'newBold', 'newItalic', 'styleRuns'] as const
+  const look = translate && looks.find((name) => input[name] !== undefined)
+  return !!look && `"${look}" does not go with "translate", which moves the text as it is.`
+}
+
+const definedIn = (metadata: MetadataInput): MetadataInput =>
+  Object.fromEntries(Object.entries(metadata).filter(([, value]) => value !== undefined))
 
 const font = oneOf(OFFERED_FONTS)
 const looks = {
@@ -327,7 +336,7 @@ const looks = {
   italic: flag,
 }
 
-export const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
+const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
   putTextEdit: rule<{ input: TextEditInput }>(
     {
       input: object(
@@ -339,11 +348,7 @@ export const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
           newBold: flag,
           newItalic: flag,
           styleRuns: list(object({ start: integer(0), end: integer(1) }, looks), 1),
-          origin: point,
           translate: point,
-          lineLeading: number(0),
-          lineXOffsets: list(coordinate),
-          lineBaselines: list(coordinate),
         },
       ),
     },
@@ -351,12 +356,20 @@ export const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
     {
       rewritesPage: true,
       limits: `${TEXT_DOES_NOT_FLOW} ${FONT_FOR_KOREAN}`,
-      problem: ({ input }) => isTurnedOver(input.rect) && WRONG_WAY,
+      problem: wrongTextEdit,
       placesOf: ({ input }) => [placeOf(input)],
       effectOf({ input }, file) {
-        const { pageIndex, rect, oldText, newText } = input
+        const { pageIndex, rect, oldText, newText, translate = [0, 0] } = input
         pageOf(file, pageIndex)
-        return { kind: 'text', page: pageIndex, text: newText, replaces: { rect, text: oldText } }
+        const [left, bottom] = rect
+        const [x, y] = translate
+        return {
+          kind: 'text',
+          page: pageIndex,
+          text: newText,
+          near: [left + x, bottom + y],
+          replaces: { rect, text: oldText },
+        }
       },
       requestOf: ({ input }) => ({ textEdits: [editByName(input)] }),
     },
@@ -385,10 +398,12 @@ export const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
       placesOf: ({ input }) => [placeOf(input)],
       effectOf({ input }, file) {
         assertOnPage(pageOf(file, input.pageIndex), [input.origin])
-        return { kind: 'text', page: input.pageIndex, text: input.text }
+        return { kind: 'text', page: input.pageIndex, text: input.text, near: input.origin }
       },
       requestOf: ({ input }, file) => ({
-        textInserts: [insertByName({ rotate: file.pages[input.pageIndex]!.rotation, ...input })],
+        textInserts: [
+          insertByName({ ...input, rotate: input.rotate ?? file.pages[input.pageIndex]!.rotation }),
+        ],
       }),
     },
   ),
@@ -405,6 +420,7 @@ export const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
     {
       limits:
         'Each of "quads" is a piece of a line: left, top, right, top, left, bottom, right, bottom.',
+      annotates: true,
       placesOf: ({ markup }) => [placeOf({ pageIndex: markup.pageIndex })],
       effectOf({ markup: { pageIndex, quads, type } }, file) {
         assertOnPage(pageOf(file, pageIndex), quads.flatMap(inPairs))
@@ -420,6 +436,7 @@ export const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
       limits:
         'The "label" of a measure has Latin letters only. "destPage" of a link counts from 1, as in GenOffice.',
       problem: wrongDrawing,
+      annotates: true,
       placesOf: ({ drawing }) => [
         placeOf({
           pageIndex: drawing.pageIndex,
@@ -429,7 +446,7 @@ export const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
       effectOf({ drawing }, file, earlier) {
         const { kind, pageIndex } = drawing
         assertOnPage(pageOf(file, pageIndex), pointsOf(drawing))
-        if (kind === 'link') return { kind, page: pageIndex, target: targetOf(drawing, file) }
+        if (kind === 'link') return { kind, page: pageIndex, target: targetOfLink(drawing, file) }
         if (kind === 'note') return effectOfNote(drawing, file, earlier)
         return {
           kind: 'annotation',
@@ -446,11 +463,17 @@ export const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
     {},
     {
       limits: 'The answers to a comment go with it.',
+      annotates: true,
       placesOf: ({ annot }) => [placeOf(annot)],
       effectOf({ annot }, file, earlier) {
         const annotation = indexOf(file, annot)
         const all = withAnswers(pageOf(file, annot.pageIndex).annotations, annotation)
         for (const index of all) assertFree(annot.pageIndex, index, earlier, { isDeletion: true })
+        const twin = ofKind(earlier, 'deletion', annot.pageIndex).find(
+          ({ effect }) => effect.annotation === annotation,
+        )
+        if (twin)
+          throw new WrongPlace(`Edit ${twin.edit} already deletes this annotation.`, twin.edit)
         return { kind: 'deletion', page: annot.pageIndex, annotation, withAnswers: all }
       },
       requestOf({ annot }, file) {
@@ -469,6 +492,7 @@ export const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
     { annot: annotation(COMMENTS), contents: text },
     {},
     {
+      annotates: true,
       placesOf: ({ annot }) => [placeOf(annot)],
       effectOf({ annot, contents }, file, earlier) {
         const annotation = indexOf(file, annot)
@@ -488,11 +512,12 @@ export const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
     {},
     {
       limits: 'An empty text clears a property.',
-      problem: ({ metadata }) => !Object.keys(metadata).length && 'name at least one property.',
+      problem: ({ metadata }) =>
+        !Object.keys(definedIn(metadata)).length && 'name at least one property.',
       placesOf: ({ metadata }) =>
         PROPERTIES.filter((name) => metadata[name] !== undefined).map((property) => ({ property })),
-      effectOf: ({ metadata }) => ({ kind: 'properties', values: metadata }),
-      requestOf: ({ metadata }) => ({ metadata }),
+      effectOf: ({ metadata }) => ({ kind: 'properties', values: definedIn(metadata) }),
+      requestOf: ({ metadata }) => ({ metadata: definedIn(metadata) }),
     },
   ),
 }
@@ -513,11 +538,10 @@ export function whyNotSupported(edit: Edit): string | undefined {
   return `"${edit?.op}" is not supported in a PDF. ${isKnown ? reasonAgainst(edit.op) : 'GenOffice has no such edit.'}`
 }
 
-/** What GenOffice says of the fields, without its advice about the tools of its own window. */
-const usageOf = (op: string) => OP_DOCS[op]!.sig.split(' — ')[0]!
+const usageWithoutAdviceOnTools = (op: string) => OP_DOCS[op]!.sig.split(' — ')[0]!
 
 export const pdfEdits = (): Supported[] => {
   const names = Object.keys(OP_DOCS)
   const reasons = Object.fromEntries(names.map((op) => [op, reasonAgainst(op)]))
-  return possibleEdits(names, PDF_EDITS, reasons, usageOf)
+  return possibleEdits(names, PDF_EDITS, reasons, usageWithoutAdviceOnTools)
 }

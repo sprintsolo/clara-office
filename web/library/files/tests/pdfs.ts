@@ -120,11 +120,11 @@ export const inFontWithoutFile = (words: string, font: string, order: string, en
 const utf16Of = (words: string) => Buffer.from(words, 'utf16le').swap16().toString('hex')
 
 /** Two paragraphs that say what they are, for a screen reader. */
-export const withTags = () =>
+export const withTags = (more = '') =>
   pdfOf(
     [
       {
-        drawing: `/P << /MCID 0 >> BDC ${text('The first paragraph', 20, 200)} EMC /P << /MCID 1 >> BDC ${text('The second paragraph', 20, 150)} EMC`,
+        drawing: `/P << /MCID 0 >> BDC ${text('The first paragraph', 20, 200)} EMC /P << /MCID 1 >> BDC ${text('The second paragraph', 20, 150)} EMC ${more}`,
         entries: '/StructParents 0',
       },
     ],
@@ -155,6 +155,22 @@ export const onCalibratedGrey = () =>
     },
   ])
 
-/** The cells of a row are one piece of text, with many spaces between them. */
+const WITH_A_SMALL_DIGIT = '/Ink#e9'
+export const withSmallDigitInName = () =>
+  pdfOf([
+    {
+      drawing: `${WITH_A_SMALL_DIGIT} cs 1 scn 20 40 300 100 re f`,
+      resources: `/ColorSpace << ${WITH_A_SMALL_DIGIT} [/Separation /Green /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0 1 0] /N 1 >>] >>`,
+    },
+  ])
+
+export const withFormattedNote = () =>
+  pdfOf(
+    [{ entries: '/Annots [100 0 R]' }],
+    [
+      '<< /Type /Annot /Subtype /Text /Rect [20 100 40 120] /Contents (Old) /RC (<body><p>Old</p></body>) /P 3 0 R >>',
+    ],
+  )
+
 export const rowOfCells = () =>
   pdfOf([{ drawing: text(['1,485', '1,582', '1,633'].join(' '.repeat(25)), 20, 200) }])

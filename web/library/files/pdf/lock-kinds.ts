@@ -2,8 +2,7 @@ import type { Unsupported } from '../contract'
 
 const FILTER_OF_ATTACHMENTS = /\/EFF\s*\/(?!Identity\b)/
 const FILTER_OF_CONTENT = /\/StmF\s*\/(?!Identity\b)/
-/** More than the dictionary of a lock has on either side of an entry. */
-const AROUND = 4_096
+const LONGEST_LOCK = 4_096
 
 export const ONLY_ATTACHMENTS: Unsupported = {
   status: 'unsupported',
@@ -15,7 +14,7 @@ export const ONLY_ATTACHMENTS: Unsupported = {
 export function locksOnlyAttachments({ buffer, byteOffset, byteLength }: Uint8Array): boolean {
   const file = Buffer.from(buffer, byteOffset, byteLength)
   for (let at = file.indexOf('/EFF'); at >= 0; at = file.indexOf('/EFF', at + 1)) {
-    const lock = file.toString('latin1', Math.max(0, at - AROUND), at + AROUND)
+    const lock = file.toString('latin1', Math.max(0, at - LONGEST_LOCK), at + LONGEST_LOCK)
     if (FILTER_OF_ATTACHMENTS.test(lock) && !FILTER_OF_CONTENT.test(lock)) return true
   }
   return false

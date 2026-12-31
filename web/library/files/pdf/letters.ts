@@ -4,17 +4,17 @@ import type { EffectOf } from './effect'
 import type { LetterOnPage } from './look'
 import { around, rounded } from './rects'
 
-/** In points. A letter that GenOffice draws again can stand this far from where it was. */
-const SAME_PLACE = 0.6
-/** What a number loses on its way through the file. */
+const POINTS_THAT_A_LETTER_DRAWN_AGAIN_CAN_BE_OFF = 0.6
 const ROUNDING = 0.01
 
 const plain = (text: string) => foldRadicals(text).normalize('NFKC').replace(/\s+/g, '')
 const spelled = (letters: readonly LetterOnPage[]) =>
   letters.map(({ text }) => plain(text)).join('')
 
-const isAt = (a: PdfRect, b: PdfRect) =>
-  Math.abs(a[0] - b[0]) < SAME_PLACE && Math.abs(a[1] - b[1]) < SAME_PLACE
+export const isAt = (a: PdfRect, b: PdfRect) =>
+  [0, 1].every(
+    (axis) => Math.abs(a[axis]! - b[axis]!) < POINTS_THAT_A_LETTER_DRAWN_AGAIN_CAN_BE_OFF,
+  )
 export const isWithin = ([left, bottom, right, top]: PdfRect, area: PdfRect) => {
   const [x, y] = [(left + right) / 2, (bottom + top) / 2]
   return (
@@ -30,8 +30,7 @@ class Letters {
   constructor(all: readonly LetterOnPage[]) {
     this.#byText = Map.groupBy(all, ({ text }) => text)
   }
-  /** Whether the same letter is at the same place, which is then taken out. */
-  take({ text, rect }: LetterOnPage): boolean {
+  takeSame({ text, rect }: LetterOnPage): boolean {
     const same = this.#byText.get(text)
     const index = same?.findIndex((other) => isAt(other.rect, rect)) ?? -1
     if (index >= 0) same!.splice(index, 1)
@@ -41,33 +40,37 @@ class Letters {
 }
 
 type TextEffect = EffectOf<'text'>
-export type LettersOfEdits = {
-  /** Letters that are gone or moved, and that no edit named. */
+type LettersOfEdits = {
   lost: readonly LetterOnPage[]
   replaced: readonly LetterOnPage[]
   added: readonly LetterOnPage[]
 }
 
-/** The letters in one row that spell the text, or nothing. */
-function rowThatSpells(letters: readonly LetterOnPage[], text: string): LetterOnPage[] {
+function rowThatSpells(
+  letters: readonly LetterOnPage[],
+  text: string,
+  [x, y]: TextEffect['near'],
+): LetterOnPage[] {
   const each = letters.flatMap((letter) =>
     Array.from({ length: plain(letter.text).length }, () => letter),
   )
-  const at = text ? spelled(letters).indexOf(text) : -1
-  return at < 0 ? [] : [...new Set(each.slice(at, at + text.length))]
+  const all = spelled(letters)
+  let [nearest, least]: [LetterOnPage[], number] = [[], Infinity]
+  for (let at = all.indexOf(text); text && at >= 0; at = all.indexOf(text, at + 1)) {
+    const [left, bottom] = each[at]!.rect
+    const distance = Math.hypot(left - x, bottom - y)
+    if (distance >= least) continue
+    least = distance
+    nearest = [...new Set(each.slice(at, at + text.length))]
+  }
+  return nearest
 }
 
-/** As many of the letters as the text has of each, for a text that does not stand in one row. */
-function lettersOf(letters: readonly LetterOnPage[], text: string): LetterOnPage[] {
+function lettersInAnyOrder(letters: readonly LetterOnPage[], text: string): LetterOnPage[] {
   const left = Map.groupBy(text, (letter) => letter)
   return letters.filter((letter) =>
     [...plain(letter.text)].every((each) => left.get(each)?.pop() !== undefined),
   )
-}
-
-const spelling = (letters: readonly LetterOnPage[], text: string) => {
-  const row = rowThatSpells(letters, text)
-  return row.length ? row : lettersOf(letters, text)
 }
 
 export function lettersOfEdits(
@@ -81,10 +84,13 @@ export function lettersOfEdits(
     const there = before.filter(
       (letter) => !replaced.has(letter) && isWithin(letter.rect, replaces.rect),
     )
-    for (const letter of spelling(there, plain(replaces.text))) replaced.add(letter)
+    const text = plain(replaces.text)
+    const [left, bottom] = replaces.rect
+    const row = rowThatSpells(there, text, [left, bottom])
+    for (const letter of row.length ? row : lettersInAnyOrder(there, text)) replaced.add(letter)
   }
   const found = new Letters(after)
-  const lost = before.filter((letter) => !replaced.has(letter) && !found.take(letter))
+  const lost = before.filter((letter) => !replaced.has(letter) && !found.takeSame(letter))
   const rest = found.rest()
   return {
     lost,
@@ -93,30 +99,29 @@ export function lettersOfEdits(
   }
 }
 
-const areaOf = (letters: readonly LetterOnPage[]) =>
+export const areaOf = (letters: readonly LetterOnPage[]) =>
   rounded(around(letters.map(({ rect }) => rect)))
 
-/** Where each new text stands, or nothing when the page does not show them all and nothing else. */
-export function placesOfTexts(
+export function lettersOfEach(
   added: readonly LetterOnPage[],
   effects: readonly TextEffect[],
-): Map<TextEffect, PdfRect | null> | undefined {
-  const places = new Map<TextEffect, PdfRect | null>()
+): Map<TextEffect, readonly LetterOnPage[]> | undefined {
+  const found = new Map<TextEffect, readonly LetterOnPage[]>()
   const longestFirst = effects.toSorted((a, b) => b.text.length - a.text.length)
   let left = added
   const take = (effect: TextEffect, letters: readonly LetterOnPage[]) => {
-    places.set(effect, letters.length ? areaOf(letters) : null)
+    found.set(effect, letters)
     left = left.filter((letter) => !letters.includes(letter))
   }
   const others = longestFirst.filter((effect) => {
-    const row = rowThatSpells(left, plain(effect.text))
+    const row = rowThatSpells(left, plain(effect.text), effect.near)
     if (row.length || !plain(effect.text)) take(effect, row)
     else return true
   })
   for (const effect of others) {
-    const letters = lettersOf(left, plain(effect.text))
+    const letters = lettersInAnyOrder(left, plain(effect.text))
     if (spelled(letters).length < plain(effect.text).length) return
     take(effect, letters)
   }
-  return left.length ? undefined : places
+  return left.length ? undefined : found
 }

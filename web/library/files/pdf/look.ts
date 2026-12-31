@@ -1,22 +1,23 @@
 import { withPdf, type OpenPdf } from '../../pdf/open'
 import { withPdfium, withRoom, type Pdfium } from '../../pdf/pdfium'
 import type { PdfContent, PdfRect } from '../contract'
-import { codeOf, HIGHEST_LETTER, type Line } from './lines'
-import { around } from './rects'
+import { unsignedCodeOf, HIGHEST_LETTER, type Line } from './lines'
+import { around, rectFrom } from './rects'
 import { readContent } from './read'
 
 export type LetterOnPage = { text: string; rect: PdfRect }
 export type Picture = {
   width: number
   height: number
-  /** Four bytes for each pixel, of which the last one says nothing. */
-  pixels: Uint8Array
+  pixelsInBgrx: Uint8Array
   pixelsOf(rect: PdfRect): PdfRect
 }
 export type CloseLook = {
   letters: readonly LetterOnPage[]
-  /** Letters, lines and pictures that no accessibility tag stands for. Null on a page without tags. */
-  untagged: number | null
+  /** What is drawn without saying which letter it is, such as the box for a letter that a font lacks. */
+  unreadable: readonly PdfRect[]
+  /** What no accessibility tag stands for. Null on a page without tags. */
+  untagged: { letters: readonly PdfRect[]; others: number } | null
   picture: Picture
 }
 export type Look = {
@@ -31,20 +32,17 @@ export type Look = {
 
 const LONGEST_SIDE = 1_000
 const WHITE = 0xffffffff
-/** By its number in fpdf_formfill.h. */
-const XFA_FULL = 2
+const FORMTYPE_XFA_FULL = 2
 const [NO_ALPHA, NO_FLAGS] = [0, 0]
 const BYTES_OF_A_PIXEL = 4
-/** By their numbers in fpdf_edit.h. */
-const [TEXT, IMAGE] = [1, 3]
+const [FPDF_PAGEOBJ_TEXT, FPDF_PAGEOBJ_IMAGE] = [1, 3]
 
-/** PDFium counts a letter outside of the first 65,536 as two, of which the second one is no letter. */
-const SECOND_HALF = /^[\s\udc00-\udfff]$/
-const lettersOf = (lines: readonly Line[]): LetterOnPage[] =>
+const SPACE_OR_SECOND_HALF_OF_A_LETTER = /^[\s\udc00-\udfff]$/
+const lettersIn = (lines: readonly Line[]): LetterOnPage[] =>
   lines.flatMap(({ text, letters }) =>
     letters.flatMap(({ at, rect }) => {
       const letter = String.fromCodePoint(text.codePointAt(at)!)
-      return SECOND_HALF.test(letter) ? [] : { text: letter, rect }
+      return SPACE_OR_SECOND_HALF_OF_A_LETTER.test(letter) ? [] : { text: letter, rect }
     }),
   )
 
@@ -53,7 +51,7 @@ const objectsOn = (pdfium: Pdfium, page: number): number[] =>
     pdfium.FPDFPage_GetObject(page, index),
   )
 
-function untaggedOn(pdfium: Pdfium, page: number): number | null {
+function untaggedOn(pdfium: Pdfium, page: number): CloseLook['untagged'] {
   const known = new Map<number, boolean>()
   const isTagged = (object: number) => {
     const found = known.get(object) ?? pdfium.FPDFPageObj_GetMarkedContentID(object) >= 0
@@ -61,22 +59,36 @@ function untaggedOn(pdfium: Pdfium, page: number): number | null {
     return found
   }
   const others = objectsOn(pdfium, page).filter(
-    (object) => pdfium.FPDFPageObj_GetType(object) !== TEXT && !isTagged(object),
+    (object) => pdfium.FPDFPageObj_GetType(object) !== FPDF_PAGEOBJ_TEXT && !isTagged(object),
   )
   const text = pdfium.FPDFText_LoadPage(page)
-  let letters = 0
+  const letters: PdfRect[] = []
   for (let index = 0; index < pdfium.FPDFText_CountChars(text); index++) {
     const object = pdfium.FPDFText_GetTextObject(text, index)
-    const code = codeOf(pdfium, text, index)
+    const code = unsignedCodeOf(pdfium, text, index)
     const isShown = code <= HIGHEST_LETTER && String.fromCodePoint(code).trim()
-    if (object && isShown && !isTagged(object)) letters++
+    if (!object || !isShown || isTagged(object)) continue
+    const rect = rectFrom(pdfium, (at) => pdfium.FPDFText_GetLooseCharBox(text, index, at))
+    if (rect) letters.push(rect)
   }
   pdfium.FPDFText_ClosePage(text)
-  return [...known.values()].includes(true) ? others.length + letters : null
+  return [...known.values()].includes(true) ? { letters, others: others.length } : null
 }
 
-/** What is on the page itself, without the comments and fields that lie over it. */
-function pictureOf(pdfium: Pdfium, page: number): Picture {
+function unreadableOn(pdfium: Pdfium, page: number): PdfRect[] {
+  const text = pdfium.FPDFText_LoadPage(page)
+  const all = Array.from({ length: pdfium.FPDFText_CountChars(text) }, (_, index) => index).flatMap(
+    (index) => {
+      if (unsignedCodeOf(pdfium, text, index) !== 0) return []
+      const rect = rectFrom(pdfium, (at) => pdfium.FPDFText_GetLooseCharBox(text, index, at))
+      return rect ? [rect] : []
+    },
+  )
+  pdfium.FPDFText_ClosePage(text)
+  return all
+}
+
+function pictureWithoutAnnotations(pdfium: Pdfium, page: number): Picture {
   const [wide, high] = [pdfium.FPDF_GetPageWidthF(page), pdfium.FPDF_GetPageHeightF(page)]
   const scale = LONGEST_SIDE / Math.max(wide, high)
   const [width, height] = [wide, high].map((side) => Math.max(1, Math.round(side * scale))) as [
@@ -108,7 +120,7 @@ function pictureOf(pdfium: Pdfium, page: number): Picture {
   const start = pdfium.FPDFBitmap_GetBuffer(bitmap)
   const pixels = pdfium.memory.HEAPU8.slice(start, start + width * height * BYTES_OF_A_PIXEL)
   pdfium.FPDFBitmap_Destroy(bitmap)
-  return { width, height, pixels, pixelsOf }
+  return { width, height, pixelsInBgrx: pixels, pixelsOf }
 }
 
 function opens(pdfium: Pdfium, file: Uint8Array): boolean {
@@ -133,18 +145,20 @@ export const lookAt = (
       const content = readContent(pdfium, pdf, {
         look: (page, index, lines) => {
           pictures.push(
-            objectsOn(pdfium, page).filter((each) => pdfium.FPDFPageObj_GetType(each) === IMAGE)
-              .length,
+            objectsOn(pdfium, page).filter(
+              (each) => pdfium.FPDFPageObj_GetType(each) === FPDF_PAGEOBJ_IMAGE,
+            ).length,
           )
           if (pagesToSeeClosely.has(index))
             closely.set(index, {
-              letters: lettersOf(lines),
+              letters: lettersIn(lines),
+              unreadable: unreadableOn(pdfium, page),
               untagged: untaggedOn(pdfium, page),
-              picture: pictureOf(pdfium, page),
+              picture: pictureWithoutAnnotations(pdfium, page),
             })
         },
       })
-      const isMadeByXfa = pdfium.FPDF_GetFormType(pdf.document) === XFA_FULL
+      const isMadeByXfa = pdfium.FPDF_GetFormType(pdf.document) === FORMTYPE_XFA_FULL
       return { content, pictures, closely, opensWithoutPassword, isMadeByXfa }
     })
   })

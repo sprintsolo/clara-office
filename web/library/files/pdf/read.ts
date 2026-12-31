@@ -14,7 +14,7 @@ import {
 } from './outside-pages'
 import { rectFrom } from './rects'
 
-export type LookAtPage = (page: number, index: number, lines: readonly Line[]) => void
+type LookAtPage = (page: number, index: number, lines: readonly Line[]) => void
 
 function readPage(pdfium: Pdfium, pdf: OpenPdf, page: number, index: number) {
   const lines = linesOf(pdfium, page, index)

@@ -9,9 +9,8 @@ import { ruleOf, whyNotSupported, type Request } from './edits'
 import type { Expected } from './effect'
 import { locksOnlyAttachments, ONLY_ATTACHMENTS } from './lock-kinds'
 import { lookAt } from './look'
-import { combined, savedByGenOffice } from './save'
-import { unlock } from './unlock'
-import { writtenWhole } from './whole-file'
+import { savedByGenOffice } from './save'
+import { NEEDS_OWNER, unlock } from './unlock'
 
 const SIGNED: EditRefusal = {
   status: 'signed',
@@ -39,7 +38,7 @@ async function open(
   source: Uint8Array,
   edits: readonly Edit[],
   password: string | undefined,
-): Promise<Editing & { lost(): Comparison['lost'] }> {
+): Promise<Editing> {
   const pages = new Set(
     edits.flatMap((edit) => {
       const rule = ruleOf(edit)!
@@ -51,9 +50,11 @@ async function open(
     throw new EditRefused(refusalOf(error, password))
   })
   if (mayCarrySignature(source)) throw new EditRefused(SIGNED)
-  if ((await isLocked(source)) && locksOnlyAttachments(source))
-    throw new EditRefused(ONLY_ATTACHMENTS)
+  const wasLocked = await isLocked(source)
+  if (wasLocked && locksOnlyAttachments(source)) throw new EditRefused(ONLY_ATTACHMENTS)
   if (before.isMadeByXfa) throw new EditRefused(MADE_BY_XFA)
+  if (!before.content.allowed.annotate && edits.some((edit) => ruleOf(edit)!.annotates))
+    throw new EditRefused(NEEDS_OWNER)
   const { bytes, lockAsBefore } = orRefuse(await unlock(source, password ?? ''))
 
   const expected: Expected[] = []
@@ -65,11 +66,7 @@ async function open(
       expected.push({ edit: index, effect: rule.effectOf(edit, before.content, expected) })
       requests.push(rule.requestOf(edit, before.content))
     },
-    async save() {
-      const request = combined(requests)
-      const appended = await savedByGenOffice(bytes, request, requests)
-      return lockAsBefore(await writtenWhole(appended, request.metadata))
-    },
+    save: async () => lockAsBefore(await savedByGenOffice(bytes, requests)),
     async problemIn(saved) {
       const after = await lookAt(saved, password, pages).catch((error: unknown) => {
         const refusal = refusalOf(error, password)
@@ -78,6 +75,8 @@ async function open(
       })
       if ('status' in after)
         return { edit: null, reason: `The new file does not open. ${after.reason}`, places: [] }
+      if (wasLocked && !(await isLocked(saved)))
+        return { edit: null, reason: 'The new file is not locked.', places: [] }
       comparison = compare(before, after, expected)
       return comparison.problem
     },
@@ -86,20 +85,17 @@ async function open(
   }
 }
 
-export async function editPdf(
+export function editPdf(
   source: Uint8Array,
   edits: readonly Edit[],
   password: string | undefined,
 ): Promise<EditAnswer> {
-  let editing: Awaited<ReturnType<typeof open>> | undefined
   const PDF: EditableFormat = {
     format: 'pdf',
     whyNotSupported,
     assertShape,
     placesOf: (edit) => (shapeProblem(edit) ? [] : ruleOf(edit)!.placesOf(edit)),
-    open: async () => (editing = await open(source, edits, password)),
+    open: () => open(source, edits, password),
   }
-  const answer = await editFile(PDF, source, edits)
-  const lost = editing?.lost() ?? []
-  return answer.status === 'done' && lost.length ? { ...answer, lost } : answer
+  return editFile(PDF, source, edits)
 }

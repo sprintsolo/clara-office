@@ -2,18 +2,24 @@ import { WrongPasswordError } from '../../../../apps/pdf/src/main/pdf-crypt'
 import { decryptDocument, isLocked, lockAgain } from '../../../pdf/lock'
 import type { LockedForEdits, Unsupported } from '../contract'
 
-export type UnlockedPdf = {
+type UnlockedPdf = {
   bytes: Uint8Array
   lockAsBefore(edited: Uint8Array): Promise<Uint8Array>
 }
 
-const NEEDS_OWNER: LockedForEdits = {
+export const NEEDS_OWNER: LockedForEdits = {
   status: 'locked',
   password: 'owner',
   reason:
-    'The owner of the file forbids changes. The edit needs the password of the owner, and not the one that only opens the file.',
+    'The owner of the file forbids this change. The edit needs the password of the owner, and not the one that only opens the file.',
 }
-const notLockedAgain = (error: unknown): Unsupported => ({
+const WRITTEN_IN_ANOTHER_WAY: Unsupported = {
+  status: 'unsupported',
+  edit: null,
+  reason:
+    'The password opens the file, and an edit can not be locked with it: the file has its letters in the way of older programs. Another password of the file can work, such as that of the owner.',
+}
+const lockIsNotKnown = (error: unknown): Unsupported => ({
   status: 'unsupported',
   edit: null,
   reason: `The file can be read, and could not be locked again as it is: ${error instanceof Error ? error.message : String(error)}.`,
@@ -28,7 +34,6 @@ async function decrypted(bytes: Uint8Array, password: string) {
   }
 }
 
-/** The password opened the file already, and so an error here is about its lock. */
 export async function unlock(
   source: Uint8Array,
   password: string,
@@ -39,6 +44,6 @@ export async function unlock(
     if (unlockedAs !== 'owner' && !permissions.modifying) return NEEDS_OWNER
     return { bytes, lockAsBefore: (edited) => lockAgain(edited, protection!) }
   } catch (error) {
-    return notLockedAgain(error)
+    return error instanceof WrongPasswordError ? WRITTEN_IN_ANOTHER_WAY : lockIsNotKnown(error)
   }
 }

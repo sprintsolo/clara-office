@@ -1,19 +1,27 @@
+import { PDFDocument, type PDFForm } from 'pdf-lib'
 import { savePdfToPath, type SavePdfSkips } from '../../../../apps/pdf/src/main/save-pdf'
-import { validateTextEdits } from '../../../../apps/pdf/src/main/text-edit'
 import type { SavePdfRequest, TextEditInput } from '../../../../apps/pdf/src/shared/ipc'
 import { readFileSync, rmSync, writeFileSync } from '../../../runtime/node/fs'
 import { EditFailure } from '../editing'
 import type { Request } from './edits'
+import { writtenWhole } from './whole-file'
 
 const AUTHOR = 'Clara Office'
-/** As GenOffice's editor takes it for its notice. */
-const NOT_FOUND_AFTER = /^save-verify-failed pages=([\d,]+): (.*); the file was not written$/
+const FORM_WITHOUT_FIELDS = { getFields: () => [] } as Partial<PDFForm> as PDFForm
+/**
+ * GenOffice draws each field without a picture of its own at every save, in another font, and pdf-lib drops the XFA of a
+ * form that it opens. No edit of this package changes a field.
+ */
+PDFDocument.prototype.getForm = () => FORM_WITHOUT_FIELDS
+
+const GENOFFICE_VERIFY_FAILURE =
+  /^save-verify-failed pages=([\d,]+): (.*); the file was not written$/
 
 let saves = 0
 
 type TextOf = { edit: number; input: TextEditInput }
 
-export function combined(requests: readonly Request[]): Omit<SavePdfRequest, 'path'> {
+function combined(requests: readonly Request[]): Omit<SavePdfRequest, 'path'> {
   const all = <Item>(of: (request: Request) => Item[] | undefined): Item[] =>
     requests.flatMap((request) => of(request) ?? [])
   const deletions = all(({ annotDeletes }) => annotDeletes)
@@ -37,22 +45,37 @@ export function combined(requests: readonly Request[]): Omit<SavePdfRequest, 'pa
   }
 }
 
+async function saved(file: Uint8Array, request: Omit<SavePdfRequest, 'path'>) {
+  const path = `/edited-${++saves}.pdf`
+  writeFileSync(path, file)
+  try {
+    const skipped = await savePdfToPath(path, path, { path, ...request })
+    return { skipped, bytes: new Uint8Array(readFileSync(path) as Buffer) }
+  } finally {
+    rmSync(path, { force: true })
+  }
+}
+
+const overlap = ({ rect: a }: TextEditInput, { rect: b }: TextEditInput) =>
+  a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+
 /** GenOffice names a text that it left out by its page and its words, which several edits can share. */
 async function editOf(
   { pageIndex, oldText }: SavePdfSkips['skippedTextEdits'][number],
   texts: readonly TextOf[],
   file: Uint8Array,
 ): Promise<{ edit: number; earlierEdit: number | null }> {
-  const possible = texts.filter(
-    ({ input }) => input.pageIndex === pageIndex && input.oldText === oldText,
-  )
-  if (possible.length > 1)
-    for (const { edit, input } of possible) {
-      const [alone] = await validateTextEdits(file, [input])
-      if (alone!.reason !== null) return { edit, earlierEdit: null }
-    }
-  const earlier = possible.at(-2)
-  return { edit: possible.at(-1)!.edit, earlierEdit: earlier ? earlier.edit : null }
+  const onPage = texts.filter(({ input }) => input.pageIndex === pageIndex)
+  const possible = onPage.filter(({ input }) => input.oldText === oldText)
+  for (const { edit, input } of possible) {
+    const { skipped } = await saved(file, combined([{ textEdits: [input] }]))
+    if (skipped.skippedTextEdits.length) return { edit, earlierEdit: null }
+  }
+  for (const { edit, input } of possible) {
+    const earlier = onPage.find((other) => other.edit < edit && overlap(other.input, input))
+    if (earlier) return { edit, earlierEdit: earlier.edit }
+  }
+  return { edit: possible.at(-1)!.edit, earlierEdit: null }
 }
 
 async function failureIn(
@@ -75,7 +98,8 @@ async function failureIn(
 }
 
 function lostWords(error: unknown, requests: readonly Request[]): EditFailure | undefined {
-  const [, pages, reason] = NOT_FOUND_AFTER.exec(error instanceof Error ? error.message : '') ?? []
+  const [, pages, reason] =
+    GENOFFICE_VERIFY_FAILURE.exec(error instanceof Error ? error.message : '') ?? []
   if (!pages) return
   const isOn = ({ pageIndex }: { pageIndex: number }) =>
     pages.split(',').includes(String(pageIndex + 1))
@@ -87,19 +111,15 @@ function lostWords(error: unknown, requests: readonly Request[]): EditFailure | 
 
 export async function savedByGenOffice(
   file: Uint8Array,
-  request: Omit<SavePdfRequest, 'path'>,
   requests: readonly Request[],
 ): Promise<Uint8Array> {
-  const path = `/edited-${++saves}.pdf`
-  writeFileSync(path, file)
+  const request = combined(requests)
   try {
-    const skipped = await savePdfToPath(path, path, { path, ...request })
+    const { skipped, bytes } = await saved(file, request)
     const failure = await failureIn(skipped, requests, file)
     if (failure) throw failure
-    return new Uint8Array(readFileSync(path) as Buffer)
+    return await writtenWhole(bytes, request)
   } catch (error) {
     throw lostWords(error, requests) ?? error
-  } finally {
-    rmSync(path, { force: true })
   }
 }
