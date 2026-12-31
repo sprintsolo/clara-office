@@ -342,6 +342,7 @@ After an error the editor shows the reason and nothing else. An empty document i
 - **Text that is being written counts as unsaved**, although a comment or a corrected line is in the document only when the person has finished it.
 - **A password stays with the file.** The person is asked for it, and what `onSave` gets is locked with it. A PDF whose owner forbids changes can only be read, until the person enters the password of the owner with `Enter Owner Password…` in the File menu. The owner can also set, change or remove the password in the editor, and `onSave` then gets the bytes of that. The editor does not tell your application about it. A PDF that is locked with a certificate ends as `damaged`.
 - **Pages exported as pictures come one by one**, each with a call of `onSave`, and not as one set.
+- **Signing:** when a person signs the document, `onSave` gets the signed copy as `'document'`, under the name that the person gave it. Refuse it, and the editor stays with the document as it was. The certificate and its password never reach the application.
 - **Left out:** GenOffice's built-in AI with its search for and creation of pictures, the recognition of text in scanned pages, and signing with a certificate that the operating system keeps. The last two need programs of the operating system. [The README](../README.md#not-working-yet) lists what is not there yet.
 
 ## What your page needs

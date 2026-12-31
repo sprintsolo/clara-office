@@ -9,6 +9,7 @@ import { insertMenuButton } from './menu-button'
 import { jszipMessageChannel } from './jszip-message-channel'
 import { ownName } from './own-name'
 import {
+  certificatesFromFilesOnly,
   PDF_BUILT_IN_AI,
   PDF_NODE,
   PDF_REPLACED_MODULES,
@@ -640,7 +641,7 @@ export default defineConfig({
       skipProseMirrorSelection(),
       jszipMessageChannel(repo),
     ],
-    app === 'pdf' && pdfjsFiles(require),
+    app === 'pdf' && [pdfjsFiles(require), certificatesFromFilesOnly(repo)],
     listSources(),
   ],
   worker: {
