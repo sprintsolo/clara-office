@@ -2,7 +2,7 @@ import { PDFDocument, PDFName, decodePDFRawStream } from 'pdf-lib'
 import { expect, test } from 'vitest'
 import { applySaveRequest, extractPagesBytes } from '../../apps/pdf/src/main/save-pdf'
 import { WrongPasswordError } from '../../apps/pdf/src/main/pdf-crypt'
-import { decryptDocument, encryptDocument, isLocked, lockAgain } from '../pdf/lock'
+import { assertOpensWith, decryptDocument, encryptDocument, isLocked, lockAgain } from '../pdf/lock'
 import { kindsOfChangedObjects } from './browser/pdf'
 import {
   edited,
@@ -130,6 +130,23 @@ test('a locked PDF for fast web view is edited, also after another program added
   }
 })
 
+for (const name of ['form-lock-values-apart.pdf', 'form-lock-except-texts.pdf'])
+  test(`${name}: the lock is whole after a save`, async () => {
+    const file = sample(name)
+    const { bytes, protection } = await decryptDocument(file, 'open')
+    const { bytes: withEdit } = await applySaveRequest(bytes, edited())
+    const saved = await lockAgain(withEdit, protection!)
+    expect(await readWith(saved)).toBe(REFUSED)
+    const before = (await readWith(file, 'open')) as { kinds: string[] }
+    for (const password of ['open', 'owner']) {
+      await assertOpensWith(password, saved)
+      expect(await readWith(saved, password)).toEqual({
+        ...before,
+        kinds: ['Highlight', ...before.kinds],
+      })
+    }
+  })
+
 test('the passwords are found however the lock is written down', async () => {
   const { bytes: contents, protection } = await decryptDocument(
     sample('form-lock-rc4-128.pdf'),
@@ -175,5 +192,17 @@ test('a password that a PDF would cut off is refused', async () => {
 test('a PDF of which only the attachments are locked is not opened for changes', async () => {
   await expect(decryptDocument(sample('form-attachment-locked.pdf'), 'open')).rejects.toThrow(
     'attachments',
+  )
+})
+
+test('a locked file that its password does not open is not taken for a saved one', async () => {
+  const { bytes, protection } = await decryptDocument(sample('form-lock-aes-256.pdf'), 'open')
+  await expect(assertOpensWith('open', bytes)).rejects.toThrow('has no lock')
+  const locked = Buffer.from(await lockAgain(bytes, protection!))
+  await assertOpensWith('open', locked)
+  const withoutCipher = locked.toString('latin1').replace('/CF <<', '/XX <<')
+  expect(withoutCipher).toContain('/XX <<')
+  await expect(assertOpensWith('open', Buffer.from(withoutCipher, 'latin1'))).rejects.toThrow(
+    'could not load',
   )
 })
