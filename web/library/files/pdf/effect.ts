@@ -17,6 +17,7 @@ export type Effect =
       page: number
       annotation: string
       text: string
+      rect?: PdfRect
       name?: string
       answers?: IndexOnPage | NameByItsEdit
     }

@@ -60,7 +60,7 @@ const pdfsInMemory = () => [
     new Map([
       ['node:fs', '../../runtime/node/fs.ts'],
       ['node:fs/promises', '../../runtime/node/fs-promises.ts'],
-      ['./image-edit', 'pdf/no-picture-edits.ts'],
+      ['electron', 'pdf/electron.ts'],
     ]),
   ),
   inThePlaceOf(
@@ -135,6 +135,7 @@ export async function buildFiles(out) {
   const subsetter = join(dirname(require.resolve('harfbuzzjs')), 'harfbuzz-subset.wasm')
   const notices = writeNotices([...bundled, pdfium, subsetter, ...copyFonts(out)], out)
   copyFileSync(ours('../../engine/dist/xlsx-engine.wasm'), join(out, 'xlsx-engine.wasm'))
+  copyFileSync(ours('../../engine/dist/image-codec.wasm'), join(out, 'image-codec.wasm'))
   copyFileSync(pdfium, join(out, 'pdfium.wasm'))
   copyFileSync(subsetter, join(out, 'hb-subset.wasm'))
   for (const name of ['contract', 'node-version', 'index', 'in-process'])

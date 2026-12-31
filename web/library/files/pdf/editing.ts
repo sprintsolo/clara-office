@@ -1,7 +1,7 @@
 import { mayCarrySignature } from '../../../../apps/pdf/src/main/pdf-signatures'
 import { isLocked } from '../../../pdf/lock'
 import { refusalOf } from '../../pdf/refusal'
-import type { Edit, EditAnswer, EditRefusal } from '../contract'
+import type { Edit, EditAnswer, EditRefusal, PdfContent } from '../contract'
 import { EditFailure, editFile, EditRefused, type EditableFormat, type Editing } from '../editing'
 import { problemWith } from '../fields'
 import { compare, type Comparison } from './check'
@@ -9,7 +9,7 @@ import { ruleOf, whyNotSupported } from './edits'
 import type { Expected } from './effect'
 import { locksOnlyAttachments, ONLY_ATTACHMENTS } from './lock-kinds'
 import { lookAt } from './look'
-import type { Request } from './rule'
+import { Unusable, type Request } from './rule'
 import { savedByGenOffice } from './save'
 import { unlock } from './unlock'
 
@@ -35,6 +35,15 @@ const shapeProblem = (edit: Edit) => problemWith(ruleOf(edit)!.shape, edit, '')
 function assertShape(edit: Edit, index: number): void {
   const problem = shapeProblem(edit) ?? ruleOf(edit)!.problem?.(edit)
   if (problem) throw new EditFailure('apply', index, `${edit.op}: ${problem}`)
+}
+
+async function prepared(edit: Edit, index: number, file: PdfContent): Promise<Edit> {
+  try {
+    return (await ruleOf(edit)!.prepare?.(edit, file)) ?? edit
+  } catch (error) {
+    if (!(error instanceof Unusable)) throw error
+    throw new EditFailure('apply', index, `${edit.op}: ${error.message}`)
+  }
 }
 
 const orRefuse = <T extends object>(answer: T | EditRefusal): T => {
@@ -76,7 +85,7 @@ async function open(
   return {
     async apply(edit, index) {
       const rule = ruleOf(edit)!
-      const given = (await rule.prepare?.(edit, before.content)) ?? edit
+      const given = await prepared(edit, index, before.content)
       const effects = [rule.effectOf(given, before.content, expected)].flat()
       expected.push(...effects.map((effect) => ({ edit: index, effect })))
       requests.push(rule.requestOf(given, before.content))

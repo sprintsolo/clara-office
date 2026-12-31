@@ -16,12 +16,17 @@ export type PdfRule<Given = Edit> = Omit<Rule, 'problem'> & {
   /** What the older form of the kind XFA says as well, and would go on to say. */
   changesForm?: true
   placesOf(edit: Given): Place[]
-  /** Makes of the given pictures and texts what GenOffice's screen would hand to its save. */
-  prepare?(edit: Given, file: PdfContent): Promise<Given>
+  /**
+   * Makes of the given pictures and texts what GenOffice's screen would hand to its save. Throws an `Unusable` for a
+   * picture that can not be read, or a text that can not be drawn.
+   */
+  prepare?(edit: Given, file: PdfContent): Given | Promise<Given>
   /** Throws a WrongPlace when the file does not have what the edit names. */
   effectOf(edit: Given, file: PdfContent, earlier: readonly Expected[]): Effect | Effect[]
   requestOf(edit: Given, file: PdfContent): Request
 }
+
+export class Unusable extends Error {}
 
 const LONGEST_SIDE_OF_A_PAGE = 14_400
 
