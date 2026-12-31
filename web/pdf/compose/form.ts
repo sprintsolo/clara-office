@@ -265,10 +265,12 @@ export function addForm({ catalog, context }: PDFDocument, added: PDFDict | unde
   }
 }
 
+export const hasXfa = (document: PDFDocument): boolean =>
+  formOf(document)?.has(name('XFA')) ?? false
+
 /** A viewer draws the pages of such a file from the form, and what the file has as its pages is a notice (ISO 32000-1, 12.7.8). */
 export const isMadeByXfa = (document: PDFDocument): boolean =>
-  at(document.catalog, 'NeedsRendering') === PDFBool.True &&
-  (formOf(document)?.has(name('XFA')) ?? false)
+  at(document.catalog, 'NeedsRendering') === PDFBool.True && hasXfa(document)
 
 /** A signature holds for the bytes of the file that was signed (ISO 32000-2, 12.8.1). */
 export function dropSignatures(document: PDFDocument): boolean {

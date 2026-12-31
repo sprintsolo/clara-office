@@ -10,6 +10,7 @@ import { keepInheritedOn, writePages } from './compose/pages'
 import { reduce } from './compose/reduce'
 import { numberFromOne } from './compose/renumber'
 import {
+  hasXfaForm,
   openInput,
   PagesMadeByXfa,
   sourceOf,
@@ -21,7 +22,7 @@ import './names'
 import { dropWhatNothingRefersTo } from './unreferenced'
 import { hasPackedObjects, versionOf, writeLike } from './write'
 
-export { PagesMadeByXfa, type LostPart }
+export { hasXfaForm, PagesMadeByXfa, type LostPart }
 
 export type PagePick = { input: number; page: number }
 /** How many pages each input has is known only once it is read. */

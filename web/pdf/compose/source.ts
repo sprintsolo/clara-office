@@ -1,6 +1,6 @@
 import { PDFDocument, PDFNumber, type PDFDict, type PDFRef } from 'pdf-lib'
 import { destinationsOf, dropWaysTo, type Destinations } from './destinations'
-import { isMadeByXfa } from './form'
+import { hasXfa, isMadeByXfa } from './form'
 import { labelsOf, type Label } from './labels'
 import { itemsAt } from './objects'
 import { readOutline, type Bookmark } from './outline'
@@ -40,8 +40,17 @@ export const rectOf = (annotation: PDFDict): number[] =>
 
 export type Opened = Pick<Source, 'document' | 'pages'>
 
+const load = (bytes: Uint8Array) =>
+  PDFDocument.load(bytes, { updateMetadata: false, parseSpeed: Infinity })
+
+export async function hasXfaForm(bytes: Uint8Array): Promise<boolean> {
+  const document = await load(bytes)
+  if (isMadeByXfa(document)) throw new PagesMadeByXfa()
+  return hasXfa(document)
+}
+
 export async function openInput(bytes: Uint8Array): Promise<Opened> {
-  const document = await PDFDocument.load(bytes, { updateMetadata: false, parseSpeed: Infinity })
+  const document = await load(bytes)
   if (isMadeByXfa(document)) throw new PagesMadeByXfa()
   return { document, pages: separatePagesOf(document) }
 }

@@ -1,6 +1,5 @@
 import { getUiLang } from '@genoffice/i18n'
 import { flushPdfSave, pdfIsDirty, setPdfSaveAsInFlight } from '../../apps/pdf/src/main/pdf-main'
-import { savePdfToPath } from '../../apps/pdf/src/main/save-pdf'
 import {
   PDF_CHANNELS,
   type SavePdfRequest,
@@ -21,6 +20,7 @@ import { copyFileSync, readFileSync, rmSync } from '../runtime/node/fs'
 import { basename } from '../runtime/node/path'
 import { RENAME } from '../runtime/protocol'
 import { atomicCopyFile } from '../runtime/stub/atomic-write'
+import { savePdfToPath } from '../runtime/stub/pdf-save-pdf'
 import { moveShownPdf, shownPdf } from './pdf-document'
 import { applicationHasShownPdf } from './pdf-kept-writes'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
