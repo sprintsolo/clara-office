@@ -1,5 +1,6 @@
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef, type PDFObject } from 'pdf-lib'
-import { setKeywordsAsGiven } from '../../../pdf/properties-in-xmp'
+import type { MetadataInput } from '../../../../apps/pdf/src/shared/ipc'
+import { setPropertiesAsGiven } from '../../../pdf/properties-in-xmp'
 import { dropWhatNothingRefersTo } from '../../../pdf/unreferenced'
 
 const name = (text: string) => PDFName.of(text)
@@ -39,13 +40,13 @@ function dropWhatIsGone(document: PDFDocument): void {
 /** The new file does not hold what an edit replaced or deleted. */
 export async function writtenWhole(
   appended: Uint8Array,
-  keywords: string | undefined,
+  properties: MetadataInput | undefined,
 ): Promise<Uint8Array> {
   const document = await PDFDocument.load(appended, {
     updateMetadata: false,
     parseSpeed: WITHOUT_LIMIT,
   })
-  if (keywords !== undefined) setKeywordsAsGiven(document, keywords)
+  if (properties) setPropertiesAsGiven(document, properties)
   dropWhatIsGone(document)
   return document.save({
     useObjectStreams: true,

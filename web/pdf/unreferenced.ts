@@ -1,6 +1,25 @@
-import { PDFArray, PDFDict, PDFRef, PDFStream, type PDFDocument, type PDFObject } from 'pdf-lib'
+import {
+  PDFArray,
+  PDFDict,
+  PDFInvalidObject,
+  PDFRef,
+  PDFStream,
+  type PDFDocument,
+  type PDFObject,
+} from 'pdf-lib'
+
+/** pdf-lib keeps the bytes of an object that it cannot read, and writes them as they are. */
+function namedInBytesOf(object: PDFInvalidObject): PDFRef[] {
+  const bytes = Buffer.alloc(object.sizeInBytes())
+  object.copyBytesInto(bytes, 0)
+  const references = bytes.toString('latin1').matchAll(/(\d+)\s+(\d+)\s+R\b/g)
+  return Array.from(references, ([, number, generation]) =>
+    PDFRef.of(Number(number), Number(generation)),
+  )
+}
 
 function partsOf(object: PDFObject | undefined): PDFObject[] {
+  if (object instanceof PDFInvalidObject) return namedInBytesOf(object)
   if (object instanceof PDFStream) return object.dict.values()
   if (object instanceof PDFDict) return object.values()
   return object instanceof PDFArray ? object.asArray() : []
@@ -14,11 +33,11 @@ export function dropWhatNothingRefersTo(
 ): void {
   const { Root, Info, ID } = context.trailerInfo
   const found = new Set<PDFRef>()
-  const left = [Root, Info, ID]
+  const left: (PDFObject | undefined)[] = [Root, Info, ID]
   while (left.length > 0) {
     const next = left.pop()
     if (!(next instanceof PDFRef)) {
-      left.push(...partsOf(next))
+      for (const part of partsOf(next)) left.push(part)
       continue
     }
     if (found.has(next)) continue

@@ -25,6 +25,7 @@ const OF_LIBREOFFICE = `${PACKET_START}
  </rdf:Alt>
 </dc:title>
 <dc:creator><rdf:Seq><rdf:li>한빛상사</rdf:li></rdf:Seq></dc:creator>
+<dc:subject><rdf:Bag><rdf:li>계약</rdf:li></rdf:Bag></dc:subject>
 <dc:description><rdf:Alt><rdf:li xml:lang="x-default">용역</rdf:li></rdf:Alt></dc:description>
 </rdf:Description>
 <rdf:Description rdf:about="" xmlns:pdf="http://ns.adobe.com/pdf/1.3/"><pdf:Producer>LibreOffice</pdf:Producer><pdf:Keywords>계약</pdf:Keywords></rdf:Description>
@@ -109,6 +110,7 @@ describe('the properties of a document', () => {
       )
         .replace('한빛상사', '홍길동')
         .replace('>용역<', '>새 용역<')
+        .replace('<rdf:li>계약</rdf:li>', '<rdf:li>계약</rdf:li><rdf:li>최종</rdf:li>')
         .replace('<pdf:Keywords>계약<', `<pdf:Keywords>${document.getKeywords()}<`)
         .replace('2026-01-01T00:00:00Z', '2027-02-03T04:05:06.000Z'),
     ])
@@ -123,11 +125,35 @@ describe('the properties of a document', () => {
     ])
   })
 
+  test('that only the metadata names stay when the dialog sends them empty', async () => {
+    const sent = { title: '최종본', author: '', subject: '', keywords: '' }
+    const [metadata] = metadataStreams(await changed(await contract(OF_LIBREOFFICE), sent))
+    expect(metadata).toContain('최종본')
+    for (const kept of ['한빛상사', '>용역<', '<rdf:li>계약<', '<pdf:Keywords>계약<'])
+      expect(metadata).toContain(kept)
+  })
+
   test('are changed where the metadata writes them as attributes', async () => {
     const document = await changed(await contract(WITH_ATTRIBUTES), { keywords: 'new "one"' })
     expect(metadataStreams(document)).toEqual([
       WITH_ATTRIBUTES.replace("'old'", '"new &#34;one&#34;"'),
     ])
+  })
+
+  test('keep the metadata readable for XML', async () => {
+    const DC = ' xmlns:dc="http://purl.org/dc/elements/1.1/"'
+    const own = OF_LIBREOFFICE.replace(DC, '').replace('<dc:title>', `<dc:title${DC}>`)
+    const document = await changed(await contract(own), { title: 'a\u000bb\u{1F4C4}' })
+    expect(metadataStreams(document)[0]).toContain(
+      `<dc:title${DC}><rdf:Alt><rdf:li xml:lang="x-default">ab\u{1F4C4}</rdf:li></rdf:Alt></dc:title>`,
+    )
+  })
+
+  test('are changed although the metadata is damaged', async () => {
+    const damaged: typeof plain = (context) =>
+      context.stream('not compressed', { Subtype: 'XML', Filter: 'FlateDecode' })
+    const document = await changed(await contract(OF_LIBREOFFICE, damaged), { title: '최종본' })
+    expect(document.getTitle()).toBe('최종본')
   })
 
   test('of a file without such metadata are changed too', async () => {

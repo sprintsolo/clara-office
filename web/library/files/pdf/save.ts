@@ -1,7 +1,6 @@
 import { savePdfToPath, type SavePdfSkips } from '../../../../apps/pdf/src/main/save-pdf'
 import { validateTextEdits } from '../../../../apps/pdf/src/main/text-edit'
 import type { SavePdfRequest, TextEditInput } from '../../../../apps/pdf/src/shared/ipc'
-import { changePropertiesInXmpToo } from '../../../pdf/properties-in-xmp'
 import { readFileSync, rmSync, writeFileSync } from '../../../runtime/node/fs'
 import { EditFailure } from '../editing'
 import type { Request } from './edits'
@@ -10,12 +9,11 @@ const AUTHOR = 'Clara Office'
 /** As GenOffice's editor takes it for its notice. */
 const NOT_FOUND_AFTER = /^save-verify-failed pages=([\d,]+): (.*); the file was not written$/
 
-changePropertiesInXmpToo()
 let saves = 0
 
 type TextOf = { edit: number; input: TextEditInput }
 
-function combined(requests: readonly Request[]): Omit<SavePdfRequest, 'path'> {
+export function combined(requests: readonly Request[]): Omit<SavePdfRequest, 'path'> {
   const all = <Item>(of: (request: Request) => Item[] | undefined): Item[] =>
     requests.flatMap((request) => of(request) ?? [])
   const deletions = all(({ annotDeletes }) => annotDeletes)
@@ -89,12 +87,13 @@ function lostWords(error: unknown, requests: readonly Request[]): EditFailure | 
 
 export async function savedByGenOffice(
   file: Uint8Array,
+  request: Omit<SavePdfRequest, 'path'>,
   requests: readonly Request[],
 ): Promise<Uint8Array> {
   const path = `/edited-${++saves}.pdf`
   writeFileSync(path, file)
   try {
-    const skipped = await savePdfToPath(path, path, { path, ...combined(requests) })
+    const skipped = await savePdfToPath(path, path, { path, ...request })
     const failure = await failureIn(skipped, requests, file)
     if (failure) throw failure
     return new Uint8Array(readFileSync(path) as Buffer)

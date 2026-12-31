@@ -104,9 +104,18 @@ const USES_FOLDER: Record<string, KeptFolder> = {
   'slides:list-templates': 'Templates',
   'slides:new-from-template': 'Templates',
 }
+async function keptFiles(prefix: string): Promise<KeptFile[]> {
+  const { files, error } = await ask<{ files?: KeptFile[]; error?: string }>(
+    'kept-files',
+    prefix,
+    true,
+  )
+  if (!files) throw new Error(error)
+  return files
+}
 /** Another tab may have added a file, and a person with many large ones needs them only here. */
 async function bring(folder: KeptFolder): Promise<void> {
-  const files = await ask<KeptFile[]>('kept-files', `${folder}/`, true)
+  const files = await keptFiles(`${folder}/`).catch(() => [])
   const onDisk = `${USER_DATA}/${folder}`
   makeDirs(onDisk)
   for (const name of readdirSync(onDisk) as string[])
@@ -116,9 +125,8 @@ async function bring(folder: KeptFolder): Promise<void> {
 
 const USES_SIGNATURES = /^pdf:(?:list-signatures|add-signature|remove-signature)$/
 const SIGNATURES_FILE = `${USER_DATA}/${SIGNATURES}`
-/** Another tab may have added one. */
 async function bringSignatures(): Promise<void> {
-  const [file] = await ask<KeptFile[]>('kept-files', SIGNATURES, true)
+  const [file] = await keptFiles(SIGNATURES)
   if (file) placeFile(SIGNATURES_FILE, file.bytes)
   else rmSync(SIGNATURES_FILE, { force: true })
 }

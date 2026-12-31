@@ -9,7 +9,7 @@ import { ruleOf, whyNotSupported, type Request } from './edits'
 import type { Expected } from './effect'
 import { locksOnlyAttachments, ONLY_ATTACHMENTS } from './lock-kinds'
 import { lookAt } from './look'
-import { savedByGenOffice } from './save'
+import { combined, savedByGenOffice } from './save'
 import { unlock } from './unlock'
 import { writtenWhole } from './whole-file'
 
@@ -66,9 +66,9 @@ async function open(
       requests.push(rule.requestOf(edit, before.content))
     },
     async save() {
-      const appended = await savedByGenOffice(bytes, requests)
-      const keywords = requests.flatMap(({ metadata }) => metadata?.keywords ?? []).at(-1)
-      return lockAsBefore(await writtenWhole(appended, keywords))
+      const request = combined(requests)
+      const appended = await savedByGenOffice(bytes, request, requests)
+      return lockAsBefore(await writtenWhole(appended, request.metadata))
     },
     async problemIn(saved) {
       const after = await lookAt(saved, password, pages).catch((error: unknown) => {

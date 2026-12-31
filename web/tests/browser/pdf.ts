@@ -137,7 +137,6 @@ export function saver(page: Page) {
   }
 }
 
-/** Where the pictures of a page are, in points from its lower left corner. */
 export async function picturesOn(bytes: Uint8Array, number: number) {
   const loading = getDocument({ data: new Uint8Array(bytes), verbosity: 0 })
   const page = await (await loading.promise).getPage(number)

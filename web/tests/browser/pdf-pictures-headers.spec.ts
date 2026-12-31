@@ -109,7 +109,6 @@ declare global {
     drawnLetters: { text: string; isOfClara: boolean }[]
   }
 }
-/** Tells for each Korean text that is drawn on a canvas whether its letters are those of Clara Sans KR. */
 const watchDrawnLetters = (page: Page) =>
   page.addInitScript(() => {
     window.drawnLetters = []
@@ -196,7 +195,8 @@ test('nothing is drawn without the Korean letters, and the next try gets them', 
   await confirm(page)
   const message = page.locator('.co-dialog')
   await expect(message).toContainText('The Korean letters could not be downloaded')
-  await message.getByRole('button', { name: 'OK' }).click()
+  await page.keyboard.press('Escape')
+  await expect(message).toHaveCount(0)
   await expect(field(page, 'Header L')).toHaveValue('한빛상사')
 
   await page.unroute(KOREAN_FONT)
@@ -205,6 +205,18 @@ test('nothing is drawn without the Korean letters, and the next try gets them', 
   const letters = await drawnLetters(page)
   expect(letters.length).toBeGreaterThan(0)
   expect(letters.filter(({ isOfClara }) => !isOfClara)).toEqual([])
+})
+
+test('Chinese characters and signs of Korean documents get the same letters', async ({ page }) => {
+  await openGuide(page)
+  const letters = page.waitForResponse(KOREAN_FONT)
+  await writeHeader(page, '㈜韓國 ₩1,000')
+  expect((await letters).ok()).toBe(true)
+  await confirm(page)
+  await expect(sheet(page).locator('.pdf-stamp-preview')).toHaveCount(2)
+  const has = (text: string) =>
+    page.evaluate((text) => document.fonts.check('12px "Clara Sans KR"', text), text)
+  expect(await has('㈜韓₩')).toBe(true)
 })
 
 async function openInTab(context: BrowserContext) {
@@ -265,6 +277,31 @@ test('a signature is there after the tab was closed, and a person can remove it'
   await expect.poll(() => everythingHeld(other)).toEqual(NOTHING)
   await openSign(second)
   await expect(keptSignatures(second)).toHaveCount(0)
+})
+
+test('a new signature does not take the place of kept ones that could not be read', async ({
+  context,
+}) => {
+  const page = await openInTab(context)
+  await signTyped(page, page, 'Hong')
+  await openSign(page)
+  await expect(keptSignatures(page)).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  const before = (await everythingHeld(page)).databases
+  await page.evaluate(() => {
+    const { getAll } = IDBObjectStore.prototype
+    Object.assign(window, { readAgain: () => (IDBObjectStore.prototype.getAll = getAll) })
+    IDBObjectStore.prototype.getAll = () => {
+      throw new DOMException('not now', 'UnknownError')
+    }
+  })
+  await openSign(page)
+  await dialog(page).locator('.dlg-tabs button', { hasText: 'Type' }).click()
+  await dialog(page).locator('input.dlg-input').fill('Kim')
+  await confirm(page)
+  await expect(page.locator('.co-dialog')).toContainText('not now')
+  await page.evaluate(() => (window as unknown as { readAgain: () => void }).readAgain())
+  expect((await everythingHeld(page)).databases).toEqual(before)
 })
 
 test('a browser that keeps nothing still signs, and says that the signature is not kept', async ({
