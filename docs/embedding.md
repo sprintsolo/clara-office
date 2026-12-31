@@ -189,7 +189,7 @@ While `mode` is `'viewing'`, no command, shortcut, paste or drop changes the doc
 
 - **Word** shows its Read Mode, without the button that leaves it. The ribbon is hidden, and its application menu stays, for saving, printing and exporting.
 - **PowerPoint** is in its read-only state, without its Edit Anyway button. The commands stay on the screen, and the editor says that the presentation is read-only when one of them would change it.
-- **PDF** is in the state in which GenOffice shows a protected document. The commands that change it stay on the screen and are gray. Searching, zooming, comparing, copying text, printing, Save As and the export as pictures work. Extracting and splitting pages do not, as in GenOffice.
+- **PDF** is in the state in which GenOffice shows a protected document. The commands that change it stay on the screen and are gray. Searching, zooming, comparing, copying text, printing, Save As, the conversions and the export as pictures work. Extracting and splitting pages do not, as in GenOffice.
 - **Excel** has no such state in GenOffice, so this is an addition. The ribbon is hidden here too, except for the application menu. Selecting, scrolling, finding, zooming, copying and changing between sheets work.
 
 A `.ppt`, `.odp` or `.otp` file that opens in this state opens at once. For editing, the editor first asks whether to convert it.
@@ -345,6 +345,7 @@ After an error the editor shows the reason and nothing else. An empty document i
 - **A save adds to the file.** The changes come behind the bytes that you gave, as GenOffice writes them. A file with a password is written anew. As in GenOffice, a copy made with Save As leaves the earlier versions out when they take up more than a sixth of the file, unless the file is signed.
 - **Text that is being written counts as unsaved**, although a comment or a corrected line is in the document only when the person has finished it.
 - **A password stays with the file.** The person is asked for it, and what `onSave` gets is locked with it. A PDF whose owner forbids changes can only be read, until the person enters the password of the owner with `Enter Owner Password…` in the File menu. The owner can also set, change or remove the password in the editor, and `onSave` then gets the bytes of that. The editor does not tell your application about it. A PDF that is locked with a certificate ends as `damaged`.
+- **A converted PDF is an export.** `PDF Converter` makes a Word, Excel, PowerPoint, HTML or Markdown file, and `onSave` gets it with `kind: 'export'`. A Markdown file with pictures comes as [several files](#several-files-at-once). The new file has no password. The person is told so when the PDF has one, and a PDF whose owner forbids copying is converted only after the person entered the password of the owner. For HTML and Markdown the editor opens `docs.html` in a frame that nobody sees, and removes it afterwards. Keep that page beside `pdf.html`.
 - **Pages exported as pictures come one by one**, each with a call of `onSave`, and not as one set.
 - **Signing:** when a person signs the document, `onSave` gets the signed copy as `'document'`, under the name that the person gave it. Refuse it, and the editor stays with the document as it was. The certificate and its password never reach the application.
 - **Left out:** GenOffice's built-in AI with its search for and creation of pictures, the recognition of text in scanned pages, and signing with a certificate that the operating system keeps. The last two need programs of the operating system. [The README](../README.md#not-working-yet) lists what is not there yet.
@@ -362,7 +363,7 @@ After an error the editor shows the reason and nothing else. An empty document i
 
 - The editor listens to the window that embeds it and to no other, and only if the browser says that this window is of a listed site. It then takes one `MessagePort` from that window and hears nothing else.
 - `embed.js` listens to its own iframe only, and hands the document to the origin of `from` only.
-- `embed-sites.json` decides who may hand documents to the editor. It does not keep another site from showing the stand-alone page in a frame. The header `Content-Security-Policy: frame-ancestors https://app.example.com` on the editors' site does that.
+- `embed-sites.json` decides who may hand documents to the editor. It does not keep another site from showing the stand-alone page in a frame. The header `Content-Security-Policy: frame-ancestors 'self' https://app.example.com` on the editors' site does that. The PDF editor needs `'self'` for its conversion to HTML and Markdown.
 
 ## The messages
 
