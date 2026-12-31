@@ -69,7 +69,7 @@ export class EmbedError extends Error {
 export interface EditorSettings {
   /**
    * While `viewing`, nothing changes the document, and the person cannot end that state. Edits made
-   * before are kept and can be saved. The PDF editor does not know this state yet and stays editable.
+   * before are kept and can be saved.
    */
   mode: 'editing' | 'viewing'
   /** The name on the comments and tracked changes that are made from now on. */
@@ -79,11 +79,11 @@ export interface EditorSettings {
   theme: 'light' | 'dark' | 'system'
   /** Inches, centimeters, millimeters, points or picas. Without it the language decides. The PDF editor does not use it. */
   measurementUnit: 'in' | 'cm' | 'mm' | 'pt' | 'pi'
-  /** Whether the editor saves by itself. The person can switch it in the editor until the next change from here. The PDF editor ignores this, and saves by itself once the person has saved. */
+  /** Whether the editor saves by itself. The person can switch it in the editor until the next change from here. The PDF editor has no switch. */
   autoSave: boolean
   /** Whether `runAgentCommand` does anything. Until this is `true` every command is refused. The PDF editor has no commands. */
   agents: boolean
-  /** Whether the person has the AutoSave switch. While this is `false`, AutoSave is off, whatever `autoSave` says. The PDF editor has no switch and ignores this. */
+  /** Whether the person has the AutoSave switch. While this is `false`, AutoSave is off, whatever `autoSave` says. */
   showAutoSave: boolean
   /**
    * Whether the person can hide a part of the document from AI. While this is `false`, the menu entry is gone. What a

@@ -1,9 +1,10 @@
-import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
+import { PDF_CHANNELS, type SignWithCertificateResult } from '../../apps/pdf/src/shared/ipc'
 import { readPdfSignaturesAt } from '../pdf/signatures'
 import { dialog, ipcMain, wrapHandler } from '../runtime/electron-main'
 import { inChosenLanguage } from '../runtime/language'
 import { readFileSync, rmSync } from '../runtime/node/fs'
 import { shownPdf } from './pdf-document'
+import { applicationHasShownPdf } from './pdf-kept-writes'
 
 const BROKEN_BY_ONE_MORE_SIGNATURE = inChosenLanguage({
   en: {
@@ -76,6 +77,11 @@ export function signWithCertificateFiles(): void {
     if (!reason) return pick(...args)
     dialog.showErrorBox(reason.title, reason.detail)
     return null
+  })
+  wrapHandler(PDF_CHANNELS.signWithCertificate, (sign) => async (...args) => {
+    const result = (await sign(...args)) as SignWithCertificateResult
+    if (result.ok) applicationHasShownPdf()
+    return result
   })
   ipcMain.on(PDF_CHANNELS.releaseCertificate, forgetCertificate)
 }

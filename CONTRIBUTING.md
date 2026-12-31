@@ -8,7 +8,7 @@ clara-office is GenOffice plus a browser runtime. Most of this repository is Gen
 
 - **How Word, Excel, PowerPoint or PDF files are read, edited and saved, and how the editors look** comes from GenOffice. If the desktop application has the same problem, report it to [GenOffice](https://github.com/genspark-ai/genoffice/issues). We take the fix with the next merge.
 - **Anything that only happens in the browser** belongs here, and the code goes in `web/`.
-- We do not add editor features that GenOffice does not have. Korean spelling in Word is the one exception.
+- We do not add editor features that GenOffice does not have. The exceptions are Korean spelling in Word, and the entry that takes the password of the owner of a PDF.
 
 Change a GenOffice source file only when `web/` cannot solve the problem. If you must, keep the patch small, put a `Modified by clara-office` comment in the file, and add the file with the reason to `patched` in `web/upstream.json`. CI fails without it. GenOffice's own rules in [CLAUDE.md](CLAUDE.md) apply to its code.
 

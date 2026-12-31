@@ -6,10 +6,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
-- PDF editor. `pdf.html` opens, edits and saves PDF files in the browser: comments, highlights, drawings, shapes, stamps, form fields and their values, new text and corrections of text. A save adds the changes behind the bytes of the file. The README lists what does not work yet.
+- PDF editor. `pdf.html` opens, edits and saves PDF files in the browser: comments, highlights, drawings, shapes, stamps, form fields and their values, new text and corrections of text. A save adds the changes behind the bytes of the file, and writes a file with a password anew. The README lists what does not work yet.
+- PDF editor: a PDF with a password is opened, edited and saved, and stays locked with the same passwords and permissions. So is a page that is extracted from it. The owner sets, changes and removes the passwords. Who may print it prints it. A PDF whose owner forbids changes can only be read, and `Enter Owner Password…` in the File menu opens it for changes. A password that is too long for a PDF is refused.
 - Korean in a PDF. Text that you add with `Edit > Insert text`, lines that you correct and values of form fields are saved with a font inside the file, so that other programs show the same letters. The font has all 11,172 modern syllables, the symbols of KS X 1001 and its common Chinese characters. The page downloads it (2 MB) when the first Korean letter needs it.
 - PDF editor: a person sees who signed a PDF and whether it was changed since, and signs one with a `.p12` or `.pfx` file, with a visible signature or none. The signed copy becomes the open document. The certificate and its password stay in the page. Whether a signer is trusted is decided by the root certificates that Mozilla trusts for e-mail.
-- Embedding: `editor: 'pdf'` puts the PDF editor on a page of an application. The version of the contract stays 1. The setting `mode: 'viewing'` does not stop edits in it yet, `autoSave`, `showAutoSave`, `showHideFromAi` and `measurementUnit` do nothing, and it has no commands for agents. [The guide](docs/embedding.md#what-is-different-in-the-pdf-editor) says more.
+- Embedding: `editor: 'pdf'` puts the PDF editor on a page of an application. The version of the contract stays 1. `mode: 'viewing'` keeps the document as it is, and pages that were imported, replaced, cropped or resized count as unsaved until a save. The person has no AutoSave switch there, `showHideFromAi` and `measurementUnit` do nothing, and it has no commands for agents yet. [The guide](docs/embedding.md#what-is-different-in-the-pdf-editor) says more.
 - `clara-office-files` reads PDFs: text, comments, links and form fields with their places, bookmarks, attachments, properties and what the file permits. With the new field `find`, `read` also gives the places of the texts that you look for. A page that is a scan says that it has no text. [The README](web/library/files/README.md#read-a-pdf) describes it.
 - `clara-office-render` makes pictures of the pages of a PDF, with comments and form values, and needs no browser for that. `chromium` is now optional in the types. Word, Excel and PowerPoint files still need it. Korean text whose font is not in the PDF is drawn. GenOffice's PDFium leaves it empty.
 - Both take the password of a PDF, and a PDF with none or a wrong one is `locked`. One that is locked with a certificate is `unsupported`.
@@ -17,6 +18,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - A PDF was `unsupported` in both packages. A program that relied on that gets `done` now, with `format: 'pdf'`. In TypeScript, `Format`, `Place` and the answer of `read` have one case more, so a program that took everything but Word and Excel for a deck has to look at `format`.
+
+### Fixed
+
+- `clara-office-render`: on a busy computer, a chart, or the picture that fills a shape, was missing in the PDF and the pictures of an Excel file, and so were rows and columns that only the chart reached. Only `leftOut` said so. GenOffice waits a few seconds for the charts and pictures of a sheet and then prints without them. It now waits until they are drawn. When the time limit comes first, the answer is `tooLarge` with `limit: 'time'`.
+- `clara-office-render`: the charts and pictures of the sheet that was open when an Excel file was saved were missing, unless it was the first one shown.
+- `clara-office-render`: on a busy computer, the PDF of a Word file could be `done` with fewer pages than the document has, and its pictures could be `failed`.
 
 ## [0.3.0] - 2026-12-31
 

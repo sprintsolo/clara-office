@@ -145,7 +145,8 @@ describe('what cannot be read or checked is listed', () => {
     const certificate = signedTwice.toString('latin1').toLowerCase().indexOf('a0030201', from)
     for (let at = certificate; at < certificate + 1200; at += 34) {
       const damaged = Buffer.from(signedTwice)
-      damaged.write('ff', at, 'latin1')
+      const isAllOnes = damaged.toString('latin1', at, at + 2).toLowerCase() === 'ff'
+      damaged.write(isAllOnes ? '00' : 'ff', at, 'latin1')
       const [first, second, ...more] = await readPdfSignatures(damaged)
       expect(first).toMatchObject({ problems: ['document-changed-after-signing'], trusted: true })
       expect(second).toMatchObject({ trusted: false })
