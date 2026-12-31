@@ -24,7 +24,11 @@ import type {
   FormValueInput,
   FormWidgetEditInput,
 } from '../../../../apps/pdf/src/shared/ipc'
-import { drawFieldsWithFonts, isWrittenFromTheRight } from '../../../pdf/draw-fields'
+import {
+  drawAllInsteadOfAsking,
+  drawFieldsWithFonts,
+  isWrittenFromTheRight,
+} from '../../../pdf/draw-fields'
 import { lettersDrawnFor } from '../../../pdf/drawn-letters'
 import { EditFailure } from '../editing'
 import { formOf } from './form'
@@ -282,7 +286,8 @@ export function changeForm(
 ): ReadonlySet<PDFRef> {
   const changesForm = ({ formValues, formFields, formWidgetEdits }: Request) =>
     formValues ?? formFields ?? formWidgetEdits
-  if (!requests.some(changesForm)) return new Set()
+  const firstEdit = requests.findIndex(changesForm)
+  if (firstEdit < 0) return new Set()
   const form = new FilledForm(document)
   for (const [edit, { formValues, formFields, formWidgetEdits }] of requests.entries())
     try {
@@ -292,5 +297,12 @@ export function changeForm(
     } catch (error) {
       throw new EditFailure('apply', edit, messageOf(error))
     }
+  const [notShown] = drawAllInsteadOfAsking(document)
+  if (notShown)
+    throw new EditFailure(
+      'apply',
+      firstEdit,
+      `The file leaves it to each program to draw its fields, and some then show no values. The field ${JSON.stringify(notShown.getName())} can not be drawn here instead.`,
+    )
   return form.gone
 }

@@ -66,6 +66,33 @@ describe('a form is filled in', () => {
     expect(entryOf(objects.get(FIRST_FIELD + 6), 'Ff')).toBe(String(1 << 17))
   })
 
+  describe('that leaves it to each program to draw the fields', () => {
+    const ASKS = '/NeedAppearances true'
+    const PUSHED = 1 << 16
+    const printButton = `/FT /Btn /Ff ${PUSHED} /T (print)`
+
+    test('and has a look of its own then', async () => {
+      const source = formOf(
+        [textField('name'), textField('other', `/V ${written('그대로')}`), printButton],
+        ASKS,
+      )
+      const { objects } = await filled(source, fill('name', 'text', '김하늘'))
+      const form = [...objects.values()].find((object) => entryOf(object, 'Fields'))
+      expect(entryOf(form, 'NeedAppearances')).toBeUndefined()
+      for (const index of [0, 1])
+        expect(lookOf(objects.get(FIRST_FIELD + index)!).fonts[0]).toMatch(/\+ClaraSansKR$/)
+      expect(entryOf(objects.get(FIRST_FIELD + 2), 'AP')).toBeDefined()
+    })
+
+    test('and is refused when one of them can not be drawn', async () => {
+      const source = formOf([box('agree', 'Yes'), textField('other', `/V ${written('😀')}`)], ASKS)
+      expect(await edits(source, fill('agree', 'checkbox', true))).toMatchObject({
+        ...{ status: 'failed', step: 'apply', edit: 0 },
+        reason: expect.stringContaining('"other"'),
+      })
+    })
+  })
+
   test('and emptied', async () => {
     const source = formOf([
       ...radioButtons('size', ['Small', 'Large'], { chosen: 'Small' }),

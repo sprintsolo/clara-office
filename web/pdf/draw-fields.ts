@@ -155,7 +155,8 @@ function keepingFontOfField(
 }
 
 function isShownAfterRedraw(field: PDFField, font: PDFFont): boolean {
-  if (!LETTER_FIELDS.some((kind) => field instanceof kind)) return !field.needsAppearancesUpdate()
+  const hasLetters = LETTER_FIELDS.some((kind) => field instanceof kind)
+  if (!hasLetters && !field.needsAppearancesUpdate()) return true
   try {
     field.defaultUpdateAppearances(font)
     return true
@@ -165,12 +166,18 @@ function isShownAfterRedraw(field: PDFField, font: PDFFont): boolean {
   }
 }
 
-/** A program that finds the flag draws each field with a font of its own, and the letters which that lacks are gone. */
-function drawAllInsteadOfAsking(document: PDFDocument): void {
+/**
+ * A program that finds the flag draws each field with a font of its own, and the letters which that lacks are gone.
+ * Gives the fields that can not be drawn here, for which the flag stays.
+ */
+export function drawAllInsteadOfAsking(document: PDFDocument): PDFField[] {
   const form = document.getForm()
-  if (form.acroForm.dict.lookup(NEEDS_APPEARANCES) !== PDFBool.True) return
-  const isShown = form.getFields().map((field) => isShownAfterRedraw(field, form.getDefaultFont()))
-  if (isShown.every(Boolean)) form.acroForm.dict.delete(NEEDS_APPEARANCES)
+  if (form.acroForm.dict.lookup(NEEDS_APPEARANCES) !== PDFBool.True) return []
+  const notShown = form
+    .getFields()
+    .filter((field) => !isShownAfterRedraw(field, form.getDefaultFont()))
+  if (!notShown.length) form.acroForm.dict.delete(NEEDS_APPEARANCES)
+  return notShown
 }
 
 export function drawFieldsWithFonts(
