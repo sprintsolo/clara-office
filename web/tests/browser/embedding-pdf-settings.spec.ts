@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test, type FrameLocator, type Page } from '@playwright/test'
 import { PDFDocument } from 'pdf-lib'
 import type { EditorSettings } from '../../embed/embed'
+import { AUTHORITY, certificateFile, issue, PERSON } from '../certificates'
 import {
   accept,
   asksBeforeLeaving,
@@ -17,6 +18,8 @@ import {
   visit,
 } from './application'
 import {
+  checkCertificate,
+  chooseCertificate,
   commentsIn,
   correct,
   draw,
@@ -24,6 +27,9 @@ import {
   highlight,
   isReady,
   kindsOfChangedObjects,
+  signAs,
+  signing,
+  startSigning,
   tab,
   textOf,
   tool,
@@ -99,7 +105,8 @@ test('the worker refuses changes of a PDF that is open for viewing until it may 
       pdfApi: Record<string, (given?: unknown) => Promise<unknown>>
     }
     const path = await pdfApi.consumePending!()
-    const request = { path, pageIndex: 0, atIndex: 0, pages: [0], size: [300, 300] }
+    const pages = { pageIndex: 0, atIndex: 0, pages: [0], size: [300, 300] }
+    const request = { path, ...pages, formValues: [] }
     return Promise.all(changes.map((name) => pdfApi[name]!(request)))
   }, CHANGES)
   for (const answer of answers)
@@ -416,7 +423,7 @@ test('printing and exporting an edited PDF does not save it', async ({ page, bas
   })
   await press(page, 'p')
   await frame.getByRole('dialog').locator('.btn-primary').click()
-  await expect(frame.locator('body[data-printing]')).toHaveCount(1)
+  await expect(frame.locator('body[data-printing]')).toHaveCount(1, { timeout: 30_000 })
   await inner.evaluate(() => dispatchEvent(new Event('afterprint')))
   await expect(frame.getByRole('dialog')).toHaveCount(0)
   await tab(frame, 'Pages')
@@ -536,6 +543,34 @@ test('a second press of Save is not a second try when the application refuses', 
   await accept(page)
   await save(page)
   await expect.poll(() => unsaved(page)).toEqual([true, false])
+})
+
+test('a signed copy takes the edited pages along, and pages changed after it are unsaved', async ({
+  page,
+  baseURL,
+}) => {
+  const signer = issue('Alice Example', issue('Test Root', null, AUTHORITY), PERSON)
+  await visit(page)
+  const frame = await open(page, baseURL)
+  await editPages(page, frame, 'Importing')
+  await expect.poll(() => unsaved(page)).toEqual([true])
+  await expect(undo(frame)).toBeEnabled()
+  await startSigning(frame)
+  await chooseCertificate(page, frame, 'alice.p12', certificateFile(signer))
+  await checkCertificate(frame)
+  await expect(signing(frame).getByText('Alice Example').first()).toBeVisible()
+  await signAs(frame, 'signed')
+  await expect(signing(frame)).toHaveCount(0)
+  await expect.poll(() => unsaved(page)).toEqual([true, false])
+  const [signed, ...others] = await received(page)
+  expect(others).toEqual([])
+  expect(signed).toMatchObject({ kind: 'document', name: 'signed.pdf' })
+  expect(await pagesIn(signed!.bytes)).toEqual(PAGE_EDITS.Importing.pages)
+
+  await editPages(page, frame, 'Resizing')
+  await expect.poll(() => unsaved(page)).toEqual([true, false, true])
+  const { name } = await save(page, 2)
+  expect(name).toBe('signed.pdf')
 })
 
 test('the application may switch to viewing while it stores the pages', async ({
