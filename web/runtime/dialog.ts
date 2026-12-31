@@ -15,15 +15,17 @@ export interface Filter {
   extensions: string[]
 }
 
-/** GenOffice closes its own dialog on Escape before the browser can close the one in front of it. */
-window.addEventListener(
-  'keydown',
-  (event) => {
-    if (event.key === 'Escape' && document.querySelector('.co-dialog[open]'))
-      event.stopImmediatePropagation()
-  },
-  { capture: true },
-)
+/** GenOffice closes its own dialog on Escape before the browser can close the one in front of it. The first listener wins. */
+export function leaveEscapeToMessages(): void {
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key === 'Escape' && document.querySelector('.co-dialog[open]'))
+        event.stopImmediatePropagation()
+    },
+    { capture: true },
+  )
+}
 
 export function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,

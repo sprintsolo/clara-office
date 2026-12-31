@@ -207,17 +207,20 @@ test('nothing is drawn without the Korean letters, and the next try gets them', 
   expect(letters.filter(({ isOfClara }) => !isOfClara)).toEqual([])
 })
 
-test('Chinese characters and signs of Korean documents get the same letters', async ({ page }) => {
-  await openGuide(page)
-  const letters = page.waitForResponse(KOREAN_FONT)
-  await writeHeader(page, '㈜韓國 ₩1,000')
-  expect((await letters).ok()).toBe(true)
-  await confirm(page)
-  await expect(sheet(page).locator('.pdf-stamp-preview')).toHaveCount(2)
-  const has = (text: string) =>
-    page.evaluate((text) => document.fonts.check('12px "Clara Sans KR"', text), text)
-  expect(await has('㈜韓₩')).toBe(true)
-})
+for (const [what, text] of [
+  ['Chinese characters', '韓國'],
+  ['signs of Korean documents', '※ ₩1,000'],
+] as const)
+  test(`${what} get the same letters`, async ({ page }) => {
+    await openGuide(page)
+    const letters = page.waitForResponse(KOREAN_FONT)
+    await writeHeader(page, text)
+    expect((await letters).ok()).toBe(true)
+    await confirm(page)
+    await expect(sheet(page).locator('.pdf-stamp-preview')).toHaveCount(2)
+    const isThere = (text: string) => document.fonts.check('12px "Clara Sans KR"', text)
+    expect(await page.evaluate(isThere, text)).toBe(true)
+  })
 
 async function openInTab(context: BrowserContext) {
   const page = await context.newPage()
@@ -237,6 +240,37 @@ async function signTyped(page: Page, place: Place, name: string) {
   await expect(dialog(place)).toHaveCount(0)
   await page.keyboard.press('Escape')
 }
+
+test('a person who starts to draw while the letters are on their way goes on drawing', async ({
+  page,
+}) => {
+  await openGuide(page)
+  let letGo = () => {}
+  const held = new Promise<void>((resolve) => (letGo = resolve))
+  await page.route(KOREAN_FONT, async (route) => {
+    await held
+    await route.continue()
+  })
+  await openSign(page)
+  const tabs = dialog(page).locator('.dlg-tabs button')
+  await tabs.filter({ hasText: 'Type' }).click()
+  await dialog(page).locator('input.dlg-input').fill('홍길동')
+  await confirm(page)
+  await tabs.filter({ hasText: 'Draw' }).click()
+  const canvas = (await dialog(page).locator('canvas').boundingBox())!
+  await page.mouse.move(canvas.x + 40, canvas.y + 40)
+  await page.mouse.down()
+  await page.mouse.move(canvas.x + 90, canvas.y + 60, { steps: 4 })
+  await page.mouse.up()
+  letGo()
+  await page.waitForFunction(() =>
+    [...document.fonts].some(({ family }) => /Clara Sans KR/.test(family)),
+  )
+  await expect(dialog(page).locator('canvas')).toBeVisible()
+  await confirm(page)
+  await expect(dialog(page)).toHaveCount(0)
+})
+
 const keptSignatures = (place: Place) => dialog(place).locator('.sign-saved-item')
 const SIGNATURES = 'pdf-signatures.json'
 const IN_BROWSER = `clara-office ▸ files ▸ ${SIGNATURES}`

@@ -261,7 +261,7 @@ const QUARTER_TURN_MATS: ReadonlyArray<readonly [number, number, number, number]
 
 type Transform = Pdfium['_FPDFPageObj_Transform']
 
-/** ISO 32000-1, annex C: no side of a page is longer */
+/** ISO 32000-1, annex C: the longest side that a page should have */
 const MAX_PAGE_SIDE = 14400
 interface ClipFunctions {
   _FPDFPageObj_TransformClipPath: Transform
@@ -270,6 +270,7 @@ interface ClipFunctions {
   _FPDFClipPath_CountPathSegments(clip: number, path: number): number
   _FPDFClipPath_GetPathSegment(clip: number, path: number, index: number): number
   _FPDFPathSegment_GetPoint(segment: number, x: number, y: number): boolean
+  _FPDFPathSegment_GetType(segment: number): number
   _FPDFPage_GetRotation(page: number): number
 }
 const withClips = (m: Pdfium) => m as Pdfium & ClipFunctions
@@ -290,16 +291,35 @@ function opacityOf(m: Pdfium, obj: number): number {
   return opacity
 }
 
+const FPDF_SEGMENT_MOVETO = 2
+
+type Outline = readonly (readonly [number, number])[]
+
+function surroundsCenter(outline: Outline, [x1, y1, x2, y2]: Rect): boolean {
+  const at = outline.map(([x, y]) => [(2 * x - x1 - x2) / (x2 - x1), (2 * y - y1 - y2) / (y2 - y1)])
+  const distances = at.flatMap(([x, y], i) => {
+    const [nextX, nextY] = at[(i + 1) % at.length]!
+    const length = Math.hypot(nextX! - x!, nextY! - y!)
+    return length > 0 ? [(x! * nextY! - y! * nextX!) / length] : []
+  })
+  return distances.every((d) => d > 0.2) || distances.every((d) => d < -0.2)
+}
+
 /** Widens the clip until it cuts nothing off: PDFium cannot take it away */
 function openClip(m: Pdfium & ClipFunctions, obj: number): void {
   const clip = m._FPDFPageObj_GetClipPath(obj)
   const at = m._malloc(8)
   let [x1, y1, x2, y2] = [-Infinity, -Infinity, Infinity, Infinity]
+  const outlines: Outline[] = []
+  let starts = 0
   for (let path = m._FPDFClipPath_CountPaths(clip) - 1; path >= 0; path--) {
     const points = Array.from({ length: m._FPDFClipPath_CountPathSegments(clip, path) }, (_, i) => {
-      m._FPDFPathSegment_GetPoint(m._FPDFClipPath_GetPathSegment(clip, path, i), at, at + 4)
+      const segment = m._FPDFClipPath_GetPathSegment(clip, path, i)
+      m._FPDFPathSegment_GetPoint(segment, at, at + 4)
+      if (m._FPDFPathSegment_GetType(segment) === FPDF_SEGMENT_MOVETO) starts++
       return [m.HEAPF32[at >> 2]!, m.HEAPF32[(at >> 2) + 1]!] as const
     })
+    outlines.push(points)
     const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)]
     x1 = Math.max(x1, Math.min(...xs))
     y1 = Math.max(y1, Math.min(...ys))
@@ -308,6 +328,8 @@ function openClip(m: Pdfium & ClipFunctions, obj: number): void {
   }
   m._free(at)
   if (!(x2 - x1 > 0 && y2 - y1 > 0 && x2 < Infinity)) return
+  if (starts > outlines.length) return
+  if (!outlines.every((outline) => surroundsCenter(outline, [x1, y1, x2, y2]))) return
   const [sx, sy] = [(2 * MAX_PAGE_SIDE) / (x2 - x1), (2 * MAX_PAGE_SIDE) / (y2 - y1)]
   const [cx, cy] = [(x1 + x2) / 2, (y1 + y2) / 2]
   m._FPDFPageObj_TransformClipPath(obj, sx, 0, 0, sy, cx - sx * cx, cy - sy * cy)
@@ -360,8 +382,7 @@ async function transformImage(
   applyImageGeometry(m, target.obj, target.bounds, edit.rect, edit.quarterTurns)
 }
 
-/** Swap the image object's pixels for a new bitmap (footprint and z-order stay; what turned
-    and clipped the old pixels would do it to the new ones again), then apply the shared geometry pass */
+/** Swap the image object's pixels for a new bitmap, then apply the shared geometry pass */
 async function replaceImage(
   m: Pdfium,
   page: number,
@@ -392,9 +413,8 @@ async function replaceImage(
   m._free(bufPtr)
   if (!ok) throw new Error('FPDFImageObj_SetBitmap failed')
   openClip(withClips(m), target.obj)
-  // The new pixels are upright on an upright page. A turned page may need the old matrix for them
-  if (withClips(m)._FPDFPage_GetRotation(page) === 0)
-    setMatrix(m, target.obj, imageMatrix(target.bounds, 0))
+  const isPageUpright = withClips(m)._FPDFPage_GetRotation(page) === 0
+  if (isPageUpright) setMatrix(m, target.obj, imageMatrix(target.bounds, 0))
   applyImageGeometry(m, target.obj, target.bounds, edit.rect, edit.quarterTurns)
 }
 

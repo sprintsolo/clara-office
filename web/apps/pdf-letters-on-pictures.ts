@@ -10,7 +10,8 @@ const labels = inChosenLanguage({
 const FONT = 'Clara Sans KR'
 const WITHOUT_LATIN =
   'U+1100-11FF, U+203B, U+20A9, U+2100-9FFF, U+A960-A97F, U+AC00-D7FF, U+F900-FAFF, U+FF00-FFEF'
-const KOREAN = /[\p{Script=Hangul}\p{Script=Han}\u2460-\u24FF\u3200-\u33FF]/u
+const KOREAN =
+  /[\p{Script=Hangul}\p{Script=Han}₩※\u2460-\u24FF\u3000-\u303F\u3200-\u33FF\uFF00-\uFFEF]/u
 const FIELDS = 'input:not([type=file]), textarea'
 const DRAWN_AS_PICTURES = ':is(.pdf-stamp-dialog, .pdf-sign-dialog, .pdf-static-text-dialog)'
 
@@ -41,6 +42,11 @@ function bringLetters(): Promise<void> {
   return letters
 }
 
+const isWithKorean = (button: HTMLButtonElement) =>
+  [...(button.closest(DRAWN_AS_PICTURES)?.querySelectorAll<HTMLInputElement>(FIELDS) ?? [])].some(
+    ({ value }) => KOREAN.test(value),
+  )
+
 const waiting = new WeakSet<HTMLButtonElement>()
 async function pressWithLetters(button: HTMLButtonElement): Promise<void> {
   if (waiting.has(button)) return
@@ -54,7 +60,7 @@ async function pressWithLetters(button: HTMLButtonElement): Promise<void> {
   } finally {
     waiting.delete(button)
   }
-  button.click()
+  if (isWithKorean(button)) button.click()
 }
 
 /** GenOffice draws headers, watermarks and typed signatures as pictures, and a canvas does not wait for a font. */
@@ -68,8 +74,7 @@ export function drawKoreanLettersOnPictures(): void {
     (event) => {
       if (areLettersHere || !(event.target instanceof Element)) return
       const button = event.target.closest<HTMLButtonElement>('.modal-actions .btn-primary')
-      const fields = button?.closest(DRAWN_AS_PICTURES)?.querySelectorAll<HTMLInputElement>(FIELDS)
-      if (!button || !fields || ![...fields].some(({ value }) => KOREAN.test(value))) return
+      if (!button || !isWithKorean(button)) return
       event.preventDefault()
       event.stopImmediatePropagation()
       void pressWithLetters(button)

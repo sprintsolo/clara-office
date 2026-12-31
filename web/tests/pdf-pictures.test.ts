@@ -2,14 +2,18 @@ import { readFileSync } from 'node:fs'
 import { nativeImage } from 'electron'
 import {
   clip,
+  degrees,
   endPath,
   PDFDocument,
+  PDFOperator,
   popGraphicsState,
   pushGraphicsState,
   rectangle,
   type PDFImage,
+  type PDFOperatorNames,
   type PDFPage,
 } from 'pdf-lib'
+import { getDocument, OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { beforeAll, describe, expect, test, vi } from 'vitest'
 import {
   applyImageEdits,
@@ -80,6 +84,15 @@ async function colorOnPage(bytes: Uint8Array, x: number, y: number) {
     rotate: 0,
   })
   return colorIn(shown!.png, x / PAGE.width, 1 - y / PAGE.height).color
+}
+
+async function matrixOfPicture(bytes: Uint8Array): Promise<number[]> {
+  const loading = getDocument({ data: new Uint8Array(bytes), verbosity: 0 })
+  const page = await (await loading.promise).getPage(1)
+  const { fnArray, argsArray } = await page.getOperatorList()
+  await loading.destroy()
+  const matrices = argsArray.filter((_, index) => fnArray[index] === OPS.transform) as number[][]
+  return matrices.reduce((all, matrix) => Util.transform(all, matrix), [1, 0, 0, 1, 0, 0])
 }
 
 beforeAll(() => {
@@ -193,6 +206,32 @@ describe('the saved page shows new pixels of a picture as the screen did', () =>
     expect(isNear(await colorOnPage(bytes, 240, 300), RED)).toBe(true)
   })
 
+  test.each([
+    ['in the shape of an L', '50 250 m 150 250 l 150 280 l 80 280 l 80 350 l 50 350 l h W n'],
+    ['with a hole', '50 250 100 100 re 70 270 60 60 re W* n'],
+    ['in two parts', '50 250 40 100 re 110 250 40 100 re W n'],
+  ])('and one that is clipped %s does not disappear', async (_, frame) => {
+    const page = await pageWith((page, picture) => {
+      page.pushOperators(pushGraphicsState(), PDFOperator.of(frame as PDFOperatorNames))
+      page.drawImage(picture, { x: 50, y: 250, width: 100, height: 100 })
+      page.pushOperators(popGraphicsState())
+    })
+    const bytes = await replaced(page, PLACE, pictureOf(255))
+    expect(isNear(await colorOnPage(bytes, 55, 265), RED)).toBe(true)
+  })
+
+  test('after one in a round frame was cropped', async () => {
+    const page = await pageWith((page, picture) => {
+      const frame =
+        '150 300 m 150 327.6 127.6 350 100 350 c 72.4 350 50 327.6 50 300 c 50 272.4 72.4 250 100 250 c 127.6 250 150 272.4 150 300 c h W n'
+      page.pushOperators(pushGraphicsState(), PDFOperator.of(frame as PDFOperatorNames))
+      page.drawImage(picture, { x: 50, y: 250, width: 100, height: 100 })
+      page.pushOperators(popGraphicsState())
+    })
+    const bytes = await replaced(page, PLACE, pictureOf(255), [50, 250, 100, 350])
+    expect(isNear(await colorOnPage(bytes, 97, 347), RED)).toBe(true)
+  })
+
   test('when it had been turned and saved before', async () => {
     const page = await pageWith((page, picture) =>
       page.drawImage(picture, { x: 50, y: 250, width: 100, height: 100 }),
@@ -212,6 +251,24 @@ describe('the saved page shows new pixels of a picture as the screen did', () =>
       expect(isNear(await colorOnPage(turned, 100, y), color)).toBe(true)
       expect(isNear(await colorOnPage(bytes, 100, y), color)).toBe(true)
     }
+  })
+
+  test('when a file takes its place on a turned page', async () => {
+    const pdf = await PDFDocument.create()
+    pdf.addPage([PAGE.width, PAGE.height]).setRotation(degrees(90))
+    const image = twoColors(RED, BLUE)
+    const page = await edited(await pdf.save(), {
+      kind: 'insertImage',
+      pageIndex: 0,
+      image,
+      rect: PLACE,
+      layer: 'aboveText',
+      rotate: 90,
+    })
+    const bytes = await replaced(page, PLACE, image)
+    const matrices = await Promise.all([page, bytes].map((each) => matrixOfPicture(each)))
+    expect(matrices[0]).toEqual([0, 100, -100, 0, 150, 250])
+    expect(matrices[1]).toEqual(matrices[0])
   })
 
   test('when the page draws it half transparent', async () => {

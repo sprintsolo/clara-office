@@ -31,9 +31,8 @@ export function dropWhatNothingRefersTo(
   { context }: PDFDocument,
   isGone: IsGone = () => false,
 ): void {
-  const { Root, Info, ID } = context.trailerInfo
   const found = new Set<PDFRef>()
-  const left: (PDFObject | undefined)[] = [Root, Info, ID]
+  const left: (PDFObject | undefined)[] = Object.values(context.trailerInfo)
   while (left.length > 0) {
     const next = left.pop()
     if (!(next instanceof PDFRef)) {

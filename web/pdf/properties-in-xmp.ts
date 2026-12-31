@@ -86,12 +86,13 @@ function changeXmp(document: PDFDocument, change: (xmp: string) => string): void
   document.context.assign(place, PDFRawStream.of(dict, new TextEncoder().encode(changed)))
 }
 
-const SEPARATORS = /\s*[,，;；]\s*/g
+const SEPARATORS = /\s*[,，;；][\s,，;；]*/g
 const withoutSeparators = (keywords: string) => keywords.replace(SEPARATORS, ' ').trim()
 
 /** GenOffice sets all four when one was changed, and an empty one may have a value in the XMP metadata alone. */
 function isNew({ context }: PDFDocument, name: string, text: string): boolean {
-  const value = context.lookupMaybe(context.trailerInfo.Info, PDFDict)?.lookup(PDFName.of(name))
+  const info = context.lookup(context.trailerInfo.Info)
+  const value = info instanceof PDFDict && info.lookup(PDFName.of(name))
   const old = value instanceof PDFString || value instanceof PDFHexString ? value.decodeText() : ''
   return name === 'Keywords' ? withoutSeparators(old) !== text : old !== text
 }

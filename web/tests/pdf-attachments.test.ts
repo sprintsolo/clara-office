@@ -39,17 +39,20 @@ test('a removed file leaves the PDF, and everything else stays', async () => {
   expect(left.filter((each) => !old.includes(each))).toEqual([holding('/Names [')])
 })
 
-test('a removed file leaves the PDF also when the document names it as belonging to it', async () => {
+test.each([
+  ['the document names it', (pdf: PDFDocument) => pdf.catalog],
+  ['a page names it', (pdf: PDFDocument) => pdf.getPage(0).node],
+])('a removed file leaves the PDF also when %s as belonging to it', async (_, ownerIn) => {
   const invoice = await contract((pdf) => {
     applyAttachments(pdf, { add: [QUOTE, PLAN] })
     const specs = pdf.context
       .enumerateIndirectObjects()
       .filter(([, object]) => object instanceof PDFDict && object.has(PDFName.of('EF')))
-    pdf.catalog.set(PDFName.of('AF'), pdf.context.obj(specs.map(([ref]) => ref)))
+    ownerIn(pdf).set(PDFName.of('AF'), pdf.context.obj(specs.map(([ref]) => ref)))
   })
   const after = await withoutQuote(invoice)
   expect(after.includes('three million won')).toBe(false)
-  const belonging = (await load(after)).catalog.lookup(PDFName.of('AF'), PDFArray)
+  const belonging = ownerIn(await load(after)).lookup(PDFName.of('AF'), PDFArray)
   expect(belonging.size()).toBe(1)
   expect(belonging.lookup(0, PDFDict).get(PDFName.of('F'))).toEqual(
     PDFHexString.fromText(PLAN.name),
@@ -68,6 +71,16 @@ test('what an object that pdf-lib cannot read refers to stays', async () => {
   expect(after.includes('three million won')).toBe(false)
   expect(after.includes('/StemV --5')).toBe(true)
   expect(after.includes('the picture')).toBe(true)
+})
+
+test('the identifier of the PDF stays when it is an object of its own', async () => {
+  const before = await contract((pdf) => {
+    applyAttachments(pdf, { add: [QUOTE] })
+    const identifier = pdf.context.obj([PDFHexString.of('AB01'), PDFHexString.of('CD02')])
+    pdf.context.trailerInfo.ID = pdf.context.register(identifier)
+  })
+  const { context } = await load(await withoutQuote(before))
+  expect(String(context.lookup(context.trailerInfo.ID))).toBe('[ <AB01> <CD02> ]')
 })
 
 test('a file is removed from a PDF with a very long list', async () => {
