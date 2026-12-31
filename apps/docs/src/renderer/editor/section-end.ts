@@ -1,3 +1,4 @@
+import type { Block } from '@genoffice/docx-engine'
 import { Extension } from '@tiptap/core'
 import { Plugin, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { ReplaceStep } from '@tiptap/pm/transform'
@@ -57,13 +58,14 @@ function partsOfParagraphs(
         after.resolve(map.map(step.from, -1)),
         after.resolve(map.map(step.to)),
       ]
-      if (end.docxIndex == null || !hasPlacedParts(end) || $last.depth !== 1) return
+      if (!hasPlacedParts(end) || $last.depth !== 1) return
       const parts: Part[] = [{ pos: $last.before(), end }]
       if ($from.index(0) === $to.index(0)) {
         if ($first.sameParent($last)) return
+        if (isHistory && end.docxIndex == null) return
         if (isHistory) parts[0]!.joinedTo = $first.before()
         else parts.push({ pos: $first.before(), end, isFirst: true })
-      } else if (isJoinReverted || !end.endsSection) return
+      } else if (isJoinReverted || !end.endsSection || end.docxIndex == null) return
       found = [...found.filter((each) => parts.every(({ pos }) => pos !== each.pos)), ...parts]
     })
   }
@@ -82,6 +84,13 @@ function shellInPlace(attrs: Attrs): string | null {
   return shell?.group === undefined
     ? attrs.sdtShell
     : JSON.stringify({ ...shell, tookPlaceOf: anchorOf({ attrs }) })
+}
+
+/** A paragraph that undo brought back after a save has its control, and no place in the file */
+function shellOfPart(attrs: Attrs, isFirst: boolean): string | null {
+  const shell = sdtShellOf({ attrs })
+  if (!shell || shell.tookPlaceOf) return null
+  return JSON.stringify({ ...shell, [isFirst ? 'closeXml' : 'openXml']: '' })
 }
 
 export function keepSectionEnds(
@@ -105,17 +114,19 @@ export function keepSectionEnds(
     })
   }
   const parts = partsOfParagraphs(transactions, !!activeTracking(state))
-  const endsAgain = ({ pos, joinedTo }: Part) =>
-    joinedTo !== undefined && tr.doc.nodeAt(pos)?.attrs.endsSection
-  const isBeforeEnd = new Set(parts.filter(endsAgain).map(({ joinedTo }) => joinedTo))
   for (const { pos, end, isFirst, joinedTo } of parts) {
-    if (isBeforeEnd.has(pos)) continue
     const node = tr.doc.nodeAt(pos)
     if (!node?.isTextblock) continue
     if (joinedTo !== undefined) {
+      if (tr.doc.nodeAt(joinedTo)?.attrs.docxIndex != null) continue
       if (!end.sdtShell || node.attrs.sdtShell || !node.attrs.endsSection) continue
       give(joinedTo, end)
       give(pos, { ...end, sdtShell: null })
+      continue
+    }
+    if (end.docxIndex == null) {
+      const sdtShell = shellOfPart(end, !!isFirst)
+      if (sdtShell) tr.setNodeMarkup(pos, undefined, { ...node.attrs, sdtShell })
       continue
     }
     if (node.attrs.docxIndex === end.docxIndex) continue
@@ -129,7 +140,11 @@ export function keepSectionEnds(
  * A save reads the file back, where an empty paragraph that ends a section is a protected block.
  * `next` (the file as read) with the paragraph that `prev` (the editor) has, for more text.
  */
-export function keepEmptySectionEnds(prev: JsonNode, next: JsonNode): JsonNode {
+export function keepEmptySectionEnds(
+  prev: JsonNode,
+  next: JsonNode,
+  blocks: readonly Block[],
+): JsonNode {
   const [before, after] = [prev.content ?? [], next.content ?? []]
   if (before.length !== after.length) return next
   const content = after.map((read, at) => {
@@ -137,7 +152,9 @@ export function keepEmptySectionEnds(prev: JsonNode, next: JsonNode): JsonNode {
     const isEmptyEnd = node.attrs?.endsSection && !node.content?.length
     if (!isEmptyEnd || read.type !== 'docProtected') return read
     const { docxIndex, docxEpoch } = read.attrs ?? {}
-    return { ...node, attrs: { ...node.attrs, docxIndex, docxEpoch, isPutBefore: false } }
+    const shell = blocks.find((block) => block.docxIndex === docxIndex)?.sdtShell
+    const sdtShell = shell ? JSON.stringify(shell) : null
+    return { ...node, attrs: { ...node.attrs, docxIndex, docxEpoch, sdtShell, isPutBefore: false } }
   })
   return { ...next, content }
 }

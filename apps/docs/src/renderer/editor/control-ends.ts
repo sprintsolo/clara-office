@@ -142,7 +142,7 @@ export function wrapControlsAroundNewBlocks(
   }
 
   const isWritten = ({ shell, hasPlaceOf }: InControl) =>
-    blocks.some((block) => !block.isNew && block.hasPlaceOf === hasPlaceOf) ||
+    blocks.some((block) => block.shell && !block.isNew && block.hasPlaceOf === hasPlaceOf) ||
     saveBlocks.some(
       (block) => block.kind === 'generated' && block.block.sdtShell?.openXml === shell!.openXml,
     )
