@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
@@ -7,6 +8,7 @@ import { bundle, ourPackage } from '../../scripts/build-cli.mjs'
 import { writeNotices } from '../../scripts/notices.mjs'
 
 const ours = (name) => fileURLToPath(new URL(name, import.meta.url))
+const require = createRequire(import.meta.url)
 
 export function writeTypes(source, out, change = (text) => text) {
   const { outputText, diagnostics } = ts.transpileDeclaration(readFileSync(source, 'utf8'), {
@@ -84,8 +86,10 @@ export async function buildFiles(out) {
   const bundled = await bundle(entryPoints, out, {
     plugins: [workbooksInMemory(), ...zipByNode(), damageIsNoWrongPassword()],
   })
-  const notices = writeNotices(bundled, out)
+  const pdfium = require.resolve('@embedpdf/pdfium/pdfium.wasm')
+  const notices = writeNotices([...bundled, pdfium], out)
   copyFileSync(ours('../../engine/dist/xlsx-engine.wasm'), join(out, 'xlsx-engine.wasm'))
+  copyFileSync(pdfium, join(out, 'pdfium.wasm'))
   for (const name of ['contract', 'node-version', 'index', 'in-process'])
     writeTypes(ours(`${name}.ts`), join(out, `${name}.d.ts`))
   for (const name of ['child.cjs', 'in-process.mjs', 'README.md'])
@@ -96,7 +100,7 @@ export async function buildFiles(out) {
     version,
     private: true,
     description:
-      'Reads and edits Word, Excel and PowerPoint files from a Node.js program, in a process that cannot write files or use the network. A port of GenOffice (https://github.com/genspark-ai/genoffice).',
+      'Reads Word, Excel, PowerPoint and PDF files and edits the first three from a Node.js program, in a process that cannot write files or use the network. A port of GenOffice (https://github.com/genspark-ai/genoffice).',
     license,
     repository: 'github:sprintsolo/clara-office',
     exports: {

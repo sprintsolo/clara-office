@@ -7,6 +7,13 @@ export function assertFile({ source, password }: ReadRequest): void {
     throw new TypeError('"password" must be a string')
 }
 
+export function assertRead({ find, ...file }: ReadRequest): void {
+  assertFile(file)
+  const isText = (each: unknown) => typeof each === 'string' && Boolean(each.trim())
+  if (find !== undefined && !(Array.isArray(find) && find.every(isText)))
+    throw new TypeError('"find" must be a list of texts, and none of them empty')
+}
+
 export const viewForThisCall = ({ buffer, byteOffset, byteLength }: Uint8Array) =>
   new Uint8Array(buffer, byteOffset, byteLength)
 

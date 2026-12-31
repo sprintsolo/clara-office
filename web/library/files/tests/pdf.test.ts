@@ -1,0 +1,346 @@
+import { afterEach, describe, expect, test } from 'vitest'
+import { OP_DOCS } from '../../../../apps/pdf/src/shared/op-docs'
+import type { PdfContent, ReadAnswer } from '../contract'
+import { editingProcesses, inRepo, run, sample, type Run } from './library'
+import { pdfOf, planOf, text } from './pdfs'
+
+const contract = sample('contract.pdf')
+const form = sample('form.pdf')
+const LOCKED: [name: string, open: string, owner: string][] = [
+  ['contract-locked.pdf', '열려라 café', 'owner'],
+  ['form-locked.pdf', 'open', 'owner'],
+]
+type Read = Partial<Run> & { find?: readonly string[]; password?: string }
+
+afterEach(() => expect(editingProcesses()).toEqual([]))
+
+async function answerTo(source: Uint8Array, { find, password, ...options }: Read = {}) {
+  const { answer, error, stderr } = await run({
+    request: { source, find, password } as unknown as Run['request'],
+    call: 'library.read(request, limits)',
+    ...options,
+  })
+  if (!answer) throw new Error(error ?? stderr)
+  return answer as unknown as ReadAnswer
+}
+
+async function contentOf(source: Uint8Array, options?: Read): Promise<PdfContent> {
+  const answer = await answerTo(source, options)
+  if (answer.status !== 'done' || answer.format !== 'pdf') throw new Error(JSON.stringify(answer))
+  return answer.content
+}
+
+const linesOf = ({ pages }: PdfContent) => pages.map(({ lines }) => lines.map((line) => line.text))
+
+test('a contract is read with its places', async () => {
+  const content = await contentOf(contract)
+  expect(linesOf(content)).toEqual([
+    [
+      '물품 공급 계약서',
+      '제1조 (목적) 이 계약은 갑이 을에게 물품을 공급하는 조건을 정한다. 을은 물품을 받은 날부터',
+      '삼십 일 안에 대금을 지급하고, 지급이 늦어지면 지연 손해금을 더한다.',
+      'Total price: 12,500,000 KRW',
+      ...['품목', '수량', '금액', 'Desk', '10', '5,000,000', '의자', '50', '7,500,000'],
+      'Terms on the web',
+      'See the signatures',
+    ],
+    ['Signatures'],
+    [],
+    ['Turned page'],
+  ])
+  const [first, , scan, turned] = content.pages
+  expect(first).toMatchObject({ place: { page: 0 }, label: 'A-1', rotation: 0, hasText: true })
+  expect(first!.lines[3]).toEqual({
+    place: { page: 0, rect: [62.83, 688.082, 202.838, 699.478] },
+    text: 'Total price: 12,500,000 KRW',
+    fontSize: 11,
+    font: 'GenOfficeSansKR',
+    color: [200, 0, 0],
+  })
+  expect(scan).toMatchObject({ label: 'i', hasText: false })
+  expect(turned).toMatchObject({ box: [20, 20, 500, 400], rotation: 90 })
+  expect(first!.annotations).toEqual([
+    {
+      place: { page: 0, rect: [500, 760, 520, 780] },
+      kind: 'note',
+      text: '가격을 확인해 주세요',
+      author: '김하나',
+      date: '2026-01-02T00:00:00.000Z',
+    },
+    {
+      place: { page: 0, rect: [500, 760, 520, 780] },
+      kind: 'note',
+      text: 'Checked.',
+      author: 'Lee',
+      date: '2026-01-03T00:00:00.000Z',
+      answerTo: 0,
+    },
+    { place: { page: 0, rect: [60, 680, 220, 700] }, kind: 'highlight' },
+  ])
+  expect(first!.links.map(({ target }) => target)).toEqual([
+    'https://example.com/terms?id=1',
+    { page: 1 },
+  ])
+  const { pages: _, ...rest } = content
+  expect(rest).toEqual({
+    fields: [],
+    bookmarks: [
+      {
+        place: { bookmark: [0] },
+        title: '물품 공급 계약서',
+        target: { page: 0 },
+        children: [
+          {
+            place: { bookmark: [0, 0] },
+            title: '제1조 목적',
+            target: { page: 0 },
+            children: [],
+          },
+        ],
+      },
+      { place: { bookmark: [1] }, title: 'Signatures', target: { page: 1 }, children: [] },
+    ],
+    attachments: [{ place: { attachment: '수량.csv' }, size: 25, description: 'The prices' }],
+    properties: {
+      title: '물품 공급 계약서',
+      author: 'Clara Office',
+      subject: 'Supply contract',
+      keywords: 'contract, 계약',
+      creator: 'make_pdfs.py',
+    },
+    allowed: { change: true, annotate: true, copy: true, print: true },
+    hasTags: false,
+    hasXfa: false,
+  })
+})
+
+test('a form is read with what was filled in', async () => {
+  const { fields } = await contentOf(form)
+  const place = (...rect: number[]) => ({ place: { page: 0, rect } })
+  const free = { required: false, readOnly: false }
+  expect(fields).toEqual([
+    {
+      place: { field: 'name' },
+      kind: 'text',
+      value: '홍길동 Hong',
+      required: true,
+      readOnly: false,
+      widgets: [place(100, 290, 380, 315)],
+    },
+    {
+      place: { field: 'agree' },
+      kind: 'checkbox',
+      value: true,
+      ...free,
+      widgets: [place(100, 255, 120, 275)],
+    },
+    {
+      place: { field: 'way' },
+      kind: 'radio',
+      value: 'post',
+      ...free,
+      options: ['mail', 'post'],
+      widgets: [
+        { ...place(100, 215, 120, 235), option: 'mail' },
+        { ...place(160, 215, 180, 235), option: 'post' },
+      ],
+    },
+    {
+      place: { field: 'city' },
+      kind: 'choice',
+      value: 'Busan',
+      ...free,
+      options: ['Seoul', 'Busan'],
+      widgets: [place(100, 170, 380, 195)],
+    },
+    {
+      place: { field: 'colors' },
+      kind: 'choice',
+      value: ['red', 'blue'],
+      required: false,
+      readOnly: true,
+      options: ['red', 'green', 'blue'],
+      widgets: [place(100, 100, 380, 160)],
+    },
+    {
+      place: { field: 'sign here' },
+      kind: 'signature',
+      value: null,
+      ...free,
+      widgets: [place(100, 40, 380, 80)],
+    },
+  ])
+})
+
+describe('lines', () => {
+  const linesIn = async (drawing: string) => (await contentOf(pdfOf([{ drawing }]))).pages[0]!.lines
+
+  test('columns are lines of their own, and words are not', async () => {
+    const lines = await linesIn(
+      text('One line of two words', 20, 200) + text('Right', 250, 200) + text('Next', 20, 180),
+    )
+    expect(lines.map((line) => line.text)).toEqual(['One line of two words', 'Right', 'Next'])
+  })
+
+  test.each([
+    ['1 0 0 1', [100, 47.528, 147.34, 59.6]],
+    ['0 1 -1 0', [90.4, 50, 102.472, 97.34]],
+    ['-1 0 0 -1', [52.66, 40.4, 100, 52.472]],
+    ['0 -1 1 0', [97.528, 2.66, 109.6, 50]],
+  ])('text that is turned by %s is a line too', async (turned, rect) => {
+    const lines = await linesIn(text('Upwards', 100, 50, turned))
+    expect(lines.map((line) => [line.text, line.place.rect])).toEqual([['Upwards', rect]])
+  })
+
+  test('text on a slope is one line', async () => {
+    const lines = await linesIn(text('Not for sale', 100, 50, '0.7071 0.7071 -0.7071 0.7071'))
+    expect(lines.map((line) => line.text)).toEqual(['Not for sale'])
+  })
+})
+
+describe('find', () => {
+  const findIn = async (drawing: string, ...find: string[]) =>
+    (await contentOf(pdfOf([{ drawing }]), { find })).matches!
+
+  test('each time that a text stands in the file has its place', async () => {
+    const { matches } = await contentOf(contract, { find: ['계약', 'TOTAL price', 'absent'] })
+    expect(matches).toEqual([
+      { text: '계약', places: [{ page: 0, rect: [156.91, 751.89, 196.91, 772.67] }] },
+      { text: '계약', places: [{ page: 0, rect: [142.217, 727.39, 164.217, 738.819] }] },
+      { text: 'TOTAL price', places: [{ page: 0, rect: [62.83, 688.082, 115.685, 699.478] }] },
+    ])
+  })
+
+  test('a text that goes on in the next line has a place in both', async () => {
+    const [match, ...others] = await findIn(
+      text('The seller', 20, 200) + text('pays the price', 20, 186),
+      'seller pays',
+    )
+    expect(others).toEqual([])
+    expect(match!.places.map(({ rect: [, bottom] }) => bottom)).toEqual([197.6, 183.444])
+  })
+
+  test('a text is taken as it is written, and not as a pattern', async () => {
+    const found = await findIn(text('a.c abc \\(1+1\\)', 20, 200), 'a.c', '(1+1)')
+    expect(found.map((match) => match.text)).toEqual(['a.c', '(1+1)'])
+  })
+
+  test('only a PDF is searched', async () => {
+    expect(await answerTo(sample('report.docx'), { find: ['a'] })).toEqual({
+      status: 'unsupported',
+      edit: null,
+      reason: 'Only a PDF is searched. Leave out "find", and look in the content.',
+    })
+  })
+
+  test.each([['a'], [['']], [[1]]])('%j is no list of texts', async (find) => {
+    await expect(answerTo(contract, { find: find as string[] })).rejects.toThrow(
+      '"find" must be a list of texts',
+    )
+  })
+})
+
+describe('a PDF with a password', () => {
+  test.each(LOCKED)('%s is read completely with each of its two', async (name, open, owner) => {
+    const { allowed: _, ...unlocked } = await contentOf(sample(name.replace('-locked', '')))
+    for (const password of [open, owner]) {
+      const { allowed: __, ...content } = await contentOf(sample(name), { password })
+      expect(content).toEqual(unlocked)
+    }
+  })
+
+  test('says what it permits, and permits its owner everything', async () => {
+    const [[name, open, owner]] = LOCKED as [(typeof LOCKED)[number]]
+    const locked = sample(name)
+    expect((await contentOf(locked, { password: open })).allowed).toEqual({
+      change: false,
+      annotate: false,
+      copy: false,
+      print: true,
+    })
+    expect((await contentOf(locked, { password: owner })).allowed).toEqual({
+      change: true,
+      annotate: true,
+      copy: true,
+      print: true,
+    })
+  })
+
+  test.each(LOCKED)('%s is locked without it and with another one', async (name) => {
+    const wrong = 'Aé 한글-7#pass'
+    for (const password of [undefined, '']) {
+      expect(await answerTo(sample(name), { password })).toEqual({
+        status: 'locked',
+        password: 'missing',
+        reason: 'The file is protected with a password. The request has none.',
+      })
+    }
+    const answer = await answerTo(sample(name), { password: wrong })
+    expect(answer).toEqual({
+      status: 'locked',
+      password: 'wrong',
+      reason: 'The file is protected with a password. The one in the request does not open it.',
+    })
+  })
+
+  test('a password for a PDF without one changes nothing', async () => {
+    expect(await contentOf(form, { password: 'any' })).toEqual(await contentOf(form))
+  })
+
+  test.each([
+    ['form-certificate.pdf', 'The file is locked in a way that has no password'],
+    ['form-attachment-locked.pdf', 'Only the files that are attached to the PDF are locked.'],
+  ])('%s is not supported', async (name, reason) => {
+    for (const password of [undefined, 'open'])
+      expect(await answerTo(sample(name), { password })).toEqual({
+        status: 'unsupported',
+        edit: null,
+        reason: expect.stringContaining(reason),
+      })
+  })
+})
+
+test.each([
+  ['cut off', contract.subarray(0, 4_000)],
+  ['cut off and locked', sample('contract-locked.pdf').subarray(0, 4_000)],
+  ['only a header', Buffer.from('%PDF-1.7\nhello')],
+])('a PDF that is %s has failed', async (_, source) => {
+  expect(await answerTo(source)).toMatchObject({ status: 'failed', step: 'open' })
+})
+
+test('the PDFs of GenOffice are read', async () => {
+  const fixture = (name: string) => inRepo(`apps/pdf/tests/fixtures/${name}`)
+  const { pages } = await contentOf(fixture('plain-sample.pdf'))
+  expect(pages[0]!.hasText).toBe(true)
+})
+
+test('an edit of a PDF is not supported, and the list of edits says so', async () => {
+  const request = { source: contract, edits: [{ op: 'rotatePages' }] }
+  const reason = 'This version reads a PDF and does not edit it.'
+  expect((await run({ request })).answer).toEqual({ status: 'unsupported', edit: null, reason })
+  const { answer } = await run({ request, call: 'library.capabilities()' })
+  expect(answer).toMatchObject({
+    pdf: Object.keys(OP_DOCS).map((op) => ({ op, supported: false, reason })),
+  })
+})
+
+describe('a PDF that is too large', () => {
+  test('says so when PDFium has no more memory', async () => {
+    const answer = await answerTo(planOf(11_000_000), { limits: { memoryMb: 6_000 } })
+    expect(answer).toEqual({
+      status: 'tooLarge',
+      limit: 'size',
+      reason: 'PDFium needed more than 2048 MB, the most that it can use.',
+    })
+  })
+
+  test('says so at the limit on memory', async () => {
+    const answer = await answerTo(planOf(3_000_000), { limits: { memoryMb: 300 } })
+    expect(answer).toMatchObject({ status: 'tooLarge', limit: 'memory' })
+  })
+
+  test('says so at the limit on time', async () => {
+    const answer = await answerTo(planOf(3_000_000), { limits: { timeMs: 300 } })
+    expect(answer).toMatchObject({ status: 'tooLarge', limit: 'time' })
+  })
+})

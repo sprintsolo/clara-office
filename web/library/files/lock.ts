@@ -4,7 +4,7 @@ import {
   OoxmlDecryptError,
 } from '../../../packages/electron-utils/src/ooxml-encryption'
 import type { Failed, Locked, Unsupported } from './contract'
-import { HAS_PASSWORD, hasStream, isLocked, recognise } from './recognise'
+import { HAS_PASSWORD, hasStream, isLocked, notOpenedBy, recognise } from './recognise'
 
 export type Unlocked = {
   bytes: Uint8Array
@@ -45,22 +45,13 @@ export async function unlock(
   if (!isLocked(source)) return { bytes: source, lockAsBefore: async (file) => file }
   if (!hasStream(source, 'EncryptionInfo'))
     return unsupported('The file is locked in a way that has no password.')
-  if (!password)
-    return {
-      status: 'locked',
-      password: 'missing',
-      reason: `${HAS_PASSWORD} The request has none.`,
-    }
+  if (!password) return notOpenedBy(password)
   let bytes: Uint8Array
   try {
     bytes = await decryptOoxml(bufferOf(source), password)
   } catch (error) {
     if (error instanceof OoxmlDecryptError && error.reason === 'wrong-password')
-      return {
-        status: 'locked',
-        password: 'wrong',
-        reason: `${HAS_PASSWORD} The one in the request does not open it.`,
-      }
+      return notOpenedBy(password)
     return unsupported(
       'The file is locked in a way that GenOffice does not open, or its lock is damaged.',
     )
@@ -71,6 +62,6 @@ export async function unlock(
       'open',
       `The password is right, and what it opens is damaged or no Office file. ${found.reason}`,
     )
-  if (found.format === 'pptx') return unsupported(HAS_PASSWORD)
+  if (found.format === 'pptx' || found.format === 'pdf') return unsupported(HAS_PASSWORD)
   return { bytes, lockAsBefore: (file) => lockedWith(password, bufferOf(file)) }
 }
