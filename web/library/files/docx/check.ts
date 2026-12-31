@@ -656,20 +656,20 @@ function outsideOfControl({ edited, saved, places, edits }: Checked): Problem | 
   })
   const startOf = ({ openBlock, openOffset }: Control) => `${openBlock} ${openOffset}`
   const [became, cameFrom] = [new Map<string, string>(), new Map<string, string>()]
+  const placeNow = new Map(places.now.map((block, place) => [block, place]))
   for (const together of places.replacedTogether()) {
     if (together.some(({ lossOrdered }) => lossOrdered === 'anything')) continue
     const now = inPlaceOf(together[0]!)
       .flatMap((block) => [block, ...(block.newBlocksBeside ?? [])])
-      .filter((block) => places.now.includes(block))
+      .filter((block) => placeNow.has(block))
     const [first, ...rest] = together.map(({ firstNode }) => controlsAround(edited, firstNode))
     const inFile = first!.filter(
       (control) =>
         !isTakenAway(control.tag, 0) &&
         rest.every((controls) => controls.some((each) => startOf(each) === startOf(control))),
     )
-    const made = wraps.filter(({ by }) =>
-      together.every((block) => places.editsOf(block).includes(by)),
-    )
+    const editsOfAll = together.map((block) => new Set(places.editsOf(block)))
+    const made = wraps.filter(({ by }) => editsOfAll.every((edits) => edits.has(by)))
     const all = [...made, ...inFile.map((control) => ({ control, was: startOf(control) }))]
     const wrong = (control: Partial<Control>, is: string): Problem => {
       const by = [...new Set([...together, ...now].flatMap(places.editsOf))].sort((a, b) => a - b)
@@ -686,7 +686,7 @@ function outsideOfControl({ edited, saved, places, edits }: Checked): Problem | 
         return wrong(control, `holds one paragraph, and ${now.length} blocks took its place`)
       const outer = all.slice(0, at).filter((each) => named(each.control) === named(control)).length
       for (const block of now) {
-        const place = places.now.indexOf(block)
+        const place = placeNow.get(block)!
         const found = controlsAround(saved.doc, nodes[place]).filter(
           (each) => named(each) === named(control),
         )[outer]
@@ -706,11 +706,12 @@ function doubledControl({ source, saved, places, edits }: Checked): Problem | un
     const xml = textOf(parts, parts.main) ?? ''
     return sdtRanges(xml).map(({ openStart, openEnd }) => xml.slice(openStart, openEnd))
   }
-  const left = startsIn(source)
+  const left = new Map<string, number>()
+  for (const start of startsIn(source)) left.set(start, (left.get(start) ?? 0) + 1)
   for (const start of startsIn(saved.parts)) {
-    const at = left.indexOf(start)
-    if (at >= 0) left.splice(at, 1)
-    else if (startsIn(source).includes(start)) {
+    const more = left.get(start)
+    if (more) left.set(start, more - 1)
+    else if (more === 0) {
       const { edit, names } = onlyEdit([...edits.keys()], places.nameOf)
       const { tag, alias } = sdtMeta(start)
       return {
