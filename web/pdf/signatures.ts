@@ -201,6 +201,32 @@ function judge(bytes: Buffer, field: PlacedField, now: Date): PdfSignatureInfo {
   }
 }
 
+const loaded = (bytes: Uint8Array): Promise<PDFDocument> =>
+  PDFDocument.load(bytes, {
+    ignoreEncryption: true,
+    updateMetadata: false,
+    throwOnInvalidObject: false,
+  })
+
+/** The field as it was signed. A later version of the file may say other things in the name of the signer. */
+async function asSigned(bytes: Buffer, field: PlacedField): Promise<PlacedField | undefined> {
+  const range = rangeOf(field.value)
+  const end = range[2]! + range[3]!
+  if (range.length !== 4 || !(end > 0 && end < bytes.length)) return field
+  const signed = placedFields(await loaded(bytes.subarray(0, end)))
+  const same = signed.find(({ value }) => rangeOf(value).join() === range.join())
+  return same && { ...same, pageIndex: field.pageIndex }
+}
+
+async function judgeAsSigned(
+  bytes: Buffer,
+  field: PlacedField,
+  now: Date,
+): Promise<PdfSignatureInfo> {
+  const signed = await asSigned(bytes, field).catch(() => undefined)
+  return signed ? judge(bytes, signed, now) : damaged(judge(bytes, field, now))
+}
+
 const withoutEncryptedText = (info: PdfSignatureInfo, index: number): PdfSignatureInfo => ({
   ...info,
   fieldName: `Signature ${index + 1}`,
@@ -250,14 +276,10 @@ export async function readPdfSignatures(input: Uint8Array): Promise<PdfSignature
   if (!isMarked(bytes)) return []
   const written = countWritten(bytes)
   try {
-    const pdf = await PDFDocument.load(bytes, {
-      ignoreEncryption: true,
-      updateMetadata: false,
-      throwOnInvalidObject: false,
-    })
+    const pdf = await loaded(bytes)
     const now = new Date()
     const fields = placedFields(pdf)
-    const judged = fields.map((field) => judge(bytes, field, now))
+    const judged = await Promise.all(fields.map((field) => judgeAsSigned(bytes, field, now)))
     const signatures = pdf.isEncrypted ? judged.map(withoutEncryptedText) : judged
     return [...signatures, ...unreadable(written - countFound(pdf, fields), signatures.length)]
   } catch {

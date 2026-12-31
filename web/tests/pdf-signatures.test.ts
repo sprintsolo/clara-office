@@ -76,6 +76,20 @@ describe('what was signed', () => {
     },
   )
 
+  test('what the signer said is read from the signed bytes', async () => {
+    const pdf = await signedBy(alice, contract(), { reason: 'Seen', certifyLevel: 2 })
+    const text = pdf.toString('latin1')
+    const own = /(\d+) 0 obj\s*<<(?:(?!endobj)[^])*\/ByteRange(?:(?!endobj)[^])*endobj/.exec(text)!
+    const next = own[0].replace(/\/Reason\s*(?:\([^)]*\)|<[^>]*>)/, '/Reason (Paid)')
+    const later = Buffer.concat([pdf, Buffer.from(`${next.replace('/P 2', '/P 1')}\n`, 'latin1')])
+    expect(next).not.toBe(own[0])
+    expect(await judged(later)).toMatchObject({
+      problems: ['document-changed-after-signing'],
+      reason: 'Seen',
+      certifiedLevel: 2,
+    })
+  })
+
   test('a changed byte inside is no valid signature', async () => {
     expect(
       await judged(overwrittenInPlace(signed, '/MediaBox [ 0 0 400', '/MediaBox [ 0 0 401')),
