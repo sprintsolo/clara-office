@@ -1,0 +1,137 @@
+import { readFileSync } from 'node:fs'
+import { clip, endPath, PDFDocument, popGraphicsState, pushGraphicsState, rectangle } from 'pdf-lib'
+import { beforeAll, describe, expect, test, vi } from 'vitest'
+import {
+  applyImageEdits,
+  listPageImages,
+  renderImagePng,
+  renderPagePreviewPng,
+} from '../../apps/pdf/src/main/image-edit'
+import type { ImageEditInput } from '../../apps/pdf/src/shared/ipc'
+import { createNativeImage } from '../runtime/image'
+import { loadImageCodecFromBytes } from '../runtime/image-codec'
+
+vi.mock('electron', async () => {
+  const { createNativeImage } = await import('../runtime/image')
+  return { nativeImage: createNativeImage(() => new Uint8Array(0)) }
+})
+
+type Rect = [number, number, number, number]
+const PAGE = { width: 400, height: 400 }
+const PLACE: Rect = [50, 250, 150, 350]
+const RED = [200, 60, 20]
+const HALF = 128
+/** LibreOffice rounds the frame of a picture. PDFium drops a frame that cuts nothing off. */
+const ROUNDED = 0.05
+
+const pictures = createNativeImage(() => new Uint8Array(0))
+const pictureOf = (alpha: number): string => {
+  const [red, green, blue] = RED
+  const pixels = Array.from({ length: 100 }, () => [blue!, green!, red!, alpha]).flat()
+  const picture = pictures.createFromBitmap(new Uint8Array(pixels), { width: 10, height: 10 })
+  return picture.toPNG().toString('base64')
+}
+const colorIn = (png: string, x = 0.5, y = 0.5) => {
+  const picture = pictures.createFromBuffer(Buffer.from(png, 'base64'))
+  const { width, height } = picture.getSize()
+  const at = 4 * (Math.floor(y * height) * width + Math.floor(x * width))
+  const [blue, green, red, alpha] = picture.toBitmap().subarray(at, at + 4)
+  const straight = (value: number) => Math.round((value * 255) / alpha!)
+  return { alpha, color: [red!, green!, blue!].map(straight) }
+}
+const isNear = (color: number[], wanted: number[]) =>
+  color.every((value, index) => Math.abs(value - wanted[index]!) <= 2)
+
+async function pageWithPictures(alpha: number, ...places: Rect[]): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create()
+  const page = pdf.addPage([PAGE.width, PAGE.height])
+  const picture = await pdf.embedPng(pictureOf(alpha))
+  for (const [x, y, right, top] of places) {
+    const width = right - x
+    const height = top - y
+    const frame = rectangle(x, y, width - ROUNDED, height - ROUNDED)
+    page.pushOperators(pushGraphicsState(), frame, clip(), endPath())
+    page.drawImage(picture, { x, y, width, height })
+    page.pushOperators(popGraphicsState())
+  }
+  return pdf.save()
+}
+async function edited(bytes: Uint8Array, ...edits: ImageEditInput[]): Promise<Uint8Array> {
+  const result = await applyImageEdits(bytes, edits)
+  expect(result.skipped).toEqual([])
+  return result.bytes
+}
+/** `x` and `y` in points from the lower left corner of the page. */
+async function colorOnPage(bytes: Uint8Array, x: number, y: number) {
+  const shown = await renderPagePreviewPng(bytes, {
+    pageIndex: 0,
+    excludeRects: [],
+    clip: { x: 0, y: 0, ...PAGE },
+    pxWidth: PAGE.width,
+    rotate: 0,
+  })
+  return colorIn(shown!.png, x / PAGE.width, 1 - y / PAGE.height).color
+}
+
+beforeAll(() => {
+  loadImageCodecFromBytes(readFileSync(new URL('../engine/dist/image-codec.wasm', import.meta.url)))
+})
+
+describe('a half transparent picture keeps its color', () => {
+  test('when it is taken out of the page, to change its opacity or to crop it', async () => {
+    const png = await renderImagePng(await pageWithPictures(HALF, PLACE), 0, PLACE)
+    const { alpha, color } = colorIn(png!)
+    expect(alpha).toBe(HALF)
+    expect(isNear(color, RED), String(color)).toBe(true)
+  })
+
+  test('when it is put into the page', async () => {
+    const image = pictureOf(HALF)
+    const bytes = await edited(await pageWithPictures(255), {
+      kind: 'insertImage',
+      pageIndex: 0,
+      image,
+      rect: PLACE,
+      layer: 'aboveText',
+    })
+    const { alpha, color } = colorIn((await renderImagePng(bytes, 0, PLACE))!)
+    expect(alpha).toBe(HALF)
+    expect(isNear(color, RED), String(color)).toBe(true)
+  })
+})
+
+describe('a picture that the page clips to its place', () => {
+  const NEIGHBOR: Rect = [50, 50, 150, 150]
+
+  test('is whole after it was moved and made larger, and the others stay', async () => {
+    const bytes = await edited(await pageWithPictures(255, PLACE, NEIGHBOR), {
+      kind: 'transformImage',
+      pageIndex: 0,
+      oldRect: PLACE,
+      rect: [200, 180, 380, 360],
+    })
+    for (const [x, y] of [
+      [205, 185],
+      [375, 355],
+      [100, 100],
+    ] as const)
+      expect(isNear(await colorOnPage(bytes, x, y), RED), `${x}, ${y}`).toBe(true)
+    expect(await colorOnPage(bytes, 100, 300)).toEqual([255, 255, 255])
+    expect((await listPageImages(bytes)).map(({ rect }) => rect.map(Math.round))).toContainEqual(
+      NEIGHBOR,
+    )
+  })
+
+  test('is whole after it was turned', async () => {
+    const wide: Rect = [50, 200, 250, 300]
+    const bytes = await edited(await pageWithPictures(255, wide), {
+      kind: 'transformImage',
+      pageIndex: 0,
+      oldRect: wide,
+      rect: [100, 150, 200, 350],
+      quarterTurns: 1,
+    })
+    expect(isNear(await colorOnPage(bytes, 150, 345), RED)).toBe(true)
+    expect(isNear(await colorOnPage(bytes, 150, 155), RED)).toBe(true)
+  })
+})
