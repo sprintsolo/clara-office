@@ -30,7 +30,7 @@ const RECOVER_SAVED_WORDS =
 const SAVED_WORDS = 'recognition:saved-words'
 const HAS_ONLY_SAVED_WORDS = `chars.some((c) => c.invisible) && chars.every(
   (c) => c.isGenerated || isWhitespaceCode(c.code) || (c.invisible && c.color === 'FFFFFF'),
-) && pageCoveringImageStats(m, page, widthPt, heightPt).count > 0`
+)`
 
 type Changes = readonly (readonly [original: string, replacement: string])[]
 const CHANGES_OF_CONVERTER: Record<string, Changes> = {

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { crc32, deflateSync } from 'node:zlib'
 import { strFromU8, unzipSync } from 'fflate'
-import { PDFDocument } from 'pdf-lib'
+import { degrees, PDFDocument } from 'pdf-lib'
 
 const FOLDER = new URL('samples/ocr/', import.meta.url)
 export const WIDTH = 595
@@ -44,6 +44,17 @@ export async function scanOf(...pictures: (string | Buffer)[]): Promise<Buffer<A
     const { width, height } = image.scale(WIDTH / image.width)
     document.addPage([width, height]).drawImage(image, { x: 0, y: 0, width, height })
   }
+  return Buffer.from(await document.save())
+}
+
+/** Many scanners store an upright page like this, and say in the file how to turn it. */
+export async function scanStoredOnItsSide(name: string): Promise<Buffer<ArrayBuffer>> {
+  const document = await PDFDocument.create()
+  const image = await document.embedPng(pictureOf(name))
+  const { width, height } = image.scale(WIDTH / image.width)
+  const page = document.addPage([height, width])
+  page.drawImage(image, { x: height, y: 0, width, height, rotate: degrees(90) })
+  page.setRotation(degrees(90))
   return Buffer.from(await document.save())
 }
 

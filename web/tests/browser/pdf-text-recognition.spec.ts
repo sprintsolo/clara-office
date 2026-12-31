@@ -3,7 +3,15 @@ import { expect, test, type FrameLocator, type Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
 import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import { linesOn, photograph, scanOf, tablesIn, WIDTH, type DrawnWord } from '../scans'
+import {
+  linesOn,
+  photograph,
+  scanOf,
+  scanStoredOnItsSide,
+  tablesIn,
+  WIDTH,
+  type DrawnWord,
+} from '../scans'
 import { embed, leaveEditor, outcome, received, visit } from './application'
 import { collectDownloads, drop, open } from './editor'
 import { draw, isReady, saver, tab, tool } from './pdf'
@@ -292,20 +300,25 @@ test('a tilted table becomes one table in Word, with a Korean font, and a photog
   expect(pictures).toBe(1)
 })
 
-test('a scan is converted in the same way after its words were recognized', async ({ page }) => {
-  const downloads = collectDownloads(page)
-  await openScan(page, await scanOf('table-turned-right'))
-  await isReady(page)
-  await recognize(page)
-  await press(page, 'Download and recognize')
-  await said(page, 'Recognized 1 of 1 scanned pages')
-  await convertToWord(page)
-  await expect.poll(() => downloads.length, { timeout: 90_000 }).toBe(1)
-  const { tables, pictures } = wordFile(await downloads[0]!.bytes)
-  expect(tables).toHaveLength(1)
-  expect(rowsOf(tables[0])).toContainEqual(ROW_OF_TABLE)
-  expect(pictures).toBe(0)
-})
+for (const [name, scan] of [
+  ['a tilted scan', () => scanOf('table-turned-right')],
+  ['a scan stored on its side', () => scanStoredOnItsSide('table')],
+] as const) {
+  test(`${name} is converted in the same way after its words were recognized`, async ({ page }) => {
+    const downloads = collectDownloads(page)
+    await openScan(page, await scan())
+    await isReady(page)
+    await recognize(page)
+    await press(page, 'Download and recognize')
+    await said(page, 'Recognized 1 of 1 scanned pages')
+    await convertToWord(page)
+    await expect.poll(() => downloads.length, { timeout: 90_000 }).toBe(1)
+    const { tables, pictures } = wordFile(await downloads[0]!.bytes)
+    expect(tables).toHaveLength(1)
+    expect(rowsOf(tables[0])).toContainEqual(ROW_OF_TABLE)
+    expect(pictures).toBe(0)
+  })
+}
 
 test('whoever declines keeps the words that a scan was saved with', async ({ page }) => {
   const save = saver(page)
