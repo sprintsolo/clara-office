@@ -7,7 +7,7 @@ import {
   replacePagesBytes,
   splitPdfBytes,
 } from '../../apps/pdf/src/main/save-pdf'
-import { withTags, withXfa } from '../library/files/tests/pdfs'
+import { pdfOf, withTags, withXfa } from '../library/files/tests/pdfs'
 import { fileWithParts, partsOf } from './pdf-parts'
 import { edited } from './locked-pdfs'
 
@@ -57,6 +57,17 @@ describe.each(Object.entries(added))('GenOffice alone %s', (_, make) => {
     const { labels } = await partsOf(await make())
     expect(labels).toEqual(['i', 'ii', '1', '2', '3', '4'])
   })
+})
+
+test('GenOffice alone adds a file without the first part of the addresses of its links', async () => {
+  const link = `<< /Type /Annot /Subtype /Link /Rect [20 20 90 40]
+    /A << /S /URI /URI (terms.html) >> >>`
+  const base = '/URI << /Base (https://example.com/legal/) >>'
+  const site = pdfOf([{ entries: '/Annots [100 0 R]' }], [link], base)
+  const { merged } = await mergePdfBytes(contract, [site])
+  const written = Buffer.from(merged).toString('latin1')
+  expect(written).toContain('terms.html')
+  expect(written).not.toContain('example.com')
 })
 
 describe.each([

@@ -1,7 +1,12 @@
 import type { PDFObject } from 'pdf-lib'
 import { dropWhatNothingRefersTo } from '../unreferenced'
 import { addAttachments } from './attachments'
-import { dropActions, renameDestinations, writeDestinations } from './destinations'
+import {
+  completeAddresses,
+  dropActions,
+  renameDestinations,
+  writeDestinations,
+} from './destinations'
 import { actsOnTheForm, addForm, asksForNewLooks, formOf, hasLooks, separateForm } from './form'
 import { addLayers } from './layers'
 import { moveObjects } from './move'
@@ -29,6 +34,7 @@ export function join(
   const { named } = base.destinations
 
   dropArticles(added)
+  completeAddresses(document)
   if (forgetTags(document)) lose('tags')
   const names = dictAt(catalog, 'Names')
   const hasOwnScripts = names?.has(name('JavaScript')) || catalog.has(name('AA'))

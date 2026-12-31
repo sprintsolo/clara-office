@@ -229,6 +229,20 @@ test('a form that asks viewers to draw its fields asks for all of the new file',
   expect(await lostIn(asks, asks)).toEqual([])
 })
 
+test('a link goes on to the address that its file has in two parts', async () => {
+  const link = `<< /Type /Annot /Subtype /Link /Rect [20 20 90 40]
+    /A << /S /URI /URI (terms.html) >> >>`
+  const site = pdfOf(
+    [{ entries: '/Annots [100 0 R]' }],
+    [link],
+    '/URI << /Base (https://example.com/legal/) >>',
+  )
+  const { bytes } = await composePdf([contract, site], [...CONTRACT, ...of(1, 0)])
+  expect(await writtenIn(bytes)).toContain(
+    Buffer.from('https://example.com/legal/terms.html').toString('hex'),
+  )
+})
+
 test('what the new file can not have is named', async () => {
   const script = '<< /S /JavaScript /JS (this.getField\\("name"\\).value = 1) >>'
   const file = pdfOf(

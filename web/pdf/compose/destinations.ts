@@ -19,6 +19,7 @@ import {
   name,
   ownDictAt,
   setNames,
+  textAt,
   type Refs,
   type Text,
 } from './objects'
@@ -116,6 +117,19 @@ export function renameDestinations(
     before: before.decodeText(),
     after: after.decodeText(),
   }))
+}
+
+/** A file can say in one place where its short addresses begin (ISO 32000-2, 12.6.4.8). */
+export function completeAddresses(document: PDFDocument): void {
+  const start = textAt(dictAt(document.catalog, 'URI'), 'Base')
+  if (!start) return
+  for (const action of dictsIn(document)) {
+    const address = textAt(action, 'URI')
+    if (at(action, 'S') !== name('URI') || address === undefined) continue
+    if (!URL.canParse(address, start)) continue
+    const { href } = new URL(address, start)
+    action.set(name('URI'), PDFHexString.of(Buffer.from(href).toString('hex')))
+  }
 }
 
 /**
