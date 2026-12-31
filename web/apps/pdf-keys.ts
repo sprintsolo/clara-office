@@ -1,4 +1,3 @@
-import { isModalOpen } from '../../apps/pdf/src/renderer/modal-open'
 import { chordsLikeliestFirst, readAccelerator } from '../runtime/accelerator'
 import { isDialogOpen } from '../runtime/clipboard'
 import { runApplicationMenuFromUnusedKeys } from '../runtime/menu-keys'
@@ -18,7 +17,7 @@ export function runPdfMenuFromKeys(): void {
     'keydown',
     (event) => {
       if (isChord(SAVE_AS, event) || isForDialog(event)) return event.stopImmediatePropagation()
-      if (!isChord(SAVE, event) || isModalOpen()) return
+      if (!isChord(SAVE, event)) return
       event.preventDefault()
       event.stopImmediatePropagation()
       void savePdf()

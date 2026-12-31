@@ -37,6 +37,11 @@ export const PDF_REPLACED_MODULES = [
     importer: 'apps/pdf/src/renderer/App.tsx',
     stub: 'stub/pdf-autosave.ts',
   },
+  ...['App.tsx', 'DrawLayer.tsx'].map((name) => ({
+    id: './modal-open',
+    importer: `apps/pdf/src/renderer/${name}`,
+    stub: 'stub/pdf-modal-open.ts',
+  })),
   {
     id: './ribbon/PdfRibbon',
     importer: 'apps/pdf/src/renderer/App.tsx',

@@ -36,8 +36,18 @@ ipcRenderer.on(PDF_CHANNELS.saveAsFlow, (_event: unknown, inFlight: boolean) => 
 export const isSavingAs = (): boolean => savingAs
 
 const SHOWN_AS_SAVED_MS = 2_000
+let handingOver: Promise<void> | null = null
 async function handOver(): Promise<void> {
-  if (!saving.isAheadOfApplication) return
+  const hasWaited = handingOver !== null
+  while (handingOver) await handingOver
+  const isRefused = hasWaited && saving.state === 'error'
+  if (!saving.isAheadOfApplication || isRefused) return
+  handingOver = store().finally(() => {
+    handingOver = null
+  })
+  await handingOver
+}
+async function store(): Promise<void> {
   change({ state: 'saving' })
   const result = (await ipcRenderer.invoke(SAVE_TO_APPLICATION)) as HandedOver
   if (!result.ok) return change({ state: 'error', error: result.error })

@@ -9,7 +9,7 @@ import {
   savePdf,
   writePendingWith,
 } from '../../apps/pdf-hand-over'
-import { isTyping } from '../../apps/pdf-typing'
+import { isTextUnfinished } from '../../apps/pdf-typing'
 import { ipcRenderer } from '../electron-renderer'
 import { useAutoSavePref } from './auto-save'
 
@@ -27,7 +27,7 @@ const autoSaveOfApplication: AutoSaveDefaultApi = {
 function useAutoSave(isUnsaved: boolean, isSaving: boolean): void {
   const [isOn] = useAutoSavePref('aipdf.autoSave', autoSaveOfApplication)
   useAutosave(
-    () => isOn && isUnsaved && !isSaving && !isSavingAs() && !isTyping(),
+    () => isOn && isUnsaved && !isSaving && !isSavingAs() && !isTextUnfinished(),
     () => void savePdf(true),
   )
 }
@@ -57,8 +57,10 @@ export function PdfRibbon({ h }: { h: Host }) {
   const { isAheadOfApplication, state, error } = useSyncExternalStore(onSavingChange, presentSaving)
   useLayoutEffect(() => writePendingWith(h.save))
   const dirty = h.dirty || isAheadOfApplication
-  const ofEditor = h.saveState === 'saved' && isAheadOfApplication ? 'idle' : h.saveState
-  const saveState = state === 'idle' ? ofEditor : state
+  const isOfEditor = state === 'idle' || h.saveState === 'saving' || h.saveState === 'error'
+  const latest = isOfEditor ? h.saveState : state
+  const saveState = latest === 'saved' && dirty ? 'idle' : latest
+  const isRefused = latest === 'error' && !isOfEditor
   useAutoSave(dirty, saveState === 'saving')
   return (
     <>
@@ -66,7 +68,7 @@ export function PdfRibbon({ h }: { h: Host }) {
         h={{
           ...h,
           ...(h.readOnly && NOTHING_TO_CHANGE),
-          ...(state === 'error' && { saveError: error }),
+          ...(isRefused && { saveError: error }),
           dirty,
           saveState,
           async save() {
@@ -75,7 +77,7 @@ export function PdfRibbon({ h }: { h: Host }) {
           },
         }}
       />
-      {state === 'error' && <SaveFailure t={h.t} reason={error} />}
+      {isRefused && <SaveFailure t={h.t} reason={error} />}
     </>
   )
 }

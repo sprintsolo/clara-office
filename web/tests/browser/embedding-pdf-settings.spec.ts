@@ -174,6 +174,52 @@ test('a file that is chosen after viewing began changes nothing', async ({ page,
   await expect(frame.locator('.pdf-attachment')).toHaveCount(0)
 })
 
+test('a dialog that is open when viewing begins does not hold back what reads or saves', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const frame = await open(page, baseURL)
+  await editPages(page, frame, 'Importing')
+  await expect(undo(frame)).toBeEnabled()
+  await tool(frame, 'Page size')
+  await expect(frame.getByRole('dialog')).toBeVisible()
+  await set(page, { mode: 'viewing' })
+  await expect(frame.getByRole('dialog')).toBeHidden()
+  await press(page, 'f')
+  await expect(frame.locator('.pdf-search-input')).toBeVisible()
+  const { bytes } = await save(page)
+  expect(await pagesIn(bytes)).toEqual(PAGE_EDITS.Importing.pages)
+})
+
+test('a form field whose card is open when viewing begins is saved', async ({ page, baseURL }) => {
+  await visit(page)
+  const frame = await open(page, baseURL)
+  await tab(frame, 'Form Design')
+  await tool(frame, 'Text field')
+  const { x, y, width, height } = (await frame.locator('.pdf-scroll').boundingBox())!
+  await page.mouse.move(x + 0.55 * width, y + 0.6 * height)
+  await page.mouse.down()
+  await page.mouse.move(x + 0.7 * width, y + 0.65 * height, { steps: 5 })
+  await page.mouse.up()
+  await expect(frame.locator('.pdf-formdesign-props')).toBeVisible()
+  await set(page, { mode: 'viewing' })
+  await expect(frame.locator('.pdf-formdesign-props')).toHaveCount(0)
+  const { bytes } = await save(page)
+  const fieldsOf = async (file: Uint8Array) => (await PDFDocument.load(file)).getForm().getFields()
+  expect(await fieldsOf(bytes)).toHaveLength((await fieldsOf(GUIDE.bytes)).length + 1)
+  await expect.poll(() => unsaved(page)).toEqual([true, false])
+})
+
+test('an empty comment does not stay open for viewing', async ({ page, baseURL }) => {
+  await visit(page)
+  const frame = await open(page, baseURL)
+  await draw(page, frame, 'Note', [0.35, 0.8])
+  await expect(frame.locator('.pdf-note-draft-box')).toBeVisible()
+  await set(page, { mode: 'viewing' })
+  await expect(frame.locator('.pdf-note-draft-box')).toHaveCount(0)
+})
+
 test('an export under the name of the document is not the document', async ({ page, baseURL }) => {
   const document = await PDFDocument.load(GUIDE.bytes)
   await document.attach(Buffer.from('the prices'), GUIDE.name)
@@ -398,6 +444,100 @@ test('Save As takes the edited pages along', async ({ page, baseURL }) => {
   expect(await pagesIn(copy!.bytes)).toEqual(PAGE_EDITS.Importing.pages)
 })
 
+test('pages that are changed while a copy is stored wait for it, and stay unsaved', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const frame = await open(page, baseURL)
+  await editPages(page, frame, 'Importing')
+  await expect(undo(frame)).toBeEnabled()
+  const asked = untilAskedToStoreWithoutAnswering(page)
+  await press(page, 'Shift+s')
+  const dialog = frame.locator('.co-dialog')
+  await dialog.locator('input').fill('copy')
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await asked
+  await PAGE_EDITS.Resizing.edit(page, frame)
+  await accept(page)
+  await page.evaluate(() => window.finishStoring())
+  await expect.poll(async () => (await unsaved(page)).at(-1)).toBe(true)
+  await expect
+    .poll(async () => (await pagesIn(await inWorker(page)))[0]!.size)
+    .toBe(PAGE_EDITS.Resizing.pages[0]!.size)
+  expect(await received(page)).toHaveLength(1)
+
+  const { name, bytes } = await save(page, 2)
+  expect(name).toBe('copy.pdf')
+  expect((await pagesIn(bytes)).map(({ size }) => size)).toEqual(Array(6).fill('420 x 595'))
+})
+
+test('pages that are being imported when the application renames the document are kept', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const frame = await open(page, baseURL)
+  await tab(frame, 'Pages')
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    tool(frame, 'Import pages'),
+  ])
+  const renamed = page.evaluate(() => window.editor.rename('bakery'))
+  await chooser.setFiles(SCANNED)
+  expect(await renamed).toBe('bakery.pdf')
+  await expect.poll(() => unsaved(page)).toEqual([true])
+  const { name, bytes } = await save(page)
+  expect(name).toBe('bakery.pdf')
+  expect(await pagesIn(bytes)).toEqual(PAGE_EDITS.Importing.pages)
+})
+
+test('the key of Save saves under a dialog, and asks once while a save waits', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const frame = await open(page, baseURL)
+  await editPages(page, frame, 'Importing')
+  await expect(undo(frame)).toBeEnabled()
+  await tool(frame, 'Page size')
+  await expect(frame.getByRole('dialog')).toBeVisible()
+  const asked = untilAskedToStoreWithoutAnswering(page)
+  await press(page, 's')
+  await asked
+  await press(page, 's')
+  await accept(page)
+  await page.evaluate(() => window.finishStoring())
+  await expect.poll(() => unsaved(page)).toEqual([true, false])
+  expect(await received(page)).toHaveLength(1)
+  await frame.getByRole('dialog').getByRole('button', { name: /A5/ }).click()
+  await expect.poll(() => unsaved(page)).toEqual([true, false, true])
+  await save(page, 2)
+})
+
+test('a second press of Save is not a second try when the application refuses', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const frame = await open(page, baseURL)
+  await editPages(page, frame, 'Importing')
+  await expect(undo(frame)).toBeEnabled()
+  await page.evaluate(() => {
+    window.answer = () =>
+      new Promise((_stored, refuse) => (window.finishStoring = () => refuse(new Error('Full'))))
+  })
+  await press(page, 's')
+  await expect(frame.getByText('Saving')).toBeVisible()
+  await press(page, 's')
+  await page.evaluate(() => window.finishStoring())
+  await expect(frame.getByText('Save failed: Full')).toBeVisible()
+  expect(await unsaved(page)).toEqual([true])
+  await accept(page)
+  await save(page)
+  await expect.poll(() => unsaved(page)).toEqual([true, false])
+})
+
 test('the application may switch to viewing while it stores the pages', async ({
   page,
   baseURL,
@@ -446,6 +586,25 @@ test.describe('AutoSave', () => {
     await leaveEditor(page)
     await expect.poll(async () => (await received(page)).length).toBe(1)
     expect(await textOf((await received(page))[0]!.bytes, 1)).toContain('How we ran the bakery')
+  })
+
+  test('it leaves a comment alone that is not finished', async ({ page, baseURL }) => {
+    await visit(page)
+    const frame = await open(page, baseURL, { autoSave: true })
+    await highlight(page, frame, 'How we run')
+    await draw(page, frame, 'Note', [0.35, 0.8])
+    const comment = frame.locator('.pdf-note-draft-box textarea')
+    await comment.fill('Ask the mill')
+    await leaveEditor(page)
+    await comment.press('End')
+    await expect(comment).toHaveValue('Ask the mill')
+    await frame.locator('.pdf-note-draft-box .primary').click()
+    await expect(comment).toHaveCount(0)
+    await leaveEditor(page)
+    await expect.poll(async () => (await received(page)).length).toBe(1)
+    expect(await commentsIn((await received(page))[0]!.bytes)).toContainEqual(
+      expect.objectContaining({ contents: 'Ask the mill' }),
+    )
   })
 
   test('the application switches it on and takes it away', async ({ page, baseURL }) => {
