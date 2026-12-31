@@ -17,7 +17,6 @@ const of = (input: number, ...pages: number[]): PagePick[] => pages.map((page) =
 const CONTRACT = of(0, 0, 1, 2)
 const ANNEX = of(1, 0, 1, 2)
 
-/** Everything that the file says, without the ways in which it is packed. */
 async function writtenIn(file: Uint8Array): Promise<string> {
   const { context } = await PDFDocument.load(file, { updateMetadata: false })
   return context
@@ -145,6 +144,23 @@ describe('some pages of a file', () => {
     const written = await writtenIn((await composePdf([file], of(0, 0))).bytes)
     expect(written).toContain('% the first')
     expect(written).not.toContain('% the second')
+  })
+
+  test('come without a look of tags that only theirs have', async () => {
+    const tag = (page: number, look: string) =>
+      `<< /Type /StructElem /S /P /P 100 0 R /Pg ${page} 0 R /C /${look} /K 0 >>`
+    const file = pdfOf(
+      [{ entries: '/StructParents 0' }, { entries: '/StructParents 1' }],
+      [
+        '<< /Type /StructTreeRoot /K [101 0 R 102 0 R] /ClassMap << /First << /O /Layout /Note (first look) >> /Second << /O /Layout /Note (second look) >> >> >>',
+        tag(3, 'First'),
+        tag(5, 'Second'),
+      ],
+      '/MarkInfo << /Marked true >> /StructTreeRoot 100 0 R',
+    )
+    const written = await writtenIn((await composePdf([file], of(0, 0))).bytes)
+    expect(written).toContain('first look')
+    expect(written).not.toContain('second look')
   })
 
   test('keep the tags of the file, which pages of another file lose', async () => {

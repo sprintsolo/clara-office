@@ -1,9 +1,18 @@
 import { PDFArray, PDFDict, PDFNull, PDFRef, type PDFDocument, type PDFObject } from 'pdf-lib'
-import { arrayAt, dictAt, dictsIn, entriesOf, name, setNames, type Refs } from './objects'
+import {
+  arrayAt,
+  at,
+  dictAt,
+  dictOf,
+  dictsIn,
+  entriesOf,
+  name,
+  setNames,
+  type Refs,
+} from './objects'
 
 const TREE = 'StructTreeRoot'
-/** What a program reads out for an element. It can say more than what is left of the element. */
-const SAID = ['Alt', 'ActualText', 'E', 'T'].map(name)
+const SPOKEN_OR_TITLE = ['Alt', 'ActualText', 'E', 'T'].map(name)
 
 type Stays = 'yes' | 'partly' | 'no' | 'empty'
 const together = (parts: readonly Stays[]): Stays => {
@@ -12,7 +21,29 @@ const together = (parts: readonly Stays[]): Stays => {
   return has('yes') ? 'yes' : has('no') ? 'no' : 'empty'
 }
 
-/** Forgets what the pages that are gone say to a screen reader (ISO 32000-2, 14.7). */
+const partsOf = (parent: PDFDict): PDFObject[] => {
+  const parts = parent.get(name('K'))
+  const list = parent.context.lookup(parts)
+  return list instanceof PDFArray ? list.asArray() : parts ? [parts] : []
+}
+
+function keepOnlyLooksInUse(tree: PDFDict): void {
+  const looks = dictAt(tree, 'ClassMap')
+  if (!looks) return
+  const used = new Set<PDFObject | undefined>()
+  const seen = new Set<PDFDict>()
+  const left = [tree]
+  while (left.length > 0) {
+    const element = left.pop()!
+    if (seen.has(element)) continue
+    seen.add(element)
+    const look = at(element, 'C')
+    for (const each of look instanceof PDFArray ? look.asArray() : [look]) used.add(each)
+    left.push(...partsOf(element).flatMap((part) => dictOf(tree.context.lookup(part)) ?? []))
+  }
+  for (const look of looks.keys()) if (!used.has(look)) looks.delete(look)
+}
+
 export function dropTags({ catalog, context }: PDFDocument, chosen: Refs, gone: Set<PDFRef>): void {
   const tree = dictAt(catalog, TREE)
   if (!tree) return
@@ -35,22 +66,17 @@ export function dropTags({ catalog, context }: PDFDocument, chosen: Refs, gone: 
   const ofElement = (entry: PDFObject, element: PDFDict, page: PDFObject | undefined): Stays => {
     const parts = partsOf(element).map((part) => ({ part, stays: stays(part, page) }))
     const found = together(parts.map(({ stays }) => stays))
-    const saysSomething = SAID.some((key) => element.has(key))
+    const saysSomething = SPOKEN_OR_TITLE.some((key) => element.has(key))
     const all = found === 'empty' && saysSomething && page && !chosen.has(page) ? 'no' : found
     if (all === 'no') {
       if (entry instanceof PDFRef) gone.add(entry)
       return all
     }
     keepParts(element, parts)
-    if (all === 'partly') for (const key of SAID) element.delete(key)
+    if (all === 'partly') for (const key of SPOKEN_OR_TITLE) element.delete(key)
     return all
   }
 
-  const partsOf = (parent: PDFDict): PDFObject[] => {
-    const parts = parent.get(name('K'))
-    const list = context.lookup(parts)
-    return list instanceof PDFArray ? list.asArray() : parts ? [parts] : []
-  }
   const keepParts = (parent: PDFDict, parts: readonly { part: PDFObject; stays: Stays }[]) => {
     const kept = parts.filter((each) => each.stays !== 'no')
     if (kept.length < parts.length) parent.set(name('K'), context.obj(kept.map(({ part }) => part)))
@@ -63,6 +89,8 @@ export function dropTags({ catalog, context }: PDFDocument, chosen: Refs, gone: 
     return
   }
   keepParts(tree, parts)
+
+  keepOnlyLooksInUse(tree)
 
   const isGone = (element: PDFObject) => element instanceof PDFRef && gone.has(element)
   const byContent = entriesOf(dictAt(tree, 'ParentTree'), 'Nums').flatMap(([key, value]) => {
