@@ -26,6 +26,13 @@ const save = (page: Page) => page.keyboard.press('ControlOrMeta+s')
 const drawBox = (page: Page) => draw(page, page, 'Rectangle', [0.6, 0.6], [0.8, 0.7])
 
 const protection = (page: Page) => page.locator('.pdf-protect-dialog')
+async function applyPassword(page: Page, password: string) {
+  const passwords = protection(page).locator('input[type=password]')
+  await passwords.nth(0).fill(password)
+  await passwords.nth(1).fill(password)
+  await protection(page).getByRole('button', { name: 'Apply' }).click()
+  await expect(protection(page)).toHaveCount(0)
+}
 async function openProtection(page: Page) {
   await tab(page, 'Annotate')
   await tool(page, 'Protect')
@@ -37,10 +44,17 @@ async function lockOf(file: Uint8Array, password?: string) {
   try {
     const pdf = await loading.promise
     const kinds: string[] = []
+    const values: string[] = []
+    const required: string[] = []
     for (let number = 1; number <= pdf.numPages; number++)
-      for (const { subtype } of await (await pdf.getPage(number)).getAnnotations())
+      for (const annotation of await (await pdf.getPage(number)).getAnnotations()) {
+        const { subtype, fieldValue } = annotation
+        if (annotation.required) required.push(annotation.fieldName)
         kinds.push(subtype)
-    return { pages: pdf.numPages, kinds: kinds.sort(), rights: await pdf.getPermissions() }
+        if (typeof fieldValue === 'string') values.push(fieldValue)
+      }
+    const rights = await pdf.getPermissions()
+    return { pages: pdf.numPages, kinds: kinds.sort(), values, required, rights }
   } catch (error) {
     return (error as Error).name
   } finally {
@@ -113,10 +127,7 @@ test('no password is in a message, an address or what the browser keeps', async 
   await answer(page, 'OWNER-pw')
   await isReady(page)
   await openProtection(page)
-  const passwords = protection(page).locator('input[type=password]')
-  await passwords.nth(0).fill('NEW-pw')
-  await passwords.nth(1).fill('NEW-pw')
-  await protection(page).getByRole('button', { name: 'Apply' }).click()
+  await applyPassword(page, 'NEW-pw')
   await save(page)
   await expect.poll(() => downloads.length).toBe(1)
   expect(await lockOf(await downloads[0]!.bytes, 'NEW-pw')).toMatchObject({ pages: 4 })
@@ -187,28 +198,23 @@ test('the owner sets, changes and removes the passwords, and a long one is refus
   await openLocked(page, { file: sample('contract.pdf') })
   await isReady(page)
   const passwords = protection(page).locator('input[type=password]')
-  const apply = protection(page).getByRole('button', { name: 'Apply' })
   await openProtection(page)
   const long = '가'.repeat(43)
   await passwords.nth(0).fill(long)
   await passwords.nth(1).fill(long)
-  await apply.click()
+  await protection(page).getByRole('button', { name: 'Apply' }).click()
   const refusal = page.locator('.co-dialog')
   await expect(refusal).toContainText('The password is too long')
   await refusal.getByRole('button').click()
   await expect(protection(page)).toBeVisible()
-  await passwords.nth(0).fill('first')
-  await passwords.nth(1).fill('first')
-  await apply.click()
+  await applyPassword(page, 'first')
   await save(page)
   await expect.poll(() => downloads.length).toBe(1)
   expect(await lockOf(await downloads[0]!.bytes)).toBe(REFUSED)
   expect(await lockOf(await downloads[0]!.bytes, 'first')).toMatchObject({ pages: 4 })
 
   await openProtection(page)
-  await passwords.nth(0).fill('second')
-  await passwords.nth(1).fill('second')
-  await apply.click()
+  await applyPassword(page, 'second')
   await save(page)
   await expect.poll(() => downloads.length).toBe(2)
   expect(await lockOf(await downloads[1]!.bytes, 'first')).toBe(REFUSED)
@@ -216,6 +222,7 @@ test('the owner sets, changes and removes the passwords, and a long one is refus
 
   await openProtection(page)
   await protection(page).getByRole('button', { name: 'Remove' }).click()
+  await expect(protection(page)).toHaveCount(0)
   await save(page)
   await expect.poll(() => downloads.length).toBe(3)
   expect(await lockOf(await downloads[2]!.bytes)).toMatchObject({ pages: 4 })
@@ -274,4 +281,101 @@ test('Save As copies a locked PDF with its lock', async ({ page }) => {
   await page.locator('.co-dialog').getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(() => downloads.map(({ name }) => name)).toEqual(['copy.pdf'])
   expect(Buffer.compare(await downloads[0]!.bytes, FORM.file)).toBe(0)
+})
+
+test('a password that is set while a save runs is in the next save', async ({ page }) => {
+  let release = () => {}
+  const fontMayCome = new Promise<void>((resolve) => (release = resolve))
+  const fontIsAskedFor = page.waitForRequest(/ClaraSansKR/)
+  await page.route(/ClaraSansKR/, async (route) => {
+    await fontMayCome
+    await route.continue()
+  })
+  const downloads = collectDownloads(page)
+  await openLocked(page, { file: sample('form.pdf') })
+  await isReady(page)
+  await page.getByTitle('name', { exact: true }).fill('홍길동')
+  await openProtection(page)
+  const passwords = protection(page).locator('input[type=password]')
+  await passwords.nth(0).fill('first')
+  await passwords.nth(1).fill('first')
+  await save(page)
+  await fontIsAskedFor
+  await protection(page).getByRole('button', { name: 'Apply' }).click()
+  release()
+  await expect(protection(page)).toHaveCount(0)
+  await expect.poll(() => downloads.length).toBe(1)
+  await save(page)
+  await expect.poll(() => downloads.length).toBe(2)
+  const saved = await downloads[1]!.bytes
+  expect(await lockOf(saved)).toBe(REFUSED)
+  expect(await lockOf(saved, 'first')).toMatchObject({
+    values: expect.arrayContaining(['홍길동']),
+  })
+})
+
+test('a field that is changed in the form designer is saved with the lock', async ({ page }) => {
+  const downloads = collectDownloads(page)
+  await openLocked(page, FORM)
+  await answer(page, FORM.user)
+  await isReady(page)
+  await tab(page, 'Form Design')
+  expect(await lockOf(FORM.file, FORM.user)).toMatchObject({ required: ['name'] })
+  await page.locator('.pdf-formdesign-field[title="name"]').click()
+  const settings = page.locator('.pdf-formdesign-props')
+  await settings.getByLabel('Required').uncheck()
+  await settings.getByRole('button', { name: 'Done' }).click()
+  await expect(settings).toHaveCount(0)
+  expect(downloads).toHaveLength(0)
+  await save(page)
+  await expect.poll(() => downloads.length).toBe(1)
+  const saved = await downloads[0]!.bytes
+  expect(await lockOf(saved)).toBe(REFUSED)
+  for (const password of [FORM.user, FORM.owner])
+    expect(await lockOf(saved, password)).toMatchObject({ required: [] })
+})
+
+test('the password of the owner is asked for before edits are given up', async ({ page }) => {
+  const downloads = collectDownloads(page)
+  await openLocked(page, FORM)
+  await answer(page, FORM.user)
+  await isReady(page)
+  await drawBox(page)
+  const box = page.locator('.pdf-page').first().locator('svg rect')
+  const drawn = await box.count()
+  expect(drawn).toBeGreaterThan(0)
+  const aboutEdits = page.locator('.co-dialog')
+
+  await chooseFromFile(page, /^Enter Owner Password/)
+  await question(page).getByRole('button', { name: 'Cancel' }).click()
+  await expect(aboutEdits).toHaveCount(0)
+  await chooseFromFile(page, /^Enter Owner Password/)
+  await answer(page, FORM.owner)
+  await aboutEdits.getByRole('button', { name: 'Cancel' }).click()
+  await expect(box).toHaveCount(drawn)
+
+  await chooseFromFile(page, /^Enter Owner Password/)
+  await answer(page, FORM.owner)
+  await aboutEdits.getByRole('button', { name: "Don't Save" }).click()
+  await isReady(page)
+  await expect(box).toHaveCount(0)
+  await tab(page, 'Annotate')
+  await expect(page.locator('button.rb-big', { hasText: /^Protect$/ })).toBeEnabled()
+  expect(downloads).toHaveLength(0)
+})
+
+test('who may only read a PDF can take out its attachment, and not remove it', async ({ page }) => {
+  const plain = await PDFDocument.load(sample('contract.pdf'))
+  await plain.attach(Buffer.from('attached'), 'data.txt', { mimeType: 'text/plain' })
+  await plain.flush()
+  const permissions = { printing: true, modifying: false, copying: true, annotating: false }
+  encryptDocument(plain, { userPassword: 'open', ownerPassword: 'owner', permissions })
+  await openLocked(page, { file: await plain.save({ useObjectStreams: false }) })
+  await answer(page, 'open')
+  await isReady(page)
+  await tab(page, 'View')
+  await tool(page, 'Attachments')
+  await expect(page.locator('.pdf-attachment', { hasText: 'data.txt' })).toBeVisible()
+  await expect(page.locator('.pdf-attachments-add')).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Remove' })).toHaveCount(0)
 })
