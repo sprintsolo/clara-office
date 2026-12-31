@@ -112,8 +112,7 @@ export async function filledInByPdfJs(file: Uint8Array, password: string, value:
 }
 
 const FPDF_REMOVE_SECURITY = 3
-/** Chrome and other programs with PDFium take a lock off like this. */
-export async function unlockedByAnotherProgram(file: Uint8Array, password: string) {
+export async function unlockedByPdfiumOnly(file: Uint8Array, password: string) {
   const pdfium = (await loadPdfium()) as Awaited<ReturnType<typeof loadPdfium>> & {
     _FPDF_SaveAsCopy(document: number, writer: number, flags: number): number
   }
