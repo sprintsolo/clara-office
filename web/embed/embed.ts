@@ -77,7 +77,7 @@ export interface EditorSettings {
   /** The language of the interface as a tag, such as `ko` or `pt-BR`. */
   language: string
   theme: 'light' | 'dark' | 'system'
-  /** Inches, centimeters, millimeters, points or picas. Without it the language decides. PDF has no such unit. */
+  /** Inches, centimeters, millimeters, points or picas. Without it the language decides. The PDF editor does not use it. */
   measurementUnit: 'in' | 'cm' | 'mm' | 'pt' | 'pi'
   /** Whether the editor saves by itself. The person can switch it in the editor until the next change from here. Not for PDF yet. */
   autoSave: boolean

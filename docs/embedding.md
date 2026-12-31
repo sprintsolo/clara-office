@@ -1,6 +1,6 @@
 # Embedding an editor
 
-A page of your application can hold the Word, the Excel and the PowerPoint editor. Your page hands an editor a document, and the editor hands back what the person saves. Your page also decides whether the person may edit, under which name, and in which language, theme and unit. Nothing is downloaded and no server is involved.
+A page of your application can hold the Word, the Excel, the PowerPoint and the PDF editor. Your page hands an editor a document, and the editor hands back what the person saves. Your page also decides whether the person may edit, under which name, and in which language, theme and unit. Nothing is downloaded and no server is involved.
 
 This describes version 1 of the contract. The editors are GenOffice's, ported to the browser; [the README](../README.md) says what works.
 
@@ -58,7 +58,7 @@ Adds an iframe to `container` and fills it. One iframe shows one document. For a
 
 | Option            | Value                                                                                                                                                                                  |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `editor`          | `'word'`, `'excel'` or `'powerpoint'`                                                                                                                                                  |
+| `editor`          | `'word'`, `'excel'`, `'powerpoint'` or `'pdf'`                                                                                                                                         |
 | `from`            | The address of the folder with the build                                                                                                                                               |
 | `document`        | `{ name, bytes }` to open a file, or `'new'` for an empty document. `name` needs the extension, because it decides how the file is read. `bytes` is an `ArrayBuffer` or a `Uint8Array` |
 | `onSave`          | Called with every file that the editor writes. See below                                                                                                                               |
@@ -85,6 +85,7 @@ Which files can be opened:
 | Word       | `.docx`                                                  |
 | Excel      | `.xlsx`, `.xlsm`, `.xls`, `.csv`, `.tsv`, `.ods`, `.ots` |
 | PowerPoint | `.pptx`, `.ppt`, `.odp`, `.otp`                          |
+| PDF        | `.pdf`                                                   |
 
 ## Saving
 
@@ -101,7 +102,7 @@ The editor calls `onSave({ kind, name, bytes })` and waits. For an export of sev
 - With Save As the person chose another name. Decide whether that makes another file on your side. The example above writes over the first one.
 - A file of another format is saved in the present one: `.xls`, `.ods`, `.ots` and `.tsv` as `.xlsx`, and `.ppt`, `.odp` and `.otp` as `.pptx`. Store it with the new extension, or it will not open again.
 - A new document has a name that the editor chose. Excel asks the person for one at the first save, unless AutoSave stored the workbook before.
-- When you refuse a file that has a new name, Excel keeps that name, and the next save offers the workbook under it. Word and PowerPoint keep the old one.
+- When you refuse a file that has a new name, Excel keeps that name, and the next save offers the workbook under it. Word, PowerPoint and PDF keep the old one.
 
 A file that was opened with a password is saved with it, so the bytes stay locked. The password is not handed over.
 
@@ -131,6 +132,8 @@ A command that makes several files hands them over in one call, with `files` in 
 ### AutoSave
 
 With the setting `autoSave` the editor saves by itself, and calls `onSave` with the document as after a save by the person. The person can switch it at the top of the editor. To rule out saves that nobody asked for, set `showAutoSave` to `false`: the switch is then gone and AutoSave is off, whatever `autoSave` says and whatever the person chose before. One save in Word is no AutoSave and stays: GenOffice saves a document that has a name when the person inserts a section break, because the new section takes effect with the save.
+
+The PDF editor does not follow these settings yet. See [What is different in the PDF editor](#what-is-different-in-the-pdf-editor).
 
 AutoSave works as in GenOffice:
 
@@ -168,7 +171,7 @@ await editor.set({ mode: 'viewing', theme: 'dark' })
 
 `set` returns a promise. It resolves when the change is in effect, and rejects when the editor does not know a setting or its value, or cannot fetch the text of a language. Nothing has changed then. An unknown setting at the start ends the opening with the error `failed`, so an editor never goes on without something that you asked for. A call before the document is open waits for it.
 
-The person can still choose another unit in the preferences of the Word editor, and switch AutoSave at the top of each editor unless `showAutoSave` is `false`. Your next change of the setting counts for more. Nothing else in the table is offered to them. Both choices are kept as [what a person sets up](#what-a-person-sets-up), and a setting that your application gives at the start goes before them.
+The person can still choose another unit in the preferences of the Word editor, and switch AutoSave at the top of the Word, Excel and PowerPoint editors unless `showAutoSave` is `false`. Your next change of the setting counts for more. Nothing else in the table is offered to them. Both choices are kept as [what a person sets up](#what-a-person-sets-up), and a setting that your application gives at the start goes before them.
 
 ### Hiding from AI
 
@@ -182,6 +185,7 @@ While `mode` is `'viewing'`, no command, shortcut, paste or drop changes the doc
 
 - **Word** shows its Read Mode, without the button that leaves it. The ribbon is hidden, and its application menu stays, for saving, printing and exporting.
 - **PowerPoint** is in its read-only state, without its Edit Anyway button. The commands stay on the screen, and the editor says that the presentation is read-only when one of them would change it.
+- **PDF** does not have this state yet. The document stays editable.
 - **Excel** has no such state in GenOffice, so this is an addition. The ribbon is hidden here too, except for the application menu. Selecting, scrolling, finding, zooming, copying and changing between sheets work.
 
 A `.ppt`, `.odp` or `.otp` file that opens in this state opens at once. For editing, the editor first asks whether to convert it.
@@ -208,6 +212,7 @@ const tools = agentTools.word // [{ name, description, inputSchema }, …] for y
 const answer = await editor.runAgentCommand('read_document', {})
 ```
 
+- **Not for PDF.** The PDF editor has no commands yet, so every command is refused there.
 - **You allow it.** Without the setting `agents` every command is refused. You can switch it on and off at any time.
 - **`agent-tools.js`** and `agent-tools.d.ts` are in the build, beside `embed.js`. The file is plain data without dependencies, for a browser and for Node.js. Each tool has a `name`, a `description` and an `inputSchema` in JSON Schema, which is the form in which MCP servers and the APIs of language models take tools. No name occurs twice, so the tools of several editors fit into one list. Take the file again when you take a new build.
 - **`runAgentCommand(name, input)`** resolves with an answer that can be written as JSON. It rejects when the command is refused, and then nothing has changed. There are two exceptions, and the message names them: a batch of Excel operations of which one failed after others were applied, and a command that timed out, for example because your application took more than two minutes to store a file. Pass the message of the error on to the agent: it says why, and what to do instead. Commands run one after the other.
@@ -292,7 +297,7 @@ recent: {
 }
 ```
 
-Word and PowerPoint then have Open Recent in the File menu, with the first ten names. `onOpen` gets the object from your list. The editor goes on showing its document: ask about unsaved edits if you need to, remove the editor and embed a new one. Without `recent`, or with an empty list, the menu is not there. GenOffice's Excel editor has no such menu, so nothing shows in Excel.
+Word and PowerPoint then have Open Recent in the File menu, with the first ten names. `onOpen` gets the object from your list. The editor goes on showing its document: ask about unsaved edits if you need to, remove the editor and embed a new one. Without `recent`, or with an empty list, the menu is not there. GenOffice's Excel editor has no such menu, so nothing shows in Excel, and the PDF editor does not show the list either.
 
 ## Another name
 
@@ -328,6 +333,15 @@ After an error the editor shows the reason and nothing else. An empty document i
 - A `.ppt`, `.odp` or `.otp` file counts as unsaved from its first edit on. In the stand-alone page it does so at once, because its new form is nowhere else.
 - Everything else is as in the stand-alone page.
 
+## What is different in the PDF editor
+
+- **`mode: 'viewing'` has no effect yet.** The setting is accepted, and the person can still change and save the document. Do not rely on it.
+- **AutoSave cannot be switched.** `autoSave` and `showAutoSave` are accepted and do nothing yet. As in GenOffice, the editor saves by itself after the person saved once, and not before. So `onSave` can come without a click from then on.
+- **`measurementUnit` and `showHideFromAi` do nothing.** GenOffice's PDF editor does not ask for the unit, and has no entry that hides something from AI. `author`, `language` and `theme` work as in the other editors.
+- **A save adds to the file.** The changes come behind the bytes that you gave, as GenOffice writes them. A copy made with Save As leaves earlier versions out.
+- **A note that is being written counts as unsaved**, although it is in the document only when the person has finished it.
+- **Left out:** GenOffice's built-in AI with its search for and creation of pictures, the recognition of text in scanned pages, and signing with a certificate that the operating system keeps. The last two need programs of the operating system. [The README](../README.md#not-working-yet) lists what is not there yet.
+
 ## What your page needs
 
 - **A place on the screen.** Do not hide the container with `display: none` while you wait for `opened`. A browser does not draw in a hidden frame, and Excel waits until it has drawn. Lay something over it instead.
@@ -347,7 +361,7 @@ After an error the editor shows the reason and nothing else. An empty document i
 
 `embed.js` is the supported way in. This is what it does, for an application that cannot use it. The types are in [`web/embed/embed.ts`](../web/embed/embed.ts).
 
-1. The application loads `docs.html`, `sheets.html` or `slides.html` with `?embed=1` in an iframe.
+1. The application loads `docs.html`, `sheets.html`, `slides.html` or `pdf.html` with `?embed=1` in an iframe.
 2. The editor posts `{ type: 'clara-office:hello', version }` to the window around it.
 3. The application answers with `{ type: 'clara-office:connect', version, document, settings, personal, recent }` and a `MessagePort`. `document` is `{ name, bytes }`, with `bytes` as an `ArrayBuffer`, or `'new'`. `personal` is the object with the items, and `recent` a list of names. These two and `settings` can be left out. `embed.js` also puts the language into the address as `lang`, so that the page does not load another one first. If the editor refuses, it posts `{ type: 'clara-office:refused', code, message }`.
 4. Everything else goes through the port:
