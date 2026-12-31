@@ -34,7 +34,7 @@ const HYPHENS_AT_THE_END = [0x2, 0xfffe]
 /** What a letter has below its line and above it, in heights. The file can name far more. */
 const [BELOW, ABOVE] = [0.2, 0.8]
 const ROOM_FOR_FOUR_NUMBERS = 4 * 8
-const HIGHEST_LETTER = 0x10ffff
+export const HIGHEST_LETTER = 0x10ffff
 const ENDS = ['\r', '\n']
 
 function readerOfStyles(pdfium: Pdfium, text: number, room: number) {
@@ -96,12 +96,15 @@ function placedAlong(
   }
 }
 
+export const unsignedCodeOf = (pdfium: Pdfium, text: number, index: number): number =>
+  pdfium.FPDFText_GetUnicode(text, index) >>> 0
+
 function* glyphsOf(pdfium: Pdfium, text: number, room: number): Generator<Glyph | 'end' | 'space'> {
   const styleOf = readerOfStyles(pdfium, text, room)
   const doubleAt = (index: number) => pdfium.memory.HEAPF64[(room >> 3) + index]!
   const count = pdfium.FPDFText_CountChars(text)
   for (let index = 0; index < count; index++) {
-    const code = pdfium.FPDFText_GetUnicode(text, index)
+    const code = unsignedCodeOf(pdfium, text, index)
     const isHyphen = HYPHENS_AT_THE_END.includes(code)
     if (!isHyphen && (!code || code > HIGHEST_LETTER)) continue
     const letter = isHyphen ? '-' : String.fromCodePoint(code)

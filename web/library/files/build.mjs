@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { bundle, ourPackage } from '../../scripts/build-cli.mjs'
@@ -52,6 +52,36 @@ export const workbooksInMemory = () =>
     ]),
   )
 
+/** GenOffice edits a PDF on disk with fonts of the computer: here with the fonts of the package, and in memory. */
+const pdfsInMemory = () => [
+  inThePlaceOf(
+    'pdfs-in-memory',
+    /[\\/]apps[\\/]pdf[\\/]src[\\/]main[\\/](?!text-edit|font-subset)/,
+    new Map([
+      ['node:fs', '../../runtime/node/fs.ts'],
+      ['node:fs/promises', '../../runtime/node/fs-promises.ts'],
+      ['./image-edit', 'pdf/no-picture-edits.ts'],
+    ]),
+  ),
+  inThePlaceOf(
+    'own-files-for-pdfs',
+    /[\\/]apps[\\/]pdf[\\/]src[\\/]main[\\/](?:text-edit|font-subset)/,
+    new Map([
+      ['node:fs', 'pdf/own-files.ts'],
+      ['./wasm-path', 'pdf/wasm-path.ts'],
+      ['./font-locate', '../../runtime/stub/pdf-font-locate.ts'],
+    ]),
+  ),
+  inThePlaceOf(
+    'own-fonts-for-pdfs',
+    /[\\/]web[\\/](?:runtime[\\/]stub[\\/]pdf-font-locate|apps[\\/]pdf-font-choice)/,
+    new Map([
+      ['../pdf-fonts', 'pdf/own-fonts.ts'],
+      ['../runtime/pdf-fonts', 'pdf/own-fonts.ts'],
+    ]),
+  ),
+]
+
 /** JSZip and GenOffice's check of a zip do their work in JavaScript, and again for each reader. */
 const zipByNode = () => [
   inThePlaceOf(
@@ -75,6 +105,23 @@ export const damageIsNoWrongPassword = () =>
     new Map([['../util/zip', 'zip/after-password.cjs']]),
   )
 
+const FONTS = [
+  'web/pdf/ClaraSansKR-Regular.ttf.gz',
+  'apps/docs/src/renderer/fonts/Liberation{Sans,Serif,Mono}-*.ttf',
+  'apps/docs/src/renderer/fonts/Caladea-*.ttf',
+  'packages/ui/src/fonts/Carlito-*.ttf',
+]
+
+function copyFonts(out) {
+  const repo = ours('../../..')
+  const fonts = FONTS.flatMap((pattern) => globSync(pattern, { cwd: repo })).map((font) =>
+    join(repo, font),
+  )
+  mkdirSync(join(out, 'fonts'))
+  for (const font of fonts) copyFileSync(font, join(out, 'fonts', basename(font)))
+  return fonts
+}
+
 export async function buildFiles(out) {
   const entryPoints = {
     index: ours('index.ts'),
@@ -82,12 +129,14 @@ export async function buildFiles(out) {
     jsdom: ours('../../cli/jsdom.ts'),
   }
   const bundled = await bundle(entryPoints, out, {
-    plugins: [workbooksInMemory(), ...zipByNode(), damageIsNoWrongPassword()],
+    plugins: [workbooksInMemory(), ...pdfsInMemory(), ...zipByNode(), damageIsNoWrongPassword()],
   })
   const pdfium = require.resolve('@embedpdf/pdfium/pdfium.wasm')
-  const notices = writeNotices([...bundled, pdfium], out)
+  const subsetter = join(dirname(require.resolve('harfbuzzjs')), 'harfbuzz-subset.wasm')
+  const notices = writeNotices([...bundled, pdfium, subsetter, ...copyFonts(out)], out)
   copyFileSync(ours('../../engine/dist/xlsx-engine.wasm'), join(out, 'xlsx-engine.wasm'))
   copyFileSync(pdfium, join(out, 'pdfium.wasm'))
+  copyFileSync(subsetter, join(out, 'hb-subset.wasm'))
   for (const name of ['contract', 'node-version', 'index', 'in-process'])
     writeTypes(ours(`${name}.ts`), join(out, `${name}.d.ts`))
   for (const name of ['child.cjs', 'in-process.mjs', 'README.md'])
@@ -98,7 +147,7 @@ export async function buildFiles(out) {
     version,
     private: true,
     description:
-      'Reads Word, Excel, PowerPoint and PDF files and edits the first three from a Node.js program, in a process that cannot write files or use the network. A port of GenOffice (https://github.com/genspark-ai/genoffice).',
+      'Reads and edits Word, Excel, PowerPoint and PDF files from a Node.js program, in a process that cannot write files or use the network. A port of GenOffice (https://github.com/genspark-ai/genoffice).',
     license,
     repository: 'github:sprintsolo/clara-office',
     exports: {

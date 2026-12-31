@@ -5,7 +5,7 @@ import type { Pdfium } from './pdfium'
 
 /** FX_Charset::kHangul in PDFium, which is HANGUL_CHARSET of Windows. */
 const HANGUL = 129
-const NAME = Buffer.from('GenOffice Sans KR\0')
+const NAME = Buffer.from('Clara Sans KR\0')
 const [NO_FONT, KOREAN_FONT] = [0, 1]
 /** The record of a table in the directory of a TrueType font. */
 const [FIRST_RECORD, RECORD, TABLE_COUNT] = [12, 16, 4]
@@ -24,7 +24,7 @@ function tableOf(font: Buffer, tag: number): Buffer | undefined {
 export function connectKoreanFont(pdfium: Pdfium): void {
   let font: Buffer | undefined
   const koreanFont = () =>
-    (font ??= gunzipSync(readFileSync(join(__dirname, 'korean-font.ttf.gz'))))
+    (font ??= gunzipSync(readFileSync(join(__dirname, 'ClaraSansKR-Regular.ttf.gz'))))
   const give = (data: Buffer, to: number, room: number) => {
     if (to && room >= data.length) pdfium.memory.HEAPU8.set(data, to)
     return data.length

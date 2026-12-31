@@ -223,7 +223,7 @@ The fonts are the ones that are installed on the computer, and the ones in this 
 
 The package has a Korean font, "GenOffice Sans KR", that Word files use when theirs is missing. PowerPoint files use a font of the server. A server that prints East Asian text therefore needs a font for it, for example the Debian package `fonts-nanum` or `fonts-noto-cjk`. Without one, the letters are empty boxes, and `substitutedFonts` names a font that has no such letters.
 
-**A PDF is drawn with the fonts in it**, and not with those of the server, so its pictures are the same on every computer. Many PDFs name a font without having it. Latin text is then drawn in a font that looks alike, and Korean text in "GenOffice Sans KR", which has the 2,350 syllables of the older Korean standard KS X 1001, and no Chinese characters. A page with other letters in such a font is listed in `leftOut` as "text in a font that the file does not have". That is so for a comment, too, whose text the file has no picture of: Korean text in it is not drawn either. For the values of a form and the text of a stamp it is not known.
+**A PDF is drawn with the fonts in it**, and not with those of the server, so its pictures are the same on every computer. Many PDFs name a font without having it. Latin text is then drawn in a font that looks alike, and Korean text in "Clara Sans KR", which has all 11,172 modern syllables and the Chinese characters of the Korean standard KS X 1001. A page with other letters in such a font is listed in `leftOut` as "text in a font that the file does not have". That is so for a comment, too, whose text the file has no picture of: Korean text in it is not drawn either. For the values of a form and the text of a stamp it is not known.
 
 ## Licenses
 

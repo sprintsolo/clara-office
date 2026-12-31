@@ -17,8 +17,8 @@ export const place = (kind: PlaceKind, more: Partial<FieldShape> = {}): FieldSha
   ...more,
 })
 
-export const both = (edit: Edit, one: string, other: string) =>
-  edit[one] !== undefined && edit[other] !== undefined && `pass "${one}" or "${other}", not both.`
+export const both = (given: Readonly<Record<string, unknown>>, one: string, other: string) =>
+  given[one] !== undefined && given[other] !== undefined && `pass "${one}" or "${other}", not both.`
 
 export const onlyWith = (
   given: Readonly<Record<string, unknown>>,

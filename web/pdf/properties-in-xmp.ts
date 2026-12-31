@@ -8,6 +8,7 @@ import {
   PDFRef,
   PDFString,
 } from 'pdf-lib'
+import type { MetadataInput } from '../../apps/pdf/src/shared/ipc'
 
 const METADATA = PDFName.of('Metadata')
 const FILTER = PDFName.of('Filter')
@@ -47,6 +48,21 @@ function withProperty(
     )
 }
 
+const withTitle = (xmp: string, title: string) =>
+  withProperty(xmp, 'dc:title', title, inEveryLanguage)
+const withAuthor = (xmp: string, author: string) => withProperty(xmp, 'dc:creator', author, inOrder)
+const withSubject = (xmp: string, subject: string) =>
+  withProperty(xmp, 'dc:description', subject, inEveryLanguage)
+const withKeywords = (xmp: string, text: string, keywords: string[]) =>
+  withProperty(
+    withProperty(xmp, 'pdf:Keywords', text, asItIs),
+    'dc:subject',
+    text,
+    inAnyOrder(keywords),
+  )
+const withDate = (xmp: string, date: Date) =>
+  withProperty(xmp, 'xmp:ModifyDate', date.toISOString(), asItIs)
+
 function readXmp(stream: PDFRawStream): string | undefined {
   if (!READABLE_FILTERS.includes(stream.dict.lookup(FILTER)?.toString())) return
   if (stream.dict.has(PARAMETERS)) return
@@ -70,8 +86,8 @@ function changeXmp(document: PDFDocument, change: (xmp: string) => string): void
   document.context.assign(place, PDFRawStream.of(dict, new TextEncoder().encode(changed)))
 }
 
-const withoutSeparators = (keywords: string) =>
-  keywords.replace(/\s*[,，;；][\s,，;；]*/g, ' ').trim()
+const SEPARATORS = /\s*[,，;；][\s,，;；]*/g
+const withoutSeparators = (keywords: string) => keywords.replace(SEPARATORS, ' ').trim()
 
 /** GenOffice sets all four when one was changed, and an empty one may have a value in the XMP metadata alone. */
 function isNew({ context }: PDFDocument, name: string, text: string): boolean {
@@ -90,36 +106,44 @@ export function changePropertiesInXmpToo(): void {
     PDFDocument.prototype
   Object.assign(PDFDocument.prototype, {
     setTitle(this: PDFDocument, ...given: Parameters<typeof setTitle>) {
-      if (isNew(this, 'Title', given[0]))
-        changeXmp(this, (xmp) => withProperty(xmp, 'dc:title', given[0], inEveryLanguage))
+      if (isNew(this, 'Title', given[0])) changeXmp(this, (xmp) => withTitle(xmp, given[0]))
       setTitle.apply(this, given)
     },
     setAuthor(this: PDFDocument, author: string) {
-      if (isNew(this, 'Author', author))
-        changeXmp(this, (xmp) => withProperty(xmp, 'dc:creator', author, inOrder))
+      if (isNew(this, 'Author', author)) changeXmp(this, (xmp) => withAuthor(xmp, author))
       setAuthor.call(this, author)
     },
     setSubject(this: PDFDocument, subject: string) {
-      if (isNew(this, 'Subject', subject))
-        changeXmp(this, (xmp) => withProperty(xmp, 'dc:description', subject, inEveryLanguage))
+      if (isNew(this, 'Subject', subject)) changeXmp(this, (xmp) => withSubject(xmp, subject))
       setSubject.call(this, subject)
     },
     setKeywords(this: PDFDocument, keywords: string[]) {
       const text = keywords.join(' ')
-      if (isNew(this, 'Keywords', text))
-        changeXmp(this, (xmp) =>
-          withProperty(
-            withProperty(xmp, 'pdf:Keywords', text, asItIs),
-            'dc:subject',
-            text,
-            inAnyOrder(keywords),
-          ),
-        )
+      if (isNew(this, 'Keywords', text)) changeXmp(this, (xmp) => withKeywords(xmp, text, keywords))
       setKeywords.call(this, keywords)
     },
     setModificationDate(this: PDFDocument, date: Date) {
       setModificationDate.call(this, date)
-      changeXmp(this, (xmp) => withProperty(xmp, 'xmp:ModifyDate', date.toISOString(), asItIs))
+      changeXmp(this, (xmp) => withDate(xmp, date))
     },
+  })
+}
+
+/** After GenOffice's save, which leaves out what stands between the keywords and changes nothing in the XMP metadata. */
+export function setPropertiesAsGiven(document: PDFDocument, given: MetadataInput): void {
+  const { context } = document
+  const { title, author, subject, keywords } = given
+  if (keywords !== undefined)
+    context
+      .lookup(context.trailerInfo.Info, PDFDict)
+      .set(PDFName.of('Keywords'), PDFHexString.fromText(keywords))
+  changeXmp(document, (before) => {
+    let xmp = before
+    if (title !== undefined) xmp = withTitle(xmp, title)
+    if (author !== undefined) xmp = withAuthor(xmp, author)
+    if (subject !== undefined) xmp = withSubject(xmp, subject)
+    if (keywords !== undefined)
+      xmp = withKeywords(xmp, keywords, keywords.trim().split(SEPARATORS).filter(Boolean))
+    return withDate(xmp, document.getModificationDate() ?? new Date())
   })
 }

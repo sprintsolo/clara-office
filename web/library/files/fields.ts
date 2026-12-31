@@ -31,6 +31,10 @@ export const list = (items: FieldShape, minItems = 0): FieldShape => ({
   items,
   ...(minItems && { minItems }),
 })
+export const exactly = (amount: number, items: FieldShape): FieldShape => ({
+  ...list(items, amount),
+  maxItems: amount,
+})
 export const either = (...anyOf: FieldShape[]): FieldShape => ({ anyOf })
 export const orNull = (shape: FieldShape): FieldShape => either(shape, nothing)
 export const map = (key: string, additionalProperties: FieldShape): FieldShape => ({
@@ -70,7 +74,9 @@ function expected(shape: FieldShape): string {
   const range = [
     shape.minimum !== undefined && `at least ${shape.minimum}`,
     shape.maximum !== undefined && `at most ${shape.maximum}`,
-    shape.minItems !== undefined && `with ${shape.minItems} or more items`,
+    shape.maxItems !== undefined
+      ? `with ${shape.maxItems} items`
+      : shape.minItems !== undefined && `with ${shape.minItems} or more items`,
     shape.pattern !== undefined && `that matches ${shape.pattern}`,
   ].filter(Boolean)
   return [shape.type, ...range].join(' ')
@@ -108,7 +114,8 @@ export function problemWith(shape: FieldShape, value: unknown, at: string): stri
     return wrong()
   if (type === 'array') {
     const items = value as unknown[]
-    if (items.length < (shape.minItems ?? 0)) return wrong()
+    if (items.length < (shape.minItems ?? 0) || items.length > (shape.maxItems ?? Infinity))
+      return wrong()
     return firstProblem(items.map((item, index) => [shape.items!, item, `${at}[${index}]`]))
   }
   if (type === 'object') return problemWithFields(shape, value as Record<string, unknown>, at)
