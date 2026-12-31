@@ -77,9 +77,10 @@ export const tablesAndFormulas = Buffer.from(
           L3: 9,
           M3: 4,
           O2: formula('SUM(Stock[Count])', 6),
+          O9: formula('IFERROR(Stock[[#This Row],[Count]],7)', 7),
         },
         after:
-          '<tableParts count="3"><tablePart r:id="rId1"/><tablePart r:id="rId2"/><tablePart r:id="rId3"/></tableParts>',
+          '<autoFilter ref="S2:T4"/><tableParts count="3"><tablePart r:id="rId1"/><tablePart r:id="rId2"/><tablePart r:id="rId3"/></tableParts>',
         links: {
           rId1: ['table', '../tables/table1.xml'],
           rId2: ['table', '../tables/table2.xml'],
@@ -119,4 +120,11 @@ export function formulasIn(workbook: Uint8Array, sheet: number): Record<string, 
       ],
     ),
   )
+}
+
+export function tableRefs(workbook: Uint8Array): string[] {
+  const parts = unzipSync(workbook, { filter: ({ name }) => name.startsWith('xl/tables/') })
+  return Object.keys(parts)
+    .sort()
+    .map((name) => /<table [^>]*ref="([^"]+)"/.exec(strFromU8(parts[name]!))![1]!)
 }

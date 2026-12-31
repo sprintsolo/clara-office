@@ -4,6 +4,7 @@ import {
   CALCULATED,
   formulasIn,
   KEEPS_RESULT,
+  tableRefs,
   tablesAndFormulas,
 } from '../table-formulas'
 import { open, save } from './editor'
@@ -55,7 +56,8 @@ test('Excel: a formula of the file that names a table follows an edit, also in t
     A11: 90,
   }
   await expect.poll(() => report(page)).toEqual(after)
-  expect(await shown(page, 'Data', ['C6', 'E5', 'O2'])).toEqual({ C6: 33, E5: 900, O2: 33 })
+  const beside = { C6: 33, E5: 900, O2: 33, O9: 7 }
+  expect(await shown(page, 'Data', Object.keys(beside))).toEqual(beside)
 
   const saved = await save(page)
   expect(results(formulasIn(saved, 2))).toMatchObject(after)
@@ -76,6 +78,10 @@ type Edit = [
   at: number,
   count: number,
 ]
+const change = (page: Page, edit: Edit) =>
+  page.evaluate(([method, at, count]) => {
+    window.__genofficeDebug!.univerAPI.getActiveWorkbook()!.getActiveSheet()[method](at, count)
+  }, edit)
 const LINES: Record<string, { edit: Edit; type: string; sums: number[] }> = {
   'a column on its left was added': {
     edit: ['insertColumnsBefore', 1, 1],
@@ -114,9 +120,7 @@ for (const [title, { edit, type, sums }] of Object.entries(LINES))
         await shown(page, 'Report', ['A1', 'A3', 'A7', ...Object.keys(SAME_BY_ADDRESS)]),
       )
 
-    await page.evaluate(([method, at, count]) => {
-      window.__genofficeDebug!.univerAPI.getActiveWorkbook()!.getActiveSheet()[method](at, count)
-    }, edit)
+    await change(page, edit)
     await typeInto(page, type, '30')
     await expect.poll(read).toEqual([...sums, ...sums])
 
@@ -128,8 +132,8 @@ for (const [title, { edit, type, sums }] of Object.entries(LINES))
     expect(problems).toEqual([])
   })
 
-async function openTableDesign(page: Page) {
-  await (await range(page, 'C4')).evaluate((cells) => void cells.activate())
+async function openTableDesign(page: Page, cell = 'C4') {
+  await (await range(page, cell)).evaluate((cells) => void cells.activate())
   await page.getByText('테이블 디자인', { exact: true }).click()
 }
 test('Excel: a table with another name and fewer columns keeps its formulas', async ({ page }) => {
@@ -173,3 +177,129 @@ for (const [title, hide] of Object.entries({
     await expect.poll(() => shown(page, 'Report', Object.keys(after))).toEqual(after)
     expect(problems).toEqual([])
   })
+
+const switchRow = async (page: Page, cell: string, name: '요약 행' | '머리글 행') => {
+  await openTableDesign(page, cell)
+  const row = page.getByRole('checkbox', { name })
+  const wasOn = await row.isChecked()
+  await row.click()
+  await expect(row).toBeChecked({ checked: !wasOn })
+}
+const switchTotals = (page: Page, cell: string) => switchRow(page, cell, '요약 행')
+const resizeTo = async (page: Page, cell: string, size: string) => {
+  await openTableDesign(page, cell)
+  await page.getByRole('button', { name: '표 크기 조정' }).click()
+  await page.getByRole('dialog').getByRole('textbox').fill(size)
+  await page.getByRole('dialog').getByRole('textbox').press('Enter')
+}
+const PLACES: Record<string, { steps: (page: Page) => Promise<void>; refs: string[] }> = {
+  'lost its totals row and got a row above it': {
+    steps: async (page) => {
+      await switchTotals(page, 'C4')
+      await change(page, ['insertRowsBefore', 0, 1])
+    },
+    refs: ['B3:E6', 'H3:J5', 'L3:M4'],
+  },
+  'got a totals row and a column on its left': {
+    steps: async (page) => {
+      await switchTotals(page, 'I3')
+      await change(page, ['insertColumnsBefore', 0, 1])
+    },
+    refs: ['C2:F6', 'I2:K5', 'M2:N3'],
+  },
+  'has the filter and got a totals row and a row above it': {
+    steps: async (page) => {
+      await page.evaluate(() => {
+        const sheet = window.__genofficeDebug!.univerAPI.getActiveWorkbook()!.getActiveSheet()
+        sheet.getFilter()?.remove()
+        sheet.getRange('H2:J4').createFilter()
+      })
+      await switchTotals(page, 'I3')
+      await change(page, ['insertRowsBefore', 0, 1])
+    },
+    refs: ['B3:E7', 'H3:J6', 'L3:M4'],
+  },
+  'hid its header row and got a row above it': {
+    steps: async (page) => {
+      await switchRow(page, 'C4', '머리글 행')
+      await change(page, ['insertRowsBefore', 0, 1])
+    },
+    refs: ['B4:E7', 'H3:J5', 'L3:M4'],
+  },
+  'got a totals row between rows above it': {
+    steps: async (page) => {
+      await change(page, ['insertRowsBefore', 0, 2])
+      await switchTotals(page, 'I5')
+      await change(page, ['insertRowsBefore', 1, 1])
+    },
+    refs: ['B5:E9', 'H5:J8', 'L5:M6'],
+  },
+  'got a longer size, a row inside and one above, both undone': {
+    steps: async (page) => {
+      await resizeTo(page, 'I3', 'H2:J6')
+      await focusGrid(page)
+      await change(page, ['insertRowsBefore', 0, 1])
+      await change(page, ['deleteRows', 5, 2])
+      await page.keyboard.press('ControlOrMeta+z')
+      await page.keyboard.press('ControlOrMeta+z')
+    },
+    refs: ['B2:E6', 'H2:J6', 'L2:M3'],
+  },
+}
+for (const [title, { steps, refs }] of Object.entries(PLACES))
+  test(`Excel: a table that ${title} is saved in its place`, async ({ page }) => {
+    const problems = await openTables(page)
+    const before = await report(page)
+    await steps(page)
+    await focusGrid(page)
+    const first = await save(page)
+    expect(tableRefs(first)).toEqual(refs)
+    const { A10: _movesWithItsCells, ...others } = texts(FORMULAS)
+    expect(texts(formulasIn(first, 2))).toMatchObject(others)
+
+    await typeInto(page, 'A30', '1')
+    await expect.poll(() => report(page)).toEqual(before)
+    expect(results(formulasIn(await save(page), 2))).toMatchObject(before)
+    expect(problems).toEqual([])
+  })
+
+test('Excel: a table made here is saved in its place after rows and columns were added', async ({
+  page,
+}) => {
+  const problems = await openTables(page)
+  await page.evaluate(() => {
+    const cells = window.__genofficeDebug!.univerAPI.getActiveWorkbook()!.getActiveSheet()
+    cells.getRange('P2:Q4').setValues([
+      ['Day', 'Hours'],
+      ['Mon', 3],
+      ['Tue', 4],
+    ])
+    cells.getRange('P2:Q4').activate()
+  })
+  await page.keyboard.press('ControlOrMeta+t')
+  await page.getByRole('dialog').getByRole('button', { name: '확인' }).click()
+  await expect(page.getByRole('checkbox', { name: '머리글 행' })).toBeChecked()
+  await focusGrid(page)
+  await change(page, ['insertRowsBefore', 0, 2])
+  await change(page, ['insertColumnsBefore', 1, 1])
+  await change(page, ['insertRowsBefore', 5, 1])
+  expect(tableRefs(await save(page)).at(-1)).toBe('Q4:R7')
+  expect(problems).toEqual([])
+})
+
+test('Excel: a formula still finds its table after the sheet with it was copied and the copy changed', async ({
+  page,
+}) => {
+  const problems = await openTables(page)
+  await page.evaluate(() => {
+    const workbook = window.__genofficeDebug!.univerAPI.getActiveWorkbook()!
+    const copy = workbook.duplicateSheet(workbook.getSheetByName('Data')!)
+    copy.insertRowsBefore(0, 1)
+    copy.insertColumnsBefore(0, 1)
+    workbook.setActiveSheet(workbook.getSheetByName('Data')!)
+  })
+  await typeInto(page, 'C5', '30')
+  const after = { A1: 33, A3: 93, C1: 33, C3: 93 }
+  await expect.poll(() => shown(page, 'Report', Object.keys(after))).toEqual(after)
+  expect(problems).toEqual([])
+})
