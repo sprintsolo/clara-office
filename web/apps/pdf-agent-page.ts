@@ -24,7 +24,7 @@ import {
   untilOpen,
 } from './pdf-editor-for-agent'
 import { presentSaving, savePdf } from './pdf-hand-over'
-import { isSettingUpField, isTextUnfinished } from './pdf-typing'
+import { isSettingUpField, isTextOpen } from './pdf-typing'
 
 type Input = Record<string, unknown>
 
@@ -166,7 +166,7 @@ function toldForAPage(output: string): string {
 }
 
 function assertNothingIsTyped(): void {
-  if (isTextUnfinished()) throw new Error(USER_IS_TYPING)
+  if (isTextOpen()) throw new Error(USER_IS_TYPING)
 }
 
 async function assertCanBeDone(name: string): Promise<void> {

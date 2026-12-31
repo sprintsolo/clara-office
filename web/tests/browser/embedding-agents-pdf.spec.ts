@@ -183,7 +183,7 @@ test('an agent hears what the person selected', async ({ page, baseURL }) => {
   })
 })
 
-test('an agent waits for no lost words: it is refused while the person writes a comment', async ({
+test('an agent waits for no lost words: it is refused while the person writes a comment or text', async ({
   page,
   baseURL,
 }) => {
@@ -196,6 +196,14 @@ test('an agent waits for no lost words: it is refused while the person writes a 
   await page.keyboard.press('ControlOrMeta+Enter')
   await ask(page, 'insert_text', insertion)
   expect(await told(page, 'read_annotations')).toContain('half a')
+
+  await showsInsertion(frame).dblclick()
+  const text = frame.locator('.pdf-static-text-dialog')
+  await text.locator('textarea').fill('written by the person')
+  for (const command of ['undo_pdf', 'save_pdf'])
+    expect(await refusal(page, command)).toContain('the user is typing')
+  await text.getByRole('button', { name: 'OK' }).click()
+  expect(await told(page, 'list_inserted_text')).toContain('written by the person')
 })
 
 test('what changes the file at once is asked of the person first, and is undone', async ({

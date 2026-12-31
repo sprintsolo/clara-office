@@ -19,6 +19,11 @@ const textAtFirst = new Map<Box, string>()
 export const isTextUnfinished = (): boolean =>
   [...textAtFirst].some(([box, text]) => box.isConnected && box.value !== text)
 
+/** Bold and the like leave the text as it was, so a line that is open counts as unfinished for an agent. */
+const TEXT_OF_PAGE = `${LINE_OF_TEXT}, .pdf-static-text-dialog`
+export const isTextOpen = (): boolean =>
+  isTextUnfinished() || document.querySelector(TEXT_OF_PAGE) !== null
+
 const CARD_OF_FORM_FIELD = '.pdf-formdesign-props'
 const OK_OF_FORM_FIELD = `${CARD_OF_FORM_FIELD} .primary`
 export const isSettingUpField = (): boolean => document.querySelector(CARD_OF_FORM_FIELD) !== null
