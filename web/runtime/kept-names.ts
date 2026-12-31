@@ -102,7 +102,8 @@ export const NAMES_LEFT_OUT = [
 ]
 
 export const KEPT_TEXTS: readonly string[] = [
-  ...Object.values(KEYBOARDS),
+  KEYBOARDS.mac,
+  KEYBOARDS.other,
   APP_SETTINGS,
   SPELL_DICTIONARY,
   LANGUAGES_CHECKED,

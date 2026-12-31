@@ -5,10 +5,10 @@ import base, {
   asNodeHash,
   createHash as createBaseHash,
   getHashes as getBaseHashes,
-} from './crypto'
+} from '../node/crypto'
 import { hashNamed, verify, X509Certificate } from './x509'
 
-export * from './crypto'
+export * from '../node/crypto'
 export { verify, X509Certificate }
 
 export const getHashes = (): string[] => [...getBaseHashes(), 'sha224']

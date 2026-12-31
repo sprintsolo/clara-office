@@ -273,6 +273,7 @@ export const COPIED = [
       `${FONTS}/GenOfficeCheLatinKR*`,
       `${FONTS}/GenOfficeUIKanaJP-*`,
       'web/apps/fonts/NotoSansCJKsc-*',
+      'web/library/pdf/korean-font.ttf.gz',
     ],
     note: `${ADOBE_SANS}. Reduced to fewer characters. The GenOffice fonts are also changed and renamed.`,
   },

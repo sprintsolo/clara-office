@@ -11,6 +11,7 @@ import { ownName } from './own-name'
 import {
   certificatesFromFilesOnly,
   PDF_BUILT_IN_AI,
+  PDF_NODE,
   PDF_REPLACED_MODULES,
   pdfjsFiles,
 } from './pdf-build'
@@ -36,7 +37,6 @@ const NODE: Record<string, string> = {
   stream: 'node/stream.ts',
   'stream/promises': 'node/stream-promises.ts',
   timers: 'node/timers.ts',
-  tls: 'node/tls.ts',
 }
 const NODE_MISC = [
   'http',
@@ -419,8 +419,7 @@ function desktop(side: 'main' | 'renderer'): Plugin {
         const node = id.replace(/^node:/, '')
         if (node === 'buffer' || node === 'events')
           return resolve(here, `node_modules/${node}/${node === 'buffer' ? 'index' : 'events'}.js`)
-        if (node === 'crypto' && (!app || app === 'pdf'))
-          return at('node/crypto-with-certificates.ts')
+        if ((!app || app === 'pdf') && PDF_NODE[node]) return at(PDF_NODE[node])
         if (NODE[node]) return at(NODE[node])
         if (NODE_MISC.includes(node)) return at('node/misc.ts')
         if (id === 'jszip') return at('stub/jszip.ts')

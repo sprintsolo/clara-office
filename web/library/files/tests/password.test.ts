@@ -330,7 +330,7 @@ describe('a file of another kind keeps its answer', () => {
       expect(await edited(source, password)).toEqual({
         status: 'unsupported',
         edit: null,
-        reason: 'The file was not recognised as a Word, Excel or PowerPoint file.',
+        reason: 'The file was not recognised as a Word, Excel, PowerPoint or PDF file.',
       })
   })
 })

@@ -56,6 +56,12 @@ export async function use(source: Uint8Array): Promise<string | FieldShape> {
     const answer = await edit({ source, edits: [{ op: 'set_cell', ...place }], allowStaleFormulas: true })
     return answer.status === 'done' ? String(answer.staleFormulas?.[0]?.range) : place.sheet + value + formula
   }
+  if (deck.format === 'pdf') {
+    const { lines, links } = deck.content.pages[0]!
+    const place: Places['pdf'] = lines[0]!.place
+    const target = links[0]!.target
+    return place.page + (typeof target === 'string' ? target : String(target.page))
+  }
   const [title] = deck.content.slides[0]!.elements
   const answer = await edit({ source, edits: [{ op: 'deleteElement', target: title!.place }] })
   if (answer.status === 'done')

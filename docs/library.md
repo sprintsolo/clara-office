@@ -1,12 +1,13 @@
 # Office files from a Node.js program
 
-Two packages for Node.js work on Office files without an editor, an office application or a person. You give them the bytes of a file and get new bytes, or a reason why not.
+Two packages for Node.js work on Office files and PDFs without an editor, an office application or a person. You give them the bytes of a file and get new bytes, its content, or a reason why not.
 
-| Package               | What it does                                             | PowerPoint | Word | Excel |
-| --------------------- | -------------------------------------------------------- | ---------- | ---- | ----- |
-| `clara-office-files`  | Reads a file and edits it                                | yes        | yes  | yes   |
-| `clara-office-files`  | Appends another file to it                               | yes        | yes  | yes   |
-| `clara-office-render` | Makes a PDF of a file, or pictures of the pages you name | yes        | yes  | yes   |
+| Package               | What it does                         | PowerPoint | Word | Excel | PDF |
+| --------------------- | ------------------------------------ | ---------- | ---- | ----- | --- |
+| `clara-office-files`  | Reads a file                         | yes        | yes  | yes   | yes |
+| `clara-office-files`  | Edits it, and appends another file   | yes        | yes  | yes   | no  |
+| `clara-office-render` | Makes pictures of the pages you name | yes        | yes  | yes   | yes |
+| `clara-office-render` | Makes a PDF of a file                | yes        | yes  | yes   |     |
 
 Both are ports of [GenOffice](https://github.com/genspark-ai/genoffice), the open-source office suite by Genspark (Mainfunc, Inc.). The edits are GenOffice's own, and so is the layout of a page. clara-office is an independent project and is not affiliated with or endorsed by Genspark.
 
@@ -14,7 +15,7 @@ This page shows how the two work together, how to run them on a server, and what
 
 ## Install a fixed version
 
-You need Node.js 26 or later, on macOS or Linux. For PDFs and pictures you also need a Chromium or Chrome on the computer.
+You need Node.js 26 or later, on macOS or Linux. To make a PDF or pictures of an Office file you also need a Chromium or Chrome on the computer. For pictures of a PDF you need none.
 
 The packages are not on npm. Each version is two files on a [release of this repository](https://github.com/sprintsolo/clara-office/releases), from 0.2.0 on. Download them, put them in your project, and install them from there:
 
@@ -170,9 +171,32 @@ for (const { page, bytes } of changed.files) await writeFile(`page-${page + 1}.p
 - **Every formula that depends on an edit is calculated again.** A cell whose value changed that way is named in `changes` with `edit: null`. If one of them cannot be calculated, the answer is `failed` with the step `recalculate` and the list of cells. `allowStaleFormulas: true` takes the file with that list instead, in `staleFormulas`.
 - **The sheets of the second workbook follow those of the first and keep their look.** When both have a sheet "Costs", the second one becomes "Costs (2)", and every formula, name and chart of its file follows. [What it carries over and what it refuses](../web/library/files/README.md#append-another-workbook) is in the package.
 
+## Find a text in a PDF and draw its page
+
+```js
+import { readFile, writeFile } from 'node:fs/promises'
+import { read } from 'clara-office-files'
+import { render } from 'clara-office-render'
+
+const source = await readFile('contract.pdf')
+const password = process.env.CONTRACT_PASSWORD
+const contract = await read({ source, password, find: ['Delivery date'] })
+if (contract.status !== 'done') throw new Error(`${contract.status}: ${contract.reason}`)
+
+const places = contract.content.matches.flatMap(({ places }) => places)
+const drawn = await render({ source, password, as: { pictures: places } })
+if (drawn.status !== 'done') throw new Error(`${drawn.status}: ${drawn.reason}`)
+for (const { page, bytes } of drawn.files) await writeFile(`page-${page + 1}.png`, bytes)
+```
+
+- **`read` gives lines with their places**, and also comments, form fields, bookmarks, links, attachments, properties and permissions. [The package describes them](../web/library/files/README.md#read-a-pdf).
+- **A scan has no text.** `hasText` of its page is `false`, and `find` finds nothing there. The picture of the page is what you can give to a program that reads scans.
+- **The places are in points from the bottom left**, before the page is turned. [Places in a PDF](../web/library/files/README.md#places-in-a-pdf) says where they are in the picture.
+- **A PDF can not be edited yet.** `edit` answers with `unsupported`.
+
 ## A file that has a password
 
-`read`, `edit` and `render` take the password of a Word or Excel file beside its bytes.
+`read`, `edit` and `render` take the password of a Word or Excel file beside its bytes. `read` and `render` take the one of a PDF.
 
 ```js
 import { readFile, writeFile } from 'node:fs/promises'
@@ -199,7 +223,8 @@ await writeFile('report-approved.pdf', pdf.files[0].bytes)
 - **The PDF and the pictures have no password.** Store them only where the file could lie open.
 - **`read` answers with the content of the file.** Your program holds it unlocked, and what your program logs or passes on is up to you.
 - **How the password reaches your program is up to you.** The packages put it in no answer, no error, no file, and no argument or variable of a process.
-- **Some files with a password are still refused**: presentations, `.doc`, `.xls` and OpenDocument files, and a second file for `append_document`. [The package has the list](../web/library/files/README.md#open-a-file-that-has-a-password).
+- **A PDF can have two passwords**, and each of them reads and draws all of it. `allowed` in the content says what the one that you passed permits, and your program decides what to do with that.
+- **Some files with a password are still refused**: presentations, `.doc`, `.xls` and OpenDocument files, a second file for `append_document`, and a PDF that is locked with a certificate and not with a password. [The package has the list](../web/library/files/README.md#open-a-file-that-has-a-password).
 
 ## What can be asked for
 
@@ -214,7 +239,7 @@ A call throws only when you passed a wrong argument, or when its process or the 
 | `done`        | The work is finished, and the new file was read again     | Take `bytes` or `files`. `changes`, `staleFormulas`, `leftOut` and `substitutedFonts` say what a person should know about them                                                                                                                                                                                                                                                                                                |
 | `unsupported` | The library does not do this, whatever you try            | Do not try again. `reason` says what stands in the way, and `edit` which edit it was. For an appended file, the cause is nearly always in that file, for example its macros. Leave the edit out, or give the task to another program                                                                                                                                                                                          |
 | `failed`      | The library does this, and here it did not work           | Look at `step`. At `address` and `apply` the list of edits is wrong: `edit` and `places` say where, and `earlierEdit` which edit is in the way. At `open` the file is damaged. At `recalculate` a formula could not be calculated: show a person the cells in `places`, or pass `allowStaleFormulas`. At `check` the result was not what the edits ask for, so it was thrown away. Please report that, and `save` and `crash` |
-| `tooLarge`    | The file reached a limit                                  | Raise `timeMs` or `memoryMb` when `limit` is `time` or `memory` and the server has more to give. Otherwise tell the person that the file is too large. [How large a file can be](#how-large-a-file-can-be) has the numbers                                                                                                                                                                                                    |
+| `tooLarge`    | The file reached a limit                                  | Raise `timeMs` or `memoryMb` when `limit` is `time` or `memory` and the server has more to give. Otherwise, and always at `size`, tell the person that the file is too large. [How large a file can be](#how-large-a-file-can-be) has the numbers                                                                                                                                                                             |
 | `locked`      | The file has a password, and the request does not open it | Ask the person for the password when `password` is `missing`, and again when it is `wrong`. Do not try passwords in a row on your own                                                                                                                                                                                                                                                                                         |
 
 Only `done` has a file. The same request on the same file gives the same status, except where time and memory run out, so trying again helps only when the server was busy.
@@ -228,7 +253,7 @@ A call has a limit on time and one on memory, and you can set both. A file that 
 | `edit` of `clara-office-files`    | 60 s, 2,048 MB           | 50,000 cells, 3,000 paragraphs or 100 slides | Fits into 512 MB and 10 s    |
 | `render` of `clara-office-render` | 120 s, 4,096 MB          | 10,000 cells, 1,000 paragraphs or 100 slides | 10 to 19 s and 2.2 to 2.5 GB |
 
-A workbook of 10 MB with 1.5 million cells took 31 seconds and 1.8 GB for one edit, and more than the 2,048 MB for an inserted row. The numbers were measured on a computer with eight cores. [One package](../web/library/files/README.md#how-large-a-file-can-be) and [the other](../web/library/render/README.md#how-large-a-file-can-be) have a table each.
+A workbook of 10 MB with 1.5 million cells took 31 seconds and 1.8 GB for one edit, and more than the 2,048 MB for an inserted row. A PDF of 1,000 pages is read in 9 seconds with 600 MB. Pictures of all its pages took 71 seconds and 1.3 GB, and one of a single page 0.2 seconds. The numbers were measured on a computer with eight cores. [One package](../web/library/files/README.md#how-large-a-file-can-be) and [the other](../web/library/render/README.md#how-large-a-file-can-be) have a table each.
 
 ## Run it on a server
 
@@ -275,8 +300,9 @@ server.listen(Number(process.env.PORT ?? 3000))
 - **Limit the size of an upload** before it reaches the library. The example leaves that to the server in front of it.
 - **Files stay on the computer.** The processes cannot use the network, and Chromium cannot reach a page outside the package. `clara-office-files` writes nothing to the disk. `clara-office-render` uses a temporary folder and removes it.
 - **Install the packages as they are.** A bundler that puts them into one file with your program breaks them.
+- **For PDFs alone, `clara-office-render` needs no browser.** It draws them in one process that can write no files, use no network and start no other program.
 - **In a container**, Chromium needs an ordinary user and user namespaces. [The package says how](../web/library/render/README.md#in-a-container). For East Asian text it also needs [a font](../web/library/render/README.md#fonts).
-- **Where a program cannot start another one**, `clara-office-files` [runs in place](../web/library/files/README.md#inside-a-process-that-is-locked-down-already). A Word file then adds the names of a browser window to that process. `clara-office-render` always needs a browser.
+- **Where a program cannot start another one**, `clara-office-files` [runs in place](../web/library/files/README.md#inside-a-process-that-is-locked-down-already). A Word file then adds the names of a browser window to that process. `clara-office-render` always needs to start one.
 
 ## What was tried
 

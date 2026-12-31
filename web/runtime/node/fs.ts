@@ -1,7 +1,6 @@
 /** The part of `node:fs` the editors' main-process code uses, over ../fs-tree. */
 import { Buffer } from 'buffer'
 import EventEmitter from 'events'
-import { unavailable } from '../unavailable'
 import {
   Directory,
   File,
@@ -241,7 +240,6 @@ export const onReplaced = (listener: typeof afterReplacing): void =>
 export function copyFileSync(from: unknown, to: unknown, mode = 0): void {
   put(text(to), needFile(text(from), 'copyfile').data, (mode & constants.COPYFILE_EXCL) !== 0)
 }
-export const linkSync = unavailable('fs.linkSync')
 export const chmodSync = (): void => {}
 
 interface Descriptor {

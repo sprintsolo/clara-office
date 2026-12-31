@@ -61,12 +61,6 @@ export function spawn(command: string): EngineProcess {
   if (command === ENGINE_PATH) return new EngineProcess()
   throw absent(command)
 }
-export const spawnSync = (command: string) => ({
-  error: absent(command),
-  status: null,
-  stdout: null,
-  stderr: null,
-})
 export const execFileSync = (command: string): never => {
   throw absent(command)
 }
@@ -75,4 +69,4 @@ export const execFile = (command: string, ...rest: unknown[]): void => {
   if (typeof callback === 'function')
     queueMicrotask(() => (callback as (e: Error) => void)(absent(command)))
 }
-export default { spawn, spawnSync, execFile, execFileSync }
+export default { spawn, execFile, execFileSync }

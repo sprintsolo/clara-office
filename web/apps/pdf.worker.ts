@@ -1,8 +1,9 @@
+import '../runtime/site-request'
 import '../runtime/globals'
 import { configuredDefaultSaveDir } from '@genoffice/electron-utils'
 import { configurePdfRuntime, pdfIsDirty } from '../../apps/pdf/src/main/pdf-main'
 import { app, shell } from '../runtime/electron-main'
-import { serve } from '../runtime/host'
+import { isSaving, serve } from '../runtime/host'
 import { fetchPdfiumWhenContentIsEdited } from './pdf-content-edits'
 import { findShownPdfByFormerNames, moveShownPdf, newPdf, shownPdf, showPdf } from './pdf-document'
 import { drawPdfMenu } from './pdf-menu'
@@ -15,8 +16,7 @@ shell.showItemInFolder = () => {}
 configurePdfRuntime({ preloadPath: '', openGeneratedPath: () => true })
 
 serve({
-  documentNames: /\.pdf$/i,
-  isDocument: (path) => path === shownPdf().path || isSignedCopy(path),
+  isDocument: (path) => isSaving() || path === shownPdf().path || isSignedCopy(path),
   async open(path) {
     const view = showPdf(path ?? (await newPdf()))
     saveCopiesUnderTheirName()
@@ -31,7 +31,7 @@ serve({
   hasUnsavedEdits: pdfIsDirty,
   drawMenu: drawPdfMenu,
   rename(_id, _from, to) {
-    moveShownPdf(to(shownPdf().path))
+    moveShownPdf(to(shownPdf().path).replace(/\.pdf(?=\.pdf$)/i, ''))
     return shownPdf().path
   },
 })

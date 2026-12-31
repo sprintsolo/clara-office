@@ -7,7 +7,7 @@ import { build } from 'esbuild'
 import forge from 'node-forge'
 import { expect, test } from 'vitest'
 import '../runtime/node/buffer'
-import * as webCrypto from '../runtime/node/crypto-with-certificates'
+import * as webCrypto from '../runtime/pdf-node/crypto'
 
 type Bytes = Uint8Array | readonly number[] | string
 

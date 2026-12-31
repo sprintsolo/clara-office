@@ -846,6 +846,7 @@ test('the packages have the same version, and only this one has pages', async ({
   const names = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).trim().split('\n')
   expect(names.filter((name) => /\.html$|playwright|pages\/|pdfium/i.test(name))).toEqual([
     'package/RUST-STANDARD-LIBRARY.html',
+    'package/pdfium.wasm',
   ])
   const programs = readdirSync(editing).filter((name) => name.endsWith('.cjs'))
   expect(programs).toContain('index.cjs')

@@ -3,6 +3,14 @@ import { dirname, resolve } from 'node:path'
 import type { Plugin } from 'vite'
 import type { BuiltInAi } from './without-built-in-ai'
 
+/** What only the PDF editor asks of Node stays out of the other editors, whose packages load these modules whole. */
+export const PDF_NODE: Record<string, string> = {
+  crypto: 'pdf-node/crypto.ts',
+  fs: 'pdf-node/fs.ts',
+  child_process: 'pdf-node/child_process.ts',
+  tls: 'pdf-node/tls.ts',
+}
+
 export const PDF_REPLACED_MODULES = [
   ...['text-edit', 'font-subset'].map((name) => ({
     id: './wasm-path',

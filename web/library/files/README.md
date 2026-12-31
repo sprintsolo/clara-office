@@ -1,10 +1,10 @@
 # clara-office-files
 
-Reads and edits Office files from a Node.js program, with no screen and no office application. You pass the bytes of a file and a list of edits, and get new bytes or a reason why not. Nothing is written to the disk, and nothing is requested from another computer.
+Reads and edits Office files, and reads PDFs, from a Node.js program, with no screen and no office application. You pass the bytes of a file and a list of edits, and get new bytes or a reason why not. Nothing is written to the disk, and nothing is requested from another computer.
 
 This is a port of [GenOffice](https://github.com/genspark-ai/genoffice), the open-source office suite by Genspark (Mainfunc, Inc.). It changes files with the same code as the clara-office editors. It is an independent project and is not affiliated with or endorsed by Genspark.
 
-It reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind: a deck to a deck, a document to a document, and a workbook to a workbook.
+It reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind: a deck to a deck, a document to a document, and a workbook to a workbook. It reads PDFs and does not edit them yet.
 
 It needs Node.js 26 or later, on macOS or Linux, and refuses to load on an earlier version. Node.js 26 is the first long-term version that can keep a process off the network. Nobody has tried it on Windows, where memory would have to be measured in another way.
 
@@ -106,9 +106,41 @@ if (answer.status === 'done')
 
 `read` gives every sheet with its cells that hold something or have a format, each with its value, its formula and what its format has beyond the usual one. It also gives the merged cells, links, notes and comments, tables, pivot tables, charts, pictures, shapes, sparklines, filter, conditional formats, validations, hidden and resized rows and columns, and the names of the workbook. The value of a formula is the one that the file has. When it has none, GenOffice's engine calculates it.
 
+## Read a PDF
+
+```js
+const source = await readFile('contract.pdf')
+const contract = await read({ source, find: ['Delivery date', 'Total price'] })
+if (contract.status !== 'done') throw new Error(contract.reason)
+
+const { pages, fields, matches } = contract.content
+for (const { place, hasText, lines } of pages) {
+  if (!hasText) console.log(`Page ${place.page + 1} has no text.`)
+  for (const { text } of lines) console.log(text)
+}
+for (const { place, value } of fields) console.log(place.field, value)
+for (const { text, places } of matches) console.log(text, places[0].page, places[0].rect)
+```
+
+`read` gives:
+
+- **`pages`**, each with its `lines` of text, its `annotations`, its `links`, its `box`, how far it is turned, and the `label` that a viewer shows for it. A line has its text, font, size and color.
+- **`hasText`** of a page is `false` when no text is on it, as on a scan or an empty page. Nothing reads the words of a picture. A scan that a program has put its words behind has text.
+- **`fields`** of a form: text, checkboxes, radio buttons, choices and signatures, with the value, the options and where each stands. Checkboxes that share a name and stand for different things are read like radio buttons. A field that stands on no page is not listed. The value of a signature is always `null`, and nothing says whether it is valid.
+- **`bookmarks`**, **`properties`** and **`attachments`**. Of an attached file it gives the name and the size, and not the content. A file that is attached to a place on a page is with the `annotations`, as `file`.
+- **`allowed`**: what the file permits with the password that you passed. The package only tells you. Your program decides whether it keeps to that.
+- **`hasTags`** and **`hasXfa`**: whether the file says what its text is, for a screen reader, and whether it has a form of the older kind XFA. `fields` can lack a part of such a form.
+- **`matches`**, only when you pass `find`: one entry for each time that a text stands on a page, in the order of the pages. A text that goes on in the next line has a place for each line. Upper and lower case are the same, and a space also stands for the end of a line. A word that is parted by a hyphen at the end of a line is found. A text that goes on on the next page is not, and neither is one whose lines stand more than three lines apart.
+
+A PDF has no paragraphs or tables. It has letters at places, and `read` puts the ones that follow each other on one line together. The cells of a table and the columns of a page are therefore lines of their own, in the order in which the program that made the file has written them. Cells that stand closer than about a letter are one line. `rect` says how they stand to each other.
+
+PDFium reads a page that is damaged as far as it can, and does not say so. Text behind the damage is then missing. A PDF that can not be opened, or a page that can not be loaded, is `failed`.
+
+`edit` answers a PDF with `unsupported`, and `capabilities().pdf` lists every edit of GenOffice's PDF editor as not supported. [`clara-office-render`](https://github.com/sprintsolo/clara-office/blob/main/web/library/render/README.md) draws the pages.
+
 ## Open a file that has a password
 
-Pass the password of a Word or Excel file beside its bytes, to `read` and to `edit`:
+Pass the password of a Word or Excel file beside its bytes, to `read` and to `edit`, and the one of a PDF to `read`:
 
 ```js
 const source = await readFile('salaries.xlsx')
@@ -131,9 +163,11 @@ else console.error(answer.status, answer.reason)
 - **The new file has the same password.** It is opened with it once more before you get it. No option gives you the edited file without its password.
 - **`locked` is the answer when the password does not open the file.** Its field `password` is `missing` when the request has none or an empty one, and `wrong` when it has another one. Do not look for these words in `reason`.
 - **A password for a file that has none changes nothing.** The file is read and edited, and the new one has no password either.
-- **The password is taken as it is**, with its spaces and capitals. It is not trimmed or normalized.
+- **The password is taken as it is**, with its spaces and capitals. It is not trimmed or normalized. When a PDF does not open with it, it is tried again in the ways in which older locks write letters such as `€`, and other programs those with accents.
 - **Only the process that does the work gets the password**, in the message that also holds the file. It is in no answer, no error, no file, and no argument or variable of a process.
 - **The new file is locked as current versions of Office do it**, with AES and 256 bits, also when the first one was locked in the way of Office 2007.
+
+**A PDF can have two passwords**: one to open it, and one that also permits everything. Each of them reads all of it, and `allowed` says what the one that you passed permits. A PDF that has only the second one opens without a password.
 
 These files are still refused:
 
@@ -141,7 +175,8 @@ These files are still refused:
 - `.doc`, `.xls` and OpenDocument files, with every password.
 - A second file for `append_document` that has a password. Its edit is `unsupported`.
 - Files that are locked in a way that GenOffice does not open, such as with RC4, or by the rights management of a company, which has no password. They are `unsupported`, and never `wrong`.
-- A password of more than 255 characters opens a file, and `edit` cannot set it again.
+- PDFs that are locked with a certificate, which have no password, and PDFs of which only the attached files are locked. They are `unsupported`, and never `wrong`.
+- A password of more than 255 characters opens a Word or Excel file, and `edit` cannot set it again.
 
 ## Places
 
@@ -175,6 +210,20 @@ An edit to something that an earlier edit deleted is `failed`, and names both. S
 In a document, `replace_blocks` takes away the blocks that it replaces, also when it puts one paragraph in the place of one other. An edit to the old number is `failed` then, and names both edits. Give the new block a name and use that. A range, such as `startBlockIndex` and `endBlockIndex`, has to be the blocks that stand there in your file: when an edit moved one of them away or put another between, the range is `failed`. A name stands for one place, so it is given as both ends or as neither.
 
 In a deck, three things count what is there when the edit runs, not what was in the file: `srcPara`, `srcRun` and `paragraph`, which are positions in a text. `to` of `reorderElement` is a position among the elements as they are then.
+
+### Places in a PDF
+
+| Place                      | What it is                                                                 |
+| -------------------------- | -------------------------------------------------------------------------- |
+| `{ page }`                 | A page, counted from 0                                                     |
+| `{ page, rect }`           | An area of a page: a line, a comment, a link, a form field or a text found |
+| `{ field: 'buyer.name' }`  | A form field by its full name. Its `widgets` say where it stands           |
+| `{ bookmark: [2, 0] }`     | The way to a bookmark: the first one under the third                       |
+| `{ attachment: 'a.xlsx' }` | An attached file by its name                                               |
+
+`rect` is `[left, bottom, right, top]` in points, 72 to an inch, with x to the right and y **up**. It means the page as the file has it, before the page is turned. `box` of the page is the part that is shown, in the same numbers. Its left and bottom are not always 0.
+
+For a picture of `clara-office-render`, which has 192 dots to an inch, a place on a page that is not turned begins at the pixel `(left - box[0]) * 192 / 72` from the left and `(box[3] - top) * 192 / 72` from the top.
 
 ### Places in a workbook
 
@@ -233,7 +282,7 @@ In `changes`, `before` is `null` for what is new, and `after` for what is gone. 
 
 The steps are `open`, `address` (the place was left out, is not in the file, or is gone), `apply` (a field is wrong, or the edit changed nothing), `recalculate` (a formula that depends on an edit could not be calculated), `save`, `check` (the new file is not what the edits should have made of it) and `crash` (the process ended without an answer).
 
-Presentations with a password, `.doc`, `.xls` and `.ppt` files, and files of any other kind are `unsupported`, and so are archives in the ZIP64 format. `size` is reached by a file with more than 10,000 parts, a part of more than 512 MB, or more than 1.5 GB in all when it is unpacked. [How large a file can be](#how-large-a-file-can-be) has the numbers for `time` and `memory`.
+Presentations with a password, `.doc`, `.xls` and `.ppt` files, and files of any other kind are `unsupported`, and so are archives in the ZIP64 format. So is `find` for a file that is not a PDF. `size` is reached by a file with more than 10,000 parts, a part of more than 512 MB, or more than 1.5 GB in all when it is unpacked. [How large a file can be](#how-large-a-file-can-be) has the numbers for `time` and `memory`. A PDF reaches `size` when it needs more than 2,048 MB in PDFium, the engine that reads it, which can not have more. Raising `memoryMb` does not help there.
 
 A call throws only for a wrong argument, or when the process cannot be started or measured.
 
@@ -539,6 +588,15 @@ What an edit takes depends on the number of cells, paragraphs and slides more th
 - **The default limits hold every edit of a workbook of 500,000 cells**, which takes at most 25 seconds and 1.5 GB here. Raise both for a larger workbook.
 - **Pictures add 6 to 13 times their size** to what the file takes without them, whatever the edit is. Those of both files count when one is appended.
 - **A password adds about a second to an edit and 0.3 seconds to reading**, for the unlocking and the locking. For a large file it adds more: 1.6 seconds and 320 MB to an edit of a document of 50 MB, and 5.4 seconds and 590 MB for one of 150 MB. These are the middle values of three runs.
+
+**A PDF takes about a second for every 100 pages of text to read.** These are the middle values of three runs. The computer was busier then, at a load of 15 to 22, so the time is that of the processor.
+
+| PDF                                         | Read          |
+| ------------------------------------------- | ------------- |
+| 10 pages of text                            | 0.8 s, 240 MB |
+| 100 pages of text                           | 1.8 s, 280 MB |
+| 1,000 pages of text                         | 9.1 s, 600 MB |
+| 20 scanned pages at 200 dots an inch, 26 MB | 0.6 s, 290 MB |
 
 In a Linux container with two processors, the same edits took up to half as long again and 30 to 120 MB less. `web/scripts/measure-library.mjs` in the repository makes these files and measures them on your own server.
 

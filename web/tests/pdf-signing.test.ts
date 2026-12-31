@@ -103,7 +103,7 @@ const sign = (certId: string) =>
 
 beforeEach(() => {
   vi.resetModules()
-  vi.doMock('node:fs', () => import('../runtime/node/fs'))
+  vi.doMock('node:fs', () => import('../runtime/pdf-node/fs'))
   vi.doMock('node:fs/promises', async () => (await import('../runtime/node/fs')).promises)
   vi.doMock('electron', () => import('../runtime/electron-main'))
   ;[listeners, told, stored, results, picked] = [[], [], [], new Map(), 0]
