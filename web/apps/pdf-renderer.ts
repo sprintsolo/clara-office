@@ -1,4 +1,5 @@
 import { flushSync } from 'react-dom'
+import { followChangesOfFile } from './pdf-file-changes'
 import { tellWhenSignaturesAreNotKept } from './pdf-kept-signatures'
 import { drawKoreanLettersOnPictures } from './pdf-letters-on-pictures'
 import { refuseFieldsWithoutFont } from './pdf-letters-without-font'
@@ -18,6 +19,7 @@ window.pdfApi.pickCertificate = async () => {
 }
 
 answerWhetherPdfCanBeRead()
+followChangesOfFile()
 tellWorkerOfUnfinishedText()
 refuseFieldsWithoutFont()
 drawKoreanLettersOnPictures()

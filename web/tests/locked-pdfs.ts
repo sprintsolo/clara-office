@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { loadPdfium, saveDoc, withDocument } from '../../apps/pdf/src/main/text-edit'
 import type { SavePdfRequest } from '../../apps/pdf/src/shared/ipc'
 import { decryptDocument, encryptDocumentWithOriginalProtection } from '../pdf/lock'
 
@@ -108,6 +109,18 @@ export async function filledInByPdfJs(file: Uint8Array, password: string, value:
   } finally {
     await loading.destroy()
   }
+}
+
+const FPDF_REMOVE_SECURITY = 3
+export async function unlockedByPdfiumOnly(file: Uint8Array, password: string) {
+  const pdfium = (await loadPdfium()) as Awaited<ReturnType<typeof loadPdfium>> & {
+    _FPDF_SaveAsCopy(document: number, writer: number, flags: number): number
+  }
+  const unlocking = Object.assign(Object.create(pdfium), {
+    _PDFiumExt_SaveAsCopy: (document: number, writer: number) =>
+      pdfium._FPDF_SaveAsCopy(document, writer, FPDF_REMOVE_SECURITY),
+  })
+  return withDocument(pdfium, file, async (document) => saveDoc(unlocking, document), password)
 }
 
 export async function streamOf(file: Uint8Array, is: (dict: PDFDict) => boolean) {
