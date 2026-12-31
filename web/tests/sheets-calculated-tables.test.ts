@@ -28,6 +28,9 @@ const sheets = [
       table('Report', ['Net']),
       table('Moved', ['Net']),
       table('Refused', ['Net']),
+      table('\\Stock', ['Net']),
+      table('Sales?2026', ['Net']),
+      table('売上・計', ['Net']),
     ],
   },
   { id: 's2', name: 'Report', tables: [] },
@@ -48,6 +51,9 @@ const tables = tablesToCalculate(
     ['Report', { sheetId: 's1', range: area(5, 1) }],
     ['Report_2', { sheetId: 's1', range: area(5, 1) }],
     ['Moved', { sheetId: 's2', range: area(5, 1) }],
+    ['\\Stock', { sheetId: 's1', range: area(5, 1) }],
+    ['Sales?2026', { sheetId: 's1', range: area(5, 1) }],
+    ['売上・計', { sheetId: 's1', range: area(5, 1) }],
   ]),
 )
 const isCalculated = (formula: string) => {
@@ -55,7 +61,7 @@ const isCalculated = (formula: string) => {
   return !containsUnresolvedNames(read) && !isReadDifferently(read, new Map())
 }
 
-test('a table that Univer has not, or under another name, is left out', () => {
+test('a table that Univer has not, under another name or does not read, is left out', () => {
   expect([...tables.keys()]).toEqual(['Stock', '재고', 'Prices_2026'])
 })
 

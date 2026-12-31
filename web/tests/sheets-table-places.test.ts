@@ -180,6 +180,44 @@ test('undo brings back the totals row as the one of the table', () => {
   expect(place()).toEqual(FILE_PLACE)
 })
 
+test('undo of a column that took the place of another one brings back the name', () => {
+  const { place, change, edit, undo } = withHistory()
+  edit(removeColumn(4))
+  edit({ kind: 'insert-cols', index: 4, count: 1 })
+  change(withoutTotals)
+  undo()
+  undo()
+  expect(place()).toEqual({ ...FILE_PLACE, ...withoutTotals })
+})
+
+test('undo brings back a last column that another one had replaced', () => {
+  const { place, change, edit, undo } = withHistory()
+  edit(removeColumn(5))
+  edit({ kind: 'insert-cols', index: 5, count: 1 })
+  change({ area, names: ['Item', 'Count', 'New'] })
+  undo()
+  undo()
+  expect(place()).toEqual(FILE_PLACE)
+})
+
+test('a totals row that is deleted after the table got a new size is not saved as one', () => {
+  const { change, edit, undo, saved } = withHistory()
+  change({ area: { ...area, endRow: 10 } })
+  edit(removeRows(10))
+  expect(saved()).toMatchObject({ area: { ...area, endRow: 9 }, totalsRow: false })
+  undo()
+  expect(saved()?.area).toEqual({ ...area, endRow: 10 })
+  expect(saved()).not.toHaveProperty('totalsRow', false)
+})
+
+test('a moved row leaves the table that was drawn around it when it goes back', () => {
+  const { place, change, edit } = withHistory()
+  edit({ kind: 'move-rows', index: 1, count: 1, before: 12 })
+  change({ area: { ...area, startRow: 1, endRow: 13 } })
+  edit({ kind: 'move-rows', index: 11, count: 1, before: 1 })
+  expect(place()).toEqual({ ...FILE_PLACE, area: { ...area, endRow: 13 } })
+})
+
 test('undo leaves a table without a column that it never had', () => {
   const { place, change, edit, undo } = withHistory()
   edit(removeColumn(6))
@@ -329,7 +367,9 @@ test('any order of changes to a table, moved rows and columns, undo and redo', (
       const axis = random(2) === 0 ? 'rows' : 'columns'
       const lines = table[axis]
       const { area, hasHeader, hasTotals } = table.place
-      const [index, count, choice] = [random(12), 1 + random(3), random(21)]
+      const near = axis === 'rows' ? area.startRow : area.startColumn
+      const index = random(2) === 0 ? random(12) : Math.max(0, near - 1 + random(6))
+      const [count, choice] = [1 + random(3), random(21)]
       const kindOf = (action: string) => `${action}-${axis === 'rows' ? 'rows' : 'cols'}`
       if (choice < 4) {
         const ids = table.insert(axis, index, count)
@@ -371,12 +411,15 @@ test('any order of changes to a table, moved rows and columns, undo and redo', (
         steps.push('rename')
       } else {
         if (choice < 17) {
-          const startColumn = Math.max(0, area.startColumn - 1 + random(3))
+          const startColumn = Math.min(
+            Math.max(0, area.startColumn - 1 + random(3)),
+            area.endColumn,
+          )
           const next = {
             ...area,
             endRow: Math.max(area.startRow + 2, area.endRow - 2 + random(5)),
-            startColumn: Math.min(startColumn, area.endColumn),
-            endColumn: Math.max(area.startColumn, area.endColumn - 1 + random(3)),
+            startColumn,
+            endColumn: Math.max(startColumn, area.endColumn - 1 + random(3)),
           }
           table.resize(next, nameOf)
           const { area: resized, names } = table.place
