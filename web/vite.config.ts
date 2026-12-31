@@ -8,7 +8,13 @@ import { chineseFontsOnDemand } from './chinese-fonts-on-demand'
 import { insertMenuButton } from './menu-button'
 import { jszipMessageChannel } from './jszip-message-channel'
 import { ownName } from './own-name'
-import { PDF_BUILT_IN_AI, PDF_NODE, PDF_REPLACED_MODULES, pdfjsFiles } from './pdf-build'
+import {
+  certificatesFromFilesOnly,
+  PDF_BUILT_IN_AI,
+  PDF_NODE,
+  PDF_REPLACED_MODULES,
+  pdfjsFiles,
+} from './pdf-build'
 import { singleCarlitoFonts } from './single-carlito-fonts'
 import { skipProseMirrorSelection } from './skip-prosemirror-selection'
 import { splitInterfaceText } from './split-interface-text'
@@ -633,7 +639,7 @@ export default defineConfig({
       skipProseMirrorSelection(),
       jszipMessageChannel(repo),
     ],
-    app === 'pdf' && pdfjsFiles(require),
+    app === 'pdf' && [pdfjsFiles(require), certificatesFromFilesOnly(repo)],
     listSources(),
   ],
   worker: {

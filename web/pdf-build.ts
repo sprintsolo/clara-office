@@ -42,6 +42,16 @@ export const PDF_REPLACED_MODULES = [
     importer: 'apps/pdf/src/renderer/App.tsx',
     stub: 'stub/pdf-autosave.ts',
   },
+  ...['pdf-main', 'pdf-sign', 'system-certificates'].map((name) => ({
+    id: './pdf-signatures',
+    importer: `apps/pdf/src/main/${name}.ts`,
+    stub: '../pdf/signatures.ts',
+  })),
+  {
+    id: './cert-sign-strings',
+    importer: 'apps/pdf/src/renderer/i18n/strings.ts',
+    stub: 'stub/pdf-cert-sign-strings.ts',
+  },
 ]
 
 export const PDF_BUILT_IN_AI: BuiltInAi = {
@@ -51,6 +61,29 @@ export const PDF_BUILT_IN_AI: BuiltInAi = {
     messages: ['aiRegionToolTip', 'aiRegionTool', 'ocrRecognizeTip'],
   },
   separators: ['ribbon-sep'],
+}
+
+const OFFERS_CERTIFICATES_OF_SYSTEM =
+  "const IS_MAC = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform)"
+
+/** A page cannot reach the certificates of the operating system. GenOffice leaves them out on a Mac. */
+export function certificatesFromFilesOnly(repo: string): Plugin {
+  const dialog = resolve(repo, 'apps/pdf/src/renderer/CertSignDialog.tsx')
+  let isApplied = false
+  return {
+    name: 'certificates-from-files-only',
+    enforce: 'pre',
+    transform(code, id) {
+      if (id !== dialog) return null
+      if (!code.includes(OFFERS_CERTIFICATES_OF_SYSTEM))
+        this.error('the dialog for signing decides in another way whose certificates it offers')
+      isApplied = true
+      return { code: code.replace(OFFERS_CERTIFICATES_OF_SYSTEM, 'const IS_MAC = true'), map: null }
+    },
+    renderStart() {
+      if (!isApplied) this.error('the dialog for signing still offers certificates of the system')
+    },
+  }
 }
 
 /** PDF.js also publishes a sandbox for scripts in a document, which GenOffice does not run. */

@@ -342,16 +342,17 @@ These are medians of two or three runs in Chrome 159 on a Mac with an M4 process
 - In a PDF: the fonts of your computer for text that you add or correct, because a page cannot read their files. A corrected line keeps the font of the document when that font has all its letters. Otherwise the new letters, or the whole line, get another font. For Latin letters that is one of the same width as Arial, Times New Roman, Courier New, Calibri or Cambria, or the one of these that is closest. For Korean letters it is Clara Sans KR, a sans serif font in the regular weight. A serif (myeongjo) or bold Korean line that you correct can therefore turn to sans serif and to the regular weight. A text that you add with Latin and Korean letters in it has Clara Sans KR for both.
 - In a PDF: letters that Clara Sans KR does not have, such as emoji, Thai, old Hangul, and Chinese characters outside the Korean standard KS X 1001. Three of the 4,888 in it are missing too: U+9699, and the compatibility characters U+F95F and U+F9AA. The editor says so and does not put them in.
 - In a PDF form with XFA, which Adobe LiveCycle makes: keeping the XFA data. The editor says so when it opens the form, and saves the other fields.
-- In a PDF: signing with a certificate, because GenOffice does it with the cryptography of Node.js, which the page does not have yet.
+- In a PDF: signing with a certificate whose key is not an RSA key, as in GenOffice. The editor says so.
+- Some signatures of a PDF are listed as ones that cannot be checked: time stamps, RSA-PSS, Ed25519, and the older kinds `adbe.x509.rsa_sha1` and `adbe.pkcs7.sha1`. Whether a certificate was revoked is not checked, as in GenOffice. SHA-1 and RSA keys of 1024 bits count as valid. A signer is trusted by the list of root certificates that Mozilla trusts for e-mail, and only when the PDF holds the root certificate, too. The signers of many countries and companies are not below one of these roots. The editor then says that the content is intact and the signer not trusted.
 - Converting a PDF to Word, Excel, PowerPoint, Markdown or HTML, because GenOffice does it in its shell, outside the editor. The entries of `PDF Converter` for these do nothing yet. Exporting the pages as pictures works.
-- PDF files with a password have not been tested.
+- Opening and editing PDF files with a password has not been tested. They cannot be signed, as in GenOffice, and the editor says so.
 
 ## Not included
 
 - Markdown and HTML editing, and Hancom (`.hwp`) documents. GenOffice has these; this port does not cover them.
 - Real-time co-editing.
 - GenOffice's built-in AI (including AI proofreading/grammar, thesaurus/synonyms and translation), account sign-in, usage statistics, updater and font downloads. They cannot work here, because the page and its worker reach no other site.
-- Recognizing the text of a scanned PDF, and signing with a certificate that the operating system keeps. GenOffice uses programs of the operating system for both, which a page cannot start.
+- Recognizing the text of a scanned PDF, and signing with a certificate that the operating system keeps. GenOffice uses programs of the operating system for both, which a page cannot start. A page signs with a certificate file (`.p12` or `.pfx`).
 - Features that GenOffice itself does not build: inserting OLE objects, online pictures, dictation and Word screenshots.
 
 ## How it works

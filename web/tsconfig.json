@@ -3,6 +3,7 @@
   "compilerOptions": {
     "lib": ["ES2023", "ES2024.ArrayBuffer", "DOM", "DOM.Iterable", "ESNext.Disposable"],
     "types": ["vite/client"],
+    "jsx": "react-jsx",
     "noUncheckedIndexedAccess": true,
     "allowImportingTsExtensions": true,
     "paths": { "jszip-real": ["../node_modules/jszip/index.d.ts"] }
@@ -11,11 +12,14 @@
     "apps/sheets-undo-keeps-formulas.ts",
     "cli/ws.d.ts",
     "embed/embed.ts",
+    "pdf/**/*.ts",
     "runtime/**/*.ts",
     "vite.config.ts",
     "tests/**/*.ts"
   ],
   "exclude": [
+    "pdf/draw-fields.ts",
+    "pdf/field-font.ts",
     "runtime/stub/auto-save.ts",
     "runtime/stub/doc2docx-lazy.ts",
     "runtime/stub/docs-agent-tools.ts",
@@ -62,6 +66,10 @@
     "tests/docs-questions.test.ts",
     "tests/pdf-korean-fields.test.ts",
     "tests/pdf-own-fonts.test.ts",
+    "tests/browser/pdf-signatures.spec.ts",
+    "tests/pdf-signatures.test.ts",
+    "tests/pdf-signing.test.ts",
+    "tests/signed-pdfs.ts",
     "tests/sheets-calculated-tables.test.ts",
     "tests/sheets-table-places.test.ts",
     "tests/sheets-hidden-cells.test.ts",
