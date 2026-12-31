@@ -341,6 +341,7 @@ After an error the editor shows the reason and nothing else. An empty document i
 - **A save adds to the file.** The changes come behind the bytes that you gave, as GenOffice writes them. As in GenOffice, a copy made with Save As leaves the earlier versions out when they take up more than a sixth of the file, unless the file is signed.
 - **Text that is being written counts as unsaved**, although a comment or a corrected line is in the document only when the person has finished it.
 - **Pages exported as pictures come one by one**, each with a call of `onSave`, and not as one set.
+- **Signing:** when a person signs the document, `onSave` gets the signed copy as `'document'`, under the name that the person gave it. Refuse it, and the editor stays with the document as it was. The certificate and its password never reach the application.
 - **Left out:** GenOffice's built-in AI with its search for and creation of pictures, the recognition of text in scanned pages, and signing with a certificate that the operating system keeps. The last two need programs of the operating system. [The README](../README.md#not-working-yet) lists what is not there yet.
 
 ## What your page needs

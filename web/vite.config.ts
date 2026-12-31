@@ -8,7 +8,12 @@ import { chineseFontsOnDemand } from './chinese-fonts-on-demand'
 import { insertMenuButton } from './menu-button'
 import { jszipMessageChannel } from './jszip-message-channel'
 import { ownName } from './own-name'
-import { PDF_BUILT_IN_AI, PDF_REPLACED_MODULES, pdfjsFiles } from './pdf-build'
+import {
+  certificatesFromFilesOnly,
+  PDF_BUILT_IN_AI,
+  PDF_REPLACED_MODULES,
+  pdfjsFiles,
+} from './pdf-build'
 import { singleCarlitoFonts } from './single-carlito-fonts'
 import { skipProseMirrorSelection } from './skip-prosemirror-selection'
 import { splitInterfaceText } from './split-interface-text'
@@ -414,6 +419,8 @@ function desktop(side: 'main' | 'renderer'): Plugin {
         const node = id.replace(/^node:/, '')
         if (node === 'buffer' || node === 'events')
           return resolve(here, `node_modules/${node}/${node === 'buffer' ? 'index' : 'events'}.js`)
+        if (node === 'crypto' && (!app || app === 'pdf'))
+          return at('node/crypto-with-certificates.ts')
         if (NODE[node]) return at(NODE[node])
         if (NODE_MISC.includes(node)) return at('node/misc.ts')
         if (id === 'jszip') return at('stub/jszip.ts')
@@ -633,7 +640,7 @@ export default defineConfig({
       skipProseMirrorSelection(),
       jszipMessageChannel(repo),
     ],
-    app === 'pdf' && pdfjsFiles(require),
+    app === 'pdf' && [pdfjsFiles(require), certificatesFromFilesOnly(repo)],
     listSources(),
   ],
   worker: {
