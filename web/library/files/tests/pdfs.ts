@@ -172,5 +172,5 @@ export const withFormattedNote = () =>
     ],
   )
 
-export const rowOfCells = () =>
-  pdfOf([{ drawing: text(['1,485', '1,582', '1,633'].join(' '.repeat(25)), 20, 200) }])
+export const rowOfCells = (...cells: string[]) =>
+  pdfOf([{ drawing: text(cells.join(' '.repeat(25)), 20, 200) }])

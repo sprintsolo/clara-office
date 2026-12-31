@@ -182,7 +182,7 @@ describe('an edit that can not be done', () => {
   })
 
   test('is told when GenOffice would put the new text in another place', async () => {
-    const file = rowOfCells()
+    const file = rowOfCells('1,485', '1,633')
     const { rect } = lineOf(await read(file), '1,633').place as PagePlace
     const answer = await edits(file, replace(await read(file), '1,633', '1,700'))
     expect(answer).toMatchObject({
@@ -195,7 +195,7 @@ describe('an edit that can not be done', () => {
   })
 
   test('is told when GenOffice would move the other cells of a row', async () => {
-    const file = rowOfCells()
+    const file = rowOfCells('1,485', '1,582', '1,633')
     const answer = await edits(file, replace(await read(file), '1,485', 'About 1,500'))
     expect(answer).toMatchObject({
       status: 'failed',

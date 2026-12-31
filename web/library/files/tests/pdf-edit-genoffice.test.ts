@@ -230,7 +230,7 @@ test('GenOffice changes the colours of a page with a changed text', async () => 
 
 test('GenOffice moves the other cells of a row with a changed text', async () => {
   const { skipped, bytes } = await savedAlone(
-    rowOfCells(),
+    rowOfCells('1,485', '1,582', '1,633'),
     replaced([20, 197, 50, 210], '1,485', 'About 1,500'),
   )
   expect(skipped).toEqual([])
@@ -243,7 +243,7 @@ test('GenOffice moves the other cells of a row with a changed text', async () =>
     )
     return columns.some((x) => [201, 203, 205, 207].some((y) => at(x, y) < 128))
   }
-  expect(await isInked(rowOfCells())).toBe(true)
+  expect(await isInked(rowOfCells('1,485', '1,582', '1,633'))).toBe(true)
   expect(await isInked(bytes)).toBe(false)
 })
 
