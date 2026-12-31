@@ -1,9 +1,25 @@
+import { PDFName } from 'pdf-lib'
 import { expect, test } from 'vitest'
 import { decryptDocument, encryptDocument } from '../../apps/pdf/src/main/pdf-crypt'
 import { applySaveRequest, extractPagesBytes } from '../../apps/pdf/src/main/save-pdf'
 import { listPageImages } from '../../apps/pdf/src/main/image-edit'
-import { validateTextEdits } from '../../apps/pdf/src/main/text-edit'
-import { edited, everythingAllowed, readWith, REFUSED, sample, withAttachment } from './locked-pdfs'
+import {
+  loadPdfium,
+  saveDoc,
+  validateTextEdits,
+  withDocument,
+} from '../../apps/pdf/src/main/text-edit'
+import {
+  edited,
+  everythingAllowed,
+  hasType,
+  readWith,
+  REFUSED,
+  sample,
+  streamOf,
+  withAttachment,
+  withCompressedMetadata,
+} from './locked-pdfs'
 
 const OPEN = { userPassword: 'open' }
 const saveAs = (file: Uint8Array) =>
@@ -35,9 +51,21 @@ test('GenOffice does not unlock a PDF with an attachment that it has saved', asy
   await expect(decryptDocument(file, 'open')).rejects.toThrow('could not decrypt stream')
 })
 
-test('GenOffice takes no page out of a locked PDF, and does not look into it', async () => {
+test('GenOffice takes no page out of a locked PDF', async () => {
+  await expect(extractPagesBytes(sample('form-locked.pdf'), [0])).rejects.toThrow('encrypted')
+})
+
+test('GenOffice finds no pictures and checks no text in a locked PDF', async () => {
   const file = sample('form-locked.pdf')
-  await expect(extractPagesBytes(file, [0])).rejects.toThrow('encrypted')
   await expect(listPageImages(file)).rejects.toThrow('could not load')
   await expect(validateTextEdits(file, [])).rejects.toThrow('could not load')
+})
+
+test('GenOffice writes compressed metadata without saying that it is compressed', async () => {
+  const file = await (await withCompressedMetadata('words '.repeat(50))).save()
+  const pdfium = await loadPdfium()
+  const written = await withDocument(pdfium, file, async (document) => saveDoc(pdfium, document))
+  const metadata = await streamOf(written, hasType('Metadata'))
+  expect(metadata!.dict.has(PDFName.of('Filter'))).toBe(false)
+  expect(Buffer.from(metadata!.contents).toString()).not.toContain('words')
 })

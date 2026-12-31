@@ -13,6 +13,7 @@ import {
   sample,
   streamOf,
   withAttachment,
+  withCompressedMetadata,
 } from './locked-pdfs'
 
 const lockedWith = async (
@@ -96,9 +97,7 @@ test('an attachment keeps its bytes after every save', async () => {
 
 test('compressed metadata can be read after the file was unlocked', async () => {
   const words = `<x:xmpmeta xmlns:x="adobe:ns:meta/">${'words '.repeat(50)}</x:xmpmeta>`
-  const document = await PDFDocument.load(sample('form.pdf'))
-  const metadata = document.context.flateStream(words, { Type: 'Metadata', Subtype: 'XML' })
-  document.catalog.set(PDFName.of('Metadata'), document.context.register(metadata))
+  const document = await withCompressedMetadata(words)
   const { bytes } = await decryptDocument(await lockedWith(document, 'open'), 'open')
   const stream = await streamOf(bytes, hasType('Metadata'))
   expect(stream!.dict.has(PDFName.of('Filter'))).toBe(false)

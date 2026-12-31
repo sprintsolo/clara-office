@@ -56,6 +56,13 @@ export async function withAttachment(contents: string): Promise<PDFDocument> {
   return document
 }
 
+export async function withCompressedMetadata(words: string): Promise<PDFDocument> {
+  const document = await PDFDocument.load(sample('form.pdf'))
+  const metadata = document.context.flateStream(words, { Type: 'Metadata', Subtype: 'XML' })
+  document.catalog.set(PDFName.of('Metadata'), document.context.register(metadata))
+  return document
+}
+
 export async function streamOf(file: Uint8Array, is: (dict: PDFDict) => boolean) {
   const { context } = await PDFDocument.load(file)
   return context

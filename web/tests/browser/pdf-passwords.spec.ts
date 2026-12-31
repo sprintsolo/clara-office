@@ -25,6 +25,13 @@ async function chooseFromFile(page: Page, entry: string | RegExp) {
 const save = (page: Page) => page.keyboard.press('ControlOrMeta+s')
 const drawBox = (page: Page) => draw(page, page, 'Rectangle', [0.6, 0.6], [0.8, 0.7])
 
+const protection = (page: Page) => page.locator('.pdf-protect-dialog')
+async function openProtection(page: Page) {
+  await tab(page, 'Annotate')
+  await tool(page, 'Protect')
+  await expect(protection(page)).toBeVisible()
+}
+
 async function lockOf(file: Uint8Array, password?: string) {
   const loading = getDocument({ data: new Uint8Array(file), password, verbosity: 0 })
   try {
@@ -66,7 +73,6 @@ test('a locked PDF is asked about, edited and saved twice, and keeps both passwo
   page,
 }) => {
   const downloads = collectDownloads(page)
-  const allSaidAndKept = recordAllSaidAndKept(page)
   const problems = await openLocked(page, FORM)
   await expect(question(page)).toBeVisible({ timeout: 30_000 })
   await expect(question(page).getByRole('alert')).toHaveCount(0)
@@ -89,8 +95,34 @@ test('a locked PDF is asked about, edited and saved twice, and keeps both passwo
     expect(await lockOf(saved, password)).toMatchObject({
       kinds: ['Square', 'Square', ...before.kinds],
     })
-  expect(await allSaidAndKept()).not.toMatch(/WRONG-one|열려라/)
   expect(problems).toEqual([])
+})
+
+test('no password is in a message, an address or what the browser keeps', async ({ page }) => {
+  const plain = await PDFDocument.load(sample('contract.pdf'))
+  const permissions = { printing: true, modifying: true, copying: true, annotating: true }
+  encryptDocument(plain, { userPassword: 'READER-pw', ownerPassword: 'OWNER-pw', permissions })
+  const downloads = collectDownloads(page)
+  const allSaidAndKept = recordAllSaidAndKept(page)
+  await openLocked(page, { file: await plain.save({ useObjectStreams: false }) })
+  await answer(page, 'WRONG-pw')
+  await expect(question(page).getByRole('alert')).toBeVisible()
+  await answer(page, 'READER-pw')
+  await isReady(page)
+  await chooseFromFile(page, /^Enter Owner Password/)
+  await answer(page, 'OWNER-pw')
+  await isReady(page)
+  await openProtection(page)
+  const passwords = protection(page).locator('input[type=password]')
+  await passwords.nth(0).fill('NEW-pw')
+  await passwords.nth(1).fill('NEW-pw')
+  await protection(page).getByRole('button', { name: 'Apply' }).click()
+  await save(page)
+  await expect.poll(() => downloads.length).toBe(1)
+  expect(await lockOf(await downloads[0]!.bytes, 'NEW-pw')).toMatchObject({ pages: 4 })
+  const all = await allSaidAndKept()
+  expect(all).toContain('/pdf.html')
+  expect(all).not.toMatch(/(WRONG|READER|OWNER|NEW)-pw/)
 })
 
 test('a PDF that its owner forbids to change is only read, until the owner opens it', async ({
@@ -113,6 +145,7 @@ test('a PDF that its owner forbids to change is only read, until the owner opens
   await answer(page, CONTRACT.owner)
   await expect(isReadOnly(page)).toHaveCount(0)
   await isReady(page)
+  await expect(isReadOnly(page)).toHaveCount(0)
   await drawBox(page)
   await save(page)
   await expect.poll(() => downloads.length).toBe(1)
@@ -138,6 +171,7 @@ test('a PDF that opens without a password is changed by its owner only', async (
   await answer(page, 'owner')
   await expect(isReadOnly(page)).toHaveCount(0)
   await isReady(page)
+  await expect(isReadOnly(page)).toHaveCount(0)
   await drawBox(page)
   await save(page)
   await expect.poll(() => downloads.length).toBe(1)
@@ -145,13 +179,6 @@ test('a PDF that opens without a password is changed by its owner only', async (
   expect(rights).toMatchObject({ kinds: expect.arrayContaining(['Square']) })
   expect(rights.rights).not.toBeNull()
 })
-
-const protection = (page: Page) => page.locator('.pdf-protect-dialog')
-async function openProtection(page: Page) {
-  await tab(page, 'Annotate')
-  await tool(page, 'Protect')
-  await expect(protection(page)).toBeVisible()
-}
 
 test('the owner sets, changes and removes the passwords, and a long one is refused', async ({
   page,

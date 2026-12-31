@@ -342,7 +342,7 @@ These are medians of two or three runs in Chrome 159 on a Mac with an M4 process
 - In a PDF: adding new text to a page, because GenOffice draws it with a font file of the computer, and a page cannot read one. Correcting text that is there works when the font of the document has the letters.
 - In a PDF: signing with a certificate, because GenOffice does it with the cryptography of Node.js, which the page does not have yet.
 - Converting a PDF to Word, Excel, PowerPoint, Markdown or HTML, because GenOffice does it in its shell, outside the editor. The entries of `PDF Converter` for these do nothing yet. Exporting the pages as pictures works.
-- In a PDF with a password: printing it, making the file smaller, and cropping, resizing, splitting or combining its pages, also with those of another file. GenOffice reads the file without the password for these. Comments, forms, corrections of text and pictures work, and so do rotating, moving, adding, deleting and extracting pages. The saved file keeps its passwords. A PDF with an older lock whose password has letters such as `é` can only be read. So can one that locks its attachments in a way of their own.
+- In a PDF with a password: printing it, making the file smaller, and cropping, resizing, splitting or combining its pages, also with those of another file. GenOffice reads the file without the password for these. Comments, forms, corrections of text and pictures work, and so do rotating, moving, adding, deleting and extracting pages. The saved file keeps its passwords. A PDF with an older lock whose password has letters such as `é` can only be read. So can the rare one that locks only its attachments, or parts of it in different ways.
 
 ## Not included
 
