@@ -339,7 +339,9 @@ These are medians of two or three runs in Chrome 159 on a Mac with an M4 process
 - AutoSave in the stand-alone page, where every save is a download. In an embedded editor it saves to the application.
 - Recovery copies are lost when the tab closes, and the Word editor makes none. The page asks before it closes with unsaved changes.
 
-- In a PDF: adding new text to a page, because GenOffice draws it with a font file of the computer, and a page cannot read one. Correcting text that is there works when the font of the document has the letters.
+- In a PDF: the fonts of your computer for text that you add or correct, because a page cannot read their files. A correction keeps the font of the document for the letters that it has. For others, Latin letters get a font of the same width as Arial, Times New Roman, Courier New, Calibri or Cambria, and Korean letters get Clara Sans KR. That is a sans serif font in the regular weight, so the new letters in a serif (myeongjo) or bold Korean line look different from those beside them. A text that you add with Latin and Korean letters in it has Clara Sans KR for both.
+- In a PDF: letters that Clara Sans KR does not have, such as emoji, Thai, old Hangul, and Chinese characters outside the Korean standard KS X 1001. Three of the 4,888 in it are missing too: 隙 and two compatibility forms of 寧. The editor says so and does not put them in.
+- In a PDF form with XFA, which Adobe LiveCycle makes: keeping the XFA data. The editor says so when it opens the form, and saves the other fields.
 - In a PDF: signing with a certificate, because GenOffice does it with the cryptography of Node.js, which the page does not have yet.
 - Converting a PDF to Word, Excel, PowerPoint, Markdown or HTML, because GenOffice does it in its shell, outside the editor. The entries of `PDF Converter` for these do nothing yet. Exporting the pages as pictures works.
 - PDF files with a password have not been tested.
