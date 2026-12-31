@@ -11,20 +11,10 @@ import type {
 } from './contract'
 import { LIMITS_OF_EDIT } from './limits'
 import { inOwnProcess } from './own-process'
-import { assertRead, filesToAppend, ownCopyOf } from './request'
+import { assertLimits, assertRead, filesToAppend, ownCopyOf } from './request'
 import { leastMemoryMb, tooMuchText } from './size'
 
 export type * from './contract'
-
-const LONGEST_TIMER_MS = 2 ** 31 - 1
-const MOST_MEMORY_MB = 2 ** 20
-
-function assertLimits({ timeMs, memoryMb }: Required<Limits>): void {
-  if (!(timeMs > 0 && timeMs <= LONGEST_TIMER_MS))
-    throw new RangeError(`"timeMs" must be a number from 1 to ${LONGEST_TIMER_MS}`)
-  if (!(memoryMb > 0 && memoryMb <= MOST_MEMORY_MB))
-    throw new RangeError(`"memoryMb" must be a number from 1 to ${MOST_MEMORY_MB}`)
-}
 
 type Calls = {
   edit: [EditRequest, EditAnswer]

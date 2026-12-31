@@ -110,12 +110,12 @@ if (answer.status === 'done')
 
 ```js
 const source = await readFile('contract.pdf')
-const contract = await read({ source, find: ['Delivery date', '납품 기한'] })
+const contract = await read({ source, find: ['Delivery date', 'Total price'] })
 if (contract.status !== 'done') throw new Error(contract.reason)
 
 const { pages, fields, matches } = contract.content
 for (const { place, hasText, lines } of pages) {
-  if (!hasText) console.log(`Page ${place.page + 1} is a scan.`)
+  if (!hasText) console.log(`Page ${place.page + 1} has no text.`)
   for (const { text } of lines) console.log(text)
 }
 for (const { place, value } of fields) console.log(place.field, value)
@@ -125,14 +125,16 @@ for (const { text, places } of matches) console.log(text, places[0].page, places
 `read` gives:
 
 - **`pages`**, each with its `lines` of text, its `annotations`, its `links`, its `box`, how far it is turned, and the `label` that a viewer shows for it. A line has its text, font, size and color.
-- **`hasText`** of a page is `false` when no text is on it, as on a scan. Nothing reads the words of a picture. A scan that a program has put its words behind has text.
-- **`fields`** of a form: text, checkboxes, radio buttons, choices and signatures, with the value, the options and where each stands. The value of a signature is always `null`, and nothing says whether it is valid.
-- **`bookmarks`**, **`properties`** and **`attachments`**. Of an attached file it gives the name and the size, and not the content.
+- **`hasText`** of a page is `false` when no text is on it, as on a scan or an empty page. Nothing reads the words of a picture. A scan that a program has put its words behind has text.
+- **`fields`** of a form: text, checkboxes, radio buttons, choices and signatures, with the value, the options and where each stands. Checkboxes that share a name and stand for different things are read like radio buttons. A field that stands on no page is not listed. The value of a signature is always `null`, and nothing says whether it is valid.
+- **`bookmarks`**, **`properties`** and **`attachments`**. Of an attached file it gives the name and the size, and not the content. A file that is attached to a place on a page is with the `annotations`, as `file`.
 - **`allowed`**: what the file permits with the password that you passed. The package only tells you. Your program decides whether it keeps to that.
 - **`hasTags`** and **`hasXfa`**: whether the file says what its text is, for a screen reader, and whether it has a form of the older kind XFA. `fields` can lack a part of such a form.
-- **`matches`**, only when you pass `find`: one entry for each time that a text stands on a page, in the order of the pages. A text that goes on in the next line has a place for each line. Upper and lower case are the same, and a space also stands for the end of a line. A text that goes on on the next page is not found.
+- **`matches`**, only when you pass `find`: one entry for each time that a text stands on a page, in the order of the pages. A text that goes on in the next line has a place for each line. Upper and lower case are the same, and a space also stands for the end of a line. A word that is parted by a hyphen at the end of a line is found. A text that goes on on the next page is not, and neither is one whose lines stand more than three lines apart.
 
-A PDF has no paragraphs or tables. It has letters at places, and `read` puts the ones that follow each other on one line together. The cells of a table and the columns of a page are therefore lines of their own, in the order in which the program that made the file has written them. `rect` says how they stand to each other.
+A PDF has no paragraphs or tables. It has letters at places, and `read` puts the ones that follow each other on one line together. The cells of a table and the columns of a page are therefore lines of their own, in the order in which the program that made the file has written them. Cells that stand closer than about a letter are one line. `rect` says how they stand to each other.
+
+PDFium reads a page that is damaged as far as it can, and does not say so. Text behind the damage is then missing. A PDF that can not be opened, or a page that can not be loaded, is `failed`.
 
 `edit` answers a PDF with `unsupported`, and `capabilities().pdf` lists every edit of GenOffice's PDF editor as not supported. [`clara-office-render`](https://github.com/sprintsolo/clara-office/blob/main/web/library/render/README.md) draws the pages.
 
@@ -161,7 +163,7 @@ else console.error(answer.status, answer.reason)
 - **The new file has the same password.** It is opened with it once more before you get it. No option gives you the edited file without its password.
 - **`locked` is the answer when the password does not open the file.** Its field `password` is `missing` when the request has none or an empty one, and `wrong` when it has another one. Do not look for these words in `reason`.
 - **A password for a file that has none changes nothing.** The file is read and edited, and the new one has no password either.
-- **The password is taken as it is**, with its spaces and capitals. It is not trimmed or normalized.
+- **The password is taken as it is**, with its spaces and capitals. It is not trimmed or normalized. When a PDF does not open with it, it is tried again in the ways in which older locks write letters such as `€`, and other programs those with accents.
 - **Only the process that does the work gets the password**, in the message that also holds the file. It is in no answer, no error, no file, and no argument or variable of a process.
 - **The new file is locked as current versions of Office do it**, with AES and 256 bits, also when the first one was locked in the way of Office 2007.
 

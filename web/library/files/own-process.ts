@@ -50,10 +50,6 @@ async function startLocked(program: string, memoryMb: number) {
   throw error
 }
 
-/**
- * Starts the program beside this file and passes on its answer to the message. The process can
- * write no files, use no network and start no programs, and has ended when the answer is here.
- */
 export async function inOwnProcess<Answer>(
   program: string,
   message: object,

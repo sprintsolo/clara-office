@@ -111,9 +111,9 @@ const range = (numbers, digits) => {
 }
 
 const chosen = MEASURED.filter(
-  ({ name, as }) =>
+  ({ name, as, isPdf }) =>
     options.only.some((part) => name.includes(part)) &&
-    (!as || name.startsWith('PDF') || options.chromium !== undefined),
+    (!as || isPdf || options.chromium !== undefined),
 )
 /** Not kept in this process, which would leave less memory for what is measured. */
 const folder = mkdtempSync(join(tmpdir(), 'measure-library-'))

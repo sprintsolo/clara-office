@@ -2,7 +2,13 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { PNG } from 'pngjs'
-import { blackPictureOf, inFontWithoutFile, pdfOf, text } from '../../library/files/tests/pdfs'
+import {
+  blackPictureOf,
+  freeTextOf,
+  inFontWithoutFile,
+  pdfOf,
+  text,
+} from '../../library/files/tests/pdfs'
 import type { RenderAnswer } from '../../library/render/contract'
 import { nothing, sample, test } from './render-package'
 
@@ -12,7 +18,6 @@ const NO_CHROMIUM = { chromium: undefined }
 const all = { pictures: 'all' } as const
 
 const pictureIn = (file: Uint8Array) => PNG.sync.read(Buffer.from(file))
-/** The share of an area that is not white, in points of a page that is not turned. */
 function inkIn(file: Uint8Array, [left, bottom, right, top]: readonly number[]) {
   const { width, height, data } = pictureIn(file)
   const pixels = (points: number) => Math.round((points * 192) / 72)
@@ -108,8 +113,16 @@ test('Korean text in a font that the file does not have is drawn', async ({ libr
   const missing = [{ place: { page: 0 }, what: 'text in a font that the file does not have' }]
   const rare = await named('똠뷁', 'HYGoThic-Medium', 'Korea1', 'UniKS-UCS2-H')
   expect(rare.leftOut).toEqual(missing)
+  const cp949 = await named('굴림', '#B1#BC#B8#B2', 'Korea1', 'UniKS-UCS2-H')
+  expect(cp949.substitutedFonts).toEqual([{ wanted: '굴림', used: 'GenOffice Sans KR' }])
   const japanese = await named('日本', 'HeiseiMin-W3', 'Japan1', 'UniJIS-UCS2-H')
   expect(japanese.leftOut).toEqual(missing)
+  const comment = (words: string, flags?: number) =>
+    library.rendered({ source: freeTextOf(words, flags), as: all }, NO_CHROMIUM)
+  expect((await comment('Checked')).leftOut).toEqual([])
+  expect((await comment('Checked 확인')).leftOut).toEqual(missing)
+  const hidden = 2
+  expect((await comment('Checked 확인', hidden)).leftOut).toEqual([])
 })
 
 test('a PDF with a password is drawn with it, and without it is locked', async ({ library }) => {
@@ -128,6 +141,11 @@ test('a PDF that can not be drawn says why', async ({ library }) => {
     ['a certificate', sample('form-certificate.pdf'), { status: 'unsupported' }],
     ['damage', sample('contract.pdf').subarray(0, 4_000), { status: 'failed', step: 'open' }],
     ['a page of 5 m', pdfOf([{ size: [14_400, 14_400] }]), { status: 'tooLarge', limit: 'size' }],
+    [
+      'a page of 568 km',
+      pdfOf([{ size: [2 ** 30 * 1.5, 1] }]),
+      { status: 'tooLarge', limit: 'size' },
+    ],
   ]
   for (const [name, source, answer] of answers)
     expect(await library.answer({ source, as: all }, NO_CHROMIUM), name).toMatchObject(answer)

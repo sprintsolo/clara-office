@@ -74,26 +74,31 @@ export type Place = Places[Format]
  */
 export type Edit = { op: string; as?: string; [field: string]: unknown }
 
-export type EditRequest = Omit<ReadRequest, 'find'> & {
-  edits: readonly Edit[]
-  /**
-   * Excel: take a file in which formulas that depend on an edit still show their old value, or
-   * none, because they could not be calculated. `staleFormulas` of the answer lists them.
-   */
-  allowStaleFormulas?: boolean
-}
-export type ReadRequest = {
+/** The bytes of a file, and its password when it has one. */
+export type FileRequest = {
   source: Uint8Array
   /**
    * Of a Word, Excel or PDF file that is locked. A file that `edit` makes of it has the same one. A
    * PDF can have two, and each of them reads it.
    */
   password?: string
+}
+export type ReadRequest = FileRequest & {
   /**
    * PDF: texts to look for on the pages. `matches` of the content has their places. Upper and lower
-   * case are the same, and a space also stands for the end of a line.
+   * case are the same, and a space also stands for the end of a line. Each has at most 1,000
+   * letters.
    */
   find?: readonly string[]
+}
+
+export type EditRequest = FileRequest & {
+  edits: readonly Edit[]
+  /**
+   * Excel: take a file in which formulas that depend on an edit still show their old value, or
+   * none, because they could not be calculated. `staleFormulas` of the answer lists them.
+   */
+  allowStaleFormulas?: boolean
 }
 
 export type Limits = {
@@ -413,7 +418,7 @@ export type PdfText = {
   text: string
   /** Of most of the line, in points. */
   fontSize: number
-  /** The name in the file, such as `Arial-BoldMT`. */
+  /** The name in the file, such as `Arial-BoldMT`. Empty for a font that is made of drawings (Type 3). */
   font: string
   /** Red, green and blue, from 0 to 255. Absent for a pattern. */
   color?: readonly [number, number, number]
@@ -430,6 +435,8 @@ export type PdfAnnotation = {
   date?: string
   /** The annotation that this one answers, by its index in the list of the page. */
   answerTo?: number
+  /** Of a `fileattachment`. `size` is in bytes. `attachments` lists only the files of the whole PDF. */
+  file?: { name: string; size: number }
 }
 export type PdfPage = {
   place: PagePlace
@@ -451,14 +458,15 @@ export type PdfField = {
   place: { field: string }
   kind: 'text' | 'checkbox' | 'radio' | 'choice' | 'signature'
   /**
-   * True or false for a checkbox, and the chosen option for a choice or a radio button. A list when
-   * a choice has several. Null when none is chosen, and for a signature.
+   * True or false for a checkbox, and the chosen option for a choice or a radio button, and for
+   * checkboxes that share a name and stand for different options. A list when a choice has several.
+   * Null when none is chosen, and for a signature.
    */
   value: string | readonly string[] | boolean | null
   options?: readonly string[]
   required: boolean
   readOnly: boolean
-  /** Where it stands. `option` is what this radio button chooses. */
+  /** Where it stands. `option` is what this radio button or checkbox chooses. */
   widgets: readonly { place: Required<PagePlace>; option?: string }[]
 }
 export type PdfBookmark = {

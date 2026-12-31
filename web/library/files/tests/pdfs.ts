@@ -1,16 +1,14 @@
 import { deflateSync } from 'node:zlib'
 
 type PageGiven = {
-  /** The operators that draw the page. */
   drawing?: string | Buffer
   size?: readonly [width: number, height: number]
-  /** More entries of the page, which can name objects of `more` from 100 on. */
   entries?: string
   resources?: string
   fonts?: string
 }
 
-const stream = (data: string | Buffer, entries = '') => {
+export const stream = (data: string | Buffer, entries = '') => {
   const packed = deflateSync(data)
   return Buffer.concat([
     Buffer.from(`<< /Length ${packed.length} /Filter /FlateDecode ${entries} >>\nstream\n`),
@@ -19,11 +17,14 @@ const stream = (data: string | Buffer, entries = '') => {
   ])
 }
 
-/** A PDF as short as it can be, with Helvetica as /F. The objects of `more` count from 100. */
-export function pdfOf(pages: readonly PageGiven[], more: readonly (string | Buffer)[] = []) {
+export function pdfOf(
+  pages: readonly PageGiven[],
+  more: readonly (string | Buffer)[] = [],
+  catalog = '',
+) {
   const numbers = pages.map((_, index) => 3 + index * 2)
   const objects = new Map<number, string | Buffer>([
-    [1, '<< /Type /Catalog /Pages 2 0 R >>'],
+    [1, `<< /Type /Catalog /Pages 2 0 R ${catalog} >>`],
     [
       2,
       `<< /Type /Pages /Count ${pages.length} /Kids [${numbers.map((number) => `${number} 0 R`).join(' ')}] >>`,
@@ -69,7 +70,6 @@ export const text = (words: string, x: number, y: number, turned = '1 0 0 1') =>
 export const planOf = (lines: number) =>
   pdfOf([{ drawing: `${text('Site plan', 20, 20)}${'0 0 m 9 9 l S\n'.repeat(lines)}` }])
 
-/** A black picture as large as the page. It is small in the file and needs its full size here. */
 export const blackPictureOf = (width: number, height: number, size: readonly [number, number]) =>
   pdfOf(
     [
@@ -87,10 +87,26 @@ export const blackPictureOf = (width: number, height: number, size: readonly [nu
     ],
   )
 
-/** Text in a font that only has a name, as old programs write Korean. The codes are of UTF-16. */
+/** A comment whose text a viewer has to draw, because the file has no picture of it. */
+export const freeTextOf = (words: string, flags = 4) =>
+  pdfOf(
+    [{ entries: '/Annots [100 0 R]' }],
+    [
+      `<< /Type /Annot /Subtype /FreeText /Rect [20 20 380 60] /F ${flags} /DA (/Helv 12 Tf 0 g) /Contents <feff${utf16Of(words)}> >>`,
+    ],
+  )
+
 export const inFontWithoutFile = (words: string, font: string, order: string, encoding: string) =>
   pdfOf(
-    [{ drawing: `BT /Named 40 Tf 20 100 Td <${utf16Of(words)}> Tj ET`, fonts: '/Named 100 0 R' }],
+    [
+      {
+        drawing: `BT /Named 40 Tf 44 TL 20 100 Td ${words
+          .split('\n')
+          .map((line) => `<${utf16Of(line)}> Tj T*`)
+          .join(' ')} ET`,
+        fonts: '/Named 100 0 R',
+      },
+    ],
     [
       `<< /Type /Font /Subtype /Type0 /BaseFont /${font} /Encoding /${encoding} /DescendantFonts [101 0 R] >>`,
       `<< /Type /Font /Subtype /CIDFontType0 /BaseFont /${font} /DW 1000 /FontDescriptor 102 0 R /CIDSystemInfo << /Registry (Adobe) /Ordering (${order}) /Supplement 1 >> >>`,

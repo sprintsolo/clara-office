@@ -1,8 +1,7 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["asn1crypto==1.5.1", "cryptography==46.0.3", "fonttools==4.61.1", "fpdf2==2.8.5", "pikepdf==10.1.0", "pillow==12.0.0", "pyhanko==0.32.0", "pymupdf==1.26.7"]
+# dependencies = ["asn1crypto==1.5.1", "cryptography==46.0.3", "fonttools==4.61.1", "fpdf2==2.8.5", "pikepdf==10.1.0", "pillow==12.0.0", "pyhanko==0.32.0", "pypdf[crypto]==6.4.0"]
 # ///
-"""A contract and a form that is filled in, and the same with the locks that a PDF can have."""
 import gzip
 import io
 from datetime import datetime, timedelta, timezone
@@ -10,7 +9,6 @@ from pathlib import Path
 from tempfile import mkdtemp
 
 import pikepdf
-import pymupdf
 from asn1crypto import x509 as asn1
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -21,6 +19,7 @@ from pikepdf import Array, Dictionary, Name, String
 from PIL import Image, ImageDraw
 from pyhanko.pdf_utils import crypt, embed, generic, writer
 from pyhanko.pdf_utils.reader import PdfFileReader
+from pypdf import PdfWriter
 
 here = Path(__file__).parent
 font = Path(mkdtemp()) / "GenOfficeSansKR.ttf"
@@ -88,7 +87,6 @@ def with_comments(file: bytes) -> bytes:
 
 
 def form() -> bytes:
-    """The values have no font in the file that could show them, as many programs write them."""
     pdf = pikepdf.new()
     page = pdf.add_blank_page(page_size=(400, 340))
     helvetica = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica))
@@ -122,15 +120,19 @@ def form() -> bytes:
     return out.getvalue()
 
 
-def locked_by_qpdf(file: bytes) -> bytes:
+def locked_by_qpdf(file: bytes, user: str, R: int) -> bytes:
     allowed = pikepdf.Permissions(modify_other=False, modify_annotation=False, modify_form=False, modify_assembly=False, extract=False)
     out = io.BytesIO()
-    pikepdf.open(io.BytesIO(file)).save(out, encryption=pikepdf.Encryption(user="열려라 café", owner="owner", R=6, allow=allowed))
+    pikepdf.open(io.BytesIO(file)).save(out, encryption=pikepdf.Encryption(user=user, owner="owner", R=R, allow=allowed))
     return out.getvalue()
 
 
-def locked_by_mupdf(file: bytes) -> bytes:
-    return pymupdf.open(stream=file).tobytes(encryption=pymupdf.PDF_ENCRYPT_AES_128, user_pw="open", owner_pw="owner")
+def locked_by_pypdf(file: bytes) -> bytes:
+    new = PdfWriter(clone_from=io.BytesIO(file))
+    new.encrypt("open", "owner", algorithm="AES-128")
+    out = io.BytesIO()
+    new.write(out)
+    return out.getvalue()
 
 
 def locked_with_certificate(file: bytes) -> bytes:
@@ -159,8 +161,9 @@ def with_locked_attachments(file: bytes) -> bytes:
 
 samples = {"contract.pdf": with_comments(contract()), "form.pdf": form()}
 samples |= {
-    "contract-locked.pdf": locked_by_qpdf(samples["contract.pdf"]),
-    "form-locked.pdf": locked_by_mupdf(samples["form.pdf"]),
+    "contract-locked.pdf": locked_by_qpdf(samples["contract.pdf"], "열려라 café", R=6),
+    "form-older-lock.pdf": locked_by_qpdf(samples["form.pdf"], "pré€x", R=4),
+    "form-locked.pdf": locked_by_pypdf(samples["form.pdf"]),
     "form-certificate.pdf": locked_with_certificate(samples["form.pdf"]),
     "form-attachment-locked.pdf": with_locked_attachments(samples["form.pdf"]),
 }

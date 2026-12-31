@@ -1,10 +1,13 @@
 import { parsePdfDate } from '../../../../apps/pdf/src/renderer/note-threads'
+import { annotationsOn } from '../../pdf/annotations'
 import { utf16, withRoom, type Pdfium } from '../../pdf/pdfium'
 import type { PdfAnnotation, PdfPage } from '../contract'
+import { attachedFile } from './attached-file'
 import { rectFrom } from './rects'
 import { targetOf } from './targets'
 
-/** By their numbers in fpdf_annot.h. What is not here is read elsewhere, or is no annotation of a person. */
+const FILE_ATTACHMENT = 'fileattachment'
+/** By their numbers in fpdf_annot.h. */
 const KINDS = new Map([
   [1, 'note'],
   [3, 'freetext'],
@@ -20,7 +23,7 @@ const KINDS = new Map([
   [13, 'stamp'],
   [14, 'caret'],
   [15, 'ink'],
-  [17, 'fileattachment'],
+  [17, FILE_ATTACHMENT],
   [18, 'sound'],
   [19, 'movie'],
   [21, 'screen'],
@@ -34,23 +37,6 @@ const HIDDEN = 1 << 1
 const IN_REPLY_TO = 'IRT'
 const REPLY = 1
 
-export function* annotationsOn<T>(
-  pdfium: Pdfium,
-  page: number,
-  read: (annotation: number, index: number) => T,
-): Generator<T> {
-  const count = pdfium.FPDFPage_GetAnnotCount(page)
-  for (let index = 0; index < count; index++) {
-    const annotation = pdfium.FPDFPage_GetAnnot(page, index)
-    if (!annotation) continue
-    try {
-      yield read(annotation, index)
-    } finally {
-      pdfium.FPDFPage_CloseAnnot(annotation)
-    }
-  }
-}
-
 function answered(pdfium: Pdfium, page: number, annotation: number): number | undefined {
   if (pdfium.EPDFAnnot_GetReplyType(annotation) !== REPLY) return
   const parent = pdfium.FPDFAnnot_GetLinkedAnnot(annotation, IN_REPLY_TO)
@@ -60,7 +46,7 @@ function answered(pdfium: Pdfium, page: number, annotation: number): number | un
   return index < 0 ? undefined : index
 }
 
-export function readAnnotations(pdfium: Pdfium, page: number, number: number): PdfAnnotation[] {
+export function readAnnotations(pdfium: Pdfium, page: number, pageIndex: number): PdfAnnotation[] {
   const indexes = new Map<number, number>()
   const all = [
     ...annotationsOn(pdfium, page, (annotation, index) => {
@@ -76,12 +62,14 @@ export function readAnnotations(pdfium: Pdfium, page: number, number: number): P
       const [text, author] = [field('Contents'), field('T')]
       const time = parsePdfDate(field('CreationDate')) ?? parsePdfDate(field('M'))
       const parent = answered(pdfium, page, annotation)
+      const attachment = kind === FILE_ATTACHMENT && pdfium.FPDFAnnot_GetFileAttachment(annotation)
       const read: PdfAnnotation = {
-        place: { page: number, rect },
+        place: { page: pageIndex, rect },
         kind,
         ...(text && { text }),
         ...(author && { author }),
         ...(time !== null && { date: new Date(time).toISOString() }),
+        ...(attachment && { file: attachedFile(pdfium, attachment) }),
       }
       return { read, parent }
     }),
@@ -97,7 +85,7 @@ export function readLinks(
   pdfium: Pdfium,
   document: number,
   page: number,
-  number: number,
+  pageIndex: number,
 ): PdfPage['links'] {
   return withRoom(pdfium, 2 * 4, (position) => {
     const { memory } = pdfium
@@ -111,7 +99,7 @@ export function readLinks(
         action: pdfium.FPDFLink_GetAction(link),
         destination: pdfium.FPDFLink_GetDest(document, link),
       })
-      if (rect && target) links.push({ place: { page: number, rect }, target })
+      if (rect && target) links.push({ place: { page: pageIndex, rect }, target })
     }
     return links
   })

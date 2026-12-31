@@ -18,12 +18,52 @@ function obstacle(error: number, password: string): Obstacle {
 
 export type OpenPdf = {
   document: number
-  /** What the functions for form fields take beside a page or an annotation. */
   form: number
   pages: number
 }
 
-/** Opens the file with the password that opens it or with that of its owner. */
+/** PDFium takes the password up to its first zero, and so no lock opens with one. */
+const END = '\0'
+/** ISO 32000-2, 7.6.4.3.3: the rest does not count. PDFium takes minutes for a very long one. */
+const MOST_BYTES_OF_PASSWORD = 127
+/** PDFDocEncoding from 0x80 to 0xa0 (ISO 32000-2, D.2). Behind that it is Latin-1. */
+const [FIRST_OWN, OWN_LETTERS] = [0x80, '•†‡…—–ƒ⁄‹›−‰„“”‘’‚™ﬁﬂŁŒŠŸŽıłœšž\ufffd€']
+
+function inPdfDocEncoding(password: string): Buffer | undefined {
+  const codes = Array.from(password, (letter) => {
+    const own = OWN_LETTERS.indexOf(letter)
+    return own < 0 ? letter.codePointAt(0)! : FIRST_OWN + own
+  })
+  return codes.every((code) => code <= 0xff) ? Buffer.from(codes) : undefined
+}
+
+/** Locks before AES-256 take PDFDocEncoding, and AES-256 the normalized text (RFC 4013). */
+function waysToWrite(password: string): Buffer[] {
+  const ways = [
+    Buffer.from(password),
+    inPdfDocEncoding(password),
+    Buffer.from(password.normalize('NFKC')),
+  ].flatMap((way) => way?.subarray(0, MOST_BYTES_OF_PASSWORD) ?? [])
+  return [...new Map(ways.map((way) => [way.toString('hex'), way])).values()]
+}
+
+const load = (pdfium: Pdfium, file: number, length: number, password: Buffer): number =>
+  withRoom(pdfium, password.length + END.length, (start) => {
+    pdfium.memory.HEAPU8.set([...password, 0], start)
+    return pdfium.memory._FPDF_LoadMemDocument(file, length, start)
+  })
+
+function opened(pdfium: Pdfium, file: number, length: number, password: string): number {
+  for (const way of waysToWrite(password)) {
+    const document = load(pdfium, file, length, way)
+    if (document) return document
+    const error = pdfium.FPDF_GetLastError()
+    pdfium.assertEnoughMemory()
+    if (error !== PASSWORD) throw new NotOpened(obstacle(error, password))
+  }
+  throw new NotOpened(obstacle(PASSWORD, password))
+}
+
 export const withPdf = <T>(
   pdfium: Pdfium,
   file: Uint8Array,
@@ -32,16 +72,15 @@ export const withPdf = <T>(
 ): T =>
   withRoom(pdfium, file.length || 1, (start) => {
     pdfium.memory.HEAPU8.set(file, start)
-    const document = pdfium.FPDF_LoadMemDocument(start, file.length, password ?? '')
-    if (!document) {
-      const error = pdfium.FPDF_GetLastError()
-      pdfium.assertEnoughMemory()
-      throw new NotOpened(obstacle(error, password ?? ''))
-    }
+    const document = opened(pdfium, start, file.length, password ?? '')
+    if (password?.includes(END) && pdfium.EPDF_IsEncrypted(document))
+      throw new NotOpened('wrong password')
     const callbacks = pdfium.PDFiumExt_OpenFormFillInfo()
     const form = pdfium.PDFiumExt_InitFormFillEnvironment(document, callbacks)
     try {
-      return use({ document, form, pages: pdfium.FPDF_GetPageCount(document) })
+      const pages = pdfium.FPDF_GetPageCount(document)
+      if (!pages) throw new NotOpened('damage')
+      return use({ document, form, pages })
     } finally {
       pdfium.PDFiumExt_ExitFormFillEnvironment(form)
       pdfium.PDFiumExt_CloseFormFillInfo(callbacks)

@@ -9,7 +9,6 @@ function pageOf(pdfium: Pdfium, document: number, destination: number): PdfTarge
   return page < 0 ? undefined : { page }
 }
 
-/** Where a link or a bookmark leads. Nothing when it runs a script or a command of the viewer. */
 export function targetOf(
   pdfium: Pdfium,
   document: number,

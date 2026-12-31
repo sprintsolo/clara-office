@@ -1,6 +1,7 @@
 import type { OpenPdf } from '../../pdf/open'
-import { utf16, withRoom, type Pdfium } from '../../pdf/pdfium'
+import { utf16, type Pdfium } from '../../pdf/pdfium'
 import type { PdfBookmark, PdfContent } from '../contract'
+import { attachedFile } from './attached-file'
 import { targetOf } from './targets'
 
 const PROPERTIES = {
@@ -48,16 +49,9 @@ export function readAttachments(pdfium: Pdfium, { document }: OpenPdf): PdfConte
   const count = pdfium.FPDFDoc_GetAttachmentCount(document)
   return Array.from({ length: count }, (_, index) => {
     const attachment = pdfium.FPDFDoc_GetAttachment(document, index)
-    const name = utf16(pdfium, (start, bytes) =>
-      pdfium.FPDFAttachment_GetName(attachment, start, bytes),
-    )
+    const { name, size } = attachedFile(pdfium, attachment)
     const description = utf16(pdfium, (start, bytes) =>
       pdfium.EPDFAttachment_GetDescription(attachment, start, bytes),
-    )
-    const size = withRoom(pdfium, 4, (start) =>
-      pdfium.FPDFAttachment_GetFile(attachment, 0, 0, start)
-        ? pdfium.memory.HEAPU32[start >> 2]!
-        : 0,
     )
     return { place: { attachment: name }, size, ...(description && { description }) }
   })
@@ -82,7 +76,7 @@ export function readAllowed(pdfium: Pdfium, { document }: OpenPdf): PdfContent['
   }
 }
 
-export const readForms = (pdfium: Pdfium, { document }: OpenPdf) => ({
+export const readKinds = (pdfium: Pdfium, { document }: OpenPdf) => ({
   hasTags: Boolean(pdfium.FPDFCatalog_IsTagged(document)),
   hasXfa: XFA.includes(pdfium.FPDF_GetFormType(document)),
 })

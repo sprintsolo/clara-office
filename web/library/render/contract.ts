@@ -4,7 +4,7 @@ import type {
   Limits,
   Locked,
   Place,
-  ReadRequest,
+  FileRequest,
   TooLarge,
   Unsupported,
 } from '../files/contract'
@@ -29,7 +29,7 @@ export type {
   WordPlace,
 } from '../files/contract'
 
-export type RenderRequest = Omit<ReadRequest, 'find'> & {
+export type RenderRequest = FileRequest & {
   /** One PDF of the file, or a PNG of every page, or of the pages that hold one of the places. */
   as: 'pdf' | { pictures: 'all' | readonly Place[] }
 }
@@ -44,7 +44,7 @@ export type RenderedFile = {
   bytes: Uint8Array
   /** The page that a picture shows, counted from 0. Null for a PDF. */
   page: number | null
-  /** The slide, or the blocks, and in a table the rows, that can be seen in it. */
+  /** The slide, or the blocks, and in a table the rows, that can be seen in it. For a PDF, the page. */
   shows: readonly Place[]
 }
 

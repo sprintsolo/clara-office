@@ -3,10 +3,6 @@ import type { Pdfium } from '../../../../apps/pdf/src/main/text-edit'
 import { sample } from './library'
 import { blackPictureOf, inFontWithoutFile, planOf } from './pdfs'
 
-/**
- * What GenOffice does without our modules. Such a test fails when GenOffice has solved the problem:
- * docs/upstream.md says what is then removed.
- */
 async function genOffice() {
   vi.resetModules()
   const { loadPdfium, withDocument } = await import('../../../../apps/pdf/src/main/text-edit')
@@ -15,7 +11,6 @@ async function genOffice() {
 }
 
 const MB = 2 ** 20
-/** Leaves PDFium about as much as a file has left that needs the rest. */
 function leave(pdfium: Pdfium, freeMb: number) {
   const pieces: number[] = []
   for (let piece = pdfium._malloc(16 * MB); piece; piece = pdfium._malloc(16 * MB))

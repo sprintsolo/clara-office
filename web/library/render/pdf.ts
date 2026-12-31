@@ -32,7 +32,7 @@ export async function drawPdf({ source, password, as }: RenderRequest): Promise<
         ...new Map(fonts.map((font) => [`${font.wanted}\n${font.used}`, font])).values(),
       ],
       leftOut: drawn
-        .filter(({ lacksText }) => lacksText)
+        .filter(({ lacksLetters }) => lacksLetters)
         .map(({ page }) => ({ place: { page }, what: TEXT_WITHOUT_LETTERS })),
     }
   } catch (error) {

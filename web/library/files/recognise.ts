@@ -63,8 +63,11 @@ export const isLocked = (source: Uint8Array): boolean =>
 
 /** Readers of PDF let other bytes stand before the header. */
 const PDF_HEADER_WITHIN = 1024
-const isPdf = ({ buffer, byteOffset, byteLength }: Uint8Array): boolean =>
-  Buffer.from(buffer, byteOffset, Math.min(byteLength, PDF_HEADER_WITHIN)).includes('%PDF-')
+const ZIP_HEADER = 'PK\x03\x04'
+function isPdf({ buffer, byteOffset, byteLength }: Uint8Array): boolean {
+  const start = Buffer.from(buffer, byteOffset, Math.min(byteLength, PDF_HEADER_WITHIN))
+  return start.includes('%PDF-') && !start.toString('latin1').startsWith(ZIP_HEADER)
+}
 
 export function recognise(source: Uint8Array): { format: Format } | { reason: string } {
   if (hasOle2Signature(source))

@@ -3,6 +3,8 @@ import { NotStarted, type Office } from './browser'
 import type { Place, RenderAnswer, RenderRequest } from './contract'
 import { printDocument } from './docx'
 import { drawPages } from '../pdf/draw'
+import { TooLargeForPdfium } from '../pdf/pdfium'
+import { refusalOf } from '../pdf/refusal'
 import { printDeck } from './pptx'
 import {
   allDifferent,
@@ -69,6 +71,7 @@ export async function draw(
   } catch (error) {
     if (!(error instanceof Error) || error instanceof NotStarted) throw error
     if (await office?.hasCrashed()) return failed('crash', error.message)
+    if (error instanceof TooLargeForPdfium) return refusalOf(error, undefined)
     return error instanceof Refusal ? error.answer : failed('save', error.message)
   }
 }

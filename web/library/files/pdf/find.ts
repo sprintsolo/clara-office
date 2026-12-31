@@ -7,6 +7,8 @@ type Match = NonNullable<PdfContent['matches']>[number]
 /** Scripts that end a line inside a word. */
 const EAST_ASIAN = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u
 const [NEXT_ROW, ELSEWHERE] = ['\n', '\t']
+/** The one of the keyboard, the typographic one, and the one that only shows at the end of a line. */
+const HYPHEN = '[-\\u2010\\u00ad]'
 const SPECIAL = /[\\^$.*+?()[\]{}|/]/g
 
 function patternOf(text: string): RegExp {
@@ -16,21 +18,23 @@ function patternOf(text: string): RegExp {
     return letters
       .map((letter, index) => {
         const next = letters[index + 1]
-        const mayBreak = next && EAST_ASIAN.test(letter) && EAST_ASIAN.test(next)
-        return letter.replace(SPECIAL, '\\$&') + (mayBreak ? `${NEXT_ROW}?` : '')
+        const isHyphen = new RegExp(HYPHEN).test(letter)
+        const written = isHyphen ? HYPHEN : letter.replace(SPECIAL, '\\$&')
+        if (!next) return written
+        const breaksHere = isHyphen || [letter, next].some((each) => EAST_ASIAN.test(each))
+        return `${written}(?:${HYPHEN}${breaksHere ? '?' : ''}${NEXT_ROW})?`
       })
       .join('')
   })
-  return new RegExp(pattern.join('\\s+'), 'giu')
+  return new RegExp(pattern.join(`[ ${NEXT_ROW}]+`), 'giu')
 }
 
-/** Finds the texts on one page. */
 export function finderOf(texts: readonly string[]) {
   const patterns = texts.map((text) => ({ text, pattern: patternOf(text) }))
   return (lines: readonly Line[]): Match[] => {
     let page = ''
     const starts = lines.map((line, index) => {
-      if (index) page += line.continues ? NEXT_ROW : ELSEWHERE
+      if (index) page += line.continuesTheOneBefore ? NEXT_ROW : ELSEWHERE
       const start = page.length
       page += line.text
       return start

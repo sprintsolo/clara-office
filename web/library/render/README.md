@@ -75,9 +75,10 @@ if (answer.status === 'done')
 ```
 
 - **Pass `{ page }` for the pages that you want**, counted from 0. It is what `read` of `clara-office-files` gives as a place, so a text that it has found can be passed on as it is. The whole page is drawn, also when the place has a `rect`. A form field, a bookmark or an attachment is no place on a page: pass the `place` of one of its `widgets`, or its `target`.
-- **Comments, markings and the values of a form are in the picture**, as a viewer prints them. Notes that a viewer opens in a window of their own show their icon only.
+- **Comments, markings and the values of a form are in the picture**, as a viewer shows them. Notes that a viewer opens in a window of their own show their icon only.
 - **`as: 'pdf'` is `unsupported`** for a PDF, because you have it already.
 - **`substitutedFonts`** lists the fonts that are not in the file, with what was drawn in their place. [Fonts](#fonts) says which text is then missing. `leftOut` names the pages on which it is.
+- **A picture inside a PDF that is damaged or missing is not in `leftOut`**, and neither is the rest of a page that breaks off. PDFium does not say what it could not draw.
 - **PDFium draws the pages**, the engine that GenOffice's PDF editor uses. It is in the package.
 
 ## Print a file that has a password
@@ -109,11 +110,11 @@ A presentation with a password is `unsupported`. A locked file does not show wha
 | `tooLarge`    | `limit`: `size`, `time` or `memory`. `reason`                                                                   |
 | `locked`      | `password`: `missing` or `wrong`. `reason`                                                                      |
 
-- **`files`** holds one PDF, or one PNG for each page. `page` is the page of the PDF, counted from 0, and `null` for the PDF itself. `shows` lists the slide, or the blocks, and in a table the rows, or the cells of a sheet, that can be seen in it.
+- **`files`** holds one PDF, or one PNG for each page. `page` is the page of the PDF, counted from 0, and `null` for the PDF itself. `shows` lists the slide, or the blocks, and in a table the rows, or the cells of a sheet, that can be seen in it. For a PDF that is the page itself.
 - **`substitutedFonts`** lists each font that the file asks for and that was not drawn, as `wanted`, with the font that was `used` in its place. A font can have more than one replacement, for example for Latin letters and for symbols.
 - **`leftOut`** lists what the file has and no page shows, as a `place` and `what` it is: hidden slides, comments, hidden text, pictures that the file only links to or that can not be drawn, and parts that you asked for and no page holds. GenOffice prints the comments and tracked changes of a Word file in the margin, so only comments without a place in the text are listed. The words that GenOffice adds to them, such as "Commented", are in English. The notes for the speaker are never on a slide, and are not listed. A place on a hidden slide gives no picture. For a workbook, see below.
 
-A picture can not be drawn when it is damaged, or missing in the file, or of a kind that GenOffice does not show in that place, such as the filling of letters. For a deck its place is the slide with the element that has the picture, which is the group for a member of one, only the slide for its background, and the layout, master or theme that has the picture as a `part` for one that the slide takes from there. A picture that the author drew over a chart belongs to the chart. What the deck itself hides or does not use is not listed: a hidden element, the background and pictures of a layout or master that a slide covers or turns off, and a picture for a bullet, a fill or a cell that is not there. A picture that is cut off in the middle is drawn as far as its file goes, and is not listed. The list is about all slides, pages or sheets, also when you asked for pictures of some.
+A picture can not be drawn when it is damaged, or missing in the file, or of a kind that GenOffice does not show in that place, such as the filling of letters. For a deck its place is the slide with the element that has the picture, which is the group for a member of one, only the slide for its background, and the layout, master or theme that has the picture as a `part` for one that the slide takes from there. A picture that the author drew over a chart belongs to the chart. What the deck itself hides or does not use is not listed: a hidden element, the background and pictures of a layout or master that a slide covers or turns off, and a picture for a bullet, a fill or a cell that is not there. A picture that is cut off in the middle is drawn as far as its file goes, and is not listed. The list is about all slides, pages or sheets, also when you asked for pictures of some. Only for a PDF it is about the pages that you asked for.
 
 Where the package can not tell whether a picture is missing, it does not list it. That is so for an EMF or WMF that is cut off and shares the headers and footers of a sheet with a picture of another kind, for a picture in a cell that a workbook only links to, and for the content that a workbook holds only for older programs. It is also so in a deck for the filling of the legend of a chart, and for the bullets of vertical text when a layout or master gives only the bullet or only the direction. A deck that is so damaged that its pictures can not be looked up still becomes a PDF, and then no picture of it is listed.
 
@@ -146,7 +147,7 @@ The name of the file is not known to the package. A header or footer that shows 
 
 ## The process and the browser
 
-A PDF is drawn in one process, which can write no files, use no network and start no other program. The rest of this section is about the other files.
+A PDF is drawn in one process, which can write no files, use no network and start no other program. The limits below hold for it as well. It is also `tooLarge` with the limit `size` when it, or the picture of one of its pages, needs more than 2,048 MB in PDFium, which can not have more. The rest of this section is about the other files.
 
 Each call starts a process for the work, which starts one browser, and a small process that cleans up when your own program is killed. All have ended when the answer arrives, also after a crash or a limit, and shortly after your program when that is killed. They write only to a temporary folder of their own, which is removed as well. No port is opened: the browser is driven through a pipe, and it gets the pages of the editor from the package through that pipe.
 
@@ -211,7 +212,7 @@ The fonts are the ones that are installed on the computer, and the ones in this 
 
 The package has a Korean font, "GenOffice Sans KR", that Word files use when theirs is missing. PowerPoint files use a font of the server. A server that prints East Asian text therefore needs a font for it, for example the Debian package `fonts-nanum` or `fonts-noto-cjk`. Without one, the letters are empty boxes, and `substitutedFonts` names a font that has no such letters.
 
-**A PDF is drawn with the fonts in it**, and not with those of the server, so its pictures are the same on every computer. Many PDFs name a font without having it. Latin text is then drawn in a font that looks alike, and Korean text in "GenOffice Sans KR", which has the 2,350 syllables of the older Korean standard KS X 1001, and no Chinese characters. A page with other letters in such a font is listed in `leftOut` as "text in a font that the file does not have". That is not known for the values of a form.
+**A PDF is drawn with the fonts in it**, and not with those of the server, so its pictures are the same on every computer. Many PDFs name a font without having it. Latin text is then drawn in a font that looks alike, and Korean text in "GenOffice Sans KR", which has the 2,350 syllables of the older Korean standard KS X 1001, and no Chinese characters. A page with other letters in such a font is listed in `leftOut` as "text in a font that the file does not have". That is so for a comment, too, whose text the file has no picture of: Korean text in it is not drawn either. For the values of a form and the text of a stamp it is not known.
 
 ## Licenses
 

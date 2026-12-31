@@ -18,7 +18,7 @@ import {
   readAllowed,
   readAttachments,
   readBookmarks,
-  readForms,
+  readKinds,
   readProperties,
 } from './outside-pages'
 import { rectFrom } from './rects'
@@ -57,7 +57,7 @@ function readPage(pdfium: Pdfium, pdf: OpenPdf, page: number, index: number) {
     rotation: (pdfium.FPDFPage_GetRotation(page) * 90) as PdfPage['rotation'],
     ...(label && { label }),
     hasText: lines.length > 0,
-    lines: lines.map(({ letters: _, continues: __, ...line }) => line),
+    lines: lines.map(({ letters: _, continuesTheOneBefore: __, ...line }) => line),
     annotations: readAnnotations(pdfium, page, index),
     links: readLinks(pdfium, pdf.document, page, index),
   }
@@ -79,7 +79,7 @@ function readContent(pdfium: Pdfium, pdf: OpenPdf, find: ReadRequest['find']): P
     attachments: readAttachments(pdfium, pdf),
     properties: readProperties(pdfium, pdf),
     allowed: readAllowed(pdfium, pdf),
-    ...readForms(pdfium, pdf),
+    ...readKinds(pdfium, pdf),
     ...(find && { matches: pages.flatMap(({ matches }) => matches) }),
   }
 }

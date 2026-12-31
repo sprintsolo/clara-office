@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { init, type WrappedPdfiumModule } from '@embedpdf/pdfium'
@@ -6,7 +7,9 @@ type Memory = Record<'HEAPU8', Uint8Array> &
   Record<'HEAP32', Int32Array> &
   Record<'HEAPU32', Uint32Array> &
   Record<'HEAPF32', Float32Array> &
-  Record<'HEAPF64', Float64Array> & { UTF8ToString(start: number): string }
+  Record<'HEAPF64', Float64Array> & {
+    _FPDF_LoadMemDocument(file: number, length: number, password: number): number
+  }
 
 export type Pdfium = WrappedPdfiumModule & {
   memory: Memory
@@ -15,6 +18,7 @@ export type Pdfium = WrappedPdfiumModule & {
 }
 
 const MOST_MB = 2_048
+export const MOST_BYTES = MOST_MB * 2 ** 20
 const REFUSED_MEMORY = /Cannot enlarge memory|Failed to grow the heap/
 /** Emscripten takes it from the path of the running program otherwise, and ends on a Korean one. */
 const PROGRAM = 'clara-office'
@@ -62,7 +66,7 @@ export async function withPdfium<T>(work: (pdfium: Pdfium) => T): Promise<T> {
 }
 
 export function withRoom<T>({ pdfium }: Pdfium, bytes: number, use: (start: number) => T): T {
-  const start = pdfium.wasmExports.malloc(bytes)
+  const start = bytes < MOST_BYTES && pdfium.wasmExports.malloc(bytes)
   if (!start) throw outOfMemory()
   try {
     return use(start)
@@ -73,22 +77,28 @@ export function withRoom<T>({ pdfium }: Pdfium, bytes: number, use: (start: numb
 
 type Write = (start: number, bytes: number) => number
 
-function textWrittenBy(pdfium: Pdfium, write: Write, encoding: BufferEncoding, end: number) {
+function writtenBy<T>(pdfium: Pdfium, write: Write, end: number, read: (text: Buffer) => T) {
   const bytes = write(0, 0)
-  if (bytes <= end) return ''
+  if (bytes <= end) return read(Buffer.alloc(0))
   return withRoom(pdfium, bytes, (start) => {
     write(start, bytes)
-    const text = pdfium.memory.HEAPU8.subarray(start, start + bytes - end)
-    return Buffer.from(text).toString(encoding)
+    return read(Buffer.from(pdfium.memory.HEAPU8.subarray(start, start + bytes - end)))
   })
 }
 
-export const utf16 = (pdfium: Pdfium, write: Write) => textWrittenBy(pdfium, write, 'utf16le', 2)
-export const utf8 = (pdfium: Pdfium, write: Write) => textWrittenBy(pdfium, write, 'utf8', 1)
+export const utf16 = (pdfium: Pdfium, write: Write) =>
+  writtenBy(pdfium, write, 2, (text) => text.toString('utf16le'))
+export const utf8 = (pdfium: Pdfium, write: Write) =>
+  writtenBy(pdfium, write, 1, (text) => text.toString())
 
 const TAG_OF_A_SUBSET = /^[A-Z]{6}\+/
+/** Older Korean programs write the name of a font in the code page of Windows. */
+const nameIn = (bytes: Buffer) =>
+  new TextDecoder(isUtf8(bytes) ? 'utf-8' : 'euc-kr').decode(bytes).replace(TAG_OF_A_SUBSET, '')
 export const nameOfFont = (pdfium: Pdfium, font: number): string =>
-  utf8(pdfium, (start, bytes) => pdfium.FPDFFont_GetBaseFontName(font, start, bytes)).replace(
-    TAG_OF_A_SUBSET,
-    '',
+  writtenBy(
+    pdfium,
+    (start, bytes) => pdfium.FPDFFont_GetBaseFontName(font, start, bytes),
+    1,
+    nameIn,
   )

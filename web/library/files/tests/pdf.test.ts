@@ -1,8 +1,9 @@
+import { zipSync } from 'fflate'
 import { afterEach, describe, expect, test } from 'vitest'
 import { OP_DOCS } from '../../../../apps/pdf/src/shared/op-docs'
 import type { PdfContent, ReadAnswer } from '../contract'
 import { editingProcesses, inRepo, run, sample, type Run } from './library'
-import { pdfOf, planOf, text } from './pdfs'
+import { inFontWithoutFile, pdfOf, planOf, stream, text } from './pdfs'
 
 const contract = sample('contract.pdf')
 const form = sample('form.pdf')
@@ -172,6 +173,55 @@ test('a form is read with what was filled in', async () => {
   ])
 })
 
+test.each([
+  ['radio', ['0', '1'], '/Ff 49152 /Opt [(Card) (Bank)]'],
+  ['checkbox', ['Card', 'Bank'], ''],
+])('of %s buttons with one name, the chosen one is told', async (kind, names, entries) => {
+  const [, chosen] = names
+  const button = (name: string, index: number) =>
+    `<< /Type /Annot /Subtype /Widget /Parent 100 0 R /Rect [${20 + 40 * index} 20 ${40 + 40 * index} 40] /AS /${name === chosen ? name : 'Off'} /AP << /N << /${name} 103 0 R /Off 103 0 R >> >> >>`
+  const { fields } = await contentOf(
+    pdfOf(
+      [{ entries: '/Annots [101 0 R 102 0 R]' }],
+      [
+        `<< /FT /Btn /T (pay) /Kids [101 0 R 102 0 R] /V /${chosen} ${entries} >>`,
+        ...names.map(button),
+        stream('', '/Type /XObject /Subtype /Form /BBox [0 0 20 20]'),
+      ],
+      '/AcroForm << /Fields [100 0 R] >>',
+    ),
+  )
+  expect(fields).toMatchObject([
+    {
+      kind,
+      value: 'Bank',
+      options: ['Card', 'Bank'],
+      widgets: [{ option: 'Card' }, { option: 'Bank' }],
+    },
+  ])
+})
+
+test('a file that is attached to a place on a page is named there', async () => {
+  const { pages, attachments } = await contentOf(
+    pdfOf(
+      [{ entries: '/Annots [100 0 R]' }],
+      [
+        '<< /Type /Annot /Subtype /FileAttachment /Rect [20 20 40 40] /FS 101 0 R >>',
+        '<< /Type /Filespec /F (prices.csv) /UF (prices.csv) /EF << /F 102 0 R >> >>',
+        stream('a,b\n1,2\n', '/Type /EmbeddedFile /Params << /Size 8 >>'),
+      ],
+    ),
+  )
+  expect(attachments).toEqual([])
+  expect(pages[0]!.annotations).toEqual([
+    {
+      place: { page: 0, rect: [20, 20, 40, 40] },
+      kind: 'fileattachment',
+      file: { name: 'prices.csv', size: 8 },
+    },
+  ])
+})
+
 describe('lines', () => {
   const linesIn = async (drawing: string) => (await contentOf(pdfOf([{ drawing }]))).pages[0]!.lines
 
@@ -190,6 +240,29 @@ describe('lines', () => {
   ])('text that is turned by %s is a line too', async (turned, rect) => {
     const lines = await linesIn(text('Upwards', 100, 50, turned))
     expect(lines.map((line) => [line.text, line.place.rect])).toEqual([['Upwards', rect]])
+  })
+
+  test('raised letters stay in their line', async () => {
+    const small = (letters: string, x: number) => `BT /F 8 Tf ${x} 204.4 Td (${letters}) Tj ET\n`
+    const lines = await linesIn(
+      text('The area is 100 m', 20, 200) + small('2', 113) + text('. See the note', 117.5, 200),
+    )
+    expect(lines.map((line) => line.text)).toEqual(['The area is 100 m2. See the note'])
+  })
+
+  test('text with a font size below zero is a line', async () => {
+    const drawing = 'BT /F -12 Tf -1 0 0 -1 20 200 Tm (Hello wide world) Tj ET'
+    expect(await linesIn(drawing)).toMatchObject([{ text: 'Hello wide world', fontSize: 12 }])
+  })
+
+  test('a line has the font of most of it, also when its letters were written one by one', async () => {
+    const letters = Array.from('and its annex', (letter, index) =>
+      text(letter, 76 + index * 8, 200),
+    )
+    const drawing = text('Appendix', 20, 200).replace('/F', '/Bold') + letters.join('')
+    const fonts = '/Bold << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'
+    const { pages } = await contentOf(pdfOf([{ drawing, fonts }]))
+    expect(pages[0]!.lines).toMatchObject([{ font: 'Helvetica' }])
   })
 
   test('text on a slope is one line', async () => {
@@ -220,6 +293,23 @@ describe('find', () => {
     expect(match!.places.map(({ rect: [, bottom] }) => bottom)).toEqual([197.6, 183.444])
   })
 
+  test('a word that is parted at the end of a line is found', async () => {
+    const lines = text('before the deliv-', 20, 200) + text('ery date', 20, 186)
+    const [match] = await findIn(lines, 'delivery date')
+    expect(match!.places.map(({ rect: [, bottom] }) => bottom)).toEqual([197.6, 183.444])
+  })
+
+  test('a Korean word that begins with a number is found in two lines', async () => {
+    const source = inFontWithoutFile('제12\n조에', 'HYGoThic-Medium', 'Korea1', 'UniKS-UCS2-H')
+    const { matches } = await contentOf(source, { find: ['제12조'] })
+    expect(matches![0]!.places).toHaveLength(2)
+  })
+
+  test('words that stand apart are not one text', async () => {
+    const lines = text('Total', 20, 280) + text('price', 300, 20)
+    expect(await findIn(lines, 'Total price')).toEqual([])
+  })
+
   test('a text is taken as it is written, and not as a pattern', async () => {
     const found = await findIn(text('a.c abc \\(1+1\\)', 20, 200), 'a.c', '(1+1)')
     expect(found.map((match) => match.text)).toEqual(['a.c', '(1+1)'])
@@ -233,11 +323,14 @@ describe('find', () => {
     })
   })
 
-  test.each([['a'], [['']], [[1]]])('%j is no list of texts', async (find) => {
-    await expect(answerTo(contract, { find: find as string[] })).rejects.toThrow(
-      '"find" must be a list of texts',
-    )
-  })
+  test.each([['a'], [['']], [[1]], [['a'.repeat(1_001)]]])(
+    '%j is no list of texts',
+    async (find) => {
+      await expect(answerTo(contract, { find: find as string[] })).rejects.toThrow(
+        '"find" must be a list of texts',
+      )
+    },
+  )
 })
 
 describe('a PDF with a password', () => {
@@ -266,7 +359,7 @@ describe('a PDF with a password', () => {
     })
   })
 
-  test.each(LOCKED)('%s is locked without it and with another one', async (name) => {
+  test.each(LOCKED)('%s is locked without it and with another one', async (name, open) => {
     const wrong = 'Aé 한글-7#pass'
     for (const password of [undefined, '']) {
       expect(await answerTo(sample(name), { password })).toEqual({
@@ -275,12 +368,22 @@ describe('a PDF with a password', () => {
         reason: 'The file is protected with a password. The request has none.',
       })
     }
-    const answer = await answerTo(sample(name), { password: wrong })
-    expect(answer).toEqual({
-      status: 'locked',
-      password: 'wrong',
-      reason: 'The file is protected with a password. The one in the request does not open it.',
-    })
+    for (const password of [wrong, `${open}\0`, 'a'.repeat(1_000_000)])
+      expect(await answerTo(sample(name), { password })).toEqual({
+        status: 'locked',
+        password: 'wrong',
+        reason: 'The file is protected with a password. The one in the request does not open it.',
+      })
+  })
+
+  test('a password opens the file however its letters were written', async () => {
+    for (const [name, password] of [
+      ['contract-locked.pdf', '열려라 café'.normalize('NFD')],
+      ['form-older-lock.pdf', 'pré€x'],
+    ] as const)
+      expect(await answerTo(sample(name), { password }), name).toMatchObject({ status: 'done' })
+    const other = await answerTo(sample('form-older-lock.pdf'), { password: 'pré€y' })
+    expect(other).toMatchObject({ status: 'locked', password: 'wrong' })
   })
 
   test('a password for a PDF without one changes nothing', async () => {
@@ -302,10 +405,16 @@ describe('a PDF with a password', () => {
 
 test.each([
   ['cut off', contract.subarray(0, 4_000)],
+  ['without a page', pdfOf([])],
   ['cut off and locked', sample('contract-locked.pdf').subarray(0, 4_000)],
   ['only a header', Buffer.from('%PDF-1.7\nhello')],
 ])('a PDF that is %s has failed', async (_, source) => {
   expect(await answerTo(source)).toMatchObject({ status: 'failed', step: 'open' })
+})
+
+test('an archive that holds a PDF is no PDF', async () => {
+  const archive = zipSync({ 'contract.pdf': [new Uint8Array(contract), { level: 0 }] })
+  expect(await answerTo(archive)).toMatchObject({ status: 'unsupported' })
 })
 
 test('the PDFs of GenOffice are read', async () => {

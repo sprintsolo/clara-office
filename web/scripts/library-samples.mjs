@@ -264,7 +264,6 @@ const decks = [...[10, 100, 300].map((slides) => ({ slides })), { slides: 40, pi
 )
 
 const LINES_OF_A_PAGE = 45
-/** Pages of text, or of one gray picture each as a scan has it, for A4 at 200 dots per inch. */
 function pdf({ pages, seed, isScan }) {
   const random = randomFrom(seed)
   const latin = WORDS.filter((word) => /^[a-z]+$/.test(word))
@@ -384,11 +383,17 @@ export const MEASURED = [
   ]),
   ...pdfs.flatMap(({ name, given }) => [
     { name: `${name}: read`, make: () => pdf(given) },
-    { name: `${name}: pictures of all pages`, make: () => pdf(given), as: { pictures: 'all' } },
+    {
+      name: `${name}: pictures of all pages`,
+      make: () => pdf(given),
+      as: { pictures: 'all' },
+      isPdf: true,
+    },
     {
       name: `${name}: picture of a page`,
       make: () => pdf(given),
       as: { pictures: [{ page: given.pages >> 1 }] },
+      isPdf: true,
     },
   ]),
 ]

@@ -5,6 +5,7 @@ import type {
   EditRequest,
   Format,
   ReadAnswer,
+  FileRequest,
   ReadRequest,
   Refusal,
 } from './contract'
@@ -32,7 +33,7 @@ const ONLY_A_PDF_IS_SEARCHED: Refusal = {
 }
 
 async function open(
-  { source, password }: ReadRequest,
+  { source, password }: FileRequest,
   call: 'edit' | 'read',
   mostMb: number,
   toAppend: readonly Uint8Array[] = [],
