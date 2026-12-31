@@ -181,7 +181,7 @@ export const FILE_EDITS: Readonly<Record<string, PdfRule>> = {
     {
       usage: '{}',
       limits:
-        'Pictures of more than 2,480 pixels in width or height can become smaller. It fails when the file would not.',
+        'Pictures of more than 2,480 pixels in width or height can become smaller. Photos in JPEG stay as they are. It fails when the file would not be smaller.',
       standsAlone: true,
       placesOf: () => [],
       effectOf: () => ({ kind: 'smaller' }),

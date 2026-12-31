@@ -69,6 +69,8 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - "writes a name with a small hexadecimal digit as another one": `web/pdf/names.ts`. It wraps a function of `pdf-lib`, so look there as well.
   - "loses the spaces of a changed text, and says nothing": `unreadable` in `look.ts` and `check.ts`.
   - "puts the end of a changed text where its space was": `hasItsSpaces` in `letters.ts`.
+  - "leaves a gradient where it was on a page of another size": `web/pdf/patterns.ts`, and its call in `resize` of `web/library/files/pdf/file-edits.ts`.
+  - "crops no page that is not there, and says nothing": nothing to remove. `pageOf` in `rule.ts` also serves the other edits.
   - "changes the colours of a page with a changed text": `pictures.ts`, and what `check.ts` and `look.ts` do with it.
   - "moves the other cells of a row with a changed text": the comparison stays, because it also shows that an edit did what it was asked for. Remove only the sentence about it in the README of the package.
   - "takes the tags from a changed text": `hasLostTags` and `lost` in `check.ts`. Make a loss of tags `failed` then.
@@ -80,7 +82,7 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - "writes compressed metadata without saying that it is compressed": `sayWhatMetadataSays` there.
   - "makes no new file from the pages of a locked PDF": `lockedAsBefore` in `web/apps/pdf-locked-again.ts`, which `web/runtime/stub/pdf-save-pdf.ts` and `web/apps/pdf-smaller.ts` use.
   - "cannot compare with a locked PDF": `web/apps/pdf-compare.ts` and its question in `web/runtime/stub/pdf-app.tsx`.
-  - `web/tests/pdf-sheets-genoffice.test.ts` does the same for `Merge pages`: `mergePagesBytes` in `web/runtime/stub/pdf-save-pdf.ts` with `web/pdf/drawn-annotations.ts`.
+  - `web/tests/pdf-sheets-genoffice.test.ts` does the same for `Merge pages`: `mergePagesBytes` in `web/runtime/stub/pdf-save-pdf.ts` and in `web/library/files/pdf/file-edits.ts`, with `web/pdf/drawn-annotations.ts`.
   - "opens no locked PDF for printing": `openPdfFile` in `web/runtime/stub/pdf-open-document.ts`.
   - "finds no pictures and checks no text in a locked PDF": `readUnlockedCopies` in `web/apps/pdf-lock.ts`.
   - When GenOffice's `pdf-crypt.ts` changed, compare it with `web/pdf/lock.ts` and remove what is no longer needed there. When GenOffice asks for the password of the owner while a document is open, use its way and remove `askForOwnerPassword` in `web/apps/pdf-open.ts` with the question in `web/runtime/stub/pdf-app.tsx`. The maintainer keeps the tests for the other rules about protection in `web/pdf/lock.ts` and `web/runtime/stub/pdf-protection-dialog.tsx`, and runs them against `origin/upstream`.
@@ -92,6 +94,7 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
 - **Korean letters on pictures.** The build stops when `SignatureDialog.tsx`, `stamps.ts` or `static-form-fill.ts` names its fonts in another way. Change `koreanLettersOnPictures` in `web/pdf-build.ts` then. `web/apps/pdf-letters-on-pictures.ts` finds the dialogs by their class names, and the browser test for Korean letters fails when these change.
 - **Attachments of a PDF.** `web/pdf/attachments.ts` works around GenOffice's `applyAttachments`. The maintainer keeps the test that asks the new GenOffice whether it is still needed.
 - **Signatures of a PDF.** `web/pdf/` and `web/apps/pdf-sign.ts` hold rules for checking and making signatures. The maintainer keeps the tests that ask the new GenOffice for each rule, and runs them against `origin/upstream`. When GenOffice holds to a rule by itself, remove ours. If the build says that the dialog for signing decides in another way whose certificates it offers, read `apps/pdf/src/renderer/CertSignDialog.tsx` and update `certificatesFromFilesOnly` in `web/pdf-build.ts`.
+- **Edits of a signed PDF, and passwords that the library sets.** `web/library/files/pdf/signed.ts` and `passwords.ts` hold rules of their own, and so does `wrongProtection` in `file-edits.ts`. The maintainer keeps the test that asks the new GenOffice for each rule. When GenOffice holds to a rule by itself, remove ours.
 - **Unit guards and command inventories.** Run `cd web && npm test && npm run test:cli`. Update `web/tests/docs-questions.test.ts` for newly added preload IPC channels or imports, `web/tests/kept-names.test.ts` (`web/runtime/kept-names.ts`) for new `localStorage` keys, `web/apps/docs-viewing-commands.ts` / `web/apps/sheets-viewing.ts` if viewing mode needs new read-only commands, and `web/tests/compare/commands/{,sheets/,slides/}specs.ts` when GenOffice adds or removes editor commands.
 
 ## GenOffice's own tests and desktop comparison
