@@ -1,6 +1,8 @@
 import { flushSync } from 'react-dom'
 import { followChangesOfFile } from './pdf-file-changes'
 import { exportFromWordWhenAsked } from './pdf-hidden-word'
+import { tellWhenSignaturesAreNotKept } from './pdf-kept-signatures'
+import { drawKoreanLettersOnPictures } from './pdf-letters-on-pictures'
 import { refuseFieldsWithoutFont } from './pdf-letters-without-font'
 import { answerWhetherPdfCanBeRead } from './pdf-readable'
 import { tellWorkerOfUnfinishedText } from './pdf-typing'
@@ -22,4 +24,6 @@ followChangesOfFile()
 tellWorkerOfUnfinishedText()
 exportFromWordWhenAsked()
 refuseFieldsWithoutFont()
+drawKoreanLettersOnPictures()
+tellWhenSignaturesAreNotKept()
 await import('../../apps/pdf/src/renderer/main')
