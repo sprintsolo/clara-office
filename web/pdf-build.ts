@@ -27,6 +27,11 @@ export const PDF_REPLACED_MODULES = [
     importer: `apps/pdf/src/main/${name}.ts`,
     stub: 'stub/pdf-crypt.ts',
   })),
+  ...['text-edit', 'image-edit'].map((name) => ({
+    id: `./${name}`,
+    importer: 'apps/pdf/src/main/save-pdf.ts',
+    stub: `stub/pdf-${name}.ts`,
+  })),
   {
     id: './save-pdf',
     importer: 'apps/pdf/src/main/pdf-main.ts',

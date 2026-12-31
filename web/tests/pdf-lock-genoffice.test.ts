@@ -7,6 +7,7 @@ import {
   loadPdfium,
   saveDoc,
   validateTextEdits,
+  verifyTextEdits,
   withDocument,
 } from '../../apps/pdf/src/main/text-edit'
 import {
@@ -80,6 +81,11 @@ test('GenOffice finds no pictures and checks no text in a locked PDF', async () 
   const file = sample('form-locked.pdf')
   await expect(listPageImages(file)).rejects.toThrow('could not load')
   await expect(validateTextEdits(file, [])).rejects.toThrow('could not load')
+})
+
+test('GenOffice cannot check its own save of a PDF whose texts are not locked', async () => {
+  const { bytes } = await saveAs(sample('form-lock-except-texts.pdf'))
+  await expect(verifyTextEdits(bytes, [], 'open')).rejects.toThrow('could not load')
 })
 
 test('GenOffice writes compressed metadata without saying that it is compressed', async () => {

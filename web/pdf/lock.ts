@@ -237,6 +237,18 @@ export async function decryptDocument(
   }
 }
 
+/** Without its lock when PDFium refuses that lock, and as it is otherwise. */
+export async function asPdfiumTakesIt(
+  bytes: Uint8Array,
+  password: string | undefined,
+  load = loadPdfiumOfGenOffice,
+): Promise<Uint8Array> {
+  if (password === undefined) return bytes
+  const lock = await lockOf(bytes)
+  if (typeof lock !== 'object' || isKnownToPdfium(lock)) return bytes
+  return (await decryptDocument(bytes, password, load)).bytes
+}
+
 export function encryptDocument(document: PDFDocument, protection: genOffice.PdfProtection): void {
   const { userPassword, ownerPassword = userPassword } = protection
   if (!isKeptWhole(userPassword) || !isKeptWhole(ownerPassword))
