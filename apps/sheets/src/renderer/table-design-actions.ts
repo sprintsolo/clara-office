@@ -781,12 +781,14 @@ async function resizeTable(ctx: TableDesignContext, rawRef: string): Promise<str
   const headers = options.headerRow
     ? (worksheet.getRange(next.startRow, next.startColumn, 1, width).getValues()[0] ?? [])
     : []
-  const columnNames = uniqueColumnNames(
-    Array.from({ length: width }, (_, index) => keptName(index) ?? headers[index] ?? ''),
+  const wanted = Array.from(
+    { length: width },
+    (_, index) => keptName(index) ?? String(headers[index] ?? '').trim(),
   )
+  const columnNames = uniqueColumnNames(wanted)
   if (options.headerRow) {
     columnNames.forEach((name, index) => {
-      if (keptName(index) === undefined && name !== String(headers[index] ?? '').trim()) {
+      if (name !== wanted[index]) {
         worksheet.getRange(next.startRow, next.startColumn + index, 1, 1).setValue(name)
       }
     })

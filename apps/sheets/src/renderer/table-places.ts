@@ -222,16 +222,21 @@ export function recordTablePlace(
   recorded.set(place.area, { place, ops, lines })
 }
 
-function moved(lines: readonly Lines[], index: number, count: number, before: number): Lines[] {
-  const { lines: atTarget } = cut(lines, before)
+/** Moved rows are deleted where they were and inserted where they go, so undo finds their place. */
+function withMovedRows(
+  rows: readonly Lines[],
+  { index, count, before }: { index: number; count: number; before: number },
+  by: number,
+): Lines[] {
+  const { lines: atTarget } = cut(rows, before)
   const { lines: atEnd } = cut(atTarget, index + count)
-  const { lines: all, at } = cut(atEnd, index)
+  const { lines: all, at: start } = cut(atEnd, index)
   const end = cut(all, index + count).at
-  const taken = all.slice(at, end).filter(isShown)
-  const target = all[cut(all, before).at]
-  const rest = all.filter((run) => !taken.includes(run))
-  const place = target ? rest.indexOf(target) : rest.length
-  return [...rest.slice(0, place), ...taken, ...rest.slice(place)]
+  const target = cut(all, before).at
+  const isTaken = (run: Lines, at: number) => at >= start && at < end && isShown(run)
+  const taken = all.filter(isTaken).map((run) => ({ ...run, insertedBy: by }))
+  const left = all.map((run, at) => (isTaken(run, at) ? { ...run, deletedBy: by } : run))
+  return [...left.slice(0, target), ...taken, ...left.slice(target)]
 }
 
 const axisOf = (op: RowColumnJournalOp) => (op.kind.endsWith('cols') ? 'columns' : 'rows')
@@ -240,7 +245,7 @@ function withOp(lines: TableLines, op: RowColumnJournalOp, by: number): TableLin
   const axis = axisOf(op)
   const { index, count } = op
   const own = lines[axis]
-  if (op.kind === 'move-rows') return { ...lines, rows: moved(own, index, count, op.before) }
+  if (op.kind === 'move-rows') return { ...lines, rows: withMovedRows(own, op, by) }
   if (op.kind.startsWith('remove'))
     return {
       ...lines,
@@ -263,12 +268,6 @@ function withOp(lines: TableLines, op: RowColumnJournalOp, by: number): TableLin
 
 function withoutOp(lines: TableLines, op: RowColumnJournalOp, by: number): TableLines {
   const axis = axisOf(op)
-  if (op.kind === 'move-rows') {
-    const isDown = op.before > op.index
-    const index = isDown ? op.before - op.count : op.before
-    const before = isDown ? op.index : op.index + op.count
-    return { ...lines, rows: moved(lines.rows, index, op.count, before) }
-  }
   const left = lines[axis]
     .filter(({ insertedBy }) => insertedBy !== by)
     .map((run) => (run.deletedBy === by ? { ...run, deletedBy: undefined } : run))

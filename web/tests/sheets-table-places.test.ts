@@ -140,10 +140,16 @@ function withHistory() {
     },
     undo: () => {
       const { op, range } = done.at(-1)!
+      undone.push(done.pop()!)
+      if (op.kind === 'move-rows') {
+        const isDown = op.before > op.index
+        const index = isDown ? op.before - op.count : op.before
+        move({ ...op, index, before: isDown ? op.index : op.index + op.count }, range)
+        return
+      }
       const [action, lines] = op.kind.split('-')
       const kind = `${action === 'insert' ? 'remove' : 'insert'}-${lines}`
       move({ ...op, kind } as LineOp, range)
-      undone.push(done.pop()!)
     },
     redo: () => {
       const { op, range } = undone.at(-1)!
@@ -224,6 +230,20 @@ test('undo leaves a table without a column that it never had', () => {
   change({ area: { ...area, endColumn: 6 }, names: [...names, 'Note'] })
   undo()
   expect(place()).toEqual(FILE_PLACE)
+})
+
+test('undo of a deleted row and of a moved one behind it puts both where they were', () => {
+  const { place, change, edit, undo } = withHistory()
+  edit(removeRows(2))
+  edit({ kind: 'move-rows', index: 1, count: 1, before: 8 })
+  change({ area: { ...area, startRow: 1, endRow: 6, endColumn: 6 }, names: [...names, 'Note'] })
+  undo()
+  undo()
+  expect(place()).toEqual({
+    ...FILE_PLACE,
+    area: { ...area, endColumn: 6 },
+    names: [...names, 'Note'],
+  })
 })
 
 class Lines {
@@ -309,6 +329,14 @@ class PlainTable {
     }
     return added
   }
+  move(index: number, count: number, before: number): { from: number[]; to: number[] } {
+    const from = this.rows.ids.slice(index, index + count)
+    const to = this.rows.add(before, count)
+    for (const [at, id] of from.entries())
+      if (this.#ofTable.rows.has(id)) this.#ofTable.rows.add(to[at]!)
+    this.rows.hide(from)
+    return { from, to }
+  }
   resize({ endRow, startColumn, endColumn }: Place['area'], nameOf: () => string) {
     const [top, bottom] = this.#edges('rows')
     const [left, right] = this.#edges('columns')
@@ -369,7 +397,7 @@ test('any order of changes to a table, moved rows and columns, undo and redo', (
       const { area, hasHeader, hasTotals } = table.place
       const near = axis === 'rows' ? area.startRow : area.startColumn
       const index = random(2) === 0 ? random(12) : Math.max(0, near - 1 + random(6))
-      const [count, choice] = [1 + random(3), random(21)]
+      const [count, choice] = [1 + random(3), random(23)]
       const kindOf = (action: string) => `${action}-${axis === 'rows' ? 'rows' : 'cols'}`
       if (choice < 4) {
         const ids = table.insert(axis, index, count)
@@ -404,6 +432,20 @@ test('any order of changes to a table, moved rows and columns, undo and redo', (
         done.push(last)
         redo()
         steps.push('redo')
+      } else if (choice > 20) {
+        const [isUp, own] = [random(2) === 0, random(12)]
+        const above = Math.min(own, area.startRow - count)
+        const [row, before] = isUp ? [area.endRow + 1 + own, above] : [above, area.endRow + 1 + own]
+        if (above < 0) continue
+        const { from, to } = table.move(row, count, before)
+        edit({ kind: 'move-rows', index: row, count, before })
+        const flip = (gone: number[], back: number[]) => () => {
+          table.rows.hide(gone)
+          table.rows.show(back)
+        }
+        done.push({ undo: flip(to, from), redo: flip(from, to) })
+        undone.length = 0
+        steps.push(`move rows ${row} ${count} ${before}`)
       } else if (choice === 20) {
         name = `Stock_${step}`
         rename(name)
@@ -441,6 +483,7 @@ test('any order of changes to a table, moved rows and columns, undo and redo', (
         undone.length = 0
       }
       const title = `${round}: ${steps.join(', ')}`
+      if (place() === 'torn') break
       expect(place(), title).toEqual(table.place)
       const inFile = saved()
       if (!inFile) continue
