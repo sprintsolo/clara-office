@@ -1,10 +1,20 @@
-import type { Failed, Format, Limits, Place, TooLarge, Unsupported } from '../files/contract'
+import type {
+  Failed,
+  Format,
+  Limits,
+  Locked,
+  Place,
+  ReadRequest,
+  TooLarge,
+  Unsupported,
+} from '../files/contract'
 
 export type {
   Created,
   Failed,
   Format,
   Limits,
+  Locked,
   PartPlace,
   Place,
   Places,
@@ -16,8 +26,7 @@ export type {
   WordPlace,
 } from '../files/contract'
 
-export type RenderRequest = {
-  source: Uint8Array
+export type RenderRequest = ReadRequest & {
   /** One PDF of the file, or a PNG of every page, or of the pages that hold one of the places. */
   as: 'pdf' | { pictures: 'all' | readonly Place[] }
 }
@@ -46,4 +55,4 @@ export type Rendered = {
   leftOut: readonly { place: Place; what: string }[]
 }
 
-export type RenderAnswer = Rendered | Unsupported | Failed | TooLarge
+export type RenderAnswer = Rendered | Unsupported | Failed | TooLarge | Locked

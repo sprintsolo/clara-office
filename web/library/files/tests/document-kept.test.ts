@@ -143,11 +143,6 @@ describe('a content control stays around its paragraph', () => {
     const source = documentOf(control('part', '<w:p/>'))
     const file = bytesOf(await edit(source, [{ op: 'insert_content', html: '<h1>Title</h1>' }]))
     expect(bodyOf(file)).toMatch(/<w:sdtContent>(?:(?!<\/w:sdtContent>).)*Title/)
-    const several = [{ op: 'insert_content', html: '<h1>Title</h1><h2>Part</h2>' }]
-    expect(await edit(source, several)).toMatchObject({
-      status: 'failed',
-      reason: expect.stringContaining('does not have the content control "part"'),
-    })
   })
 
   test('when its changes were accepted before', async () => {

@@ -179,6 +179,8 @@ export const untilSavesEnd = () =>
 type Permission = symbol
 let permission: Permission | null = null
 let documentPath: string | null = null
+let handedOver = false
+export const wasDocumentHandedOver = (): boolean => handedOver
 export const isDocumentAt = (path: string | null): boolean => documentPath === path
 
 export function replaceDocument(path: string | null): void {
@@ -293,7 +295,9 @@ export function serve({
       return void together.push({ path, replaced, bytes: copyBytes() })
     }
     await moveToPageAndStore({ kind, name: basename(path), bytes: copyBytes() })
-    if (kind === 'document') documentPath = path
+    if (kind !== 'document') return
+    documentPath = path
+    handedOver = true
   })
   const handleWindowMessage = async (
     wc: WebContents,

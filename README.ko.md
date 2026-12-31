@@ -51,7 +51,7 @@ Chrome에서 `http://localhost:5181` 을 여세요. 데모는 견본 문서 세 
 npm run package
 ```
 
-`web/release/clara-office-0.2.0.tgz` 에 세 편집기와 붙이는 함수, 명령줄이 들어 있습니다. 크기는 44MB이고 설치하면 131MB입니다. 그 옆에 편집기만 담은 `.zip` 과 데모를 담은 `.zip` 이 생깁니다. 아무것도 게시하지 않습니다.
+`web/release/clara-office-0.3.0.tgz` 에 세 편집기와 붙이는 함수, 명령줄이 들어 있습니다. 크기는 44MB이고 설치하면 131MB입니다. 그 옆에 편집기만 담은 `.zip` 과 데모를 담은 `.zip` 이 생깁니다. 아무것도 게시하지 않습니다.
 
 ## 내 페이지에 붙이기
 
@@ -63,7 +63,7 @@ npm run package
    cd ../.. # from clara-office/web
    mkdir -p my-page/public/files && cd my-page
    npm init -y
-   npm install ../clara-office/web/release/clara-office-0.2.0.tgz
+   npm install ../clara-office/web/release/clara-office-0.3.0.tgz
    cp -R node_modules/clara-office/editors public/office
    echo '# My report' > report.md
    npx clara-office create --type docx --from report.md --out public/files/report.docx
@@ -282,7 +282,7 @@ clara-office sheet apply budget.xlsx --cells cells.json --out budget-2.xlsx
 clara-office help
 ```
 
-npm 패키지에 들어 있습니다. `npm install --global clara-office` 로 명령을 설치합니다(또는 `web` 에서 `npm run package` 를 한 뒤 `npm install --global ./release/clara-office-0.2.0.tgz`). 자세한 것은 [web/cli/README.md](web/cli/README.md)(영어)에 있습니다.
+npm 패키지에 들어 있습니다. `npm install --global clara-office` 로 명령을 설치합니다(또는 `web` 에서 `npm run package` 를 한 뒤 `npm install --global ./release/clara-office-0.3.0.tgz`). 자세한 것은 [web/cli/README.md](web/cli/README.md)(영어)에 있습니다.
 
 에이전트도 쓸 수 있습니다. `clara-office mcp` 는 Claude Code 같은 MCP 클라이언트에 이 컴퓨터의 파일을 읽고 고치는 도구 23개를 줍니다:
 
@@ -322,6 +322,9 @@ Firefox와 Safari는 지원하지 않습니다. Linux에서 한 번 확인했을
 - 암호가 없는 통합 문서에 암호 걸기, 암호가 걸린 프레젠테이션 · `.doc` · `.xls` · 오픈도큐먼트 파일 열기. GenOffice도 하지 못합니다.
 - PDF 파일로 바로 내보내기, 그리고 엑셀 인쇄 창에서 프린터 · 매수 · 한 부씩 인쇄 · 양면 인쇄를 고르기. 두 명령 모두 브라우저의 인쇄 창을 열며, 프린터 설정과 PDF 저장은 거기서 합니다.
 - 프레젠테이션 슬라이드를 디스크의 선택한 폴더로 그림 내보내기(`파일 > 내보내기 > 이미지`). 브라우저는 모든 슬라이드 그림을 하나의 ZIP 파일로 내려받습니다.
+- 표를 이름으로 가리키는 수식을 모두 다시 계산하기. 고친 뒤에 다시 계산하는 것은 표의 데이터 행(`Stock`, `Stock[#Data]`), 열 하나(`Stock[Count]`), 나란한 열(`Stock[[Count]:[Price]]`)이 범위를 받는 함수의 인수 하나를 통째로 차지하는 수식입니다. `SUM`, `AVERAGE`, `COUNTIF`, `SUMIFS`, `SUMPRODUCT`, `MATCH`, `VLOOKUP`, `XLOOKUP` 같은 함수가 그렇습니다. 수식과 같은 행의 셀(`Stock[@Count]`)도 계산합니다. 표를 쓴 다른 수식은 모두 파일에 있던 결과를 그대로 보여 주고 그대로 저장합니다. `Stock[#Totals]`, `=Stock[Count]*2`, `INDEX(Stock[Count],2)` 가 그렇고, 이름에 `(` · `#` · 쉼표 같은 기호가 든 열이나, 파일에 머리글 행이 없는 표를 쓴 수식도 그렇습니다. 너무 커서 전부 불러오지 못하는 통합 문서에서는 표를 쓴 수식이 모두 결과를 그대로 둡니다.
+- 방금 복사한 시트의 새 결과를 바로 저장하기. 복사한 뒤 처음 저장할 때 새 시트의 수식은 파일에 있던 결과로 저장됩니다. 표를 쓰지 않은 수식도 그렇습니다. 그다음 저장부터 새 결과가 들어갑니다.
+- 통합 문서의 표에서 요약 행을 켜거나 그 행의 글자 · 수식을 바꾼 뒤 저장하기. Microsoft Excel에서 열면 복구하겠느냐고 묻습니다([#17](https://github.com/sprintsolo/clara-office/issues/17)). GenOffice도 같습니다.
 - 엑셀의 외부 웹 쿼리 연결 새로 고침(`데이터 > 쿼리 및 연결`). 페이지는 다른 사이트에 요청하지 않습니다.
 - 엑셀과 파워포인트의 화면 캡처(`삽입 > 화면 캡처`)에서 운영체제 창 목록을 나열하기. 브라우저는 자체 화면 공유 권한 창을 씁니다.
 - 워드 문서의 쪽을 그림으로 내보내기. GenOffice는 문서를 PDF로 만든 뒤 그 쪽을 그림으로 그립니다. 브라우저는 인쇄 창에서 만든 PDF도, 화면을 찍은 그림도 페이지에 주지 않습니다.

@@ -103,7 +103,16 @@ import { symbolFontCovers } from '../font-check'
 import { charScaleEm, textHasCjk, textHasComplexScript, wordKerns } from '../line-metrics'
 import { wordKernsFace } from '../text-layout/font-rules'
 import { blockFingerprint } from './carried-nodes'
+import { enterInControl } from './one-paragraph-control'
+import { moveSectionEnd, sectPrOfBlock } from './split-section-end'
 import { textEditedInPlace, type RunIdentity } from './text-in-place'
+import {
+  refreshedShell,
+  sdtShellOf,
+  shellAround,
+  wrapControlsAroundNewBlocks,
+  type InControl,
+} from './control-ends'
 import type { SeqRenumber } from './field-results'
 import { inferredBidi } from './direction'
 import { splitCellBoxGroup } from './protected-render'
@@ -521,6 +530,7 @@ function blockToPmNode(
           commentStarts: block.commentStarts ?? null,
           commentEnds: block.commentEnds ?? null,
           endsSection: /<w:sectPr\b/.test(block.rawPPr ?? ''),
+          ...controlAttrs(block),
           pPrChange: block.pPrChangeInfo ? JSON.stringify(block.pPrChangeInfo) : null,
           paraMarkDel: block.paraMarkDel ? JSON.stringify(block.paraMarkDel) : null,
           paraMarkIns: block.paraMarkIns ? JSON.stringify(block.paraMarkIns) : null,
@@ -550,6 +560,7 @@ function blockToPmNode(
           commentStarts: block.commentStarts ?? null,
           commentEnds: block.commentEnds ?? null,
           endsSection: /<w:sectPr\b/.test(block.rawPPr ?? ''),
+          ...controlAttrs(block),
           pPrChange: block.pPrChangeInfo ? JSON.stringify(block.pPrChangeInfo) : null,
           paraMarkDel: block.paraMarkDel ? JSON.stringify(block.paraMarkDel) : null,
           paraMarkIns: block.paraMarkIns ? JSON.stringify(block.paraMarkIns) : null,
@@ -576,7 +587,7 @@ function blockToPmNode(
           commentStarts: block.commentStarts ?? null,
           commentEnds: block.commentEnds ?? null,
           endsSection: /<w:sectPr\b/.test(block.rawPPr ?? ''),
-          sdtShell: block.sdtShell ? JSON.stringify(block.sdtShell) : null,
+          ...controlAttrs(block),
           moveRevision: block.moveRevision ?? null,
           pPrChange: block.pPrChangeInfo ? JSON.stringify(block.pPrChangeInfo) : null,
           paraMarkDel: block.paraMarkDel ? JSON.stringify(block.paraMarkDel) : null,
@@ -2558,13 +2569,46 @@ export function pmDocToSavePlan(
   >()
 
   const saveBlocks: SaveBlock[] = []
+  // Modified by clara-office
+  const inControls: InControl[] = []
+  const inControl = (node: PmNode): InControl => {
+    const own = sdtShellOf(node)
+    const docxIndex = validDocxIndex(node.attrs, expectedEpoch)
+    const hasPlaceOf = validDocxIndex(own?.tookPlaceOf, expectedEpoch) ?? docxIndex
+    const isPart = docxIndex !== null && saveBlockIndexByDocx.get(docxIndex) !== saveBlocks.length
+    const written = originalByIndex.get(hasPlaceOf ?? -1)?.sdtShell
+    const isBroughtBack =
+      own && !own.tookPlaceOf && !written && (docxIndex === null || own.group !== undefined)
+    if (isBroughtBack) return { shell: undefined, isNew: false, hasPlaceOf, returned: own }
+    const isOutside = isPart && !own
+    const shell = isOutside ? undefined : (written ?? (docxIndex === null ? undefined : own))
+    return { shell, isNew: isPart || (hasPlaceOf ?? -1) !== docxIndex, hasPlaceOf }
+  }
   const chartPatches: ChartPartEdit[] = []
   const saveBlockIndexByDocx = new Map<number, number>()
   let changedCount = 0
   const usedIndexes = new Set<number>()
   const newRangeEnds = { commentStarts: new Set<string>(), commentEnds: new Set<string>() }
+  const keptIndexes = new Set(
+    doc.content?.filter((n) => !n.attrs?.isPutBefore).map((n) => n.attrs?.docxIndex),
+  )
   /** record where an original anchor ended up in saveBlocks (set before push) */
   const mapAnchor = (idx: number) => saveBlockIndexByDocx.set(idx, saveBlocks.length)
+
+  // Modified by clara-office: a section ended with the first part of a paragraph that was split
+  const docxIndexAt: Array<number | null> = []
+  const lastPartAt = new Map<number, number>()
+  const endSectionWithLastPart = (idx: number, original: Block) => {
+    const at = saveBlocks.length - 1
+    const previous = lastPartAt.get(idx)
+    const isNext =
+      previous !== undefined &&
+      docxIndexAt.slice(previous + 1, at).every((other) => (other ?? idx) <= idx)
+    if (previous !== undefined && !isNext) return
+    lastPartAt.set(idx, at)
+    if (isNext && (saveBlockIndexByDocx.get(idx) ?? at) < at)
+      moveSectionEnd(saveBlocks, previous, at, original)
+  }
 
   const groupMembers = new Map<string, GroupMember[]>()
   const carried: number[] = []
@@ -2675,8 +2719,13 @@ export function pmDocToSavePlan(
     } | null
     const pushBlock = (block: SaveBlock) => {
       recordSdtEmit(node, block, saveBlocks.length)
+      const idx = validDocxIndex(node.attrs, expectedEpoch)
+      const original = originalByIndex.get(idx ?? -1)
+      inControls.push(inControl(node))
       noteGroupedDrawings(node, saveBlocks.length)
       saveBlocks.push(revision ? { ...block, revision } : block)
+      docxIndexAt.push(idx)
+      if (original) endSectionWithLastPart(idx!, original)
     }
     if (node.type === 'docTable') {
       const idx = validDocxIndex(node.attrs, expectedEpoch)
@@ -3224,10 +3273,15 @@ export function pmDocToSavePlan(
     const generated = pmNodeToGeneratedBlock(node)
     const idx = validDocxIndex(node.attrs, expectedEpoch)
     const original = idx !== null ? originalByIndex.get(idx) : undefined
+    // Modified by clara-office: a heading or a list item that is new in the file left the control
+    const own = sdtShellOf(node)
+    if (own && !own.tookPlaceOf) generated.sdtShell = refreshedShell(own, original)
     const hasOwnShell = !!node.attrs?.endsSection && isOtherControl(generated, original)
+    const isPutBefore = !!node.attrs?.isPutBefore && keptIndexes.has(idx)
     if (
       original &&
       !hasOwnShell &&
+      !isPutBefore &&
       !usedIndexes.has(idx!) &&
       signatureOfBlock(original) === signatureOfGenerated(generated)
     ) {
@@ -3242,7 +3296,7 @@ export function pmDocToSavePlan(
       // deleted — and may reuse the anchor's original pPr bytes. A split twin
       // (anchor already consumed) gets no rawPPr, so revision records and
       // section props are never duplicated.
-      const replacesOriginal = original !== undefined && !usedIndexes.has(idx!)
+      const replacesOriginal = original !== undefined && !isPutBefore && !usedIndexes.has(idx!)
       dropCommentsHeldElsewhere(node, generated.runs)
       const inPlaceXml =
         replacesOriginal && !revision && !hasOwnShell
@@ -3276,9 +3330,8 @@ export function pmDocToSavePlan(
         delete generated.sectPrChange
         delete generated.bookmarks
         delete generated.hiddenBookmarks
-        // A grouped shell (partial open/close of a multi-block sdt) must be
-        // emitted exactly once, by the anchor.
-        if (generated.sdtShell?.group !== undefined) delete generated.sdtShell
+        // Modified by clara-office: the shell is emitted exactly once, by the anchor
+        delete generated.sdtShell
       }
       // Twins of one paragraph all carry its comment ranges: the first written keeps them.
       // A range made on a twin after the split (a comment on the new empty line) is its own.
@@ -3376,6 +3429,8 @@ export function pmDocToSavePlan(
     if (shell.openXml && !emits.some((e) => e.open)) attachShell(emits[0], 'open')
     if (shell.closeXml && !emits.some((e) => e.close)) attachShell(emits[emits.length - 1], 'close')
   }
+  // Modified by clara-office
+  wrapControlsAroundNewBlocks(saveBlocks, inControls, originalByIndex)
 
   const deletedCount = [...originalByIndex.keys()].filter((i) => !usedIndexes.has(i)).length
   // the trailing sectPr's record rides on a paragraph (blocksToPmDoc); a verdict there resolves the hidden block
@@ -4493,9 +4548,15 @@ function applyRawPPr(generated: GeneratedBlock, original: Block): void {
   generated.rawPPr = rawPPr
 }
 
+// Modified by clara-office: the node of a heading or a list item did not say that it is in a content control
+const controlAttrs = (block: Block) => ({
+  sdtShell: block.sdtShell ? JSON.stringify(block.sdtShell) : null,
+  enterInControl: enterInControl(block),
+})
+
 // Modified by clara-office: a paragraph in a content control that is joined to the end of a section is written anew with the control
 function isOtherControl({ sdtShell: now }: GeneratedBlock, original: Block | undefined): boolean {
-  const before = original?.sdtShell
+  const before = original && shellAround(original)
   return !!now && (now.openXml !== before?.openXml || now.closeXml !== before?.closeXml)
 }
 
@@ -4503,10 +4564,7 @@ function isOtherControl({ sdtShell: now }: GeneratedBlock, original: Block | und
 function keepStructureAround(generated: GeneratedBlock, original: Block): void {
   if (original.sdtShell && !generated.sdtShell) generated.sdtShell = { ...original.sdtShell }
   if (generated.rawPPr !== undefined) return
-  // a w:sectPrChange has a w:sectPr inside
-  const sectPr = /<w:sectPr\b[^>]*\/>|<w:sectPr\b[\s\S]*<\/w:sectPr>/.exec(
-    original.rawPPr ?? '',
-  )?.[0]
+  const sectPr = sectPrOfBlock(original)
   if (!sectPr) return
   const verdict = original.sectPrChange && sectPrChangeMode(generated.sectPrChange)
   generated.sectPr = verdict ? resolvePropChangeXml(sectPr, 'w:sectPrChange', verdict) : sectPr
@@ -4702,17 +4760,8 @@ export function pmNodeToGeneratedBlock(node: PmNode): GeneratedBlock {
       runs: [{ text: '• ' }, ...runs],
     }
   }
-  // Extract sdtShell from node attrs (serialized as JSON)
-  const sdtShell = node.attrs?.sdtShell
-    ? (() => {
-        try {
-          const parsed = JSON.parse(String(node.attrs.sdtShell))
-          return parsed && typeof parsed === 'object' ? parsed : undefined
-        } catch {
-          return undefined
-        }
-      })()
-    : undefined
+  const shell = sdtShellOf(node)
+  const sdtShell = shell?.tookPlaceOf ? undefined : shell
   // pPrChange: propagate to GeneratedBlock so applyRawPPr can strip it when accepted
   const pPrChange = node.attrs?.pPrChange as string | null | undefined
   const blockRevision = node.attrs?.blockRevision as GeneratedBlock['blockRevision']

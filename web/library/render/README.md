@@ -66,9 +66,24 @@ Rows and columns that a workbook repeats on every page are on every page. A merg
 
 A part that no page holds, such as `ppt/presentation.xml`, `docProps/core.xml`, `xl/styles.xml` or a header that is not shown, gives no picture and is listed in `leftOut`. Slides can still depend on such a part: the size of the slides, the table styles and the embedded fonts are kept outside them. So do sheets on the styles and the shared texts of a workbook. Ask for `'all'` when you changed one yourself. For the other parts of a Word file, such as `word/styles.xml`, it is not known which pages they change. The answer is then `unsupported`, and you can ask for `'all'`.
 
+## Print a file that has a password
+
+Pass the password of a Word or Excel file beside its bytes:
+
+```js
+const answer = await render({ source, password, as: 'pdf' }, { chromium: '/usr/bin/chromium' })
+if (answer.status === 'locked') console.error(`The password is ${answer.password}.`)
+```
+
+**The PDF and the pictures have no password.** Everybody who gets them can read them, so keep them as safe as the file.
+
+When the password does not open the file, the answer is `locked`. Its field `password` is `missing` when the request has none or an empty one, and `wrong` when it has another one. A password for a file that has none changes nothing. The password is in no answer, no error, no file, and no argument or variable of a process.
+
+A presentation with a password is `unsupported`. A locked file does not show what it is, so it is `locked` until you pass its password. A file is `unsupported`, and never `wrong`, when it is locked in a way that GenOffice does not open, such as with RC4 or by the rights management of a company.
+
 ## The answers
 
-[The guide](https://github.com/sprintsolo/clara-office/blob/main/docs/library.md#what-each-answer-means) says what each status means and what to do about it. It also shows how to use this package together with `clara-office-files`, which edits files and gives the same four answers. Neither package needs the other.
+[The guide](https://github.com/sprintsolo/clara-office/blob/main/docs/library.md#what-each-answer-means) says what each status means and what to do about it. It also shows how to use this package together with `clara-office-files`, which edits files and gives the same five answers. Neither package needs the other.
 
 | `status`      | What it carries                                                                                                 |
 | ------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -76,14 +91,19 @@ A part that no page holds, such as `ppt/presentation.xml`, `docProps/core.xml`, 
 | `unsupported` | `reason`. `edit` is always `null`                                                                               |
 | `failed`      | `step`, `reason`, and `places`: the places that are not in the file. `edit` and `earlierEdit` are always `null` |
 | `tooLarge`    | `limit`: `size`, `time` or `memory`. `reason`                                                                   |
+| `locked`      | `password`: `missing` or `wrong`. `reason`                                                                      |
 
 - **`files`** holds one PDF, or one PNG for each page. `page` is the page of the PDF, counted from 0, and `null` for the PDF itself. `shows` lists the slide, or the blocks, and in a table the rows, or the cells of a sheet, that can be seen in it.
 - **`substitutedFonts`** lists each font that the file asks for and that was not drawn, as `wanted`, with the font that was `used` in its place. A font can have more than one replacement, for example for Latin letters and for symbols.
-- **`leftOut`** lists what the file has and no page shows, as a `place` and `what` it is: hidden slides, comments, hidden text, pictures that the file only links to, and parts that you asked for and no page holds. GenOffice prints the comments and tracked changes of a Word file in the margin, so only comments without a place in the text are listed. The words that GenOffice adds to them, such as "Commented", are in English. The notes for the speaker are never on a slide, and are not listed. A place on a hidden slide gives no picture. For a workbook, see below.
+- **`leftOut`** lists what the file has and no page shows, as a `place` and `what` it is: hidden slides, comments, hidden text, pictures that the file only links to or that can not be drawn, and parts that you asked for and no page holds. GenOffice prints the comments and tracked changes of a Word file in the margin, so only comments without a place in the text are listed. The words that GenOffice adds to them, such as "Commented", are in English. The notes for the speaker are never on a slide, and are not listed. A place on a hidden slide gives no picture. For a workbook, see below.
+
+A picture can not be drawn when it is damaged, or missing in the file, or of a kind that GenOffice does not show in that place, such as the filling of letters. For a deck its place is the slide with the element that has the picture, which is the group for a member of one, only the slide for its background, and the layout, master or theme that has the picture as a `part` for one that the slide takes from there. A picture that the author drew over a chart belongs to the chart. What the deck itself hides or does not use is not listed: a hidden element, the background and pictures of a layout or master that a slide covers or turns off, and a picture for a bullet, a fill or a cell that is not there. A picture that is cut off in the middle is drawn as far as its file goes, and is not listed. The list is about all slides, pages or sheets, also when you asked for pictures of some.
+
+Where the package can not tell whether a picture is missing, it does not list it. That is so for an EMF or WMF that is cut off and shares the headers and footers of a sheet with a picture of another kind, for a picture in a cell that a workbook only links to, and for the content that a workbook holds only for older programs. It is also so in a deck for the filling of the legend of a chart, and for the bullets of vertical text when a layout or master gives only the bullet or only the direction. A deck that is so damaged that its pictures can not be looked up still becomes a PDF, and then no picture of it is listed.
 
 The steps are `open`, `address` (the place is not in the file), `save` and `crash` (the process or the browser ended without an answer). A presentation in which every slide is hidden fails at `save`.
 
-Files with a password, `.doc`, `.xls` and `.ppt` files, and files of any other kind are `unsupported`.
+Presentations with a password, `.doc`, `.xls` and `.ppt` files, and files of any other kind are `unsupported`.
 
 `render` throws only for a wrong argument, which includes a path without a program, and when the process or the Chromium at that path does not start.
 
@@ -103,7 +123,7 @@ GenOffice's own export leaves out the data bars, icons and sparklines in the cel
 - formatting that GenOffice shows on the screen and does not print: turned and indented text, diagonal borders, raised and lowered text, and letters that look different from the rest of their cell. The text itself is printed. A sheet that runs from right to left is printed from left to right, and is named as well
 - results of formulas: a cell that shows `#NAME?` because its formula was saved without a result and could not be calculated. An error that is saved in the file is not named
 - charts, pictures, shapes and embedded objects that are on no page
-- pictures that the file only links to
+- pictures that the file only links to or that can not be drawn, also one that fills a shape or a part of a chart. For a header or footer only the sheet is given
 - data bars, icons and sparklines that GenOffice does not show. It shows the first 200 sparklines of a sheet, none of the icon sets that came with Excel 2010, such as stars, no data bars that are only written in the way of Excel 2010, and no data bars for formulas that have no result in the file and get none from the engine
 
 The name of the file is not known to the package. A header or footer that shows it has "document".
@@ -121,7 +141,7 @@ await render(request, { chromium, timeMs: 60_000, memoryMb: 3_072 })
 | `timeMs`   | 120,000 | From the start of the process to its answer                                                                                                                                                      |
 | `memoryMb` | 4,096   | The resident memory of every process that the call starts, added up. Memory that they share counts for each of them. Checked four times a second, so a fast rise can pass the limit for a moment |
 
-A file that reaches a limit is `tooLarge`, and `limit` says which. A file of more than 74 MB (77.6 million bytes) is `tooLarge` with the limit `size`, because Chromium does not take it. So is a file whose text cannot fit into `memoryMb`, with the limit `memory`. Both are told before a process starts.
+A file that reaches a limit is `tooLarge`, and `limit` says which. A file of more than 74 MB (77.6 million bytes) is `tooLarge` with the limit `size`, because Chromium does not take it. So is a file whose text cannot fit into `memoryMb`, with the limit `memory`. Both are told before a process starts, or for a file with a password once it is unlocked.
 
 ### How large a file can be
 

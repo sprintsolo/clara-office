@@ -1,3 +1,4 @@
+import type {} from './empty-picture'
 import type { Letters } from './sheets'
 
 /** These run in the page that is printed, and each stands alone for that. */
@@ -81,7 +82,59 @@ export function readLetters(): Letters[] {
   return [...all.values()]
 }
 
-export const readVisualsShown = (): string[] =>
-  [...document.querySelectorAll<HTMLElement>('[data-print-visual]')].map(
-    ({ dataset }) => dataset.printVisual!,
-  )
+export type PicturesOnPaper = {
+  visuals: { id: string; pictures: number; lacksPicture: boolean }[]
+  seenInHeaders: number[]
+}
+
+export async function readPictures({
+  visualsWithMetafile,
+  hasMetafilesInHeadersByPage,
+}: {
+  visualsWithMetafile: readonly string[]
+  hasMetafilesInHeadersByPage: readonly boolean[]
+}): Promise<PicturesOnPaper> {
+  const loaded = new Map<string, Promise<HTMLImageElement | undefined>>()
+  const load = (address: string) =>
+    new Promise<HTMLImageElement | undefined>((resolve) => {
+      const picture = new Image()
+      picture.onload = () => resolve(picture)
+      picture.onerror = () => resolve(undefined)
+      picture.src = address
+    })
+  const areSeenIn = (element: Element, isMetafile: boolean) =>
+    Promise.all(
+      [...element.querySelectorAll('img[src], image[href]')].map(async (drawn) => {
+        const address = drawn.getAttribute('src') ?? drawn.getAttribute('href')!
+        if (!loaded.has(address)) loaded.set(address, load(address))
+        const picture = await loaded.get(address)!
+        return picture !== undefined && !(isMetafile && window.claraIsEmpty(picture))
+      }),
+    )
+  const visuals = [...document.querySelectorAll<HTMLElement>('[data-print-visual]')]
+  const pages = [...document.querySelectorAll('body > .page')]
+  return {
+    visuals: await Promise.all(
+      visuals.map(async (visual) => {
+        const id = visual.dataset.printVisual!
+        const pictures = await areSeenIn(visual, visualsWithMetafile.includes(id))
+        const isWithout = visual.querySelector('.xlsx-visual-unavailable, .xlsx-visual-loading')
+        return {
+          id,
+          pictures: pictures.length,
+          lacksPicture: !!isWithout || pictures.includes(false),
+        }
+      }),
+    ),
+    seenInHeaders: await Promise.all(
+      pages.map(async (page, index) => {
+        const all = await Promise.all(
+          [...page.querySelectorAll('.hf')].map((each) =>
+            areSeenIn(each, hasMetafilesInHeadersByPage[index]!),
+          ),
+        )
+        return all.flat().filter(Boolean).length
+      }),
+    ),
+  }
+}

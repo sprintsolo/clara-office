@@ -3,6 +3,7 @@ import { SHEET_ZOOM_BASE, clampZoomPercent, percentFromRatio, ratioFromPercent }
 import {
   activateFormulaClosure,
   applyDefinedNames,
+  calculateWithRegisteredTables,
   applyFormatPatchToRange,
   applyWorkbookNotes,
   cellValueBounds,
@@ -123,8 +124,10 @@ import {
   LocaleService,
   LocaleType,
   mergeLocales,
+  Direction,
   RANGE_TYPE,
   ThemeService,
+  RedoCommand,
   UndoCommand,
   UniverInstanceType,
   type ICellData,
@@ -288,6 +291,8 @@ import type {
   WorkbookVisualObject,
 } from '../shared/desktop-api'
 import type { RowColumnJournalOp, StructuralJournalOp } from './edit-journal'
+import type { RulesTakeIn } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
+import { changesOfRules, howToGrowBack, markFollowing, onlyMovesRules } from './rules-follow'
 import {
   AUTO_FILL_COMMAND,
   AUTO_FULL_LOAD_DELAY_MS,
@@ -566,6 +571,7 @@ import { repaintCellText } from './display-repaint'
 import { installNumberFormatFix } from './numfmt-fix'
 import { installDateFunctions } from './date-functions'
 import { installDefinedNameCacheFix } from './defined-name-cache'
+import { installTableTracking } from './table-tracking'
 import { installEmptyArgumentFix } from './empty-arguments'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installExcel365Aggregators } from './excel-365-aggregators'
@@ -2874,6 +2880,7 @@ export function App({
     const dateFunctionsDisposable = installDateFunctions(runtime)
     // SUM(Costs) uses the new cells of Costs after a row was inserted there.
     const definedNameCacheDisposable = installDefinedNameCacheFix(runtime)
+    const tableTracking = installTableTracking(runtime, lazyWorkbookRef)
     // GROUPBY/PIVOTBY with Excel's bare-function argument shape.
     const excel365AggregatorsDisposable = installExcel365Aggregators(runtime)
     const excel365Disposable = installExcel365Functions(runtime)
@@ -3244,6 +3251,15 @@ export function App({
     })
     /// The rows or columns that an undo has just put back.
     let linesBack: { readonly sheetId: string; readonly op: RowColumnJournalOp } | null = null
+    /// What is moving rows or columns, if the rules it changes only follow them: a command, or
+    /// an undo or a redo with these changes of rules. That is no edit of them, see rules-follow.
+    let rulesFollow: {
+      readonly sheetId: string
+      readonly by: string | ReadonlySet<object>
+      readonly op: StructuralJournalOp
+      readonly step: { rulesTakeIn?: RulesTakeIn }
+      rulesMoved: boolean
+    } | null = null
     const journalDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.CommandExecuted,
       (event) => {
@@ -3269,6 +3285,16 @@ export function App({
         // later, unrelated insert-sheet.
         if (event.id === COPY_SHEET_COMMAND) {
           pendingCopySource = undefined
+          return
+        }
+        if (event.id === rulesFollow?.by) {
+          const { op, step, rulesMoved } = rulesFollow
+          const direction = (event.params as { direction?: Direction } | undefined)?.direction
+          rulesFollow = null
+          if (direction !== undefined && rulesMoved && 'index' in op && !('before' in op)) {
+            const before = direction === Direction.UP || direction === Direction.LEFT
+            step.rulesTakeIn = op.rulesTakeIn = before ? 'first' : 'last'
+          }
           return
         }
         const rowColumn = ROW_COLUMN_MUTATIONS[event.id]
@@ -3324,6 +3350,7 @@ export function App({
               order?: Record<number, number>
               name?: string
               sheet?: { id?: string; name?: string }
+              rulesTakeIn?: RulesTakeIn
             }
           | undefined
         if (params?.unitId !== `file-${state.file.sha256}`) return
@@ -3595,6 +3622,15 @@ export function App({
           return
         }
         if (CF_MUTATIONS.has(event.id)) {
+          const by = rulesFollow?.sheetId === params.subUnitId ? rulesFollow.by : undefined
+          if (
+            by !== undefined &&
+            (typeof by === 'string' ? by === params.trigger : by.has(params))
+          ) {
+            markFollowing(params)
+            rulesFollow!.rulesMoved = true
+            return
+          }
           recordCfChange(state.editJournal, params.subUnitId)
           setPendingEdits(journalSize(state.editJournal))
           return
@@ -3749,7 +3785,12 @@ export function App({
                 ? range.endRow - range.startRow + 1
                 : range.endColumn - range.startColumn + 1
             if (count <= 0) return
-            structuralOp = { kind: rowColumn.kind, index, count }
+            structuralOp = {
+              kind: rowColumn.kind,
+              index,
+              count,
+              rulesTakeIn: params.rulesTakeIn ?? 'none',
+            }
           } else {
             const move = event.params as { sourceRange?: IRange; targetRange?: IRange } | undefined
             if (!move?.sourceRange || !move.targetRange) return
@@ -3796,6 +3837,7 @@ export function App({
             structuralSheetName,
             params.range,
           )
+          tableTracking.follow(structuralSheetId)
           if (structuralOp.kind === 'move-rows') {
             const outline = sheetOutline(state, structuralSheetId)
             moveOutlineEntries(
@@ -3897,6 +3939,42 @@ export function App({
             }
           }
           if (undone) restoreRemoved(undone)
+          const undoing = params.trigger === UndoCommand.id
+          const step = undoing
+            ? undoRedoService.pitchTopUndoElement()
+            : params.trigger === RedoCommand.id
+              ? undoRedoService.pitchTopRedoElement()
+              : null
+          let follows = STRUCTURAL_EDIT_COMMAND_PATTERN.test(params.trigger ?? '')
+          if (
+            step &&
+            undoing &&
+            'index' in structuralOp &&
+            structuralOp.kind.startsWith('insert')
+          ) {
+            // Rules that a deletion cut short are as they were only in a file that still has them.
+            const rules = runtime.univerAPI
+              .getActiveWorkbook()
+              ?.getSheetBySheetId(structuralSheetId)
+              ?.getConditionalFormattingRules()
+            const cells = rules?.flatMap(({ ranges }) => ranges) ?? []
+            const back = inFile ? {} : howToGrowBack(step, structuralOp, cells)
+            Object.assign(structuralOp, back)
+            follows = back !== null
+          } else if (step) {
+            follows = undone !== null || onlyMovesRules(step)
+          }
+          rulesFollow = follows
+            ? {
+                sheetId: structuralSheetId,
+                by: step
+                  ? changesOfRules(undoing ? step.undoMutations : step.redoMutations)
+                  : params.trigger!,
+                op: structuralOp,
+                step: params,
+                rulesMoved: false,
+              }
+            : null
           linesBack =
             inFile && 'index' in structuralOp
               ? { sheetId: structuralSheetId, op: structuralOp }
@@ -4674,6 +4752,7 @@ export function App({
       emptyArgumentDisposable.dispose()
       dateFunctionsDisposable.dispose()
       definedNameCacheDisposable.dispose()
+      tableTracking.dispose()
       excel365AggregatorsDisposable.dispose()
       excel365Disposable.dispose()
       localeCoercionDisposable.dispose()
@@ -6403,6 +6482,7 @@ export function App({
             // Best-effort: skip if Univer rejects (e.g. overlapping ranges)
           }
         }
+        calculateWithRegisteredTables(runtime, selected)
         // Post-save reopen: swap the load-time decoration's undo entries
         // (table/note/name installs are load artifacts, not edits) for the
         // pre-save user history carried across the session swap. Table

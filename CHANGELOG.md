@@ -4,6 +4,34 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
+Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.
+
+### Added
+
+- Embedding: with the setting `showAutoSave: false` an application takes the AutoSave switch away. AutoSave is then off, whatever `autoSave` says and whatever the person chose before.
+- Embedding: with the setting `showHideFromAi: false` an application takes the menu entry that hides the selection from AI away. The marks that a file has stay in it. An application whose agent reads the file in its own way does not keep to these marks.
+- `clara-office-files` and `clara-office-render` open Word and Excel files that have a password. `read`, `edit` and `render` take it as `password` beside `source`, and the file that `edit` returns has the same password. A PDF or a picture has none. A file whose password is missing or wrong gets the new status `locked`, with `password: 'missing'` or `'wrong'`. Before, it was `unsupported`. A program that lists every status needs this one, too. [The guide](docs/library.md#a-file-that-has-a-password) says how it is used and which files are still refused.
+
+### Changed
+
+- Embedding: a `.ppt`, `.odp` or `.otp` file that opens with `mode: 'viewing'` opens without the question about converting it.
+- Embedding: a `.ppt`, `.odp` or `.otp` file counts as unsaved from its first edit on, and no longer as soon as it is open. `onUnsavedChange`, the question before the page closes and AutoSave go by that. A save by the person before an edit still hands over the `.pptx` file.
+
+### Fixed
+
+- Excel editor: a sheet with the data bars that Excel makes by default is saved after rows or columns were inserted or deleted, and after that was undone. GenOffice refuses to save it. A row or a column that comes or goes also leaves the other rules of the sheet as they are in the file. Before, it deleted a rule for dates, and the formula of a rule could point at the wrong cell. Editing the rules of a sheet with such data bars is still refused when you save, and the editor says so. That now holds for other cells of a data bar, too. Before, the bar was saved without the half that newer versions of Excel read.
+- A presentation counts as unsaved when the person takes back an edit that was stored already, also while the application is still storing it. It counted as stored, so AutoSave and the question before the page closes left the older file behind.
+- Embedding: when the application switches AutoSave off, Word starts no AutoSave after a slow one, and Excel and PowerPoint stop one that has not begun to write.
+- `leftOut` of `clara-office-render` names every picture of a deck or a workbook that is damaged, missing in the file or not drawn by GenOffice, with its slide, layout, master, theme or cells. Before, it named only pictures that the file links to, also those that the deck hides. What it says for these is now "picture that is linked from another place or can not be drawn", as for Word files.
+- Word editor: Enter in the last paragraph of a section, or a paste of several paragraphs into it, leaves both parts in the section. GenOffice ends the section with the first part, and the rest gets the page setup of the next one. A new line that Enter makes there can still be typed into after a save.
+- Word editor: a paragraph that Enter or a paste splits stays in its content control. GenOffice saves two controls with one id, or the second half behind the control. In a control for plain text, a date or a choice, which may have only one paragraph, Enter puts a line break where the text may have several lines, as in Word, and does nothing elsewhere.
+- Word editor: a document can be saved after undo brings back a paragraph of a content control that the last save left out. In GenOffice that save fails.
+- Documents: when several paragraphs take the place of one in a content control, all of them are in the control, also with headings, lists and tables among them. The ones after the first were behind the control when it was the last or the only paragraph there, and `clara-office-files` answered `done`. It now answers `failed` when a new paragraph would not be in the control, or when the control holds one paragraph only, as one for plain text does.
+- A formula of the file that names a table, such as `=SUM(Stock[Count])`, shows and saves the new result after an edit. GenOffice keeps the old one. This holds for the data rows, a column or some columns of a table as an argument of functions such as `SUM`, `SUMIFS` and `VLOOKUP`, and for `Stock[@Count]`. Every other formula with a table keeps the result of the file, because Univer does not read it as Excel does, or that has not been shown. The [README](README.md#not-working-yet) says which are calculated. A formula with a table also finds the right cells after columns were added or deleted on the left of the table, after its last rows were deleted together with those below, after the table got another size, and after its sheet was copied. And it can name a table with `_` or `.`, such as `Sales_2026[Count]`. In GenOffice that is `#NAME?` when you type it.
+- A table that got another size, a totals row or no header row, or that was made here, is saved where it is after rows or columns were added or deleted. GenOffice saves it where it was before, so its formulas mean other cells in the saved file. And it does not save a table that got a totals row, when that table has the filter of its sheet and rows or columns moved after that. A heading typed into such a table is saved in its cell and as the name of its column. GenOffice writes the old name over it, or leaves the old name in the table, for which Excel repairs the file.
+
 ## [0.2.0] - 2026-12-30
 
 Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.

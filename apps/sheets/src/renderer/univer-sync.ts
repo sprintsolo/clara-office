@@ -130,7 +130,10 @@ import { isPlainArithmeticFormula } from './formula-cached-fallback'
 import { degradeQuadraticFormulaCells } from './formula-cost'
 import { extractFunctionNames } from './formula-functions'
 import { shiftCellArea } from '@genoffice/xlsx-gateway/gateway/xlsx-structure' // Modified by clara-office
+import { isRuleFromFile, noteRuleFromFile } from './rules-follow' // Modified by clara-office
 import { isReadDifferently, namesToCalculate, type CalculatedNames } from './calculated-names'
+import { tablesToCalculate, withTablesAsRanges, type CalculatedTables } from './calculated-tables'
+import { ISuperTableService } from '@univerjs/engine-formula'
 import { areasOnGrid } from '@genoffice/xlsx-gateway/shared/grid-bounds'
 import { DEFAULT_SHORT_DATE, setSystemShortDate } from '@genoffice/xlsx-gateway/shared/short-date'
 import { getWorkbookMdw, REORDER_JOURNAL_MAX_CELLS, setWorkbookMdw } from './app-constants'
@@ -1236,6 +1239,7 @@ export function applyDefinedNames(
   } finally {
     journalSuppression.active = false
   }
+  calculatedTables = new Map()
   calculatedNames = namesToCalculate(
     file.definedNames,
     (defined) => !state.uninstalledDefinedNames.has(defined),
@@ -1245,6 +1249,13 @@ export function applyDefinedNames(
       return formulaKeepsCache(definition)
     },
   )
+  keepsCacheMemo.clear()
+}
+
+export function calculateWithRegisteredTables(runtime: UniverRuntime, file: WorkbookFile): void {
+  const unitId = runtime.univerAPI.getActiveWorkbook()?.getId() ?? ''
+  const registered = runtime.univer.__getInjector().get(ISuperTableService).getTableMap(unitId)
+  calculatedTables = tablesToCalculate(file.sheets, registered ?? undefined)
   keepsCacheMemo.clear()
 }
 
@@ -5070,6 +5081,7 @@ export function setSupportedFunctionProbe(probe: SupportedFunctionProbe | null):
 }
 
 let calculatedNames: CalculatedNames = new Map()
+let calculatedTables: CalculatedTables = new Map()
 
 /// True when the formula calls a function the engine lacks. Recalculating
 /// such a formula yields #NAME? — or, when the author wrapped the call in
@@ -5089,11 +5101,12 @@ export function formulaKeepsCache(formula: string, hasCachedValue = true): boole
     // The cached <v> IS the computed value — keep it, like Excel does.
     const probe = supportedFunctionProbe
     const registryReady = probe === null || probe.ready()
+    const read = withTablesAsRanges(formula, calculatedTables)
     verdict =
       formula.includes('__xludf.') ||
       usesLocaleDependentFunction(formula) ||
-      containsUnresolvedNames(formula, calculatedNames) ||
-      isReadDifferently(formula, calculatedNames) ||
+      containsUnresolvedNames(read, calculatedNames) ||
+      isReadDifferently(read, calculatedNames) ||
       (probe !== null && registryReady && callsUnsupportedFunction(formula, probe))
     // A verdict taken before the builtins landed would pin "supported" on
     // every function for the rest of the session.
@@ -7219,6 +7232,7 @@ export function collectCfStates(
     const rules = (
       worksheet as unknown as {
         getConditionalFormattingRules(): {
+          cfId?: string
           ranges: IRange[]
           stopIfTrue?: boolean
           rule: Record<string, unknown>
@@ -7239,6 +7253,7 @@ export function collectCfStates(
           ),
           stopIfTrue: rule.stopIfTrue === true,
           rule: rule.rule,
+          ...(isRuleFromFile(rule.cfId) && { fromFile: true }), // Modified by clara-office
         }))
         .filter((rule) => rule.ranges.length > 0),
     })
@@ -7922,7 +7937,10 @@ async function applyConditionalRules(
     for (const rule of prepared) {
       try {
         const built = buildConditionalRule(worksheet, state.file.dxfStyles, rule)
-        if (built) worksheet.addConditionalFormattingRule(built)
+        if (built) {
+          noteRuleFromFile(built.cfId) // Modified by clara-office
+          worksheet.addConditionalFormattingRule(built)
+        }
       } catch {
         // An unsupported rule must not break the rest of the sheet.
       }

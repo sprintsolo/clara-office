@@ -52,6 +52,7 @@ import { encloseMarkClass, eqLayoutText, pastedEqFieldXml } from './eq-layout'
 import { StreamingTailGuardExtension } from './streaming-tail-guard'
 import { SectionEditGuardExtension } from './section-edit-guard'
 import { SectionEndExtension } from './section-end'
+import { OneParagraphControlExtension } from './one-paragraph-control'
 import { PermRegionsExtension } from './perm-regions'
 import { AiScopeGuardExtension } from './ai-scope-guard'
 import { AnchorRebaseExtension, ANCHOR_REBASE_META } from './anchor-rebase'
@@ -570,6 +571,12 @@ const anchorAttrs = {
   // Modified by clara-office: section-end.ts keeps the section when this paragraph is joined to another
   /** the paragraph mark carries a w:sectPr */
   endsSection: { default: false, rendered: false },
+  /** Enter in front of a paragraph made this one, which has the docxIndex of that paragraph */
+  isPutBefore: { default: false, rendered: false },
+  /** Enter made this empty line at the end of a section, which the one before it ends without it */
+  endsForPrevious: { default: false, rendered: false },
+  /** what Enter does when the paragraph is the only one that its content control may have */
+  enterInControl: { default: null as string | null, rendered: false },
   /** move revision type: 'from' (content moved away) or 'to' (content moved here) */
   moveRevision: { default: null as string | null },
   /** JSON {author,date?,id?} when the paragraph has a pPrChange tracked format change */
@@ -1887,8 +1894,8 @@ function paragraphAttrsOfListItem(node: PmNode): Record<string, unknown> {
     indentFirstLine: _if,
     ...rest
   } = node.attrs
-  // Modified by clara-office: the end of a section is found by docxIndex
-  return rest.endsSection ? rest : { ...rest, docxIndex: null, docxEpoch: null }
+  // Modified by clara-office: the end of a section, or of a content control, is found by docxIndex
+  return rest.endsSection || rest.sdtShell ? rest : { ...rest, docxIndex: null, docxEpoch: null }
 }
 
 export const DocHeading = Node.create({
@@ -9675,6 +9682,7 @@ const declaredExtensions = [
   PromptFocusExtension,
   SectionEditGuardExtension,
   SectionEndExtension,
+  OneParagraphControlExtension,
   PermRegionsExtension,
   AiScopeGuardExtension,
   ScriptFonts,

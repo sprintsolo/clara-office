@@ -39,4 +39,43 @@ describe('cf x14 sqref normalize', () => {
     )
     expect(xml).toContain(DOLLAR_BAR)
   })
+
+  // Modified by clara-office
+  const bar = (endRow: number, fromFile: boolean) => ({
+    ranges: [{ startRow: 0, endRow, startColumn: 2, endColumn: 2 }],
+    stopIfTrue: false,
+    fromFile,
+    rule: {
+      type: 'dataBar',
+      config: { min: { type: 'min' }, max: { type: 'max' }, positiveColor: '#638EC6' },
+    },
+  })
+
+  it('refuses a rule of the file that got other cells, and not a new one in its place', () => {
+    expect(() => applyCfRules(SHEET, [bar(7, true)], new FakeDxfs())).toThrow(/data-bar extension/)
+    expect(applyCfRules(SHEET, [bar(7, false)], new FakeDxfs())).toContain('sqref="C1:C8"')
+  })
+
+  const withPlain = (type: string, inside: string) =>
+    SHEET.replace(
+      DOLLAR_BAR,
+      `${DOLLAR_BAR}<conditionalFormatting sqref="C1:C8"><cfRule type="${type}" priority="3">` +
+        `${inside}</cfRule></conditionalFormatting>`,
+    )
+
+  it('refuses it also when another rule of the file has these cells', () => {
+    const duplicates = {
+      ...bar(7, true),
+      rule: { type: 'highlightCell', subType: 'duplicateValues' },
+    }
+    const highlights = withPlain('duplicateValues', '')
+    expect(() => applyCfRules(highlights, [bar(7, true), duplicates], new FakeDxfs())).toThrow(
+      /data-bar extension/,
+    )
+    const bars = withPlain('dataBar', DOLLAR_BAR.match(/<dataBar>.*<\/dataBar>/)![0])
+    expect(() => applyCfRules(bars, [bar(7, true), bar(7, true)], new FakeDxfs())).toThrow(
+      /data-bar extension/,
+    )
+    expect(applyCfRules(bars, [bar(7, true)], new FakeDxfs())).not.toContain('DATA-BAR-GUID')
+  })
 })

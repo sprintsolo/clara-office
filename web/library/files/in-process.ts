@@ -3,14 +3,17 @@ import type {
   Capabilities,
   EditAnswer,
   EditRequest,
+  Format,
   ReadAnswer,
   ReadRequest,
-  Unsupported,
+  Refusal,
 } from './contract'
 import { documentEdits, editDocument, readDocumentFile } from './docx'
 import { deckEdits, editDeck, readDeckFile } from './pptx'
+import { unlock, type Unlocked } from './lock'
 import { recognise } from './recognise'
-import { assertSource, ownCopyOf, viewForThisCall } from './request'
+import { assertFile, filesToAppend, ownCopyOf, viewForThisCall } from './request'
+import { leastMemoryMb, tooMuchText } from './size'
 import { editWorkbook, readWorkbookFile, workbookEdits } from './xlsx'
 
 export type * from './contract'
@@ -21,30 +24,43 @@ const FORMATS = {
   xlsx: { edit: editWorkbook, read: readWorkbookFile },
 }
 
-function formatOf(source: Uint8Array): (typeof FORMATS)[keyof typeof FORMATS] | Unsupported {
-  const found = recognise(source)
+async function open(
+  { source, password }: ReadRequest,
+  call: 'edit' | 'read',
+  mostMb: number,
+  toAppend: readonly Uint8Array[] = [],
+): Promise<(Unlocked & (typeof FORMATS)[Format]) | Refusal> {
+  const file = await unlock(viewForThisCall(source), password)
+  if ('status' in file) return file
+  if (leastMemoryMb([file.bytes, ...toAppend], call) > mostMb) return tooMuchText(mostMb)
+  const found = recognise(file.bytes)
   return 'reason' in found
     ? { status: 'unsupported', edit: null, reason: found.reason }
-    : FORMATS[found.format]
+    : { ...file, ...FORMATS[found.format] }
 }
 
 /**
  * Does the work of `edit` in this process, for a caller that has locked it down already.
  * The limits on time and memory are then the caller's own to keep.
  */
-export async function edit(request: EditRequest): Promise<EditAnswer> {
-  const { edits, allowStaleFormulas } = ownCopyOf(request)
-  const source = viewForThisCall(request.source)
-  const format = formatOf(source)
-  return 'reason' in format ? format : format.edit(source, edits, allowStaleFormulas)
+export async function edit(request: EditRequest): Promise<EditAnswer>
+export async function edit(request: EditRequest, mostMb = Infinity): Promise<EditAnswer> {
+  const { edits, allowStaleFormulas, ...file } = ownCopyOf(request)
+  const opened = await open(file, 'edit', mostMb, filesToAppend(edits))
+  if ('status' in opened) return opened
+  const answer = await opened.edit(opened.bytes, edits, allowStaleFormulas)
+  if (answer.status !== 'done') return answer
+  const bytes = await opened.lockAsBefore(answer.bytes)
+  return 'status' in bytes ? bytes : { ...answer, bytes }
 }
 
 /** Does the work of `read` in this process. */
-export async function read(request: ReadRequest): Promise<ReadAnswer> {
-  assertSource(request)
-  const source = viewForThisCall(request.source)
-  const format = formatOf(source)
-  return 'reason' in format ? format : format.read(source)
+export async function read(request: ReadRequest): Promise<ReadAnswer>
+export async function read(request: ReadRequest, mostMb = Infinity): Promise<ReadAnswer> {
+  const { source, password } = request
+  assertFile({ source, password })
+  const opened = await open({ source, password }, 'read', mostMb)
+  return 'status' in opened ? opened : opened.read(opened.bytes)
 }
 
 /** Does the work of `capabilities` in this process. */

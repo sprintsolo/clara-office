@@ -13,6 +13,7 @@ import {
   commitJournalFlush,
   journalSize,
   snapshotJournalCells,
+  withoutCells,
   type JournalCellSnapshot,
   toSaveChartEdits,
   toSaveBulkConstantFills,
@@ -37,6 +38,8 @@ import {
   serializeActiveSheetCsv,
 } from './csv-export'
 import { lastEditsCalculated, settleFormulas } from './formula-settle'
+import { containsCell } from './table-design'
+import { canSaveTables } from './table-places'
 import type { CellScalar, CellState } from '@genoffice/xlsx-gateway/domain/workbook.types'
 import type { SheetRedactionState } from '@genoffice/xlsx-gateway/gateway/xlsx-redaction'
 /// The slicerState member of a save request (zod: non-strict object shape).
@@ -614,11 +617,46 @@ export async function handleSave(
   // Only resizes pin coordinates; renames and style flags ride phase one.
   const heldTableEdits =
     structuralOps.length > 0 ? tableEdits.filter((edit) => edit.area !== undefined) : []
-  const phaseOneTableEdits = tableEdits.filter((edit) => !heldTableEdits.includes(edit))
+  const hiddenHeaders = heldTableEdits
+    .filter(({ headerRow }) => headerRow === false)
+    .map(({ sheetId, tableName, headerRow }) => ({ sheetId, tableName, headerRow }))
+  const phaseOneTableEdits = [
+    ...tableEdits.filter((edit) => !heldTableEdits.includes(edit)),
+    ...hiddenHeaders,
+  ]
+  const isHeadingOfHeldTable = ({ sheetId, row, column, formula }: (typeof edits)[number]) =>
+    formula === undefined &&
+    [...heldTables, ...heldTableEdits].some(
+      (table) =>
+        table.sheetId === sheetId &&
+        table.headerRow !== false &&
+        table.area?.startRow === row &&
+        containsCell(table.area, row, column),
+    )
+  const headingsOfSecondStep = new Set(
+    mode === 'recovery' ? [] : edits.filter(isHeadingOfHeldTable),
+  )
+  const filtersOfHeldTables = filterStates.filter(({ sheetId, filter }) =>
+    [...heldTables, ...heldTableEdits].some(
+      (table) =>
+        filter &&
+        table.area &&
+        table.sheetId === sheetId &&
+        containsCell(table.area, filter.range.startRow, filter.range.startColumn) &&
+        containsCell(table.area, filter.range.endRow, filter.range.endColumn),
+    ),
+  )
   const heldNames = hasShifts ? definedNamesState : null
   // Slicer parts address their host sheet by name; the same rename hazard as
   // pivots, so they ride phase two of a split save.
   const heldSlicerState = hasShifts ? slicerState : null
+  if (!canSaveTables(state.editJournal)) {
+    if (mode !== 'recovery') {
+      ctx.setMessage(t('appSaveErrMoveOverlap'))
+      if (!quiet) showToast(t('appSaveErrMoveOverlap'), 'error')
+    }
+    return { ok: false }
+  }
   const splitSave =
     heldPivots.length > 0 ||
     heldTables.length > 0 ||
@@ -756,7 +794,11 @@ export async function handleSave(
   // chunks first; the request then references the transfer instead.
   let staged: StagedEdits
   try {
-    staged = await stageEditsForSave(window.desktopApi, state.file.sessionId, edits)
+    staged = await stageEditsForSave(
+      window.desktopApi,
+      state.file.sessionId,
+      edits.filter((edit) => !headingsOfSecondStep.has(edit)),
+    )
   } catch (error: unknown) {
     if (mode === 'recovery') return { ok: false }
     const message = stripIpcErrorWrapper(error instanceof Error ? error.message : '')
@@ -861,7 +903,7 @@ export async function handleSave(
       pivotAdditions: splitSave && heldPivots.length > 0 ? [] : pivotAdditions,
       sheetOps,
       sheetOrder,
-      filterStates,
+      filterStates: filterStates.filter((filter) => !filtersOfHeldTables.includes(filter)),
       hyperlinkEdits,
       cfStates,
       dvStates,
@@ -934,6 +976,7 @@ export async function handleSave(
     // Two-phase saves reopen twice with structural entanglement; v1 does not
     // carry undo history across them (and clears any stale stash).
     stashUndoCarry(null)
+    const cellsOfFirstStep = withoutCells(cellsAtSave, headingsOfSecondStep)
     try {
       const second = await window.desktopApi.saveWorkbookEdits({
         sessionId: result.file.sessionId,
@@ -941,7 +984,7 @@ export async function handleSave(
         // an unsaved new workbook's quiet save writes its backing file in
         // place; without the flag the second phase would open Save As
         ...(quiet ? { quiet: true } : {}),
-        edits: [],
+        edits: [...headingsOfSecondStep],
         bulkConstantFills: [],
         structuralOps: [],
         chartEdits: [],
@@ -953,7 +996,7 @@ export async function handleSave(
         pivotAdditions: heldPivots,
         sheetOps: [],
         sheetOrder: [],
-        filterStates: [],
+        filterStates: filtersOfHeldTables,
         hyperlinkEdits: [],
         cfStates: [],
         dvStates: [],
@@ -980,7 +1023,7 @@ export async function handleSave(
       if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
       if (second.canceled) {
         ctx.stashViewRestore(viewAtSave)
-        if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file))) {
+        if (!(await reopenCarryingLateEdits(ctx, state, cellsOfFirstStep, result.file))) {
           return { ok: false }
         }
         ctx.setMessage(t('appSaveSecondCanceled'))
@@ -998,7 +1041,7 @@ export async function handleSave(
     } catch (error: unknown) {
       if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
       ctx.stashViewRestore(viewAtSave)
-      if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file))) {
+      if (!(await reopenCarryingLateEdits(ctx, state, cellsOfFirstStep, result.file))) {
         return { ok: false }
       }
       const failed = t('appSaveSecondFailed', {

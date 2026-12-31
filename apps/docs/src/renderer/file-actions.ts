@@ -134,6 +134,7 @@ import {
   stampAnchorEpoch,
   type PmNode,
 } from './editor/convert'
+import { keepEmptySectionEnds } from './editor/section-end'
 import {
   ANCHOR_REBASE_META,
   type AnchorCarry,
@@ -2044,12 +2045,18 @@ async function saveOnce(
     const prevVisibleCount = doc.parsed.blocks.reduce((n, b) => n + (b.hidden ? 0 : 1), 0)
     const nextVisibleCount = reparsed.blocks.reduce((n, b) => n + (b.hidden ? 0 : 1), 0)
     const blocksShrank = nextVisibleCount < prevVisibleCount
+    const shown = editor.getJSON() as PmNode
     const rebasedRaw = keepGroupMembersApart(
-      editor.getJSON() as PmNode,
-      blocksToPmDoc(reparsed.blocks, readSections(reparsed), {
-        ...pmDocOptions(reparsed),
-        anchorEpoch: previousEpoch,
-      }),
+      shown,
+      // Modified by clara-office: Enter at the end of a section and a save closed the new line for text
+      keepEmptySectionEnds(
+        shown,
+        blocksToPmDoc(reparsed.blocks, readSections(reparsed), {
+          ...pmDocOptions(reparsed),
+          anchorEpoch: previousEpoch,
+        }),
+        reparsed.blocks,
+      ),
     )
     let unchanged = false
     let rebasedNode: ProseMirrorNode | null = null

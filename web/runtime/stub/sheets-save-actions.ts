@@ -1,4 +1,5 @@
 import * as original from '../../../apps/sheets/src/renderer/save-actions'
+import { lastEditsCalculated } from '../../../apps/sheets/src/renderer/formula-settle'
 import { IPC_CHANNELS } from '../../../apps/sheets/src/shared/ipc-channels'
 import { markSaveStarted } from '../../apps/sheets-undo-keeps-formulas'
 import { isAutoSaveOn } from '../auto-save'
@@ -58,10 +59,16 @@ async function untilFullyLoaded(
 
 /**
  * GenOffice saves some workbooks in two steps, and both write the whole file under the same name. It opens the result
- * again after the last step that succeeded, and counts the edits as saved.
+ * again after the last step that succeeded, and counts the edits as saved. An AutoSave waits for the last results first,
+ * and the application may switch it off meanwhile.
  */
 const save: typeof original.handleSave = async (ctx, mode, quiet, ...rest) => {
   if (mode === 'recovery' && isAutoSaveOn()) return { ok: false }
+  const [, , session] = rest
+  if (mode === 'save' && quiet && session !== 'reopen') {
+    await lastEditsCalculated(ctx.univerRef.current)
+    if (!isAutoSaveOn()) return { ok: false }
+  }
   const workbook = ctx.lazyWorkbookRef.current
   if (workbook && mode !== 'recovery') markSaveStarted(workbook.editJournal)
   const refusals: Error[] = []

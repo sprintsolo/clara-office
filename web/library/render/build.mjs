@@ -12,7 +12,7 @@ import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bundle, ourPackage } from '../../scripts/build-cli.mjs'
 import { writeNotices } from '../../scripts/notices.mjs'
-import { pack, workbooksInMemory, writeTypes } from '../files/build.mjs'
+import { damageIsNoWrongPassword, pack, workbooksInMemory, writeTypes } from '../files/build.mjs'
 
 const ours = (name) => fileURLToPath(new URL(name, import.meta.url))
 const require = createRequire(import.meta.url)
@@ -56,7 +56,7 @@ export async function buildRender(out) {
   const entryPoints = { index: ours('index.ts'), child: ours('child.ts'), guard: ours('guard.ts') }
   const used = await bundle(entryPoints, out, {
     external: [DRIVER],
-    plugins: [workbooksInMemory],
+    plugins: [workbooksInMemory, damageIsNoWrongPassword],
   })
   const pages = copyPages(out)
   const pdfium = require.resolve('@embedpdf/pdfium/pdfium.wasm')

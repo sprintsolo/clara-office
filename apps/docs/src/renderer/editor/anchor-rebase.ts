@@ -293,7 +293,8 @@ export function buildRebaseIndexMap(
       typeof oldIdx === 'number' &&
       typeof newIdx === 'number' &&
       liveEpoch === fromEpoch &&
-      !indexMap.has(oldIdx)
+      // Modified by clara-office: a section ends with the last part of a paragraph that was split
+      (!indexMap.has(oldIdx) || rebasedChild.attrs.endsSection)
     ) {
       indexMap.set(oldIdx, newIdx)
     }
@@ -370,7 +371,8 @@ export function droppedProtectedAnchor(
   if (originalProtected.size === 0) return false
   for (let i = 0; i < liveDoc.childCount; i++) {
     const child = liveDoc.child(i)
-    if (child.type.name !== 'docProtected') continue
+    // Modified by clara-office: an empty paragraph that ends a section is a protected block of the file
+    if (child.type.name !== 'docProtected' && !child.attrs.endsSection) continue
     const idx = child.attrs.docxIndex
     if (typeof idx !== 'number') continue
     if (expectedEpoch === null || (child.attrs.docxEpoch ?? null) === expectedEpoch) {

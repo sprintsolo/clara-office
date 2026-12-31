@@ -170,6 +170,37 @@ for (const { page, bytes } of changed.files) await writeFile(`page-${page + 1}.p
 - **Every formula that depends on an edit is calculated again.** A cell whose value changed that way is named in `changes` with `edit: null`. If one of them cannot be calculated, the answer is `failed` with the step `recalculate` and the list of cells. `allowStaleFormulas: true` takes the file with that list instead, in `staleFormulas`.
 - **The sheets of the second workbook follow those of the first and keep their look.** When both have a sheet "Costs", the second one becomes "Costs (2)", and every formula, name and chart of its file follows. [What it carries over and what it refuses](../web/library/files/README.md#append-another-workbook) is in the package.
 
+## A file that has a password
+
+`read`, `edit` and `render` take the password of a Word or Excel file beside its bytes.
+
+```js
+import { readFile, writeFile } from 'node:fs/promises'
+import { edit } from 'clara-office-files'
+import { render } from 'clara-office-render'
+
+const password = process.env.REPORT_PASSWORD
+const edited = await edit({
+  source: await readFile('report.docx'),
+  password,
+  edits: [{ op: 'insert_content', afterBlockIndex: 0, html: '<p>Approved.</p>' }],
+})
+if (edited.status === 'locked') throw new Error(`The password is ${edited.password}.`)
+if (edited.status !== 'done') throw new Error(`${edited.status}: ${edited.reason}`)
+await writeFile('report-approved.docx', edited.bytes)
+
+const chromium = process.env.CHROMIUM
+const pdf = await render({ source: edited.bytes, password, as: 'pdf' }, { chromium })
+if (pdf.status !== 'done') throw new Error(`${pdf.status}: ${pdf.reason}`)
+await writeFile('report-approved.pdf', pdf.files[0].bytes)
+```
+
+- **The edited file has the same password.** You cannot get it without one, so your program cannot store an open copy by mistake.
+- **The PDF and the pictures have no password.** Store them only where the file could lie open.
+- **`read` answers with the content of the file.** Your program holds it unlocked, and what your program logs or passes on is up to you.
+- **How the password reaches your program is up to you.** The packages put it in no answer, no error, no file, and no argument or variable of a process.
+- **Some files with a password are still refused**: presentations, `.doc`, `.xls` and OpenDocument files, and a second file for `append_document`. [The package has the list](../web/library/files/README.md#open-a-file-that-has-a-password).
+
 ## What can be asked for
 
 `capabilities()` of `clara-office-files` lists every edit, its fields and its limits. It also lists the edits that are not supported, with the reason. Pass its answer to an agent that writes the list of edits.
@@ -178,12 +209,13 @@ for (const { page, bytes } of changed.files) await writeFile(`page-${page + 1}.p
 
 A call throws only when you passed a wrong argument, or when its process or the browser cannot start. Everything that depends on the file is an answer with a `status`.
 
-| `status`      | Meaning                                               | What to do                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `done`        | The work is finished, and the new file was read again | Take `bytes` or `files`. `changes`, `staleFormulas`, `leftOut` and `substitutedFonts` say what a person should know about them                                                                                                                                                                                                                                                                                                |
-| `unsupported` | The library does not do this, whatever you try        | Do not try again. `reason` says what stands in the way, and `edit` which edit it was. For an appended file, the cause is nearly always in that file, for example its macros. Leave the edit out, or give the task to another program                                                                                                                                                                                          |
-| `failed`      | The library does this, and here it did not work       | Look at `step`. At `address` and `apply` the list of edits is wrong: `edit` and `places` say where, and `earlierEdit` which edit is in the way. At `open` the file is damaged. At `recalculate` a formula could not be calculated: show a person the cells in `places`, or pass `allowStaleFormulas`. At `check` the result was not what the edits ask for, so it was thrown away. Please report that, and `save` and `crash` |
-| `tooLarge`    | The file reached a limit                              | Raise `timeMs` or `memoryMb` when `limit` is `time` or `memory` and the server has more to give. Otherwise tell the person that the file is too large. [How large a file can be](#how-large-a-file-can-be) has the numbers                                                                                                                                                                                                    |
+| `status`      | Meaning                                                   | What to do                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `done`        | The work is finished, and the new file was read again     | Take `bytes` or `files`. `changes`, `staleFormulas`, `leftOut` and `substitutedFonts` say what a person should know about them                                                                                                                                                                                                                                                                                                |
+| `unsupported` | The library does not do this, whatever you try            | Do not try again. `reason` says what stands in the way, and `edit` which edit it was. For an appended file, the cause is nearly always in that file, for example its macros. Leave the edit out, or give the task to another program                                                                                                                                                                                          |
+| `failed`      | The library does this, and here it did not work           | Look at `step`. At `address` and `apply` the list of edits is wrong: `edit` and `places` say where, and `earlierEdit` which edit is in the way. At `open` the file is damaged. At `recalculate` a formula could not be calculated: show a person the cells in `places`, or pass `allowStaleFormulas`. At `check` the result was not what the edits ask for, so it was thrown away. Please report that, and `save` and `crash` |
+| `tooLarge`    | The file reached a limit                                  | Raise `timeMs` or `memoryMb` when `limit` is `time` or `memory` and the server has more to give. Otherwise tell the person that the file is too large. [How large a file can be](#how-large-a-file-can-be) has the numbers                                                                                                                                                                                                    |
+| `locked`      | The file has a password, and the request does not open it | Ask the person for the password when `password` is `missing`, and again when it is `wrong`. Do not try passwords in a row on your own                                                                                                                                                                                                                                                                                         |
 
 Only `done` has a file. The same request on the same file gives the same status, except where time and memory run out, so trying again helps only when the server was busy.
 
@@ -207,7 +239,7 @@ import { createServer } from 'node:http'
 import { render } from 'clara-office-render'
 
 const AT_ONCE = 2
-const STATUS = { unsupported: 415, failed: 422, tooLarge: 413 }
+const STATUS = { unsupported: 415, failed: 422, tooLarge: 413, locked: 423 }
 const waiting = []
 let working = 0
 
@@ -248,4 +280,4 @@ server.listen(Number(process.env.PORT ?? 3000))
 
 ## What was tried
 
-The result of an edit is read again by GenOffice before you get it, and not by PowerPoint. Edited documents and workbooks were also opened in the editor, and an edited workbook with LibreOffice and openpyxl, but not with Excel. Decks, documents and workbooks that were appended to others were opened in the editor and in LibreOffice. Nobody has opened one in PowerPoint, Word or Excel yet. The packages name their other limits.
+The result of an edit is read again by GenOffice before you get it, and not by PowerPoint. Edited documents and workbooks were also opened in the editor, and an edited workbook with LibreOffice and openpyxl. Edited documents and workbooks with a password were opened with it in LibreOffice, which refused them without it. Excel for Mac opened one such workbook with its password, and refused another password. No other edited file was opened with Excel. Decks, documents and workbooks that were appended to others were opened in the editor and in LibreOffice. Nobody has opened one of these in PowerPoint, Word or Excel yet. The packages name their other limits.

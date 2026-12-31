@@ -3,6 +3,7 @@ import { columnLabel } from '@genoffice/xlsx-gateway/domain/cell-address'
 import type { WorkbookFile, WorkbookTableAdd, WorkbookTableEdit } from '../shared/desktop-api'
 import { tableEditFor } from './edit-journal'
 import { expandContiguousRegion, type TableRegion } from './table-actions'
+import { fileTablePlace, type TablePlace } from './table-places'
 import type { LazyWorkbookState } from './univer-state'
 
 /// Pure Table Design rules shared by the ribbon echo, the actions and tests.
@@ -14,6 +15,8 @@ export interface LiveFileTable {
   readonly table: FileTable
   readonly originalName: string
   readonly edit: WorkbookTableEdit | undefined
+  /// Modified by clara-office: where the rows and columns that moved have taken it.
+  readonly place: TablePlace
 }
 
 /// Open-time displayName of every file table, by `${sheetId}:${index}`: the
@@ -39,10 +42,6 @@ export function originalFileTableName(
   return name
 }
 
-export function fileTableArea(table: FileTable): TableRegion {
-  return table.range
-}
-
 /// File tables on a sheet that are still present after this session's removals.
 export function liveFileTables(state: LazyWorkbookState, sheetId: string): LiveFileTable[] {
   const sheet = state.file.sheets.find((candidate) => candidate.id === sheetId)
@@ -51,7 +50,9 @@ export function liveFileTables(state: LazyWorkbookState, sheetId: string): LiveF
   sheet.tables.forEach((table, index) => {
     const originalName = originalFileTableName(state, sheetId, index, table)
     const edit = tableEditFor(state.editJournal, sheetId, originalName)
-    if (!edit?.remove) live.push({ index, table, originalName, edit })
+    const place = fileTablePlace(state.editJournal, sheetId, table)
+    if (!edit?.remove && typeof place === 'object')
+      live.push({ index, table, originalName, edit, place })
   })
   return live
 }
@@ -96,10 +97,11 @@ export function optionsOfTableAdd(add: WorkbookTableAdd): TableStyleOptionFlags 
 export function optionsOfFileTable(
   table: FileTable,
   edit: WorkbookTableEdit | undefined,
+  { hasHeader, hasTotals }: TablePlace,
 ): TableStyleOptionFlags {
   return {
-    headerRow: table.headerRowCount > 0,
-    totalsRow: (table.totalsRowCount ?? 0) > 0,
+    headerRow: hasHeader,
+    totalsRow: hasTotals,
     bandedRows: table.showRowStripes,
     bandedColumns: table.showColumnStripes,
     firstColumn: edit?.firstColumn ?? false,

@@ -84,6 +84,8 @@ const ALLOWED: Record<keyof EditorSettings, (value: unknown) => boolean> = {
   measurementUnit: isOneOf('in', 'cm', 'mm', 'pt', 'pi'),
   autoSave: isOneOf(true, false),
   agents: isOneOf(true, false),
+  showAutoSave: isOneOf(true, false),
+  showHideFromAi: isOneOf(true, false),
 }
 function settingsIn(given: unknown): Settings {
   if (typeof given !== 'object' || given === null) throw new Error('settings is not an object')

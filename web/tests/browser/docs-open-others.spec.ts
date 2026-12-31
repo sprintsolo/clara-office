@@ -1,7 +1,7 @@
 import { closeSync, openSync, readFileSync, ftruncateSync, writeFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
-import { changedParts, collectDownloads, drop, open, sample, save } from './editor'
+import { changedParts, collectDownloads, drag, drop, open, sample, save } from './editor'
 import { choose } from './menu'
 
 const DOCUMENT = 'word/document.xml'
@@ -153,8 +153,11 @@ test('Word: a document that replaces one while it is being saved keeps its own n
   await body(page).locator('p').first().click()
   await page.keyboard.type('typed')
   const other = put('other.docx', sample('reviewed.docx'))
-  await page.keyboard.press('ControlOrMeta+s')
-  await drop(page, other)
+  const letGo = await drag(page, other)
+  await page.keyboard.down('ControlOrMeta')
+  await Promise.all([page.keyboard.down('s'), letGo()])
+  await page.keyboard.up('s')
+  await page.keyboard.up('ControlOrMeta')
   await answer(page, '저장 안 함')
   await expect(body(page)).toContainText(OTHER)
   await typeAfter(page, OTHER, 'next')
