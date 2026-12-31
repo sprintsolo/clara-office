@@ -155,6 +155,26 @@ test('a PDF that is saved before another one takes its place is downloaded', asy
   expect(types).toEqual(['Highlight', 'Highlight', 'Text'])
 })
 
+test('imported pages are asked about, and downloaded, before another PDF takes their place', async ({
+  page,
+}) => {
+  const downloads = collectDownloads(page)
+  await openGuide(page)
+  await tab(page, 'Pages')
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    tool(page, 'Import pages'),
+  ])
+  await chooser.setFiles(put('scanned.pdf', sample('scanned.pdf')))
+  await expect(page.locator('.pdf-thumb')).toHaveCount(6)
+  await drop(page, put('scanned.pdf', sample('scanned.pdf')))
+  await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+  await isOnPage(page, 1, 1)
+  expect(downloads.map(({ name }) => name)).toEqual(['guide.pdf'])
+  expect((await PDFDocument.load(await downloads[0]!.bytes)).getPageCount()).toBe(6)
+  await expect(page.getByText('Unsaved', { exact: true })).toHaveCount(0)
+})
+
 test('a reply that is being written stays when another PDF is dropped', async ({ page }) => {
   await openGuide(page)
   await goTo(page, 2)

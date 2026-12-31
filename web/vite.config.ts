@@ -14,6 +14,7 @@ import {
   PDF_NODE,
   PDF_REPLACED_MODULES,
   pdfjsFiles,
+  readOnlyWhileViewing,
 } from './pdf-build'
 import { singleCarlitoFonts } from './single-carlito-fonts'
 import { skipProseMirrorSelection } from './skip-prosemirror-selection'
@@ -624,6 +625,7 @@ export default defineConfig({
     singleCarlitoFonts(repo, app),
     spellingAssets(),
     brandName.page(),
+    app === 'pdf' && readOnlyWhileViewing(repo),
     react({
       babel: (id: string) => ({
         plugins: [

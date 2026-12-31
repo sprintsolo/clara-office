@@ -14,6 +14,7 @@ import {
   received,
   refuseWith,
   SHEET,
+  tryEveryKeyAndButton,
   untilAskedToStoreWithoutAnswering,
   visit,
 } from './application'
@@ -32,81 +33,6 @@ async function save(page: Page, times = 1) {
   await press(page, 's')
   await expect.poll(async () => (await received(page)).length).toBe(times)
   return (await received(page)).at(-1)!
-}
-
-async function tryEveryKeyAndButton(page: Page, frame: FrameLocator) {
-  const inner = innerFrame(page)
-  await inner.evaluate(() => {
-    window.print = () => {}
-    Element.prototype.requestFullscreen = async () => {}
-  })
-  const middle = async () => {
-    const { x, y, width, height } = (await page.locator('iframe').boundingBox())!
-    return [x + width / 2, y + height / 2] as const
-  }
-  const keys = [
-    'x',
-    'Delete',
-    'Backspace',
-    'Enter',
-    'Escape',
-    'F2',
-    ...[
-      'b',
-      'i',
-      'u',
-      'z',
-      'y',
-      'x',
-      'v',
-      'd',
-      'e',
-      'k',
-      ';',
-      '1',
-      'Shift+z',
-      'Shift+e',
-      'Alt+v',
-    ].map((key) => `ControlOrMeta+${key}`),
-    'Shift+F11',
-    'Escape',
-  ]
-  const [x, y] = await middle()
-  await page.mouse.click(x, y)
-  for (const key of keys) await page.keyboard.press(key)
-  await page.mouse.dblclick(x, y)
-  await page.keyboard.type('intruder')
-  await page.keyboard.press('Escape')
-  await inner.evaluate(() => {
-    const clipboardData = new DataTransfer()
-    clipboardData.setData('text/plain', 'intruder')
-    clipboardData.setData('text/html', '<p>intruder</p>')
-    const event = { bubbles: true, cancelable: true }
-    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { ...event, clipboardData }))
-    document.activeElement!.dispatchEvent(
-      new DragEvent('drop', { ...event, dataTransfer: clipboardData }),
-    )
-  })
-  const buttons = frame.locator(
-    'button:visible:enabled, [role=button]:visible, [role=radio]:visible',
-  )
-  const names = await buttons.evaluateAll((all) =>
-    all.map((each) => each.getAttribute('aria-label') ?? each.textContent ?? ''),
-  )
-  let pressed = 0
-  for (let index = 0; index < names.length; index++) {
-    const button = buttons.nth(index)
-    if (/^(Save|Save As|Menu)/.test(names[index]!) || !(await button.isVisible())) continue
-    const isCovered = await button.click({ timeout: 1_000 }).then(
-      () => false,
-      () => true,
-    )
-    if (!isCovered) pressed++
-    await page.keyboard.type('intruder')
-    await page.keyboard.press('Enter')
-    await page.keyboard.press('Escape')
-  }
-  expect(pressed).toBeGreaterThan(3)
 }
 
 for (const editor of NAMES) {

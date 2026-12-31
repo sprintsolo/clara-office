@@ -1,5 +1,6 @@
-import { requestPdfClose } from '../../apps/pdf/src/main/pdf-main'
-import { dialog, ipcMain, post } from '../runtime/electron-main'
+import { pdfIsDirty, requestPdfClose } from '../../apps/pdf/src/main/pdf-main'
+import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
+import { dialog, eventFrom, ipcMain, post } from '../runtime/electron-main'
 import { betweenCommandsOfAgents, replaceDocument, replaceView } from '../runtime/host'
 import { readFileSync } from '../runtime/node/fs'
 import { oneAtATime } from '../runtime/one-at-a-time'
@@ -12,6 +13,7 @@ import {
 } from '../runtime/pdf-channels'
 import { filesOf } from './office-open'
 import { shownPdf, showPdf } from './pdf-document'
+import { handOverShownPdf, isAheadOfApplication } from './pdf-kept-writes'
 
 const pdfs = filesOf('PDF', ['pdf'])
 
@@ -33,6 +35,18 @@ function putInPlaceOfShown(path: string): void {
 let isTextLeft = false
 ipcMain.on(IS_TEXT_LEFT, (_event, isLeft: boolean) => void (isTextLeft = isLeft))
 
+/** GenOffice asks only about edits that its page has reported. */
+function mayBeReplaced(): Promise<boolean> {
+  const { view } = shownPdf()
+  if (pdfIsDirty(view.id) || !isAheadOfApplication()) return requestPdfClose(view)
+  const report = (isDirty: boolean) =>
+    ipcMain.emit(PDF_CHANNELS.dirtyChanged, eventFrom(view), isDirty)
+  report(true)
+  const answer = requestPdfClose(view)
+  report(false)
+  return answer
+}
+
 const openPdf = oneAtATime(async (path: string) => {
   if (!pdfs.acceptOrRefuse(path)) return discard(path)
   if (!(await canBeRead(path))) {
@@ -40,8 +54,9 @@ const openPdf = oneAtATime(async (path: string) => {
     return discard(path)
   }
   await betweenCommandsOfAgents(async () => {
-    const { mayGoOn, answer } = await askAboutEdits(() => requestPdfClose(shownPdf().view))
-    if (mayGoOn && !(answer === 'save' && isTextLeft)) return putInPlaceOfShown(path)
+    const { mayGoOn, answer } = await askAboutEdits(mayBeReplaced)
+    const isSaved = async () => !isTextLeft && (await handOverShownPdf())
+    if (mayGoOn && (answer !== 'save' || (await isSaved()))) return putInPlaceOfShown(path)
     if (answer === 'save') pdfs.sayNotSaved(path)
     discard(path)
   })
