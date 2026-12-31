@@ -384,7 +384,6 @@ test('edits that went into an extracted page are given up, too', async ({ page }
   await tab(page, 'Pages')
   await tool(page, 'Extract page')
   await page.getByRole('dialog').getByRole('button', { name: 'OK' }).click()
-  await page.locator('.co-dialog').getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(() => downloads.length).toBe(1)
   await chooseFromFile(page, /^Enter Owner Password/)
   await answer(page, CHANGEABLE.owner)
