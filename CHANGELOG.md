@@ -12,6 +12,7 @@ Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.
 
 - Embedding: with the setting `showAutoSave: false` an application takes the AutoSave switch away. AutoSave is then off, whatever `autoSave` says and whatever the person chose before.
 - Embedding: with the setting `showHideFromAi: false` an application takes the menu entry that hides the selection from AI away. The marks that a file has stay in it. An application whose agent reads the file in its own way does not keep to these marks.
+- `clara-office-files` and `clara-office-render` open Word and Excel files that have a password. `read`, `edit` and `render` take it as `password` beside `source`, and the file that `edit` returns has the same password. A PDF or a picture has none. A file whose password is missing or wrong gets the new status `locked`, with `password: 'missing'` or `'wrong'`. Before, it was `unsupported`. A program that lists every status needs this one, too. [The guide](docs/library.md#a-file-that-has-a-password) says how it is used and which files are still refused.
 
 ### Changed
 
