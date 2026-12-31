@@ -326,6 +326,16 @@ for (const [opens, userPassword] of [
     expect(downloads).toHaveLength(0)
   })
 
+test('the lock of a PDF is also found when a letter of its name is a number', async ({ page }) => {
+  const document = await PDFDocument.load(GUIDE.bytes)
+  const file = await locked(document, { copying: false }, { ...PASSWORDS, userPassword: '' })
+  const spelled = file.toString('latin1').replace(/\/Encrypt\b/, '/#45ncrypt')
+  const { downloads } = await start(page, Buffer.from(spelled, 'latin1'))
+  await exportPictures(page)
+  await expect(question(page)).toContainText('does not allow copying')
+  expect(downloads).toHaveLength(0)
+})
+
 test('readers make no pictures of a PDF whose owner forbids copying', async ({ page }) => {
   const file = await locked(await PDFDocument.load(GUIDE.bytes), { copying: false })
   const { downloads } = await start(page, file, 'open')
