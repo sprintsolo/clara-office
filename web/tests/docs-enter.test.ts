@@ -18,6 +18,7 @@ import {
   sectionEndTest,
 } from '../../apps/docs/src/renderer/editor/heading-collapse'
 import { collectHeadings } from '../../apps/docs/src/renderer/editor/headings'
+import { moveBlocks } from '../../apps/docs/src/renderer/editor/move-block'
 import { rejectAllRevisions } from '../../apps/docs/src/renderer/editor/revisions'
 import { save as saveFile, type FileActionContext } from '../../apps/docs/src/renderer/file-actions'
 import { applySectPrRewrites } from '../../apps/docs/src/renderer/sectpr-rewrite'
@@ -275,6 +276,27 @@ describe('a section ends with the second half of its last paragraph after', () =
     expect(outline(await saveOn())).toBe('¶First ¶One ¶T ¶wo§ ¶Next')
   })
 
+  test('it is joined to the end of the section before it, and undo gives both sections back', async () => {
+    const other = END.replace('16838', '20000')
+    for (const first of [paragraph('One', other), control(7, paragraph('One', other))])
+      for (const second of [paragraph('Two', END), control(8, paragraph('Two', END))])
+        for (const [offset, end] of [
+          [3, 0],
+          [1, 2],
+        ] as const)
+          for (const times of [1, 2]) {
+            const { editor, place, saveOn } = await open(first + second + paragraph('Next'))
+            const before = await saveOn()
+            editor.commands.deleteRange({ from: place('One', offset), to: place('Two', end) })
+            for (let more = 1; more < times; more++) {
+              editor.commands.undo()
+              editor.commands.redo()
+            }
+            editor.commands.undo()
+            expect(await saveOn()).toBe(before)
+          }
+  })
+
   test('Enter on the screen as well', async () => {
     const { editor, enter, place } = await open(
       paragraph('Head', HEADING) + paragraph('OneTwo', END) + paragraph('Next'),
@@ -430,6 +452,38 @@ describe('both halves of a paragraph stay in its content control after', () => {
     expect(outline(await tracked.save())).toBe('¶First [7 ¶One ¶Two ] ¶Next')
     rejectAllRevisions(tracked.editor)
     expect(outline(await tracked.save())).toBe('¶First [7 ¶OneTwo ] ¶Next')
+  })
+
+  test('the empty paragraph at the end of a section is moved, each time with a save behind it', async () => {
+    const move = async (
+      { editor, saveOn }: Awaited<ReturnType<typeof open>>,
+      way: -1 | 1,
+      moved: string,
+    ) => {
+      expect(moveBlocks(editor, way)).toBe(true)
+      expect(outline(await saveOn())).toBe(moved)
+      editor.commands.insertContentAt(1, 'x')
+      expect(outline(await saveOn())).toBe(moved.replace('¶', '¶x'))
+    }
+    const emptied = await open(
+      control(7, paragraph('Aaa') + paragraph('Bbb')) +
+        control(8, paragraph('Two', END) + paragraph('Ccc')) +
+        paragraph('Next'),
+    )
+    const two = emptied.place('Two')
+    emptied.editor.commands.setTextSelection({ from: two, to: two + 3 })
+    emptied.editor.commands.deleteSelection()
+    await move(emptied, -1, '[7 ¶Aaa [8 ¶§ ¶Bbb ] ¶Ccc ] ¶Next')
+
+    for (const [way, moved] of [
+      [-1, '¶First ¶§ [7 ¶One ¶Aaa ] ¶Next'],
+      [1, '¶First [7 ¶One ¶Aaa ] ¶§ ¶Next'],
+    ] as const) {
+      const both = await open(around(control(7, paragraph('One', END) + paragraph('Aaa'))))
+      both.enter(both.place('One', 3))
+      expect(outline(await both.saveOn())).toBe('¶First [7 ¶One ¶§ ¶Aaa ] ¶Next')
+      await move(both, way, moved)
+    }
   })
 
   test('Enter, when one half is deleted', async () => {
