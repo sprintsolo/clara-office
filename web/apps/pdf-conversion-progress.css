@@ -1,0 +1,8 @@
+.pdf-toast.co-conversion {
+  bottom: 100px;
+  white-space: nowrap;
+}
+.co-conversion progress {
+  width: 140px;
+  accent-color: var(--pdf-toast-action);
+}

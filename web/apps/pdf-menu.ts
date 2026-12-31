@@ -5,6 +5,7 @@ import '../runtime/application-menu'
 import { Menu, post } from '../runtime/electron-main'
 import { isEmbedded, isViewing } from '../runtime/host'
 import { FINISH_SAVE, OPEN_EMPTY_PDF } from '../runtime/pdf-channels'
+import { convertPdf } from './pdf-convert'
 import { shownPdf } from './pdf-document'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
 import { askForOwnerPassword, pickPdf } from './pdf-open'
@@ -47,6 +48,10 @@ export function drawPdfMenu(): void {
             accelerator: 'CmdOrCtrl+Shift+S',
             click: () => void savePdfAs(),
           },
+          { type: 'separator' },
+          { label: labels.exportAsWord, click: () => void convertPdf('docx') },
+          { label: labels.exportAsPowerPoint, click: () => void convertPdf('pptx') },
+          { label: labels.exportAsExcel, click: () => void convertPdf('xlsx') },
           { type: 'separator' },
           ...(isOpenedByUser() && !isViewing() ? ownerPassword : []),
           {
