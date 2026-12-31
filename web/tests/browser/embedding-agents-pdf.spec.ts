@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type FrameLocator, type Page } from '@playwright/test'
+import { strFromU8, unzipSync } from 'fflate'
 import { PDFDocument } from 'pdf-lib'
 import type { AgentTool } from '../../embed/agent-tools'
 import { innerFrame, press, received, refuseWith } from './application'
@@ -361,6 +362,7 @@ test('files that the person makes have what the agent changed, and it stays unsa
   page,
   baseURL,
 }) => {
+  test.setTimeout(180_000)
   const document = await withRoomToShrink(GUIDE.bytes)
   const bytes = Buffer.from(await document.save({ useObjectStreams: false }))
   const frame = await openForAgent(page, baseURL!, { name: 'guide.pdf', bytes })
@@ -384,10 +386,19 @@ test('files that the person makes have what the agent changed, and it stays unsa
   await tool(frame, 'Reduce file size')
   await question(frame).getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(async () => (await received(page)).length).toBe(1)
-  const [smaller] = await received(page)
+  await tab(frame, 'Home')
+  await tool(frame, 'PDF Converter')
+  await frame.getByRole('menuitem', { name: 'PDF to Word' }).click()
+  await question(frame).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(async () => (await received(page)).length, { timeout: 30_000 }).toBe(2)
+  const [smaller, converted] = await received(page)
   expect(smaller).toMatchObject({ name: 'guide-small.pdf', kind: 'export' })
   expect(await textOf(smaller!.bytes, 2)).toContain('nine weeks')
   expect(await textOf(smaller!.bytes, 5)).toContain(BY_AGENT)
+  expect(converted).toMatchObject({ name: 'guide.docx', kind: 'export' })
+  const words = strFromU8(unzipSync(converted!.bytes)['word/document.xml']!).replace(/<[^>]+>/g, '')
+  expect(words).toContain('nine weeks')
+  expect(words).toContain(BY_AGENT)
   expect(await page.evaluate(() => window.unsaved.at(-1))).toBe(true)
 })
 

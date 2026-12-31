@@ -662,6 +662,7 @@ export default defineConfig({
   },
   define: {
     'process.env.GENOFFICE_DEBUG_HOOKS': 'undefined',
+    'process.env.GENOFFICE_TEST_EXPORT_DIR': JSON.stringify('/work'),
     __CLARA_OFFICE_VERSION__: JSON.stringify(version),
   },
   build: {
