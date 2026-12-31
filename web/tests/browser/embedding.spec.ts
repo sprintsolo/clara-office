@@ -190,14 +190,19 @@ for (const [editor, name, bytes] of [
     expect(await outcome(page)).toMatch(/^password-protected: ./)
   })
 
-for (const editor of ['word', 'excel'] as const)
+for (const editor of ['word', 'excel', 'pdf'] as const)
   test(`${editor}: closing the question for the password is reported`, async ({
     page,
     baseURL,
   }) => {
     await visit(page)
-    const { name, file } = EDITORS[editor]
-    const bytes = Buffer.from(encryptOoxml(file, 'secret'))
+    const { name, bytes } =
+      editor === 'pdf'
+        ? { name: 'form.pdf', bytes: sample('form-locked.pdf') }
+        : {
+            name: EDITORS[editor].name,
+            bytes: Buffer.from(encryptOoxml(EDITORS[editor].file, 'secret')),
+          }
     const frame = await embed(page, baseURL!, editor, { name, bytes })
     await frame.getByRole('button', { name: 'Cancel', exact: true }).click()
     expect(await outcome(page)).toMatch(/^canceled: ./)

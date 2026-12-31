@@ -6,6 +6,7 @@ import {
   IS_AHEAD_OF_APPLICATION,
   SHOW_ANOTHER_PDF,
 } from '../runtime/pdf-channels'
+import { noteSave } from './pdf-file-changes'
 import type { HandedOver } from './pdf-kept-writes'
 
 interface Saving {
@@ -60,7 +61,10 @@ ipcRenderer.on(FINISH_SAVE, handOver)
 
 type WritePending = (autosave?: boolean) => Promise<boolean>
 let writePending: WritePending = async () => true
-export const writePendingWith = (write: WritePending): void => void (writePending = write)
+export function writePendingWith(write: WritePending, isWritingNow: boolean): void {
+  writePending = write
+  noteSave(isWritingNow)
+}
 
 export async function savePdf(autosave = false): Promise<void> {
   if (saving.state === 'error') change({ state: 'idle' })

@@ -14,6 +14,7 @@ import {
   PDF_NODE,
   PDF_REPLACED_MODULES,
   pdfjsFiles,
+  countLoadsOfPdf,
   readOnlyWhileViewing,
 } from './pdf-build'
 import { singleCarlitoFonts } from './single-carlito-fonts'
@@ -626,6 +627,7 @@ export default defineConfig({
     spellingAssets(),
     brandName.page(),
     app === 'pdf' && readOnlyWhileViewing(repo),
+    app === 'pdf' && countLoadsOfPdf(repo),
     react({
       babel: (id: string) => ({
         plugins: [

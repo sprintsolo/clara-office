@@ -1,6 +1,6 @@
-[data-viewing]
+[data-viewing] .tb-readonly,
+:root:has(.tb-readonly)
   :is(
-    .tb-readonly,
     .thumb-menu:not(.pdf-page-menu),
     .pdf-attachments-add,
     .pdf-attachment > .rb-icon:last-child,

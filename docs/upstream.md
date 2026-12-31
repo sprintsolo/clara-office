@@ -57,6 +57,15 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - "does not say that a PDF needs more memory" and "draws nothing, and says nothing": `assertEnoughMemory` and what it listens to in `web/library/pdf/pdfium.ts`. Only when both fail.
   - "draws no Korean text": `web/library/pdf/fonts.ts`, `korean-font.ttf.gz` beside it and `web/scripts/korean-font.py`.
   - "of which only the attachments are locked": `locksOnlyAttachments` in `web/library/files/pdf/index.ts`.
+- **What GenOffice does not do for a locked PDF in the editor yet.** `web/tests/pdf-lock-genoffice.test.ts` does the same for the PDF editor:
+  - "saves no edit of a PDF whose trailer has the lock itself": `emptyPdfWith` in `web/pdf/lock.ts`.
+  - "without an ID so that no password opens it": the line about the ID in `encryptDocumentWithOriginalProtection` there.
+  - "does not unlock a PDF with an attachment that it has saved" and "cuts the end of a locked stream": `unlockedByPdfium` there, with `sayWhatMetadataSays` and `forgetFormerLock`, which tidy up after PDFium. Only when both fail.
+  - "writes compressed metadata without saying that it is compressed": `sayWhatMetadataSays` there.
+  - "takes no page out of a locked PDF": `web/runtime/stub/pdf-save-pdf.ts`.
+  - "opens no locked PDF for printing": `openPdfFile` in `web/runtime/stub/pdf-open-document.ts`.
+  - "finds no pictures and checks no text in a locked PDF": `readUnlockedCopies` in `web/apps/pdf-lock.ts`.
+  - When GenOffice's `pdf-crypt.ts` changed, compare it with `web/pdf/lock.ts` and remove what is no longer needed there. When GenOffice asks for the password of the owner while a document is open, use its way and remove `askForOwnerPassword` in `web/apps/pdf-open.ts` with the question in `web/runtime/stub/pdf-app.tsx`. The maintainer keeps the tests for the other rules about protection in `web/pdf/lock.ts` and `web/runtime/stub/pdf-protection-dialog.tsx`, and runs them against `origin/upstream`.
 - **The Korean font for PDFs.** When GenOffice's own Korean font changed, run `uv run web/scripts/korean-font.py`.
 - **Command line.** If `npm run build:cli` says that a GenOffice file "no longer says" something, read the new text and update `web/cli/text.mjs`; also check for new commands and conversions in `web/cli/commands.ts`.
 - **Third-party notices.** If a build stops at other people's work without an entry, inspect the file: add genuinely third-party code or generated assets to `COPIED` in `web/scripts/copied.mjs` (with license and source), or add a targeted exemption to `NOT_COPIED` if it is only a comment or URL.

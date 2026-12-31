@@ -7,10 +7,12 @@ import { serve } from '../runtime/host'
 import { fetchPdfiumWhenContentIsEdited } from './pdf-content-edits'
 import { findShownPdfByFormerNames, moveShownPdf, newPdf, shownPdf, showPdf } from './pdf-document'
 import { isAheadOfApplication, keepUntilSaved } from './pdf-kept-writes'
+import { readUnlockedCopies, followLockChecks } from './pdf-lock'
 import { drawPdfMenu } from './pdf-menu'
 import { openDroppedPdfs } from './pdf-open'
+import { onLockChange } from './pdf-password'
 import { drawFieldsWithOwnFonts, writeTextWithOwnFonts } from './pdf-own-fonts'
-import { letEarlierEditsBeSaved, refuseChangesWhileReadOnly } from './pdf-read-only'
+import { noteEditsBeforeReadOnly, refuseChangesWhileReadOnly } from './pdf-read-only'
 import {
   keepNameWhilePagesChange,
   exportBesideTheDocument,
@@ -31,6 +33,12 @@ serve({
     const view = showPdf(path ?? (await newPdf()))
     saveCopiesUnderTheirName()
     exportBesideTheDocument()
+    followLockChecks()
+    onLockChange(() => {
+      noteEditsBeforeReadOnly()
+      drawPdfMenu()
+    })
+    readUnlockedCopies()
     writeTextWithOwnFonts()
     signWithCertificateFiles()
     fetchPdfiumWhenContentIsEdited()
@@ -44,7 +52,7 @@ serve({
   isOpenDocumentOutsideWork: (_id, path) => path.startsWith(`${folderOfNewFiles}/`),
   hasUnsavedEdits: (id) => pdfIsDirty(id) || isAheadOfApplication(),
   drawMenu: drawPdfMenu,
-  setViewing: letEarlierEditsBeSaved,
+  setViewing: async () => noteEditsBeforeReadOnly(),
   rename(_id, _from, to) {
     moveShownPdf(to(shownPdf().path).replace(/\.pdf(?=\.pdf$)/i, ''))
     return shownPdf().path

@@ -2,8 +2,14 @@ import { pdfIsDirty } from '../../apps/pdf/src/main/pdf-main'
 import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
 import { dialog, wrapHandlers } from '../runtime/electron-main'
 import { isViewing } from '../runtime/host'
-import { SAVE_TO_APPLICATION } from '../runtime/pdf-channels'
+import {
+  IS_PASSWORD_OF_OWNER,
+  MAY_OPEN_AGAIN,
+  MAY_PRINT,
+  SAVE_TO_APPLICATION,
+} from '../runtime/pdf-channels'
 import { shownPdf } from './pdf-document'
+import { isClosedToChanges } from './pdf-password'
 import { SAVE_COPY_AS_IT_IS } from './pdf-save'
 
 const REQUESTS_THAT_READ: string[] = [
@@ -47,14 +53,19 @@ const REQUESTS_THAT_READ: string[] = [
   PDF_CHANNELS.printerOptions,
   SAVE_COPY_AS_IT_IS,
   SAVE_TO_APPLICATION,
+  IS_PASSWORD_OF_OWNER,
+  MAY_OPEN_AGAIN,
+  MAY_PRINT,
 ]
 const REFUSAL = 'the document is open for viewing only, so it cannot be changed or saved'
 
-export const isReadOnly = (): boolean => isViewing()
+export const isReadOnly = (): boolean => isViewing() || isClosedToChanges()
 
 let hasEarlierEdits = false
-export async function letEarlierEditsBeSaved(id: number, viewing: boolean): Promise<void> {
-  hasEarlierEdits = viewing && pdfIsDirty(id)
+let wasReadOnly = false
+export function noteEditsBeforeReadOnly(): void {
+  if (isReadOnly() !== wasReadOnly) hasEarlierEdits = !wasReadOnly && pdfIsDirty(shownPdf().view.id)
+  wasReadOnly = isReadOnly()
 }
 const savesEarlierEdits = (channel: string): boolean =>
   channel === PDF_CHANNELS.save && (hasEarlierEdits &&= pdfIsDirty(shownPdf().view.id))

@@ -3,11 +3,12 @@ import { getUiLang } from '@genoffice/i18n'
 import { flushPdfSave, sendPdfPrintRequest } from '../../apps/pdf/src/main/pdf-main'
 import '../runtime/application-menu'
 import { Menu, post } from '../runtime/electron-main'
-import { isEmbedded } from '../runtime/host'
+import { isEmbedded, isViewing } from '../runtime/host'
 import { FINISH_SAVE, OPEN_EMPTY_PDF } from '../runtime/pdf-channels'
 import { shownPdf } from './pdf-document'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
-import { pickPdf } from './pdf-open'
+import { askForOwnerPassword, pickPdf } from './pdf-open'
+import { isOpenedByUser } from './pdf-password'
 import { savePdfAs } from './pdf-save'
 
 type Template = Parameters<typeof Menu.buildFromTemplate>[0]
@@ -24,6 +25,10 @@ export function drawPdfMenu(): void {
   const anotherDocument: Template = [
     { label: labels.create, accelerator: 'CmdOrCtrl+N', click: openEmptyPdfInNewTab },
     { label: labels.open, accelerator: 'CmdOrCtrl+O', click: () => void pickPdf() },
+    { type: 'separator' },
+  ]
+  const ownerPassword: Template = [
+    { label: labels.ownerPassword, click: askForOwnerPassword },
     { type: 'separator' },
   ]
   Menu.setApplicationMenu(
@@ -43,6 +48,7 @@ export function drawPdfMenu(): void {
             click: () => void savePdfAs(),
           },
           { type: 'separator' },
+          ...(isOpenedByUser() && !isViewing() ? ownerPassword : []),
           {
             label: labels.print,
             accelerator: 'CmdOrCtrl+P',

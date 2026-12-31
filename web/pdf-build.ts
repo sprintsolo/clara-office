@@ -22,6 +22,16 @@ export const PDF_REPLACED_MODULES = [
     importer: `apps/pdf/src/main/${name}.ts`,
     stub: 'stub/atomic-write.ts',
   })),
+  ...['save-pdf', 'pdf-main'].map((name) => ({
+    id: './pdf-crypt',
+    importer: `apps/pdf/src/main/${name}.ts`,
+    stub: 'stub/pdf-crypt.ts',
+  })),
+  {
+    id: './save-pdf',
+    importer: 'apps/pdf/src/main/pdf-main.ts',
+    stub: 'stub/pdf-save-pdf.ts',
+  },
   {
     id: './font-locate',
     importer: 'apps/pdf/src/main/text-edit.ts',
@@ -51,6 +61,26 @@ export const PDF_REPLACED_MODULES = [
     id: './ribbon/PdfRibbon',
     importer: 'apps/pdf/src/renderer/App.tsx',
     stub: 'stub/pdf-ribbon.tsx',
+  },
+  ...['App.tsx', 'usePrintJob.ts'].map((name) => ({
+    id: './open-document',
+    importer: `apps/pdf/src/renderer/${name}`,
+    stub: 'stub/pdf-open-document.ts',
+  })),
+  {
+    id: './usePrintJob',
+    importer: 'apps/pdf/src/renderer/App.tsx',
+    stub: 'stub/pdf-print-job.ts',
+  },
+  {
+    id: './PasswordDialog',
+    importer: 'apps/pdf/src/renderer/App.tsx',
+    stub: 'stub/pdf-password-dialog.tsx',
+  },
+  {
+    id: './ProtectionDialog',
+    importer: 'apps/pdf/src/renderer/App.tsx',
+    stub: 'stub/pdf-protection-dialog.tsx',
   },
   ...['pdf-main', 'pdf-sign', 'system-certificates'].map((name) => ({
     id: './pdf-signatures',
@@ -100,6 +130,32 @@ export function readOnlyWhileViewing(repo: string): Plugin {
     renderStart() {
       if (!isApplied)
         this.error('the PDF editor can still change a document that is open for viewing')
+    },
+  }
+}
+
+const LOADS_IN_FLIGHT = 'const loadsInFlightRef = useRef(0)'
+
+export function countLoadsOfPdf(repo: string): Plugin {
+  const editor = resolve(repo, 'apps/pdf/src/renderer/App.tsx')
+  const counter = resolve(repo, 'web/apps/pdf-file-changes.ts')
+  let isApplied = false
+  return {
+    name: 'count-loads-of-pdf',
+    enforce: 'pre',
+    transform(code, id) {
+      if (id !== editor) return null
+      if (code.split(LOADS_IN_FLIGHT).length !== 2)
+        this.error('the PDF editor counts the loads of its file in another way')
+      isApplied = true
+      const counted = code.replace(LOADS_IN_FLIGHT, 'const loadsInFlightRef = loadsInFlight')
+      return {
+        code: `import { loadsInFlight } from ${JSON.stringify(counter)}\n${counted}`,
+        map: null,
+      }
+    },
+    renderStart() {
+      if (!isApplied) this.error('the dialog for protection does not know when the file is loaded')
     },
   }
 }
