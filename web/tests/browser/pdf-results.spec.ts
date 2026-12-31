@@ -356,3 +356,10 @@ test('locked PDFs that are opened while Compare asks for a password keep their l
   await page.keyboard.press('ControlOrMeta+s')
   await expectSameLock((await result()).bytes, 5)
 })
+
+test('pictures are made of a PDF whose last save was cut off', async ({ page }) => {
+  const cutSave = '\n9999 0 obj\n<</Length 4000 /Type /XObject>>\nstream\nabcdefgh'
+  const { result } = await start(page, Buffer.concat([GUIDE.bytes, Buffer.from(cutSave)]))
+  await exportPictures(page)
+  expect(Object.keys(unzipSync((await result()).bytes))).toHaveLength(5)
+})
