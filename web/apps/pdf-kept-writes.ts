@@ -1,5 +1,5 @@
 import { invoke, ipcMain, moveToPageAndStore, post } from '../runtime/electron-main'
-import { readFileSync } from '../runtime/node/fs'
+import { placeFile, readFileSync } from '../runtime/node/fs'
 import { basename } from '../runtime/node/path'
 import { SAVE_TO_APPLICATION, IS_AHEAD_OF_APPLICATION } from '../runtime/pdf-channels'
 import { shownPdf, type PdfView } from './pdf-document'
@@ -22,6 +22,13 @@ function keep(change: Kept | null): void {
   post({ type: 'event', channel: IS_AHEAD_OF_APPLICATION, args: [isAheadOfApplication()] })
 }
 export const applicationHasShownPdf = (): void => keep(null)
+
+export function giveUpKeptWrites(): void {
+  const given = keptOfShown()
+  if (!given) return
+  placeFile(shownPdf().path, new Uint8Array(given.ofApplication))
+  keep(null)
+}
 
 export function keepUntilSaved(path: string, copyBytes: () => Uint8Array<ArrayBuffer>): boolean {
   const { view, path: shown } = shownPdf()

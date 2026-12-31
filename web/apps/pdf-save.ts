@@ -16,7 +16,8 @@ import {
 } from '../runtime/electron-main'
 import { makeDirs } from '../runtime/fs-tree'
 import { untilSavesEnd, WORK } from '../runtime/host'
-import { rmSync } from '../runtime/node/fs'
+import { isLocked } from '../pdf/lock'
+import { copyFileSync, readFileSync, rmSync } from '../runtime/node/fs'
 import { basename } from '../runtime/node/path'
 import { RENAME } from '../runtime/protocol'
 import { atomicCopyFile } from '../runtime/stub/atomic-write'
@@ -39,9 +40,12 @@ function takeNameBack({ path, of }: Copy): void {
 }
 
 /** GenOffice drops the versions of earlier saves in a second write, and starts a waiting save as soon as this one is answered. */
-async function writeCopy(copy: Copy, request: SavePdfRequest): Promise<SavePdfResult> {
+async function writeCopy(
+  copy: Copy,
+  stage: () => Promise<Awaited<ReturnType<typeof savePdfToPath>> | void>,
+): Promise<SavePdfResult> {
   try {
-    const skipped = await savePdfToPath(copy.path, STAGE, request)
+    const skipped = await stage()
     await atomicCopyFile(STAGE, copy.path)
     copy.isWritten = true
     applicationHasShownPdf()
@@ -97,19 +101,25 @@ export function exportBesideTheDocument(): void {
 export function saveCopiesUnderTheirName(): void {
   wrapHandler(PDF_CHANNELS.save, (save) => async (event, given) => {
     const request = given as SavePdfRequest
+    const { path, targetPath, redactions } = request
     const write = () => save(event, request)
-    if (copy && request.path === copy.path) return writeCopy(copy, request)
-    return request.redactions ? writeRedacted(request.targetPath ?? request.path, write) : write()
+    if (path === copy?.path) return writeCopy(copy, () => savePdfToPath(path, STAGE, request))
+    return redactions ? writeRedacted(targetPath ?? path, write) : write()
   })
-  ipcMain.handle(SAVE_COPY_AS_IT_IS, () =>
-    writeCopy(copy!, {
-      path: copy!.path,
-      markups: [],
-      drawings: [],
-      formValues: [],
-      stamps: [],
-    }),
-  )
+  ipcMain.handle(SAVE_COPY_AS_IT_IS, () => {
+    const { path } = copy!
+    return writeCopy(copy!, async () =>
+      (await isLocked(readFileSync(path) as Uint8Array))
+        ? copyFileSync(path, STAGE)
+        : savePdfToPath(path, STAGE, {
+            path,
+            markups: [],
+            drawings: [],
+            formValues: [],
+            stamps: [],
+          }),
+    )
+  })
 }
 
 let copying: Promise<unknown> = Promise.resolve()
