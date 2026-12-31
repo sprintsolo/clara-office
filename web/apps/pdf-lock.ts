@@ -3,11 +3,11 @@ import { createPdfView } from '../../apps/pdf/src/main/pdf-main'
 import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
 import { dialog, ipcMain, wrapHandler } from '../runtime/electron-main'
 import { placeFile, readFileSync, rmSync, statSync } from '../runtime/node/fs'
-import { PASSWORD_IS_TOO_LONG } from '../runtime/pdf-channels'
+import { MAY_PRINT, PASSWORD_IS_TOO_LONG } from '../runtime/pdf-channels'
 import { decryptDocument } from '../runtime/stub/pdf-crypt'
 import { shownPdf, type PdfView } from './pdf-document'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
-import { checkedLock, passwordOfShownPdf, type LockCheck } from './pdf-password'
+import { checkedLock, isClosedToPrinting, passwordOfShownPdf, type LockCheck } from './pdf-password'
 
 export function followLockChecks(): void {
   wrapHandler(PDF_CHANNELS.checkPdfPassword, (check) => async (event, path, password) => {
@@ -20,6 +20,13 @@ export function followLockChecks(): void {
 ipcMain.on(PASSWORD_IS_TOO_LONG, () => {
   const { passwordTooLong, passwordTooLongDetail } = PDF_MENU_LABELS[getUiLang()]
   dialog.showErrorBox(passwordTooLong, passwordTooLongDetail)
+})
+
+ipcMain.handle(MAY_PRINT, () => {
+  if (!isClosedToPrinting()) return true
+  const { cannotPrint, cannotPrintDetail } = PDF_MENU_LABELS[getUiLang()]
+  dialog.showErrorBox(cannotPrint, cannotPrintDetail)
+  return false
 })
 
 const READ_FROM_FILE = [

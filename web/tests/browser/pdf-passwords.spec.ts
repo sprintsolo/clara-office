@@ -377,3 +377,44 @@ test('who may only read a PDF can take out its attachment, and not remove it', a
   await expect(page.locator('.pdf-attachments-add')).toBeHidden()
   await expect(page.getByRole('button', { name: 'Remove' })).toHaveCount(0)
 })
+
+test('a locked PDF is printed by who may print it, and no unlocked file leaves the page', async ({
+  page,
+}) => {
+  const downloads = collectDownloads(page)
+  await openLocked(page, ONLY_READABLE)
+  await answer(page, ONLY_READABLE.user)
+  await isReady(page)
+  await page.evaluate(() => {
+    window.print = () => document.body.setAttribute('data-printing', '')
+  })
+  await page.keyboard.press('ControlOrMeta+p')
+  await page.getByRole('dialog').locator('.btn-primary').click()
+  await expect(page.locator('body[data-printing]')).toHaveCount(1, { timeout: 30_000 })
+  const paper = await PDFDocument.load(await page.pdf({ preferCSSPageSize: true }))
+  expect(paper.getPageCount()).toBe(4)
+  await page.evaluate(() => dispatchEvent(new Event('afterprint')))
+  await expect(page.locator('.pdf-print-root')).toHaveCount(0)
+  expect(downloads).toHaveLength(0)
+})
+
+test('a PDF that only its owner may print is not printed by its readers', async ({ page }) => {
+  const plain = await PDFDocument.load(sample('contract.pdf'))
+  const permissions = { printing: false, modifying: true, copying: true, annotating: true }
+  encryptDocument(plain, { userPassword: 'open', ownerPassword: 'owner', permissions })
+  await openLocked(page, { file: await plain.save({ useObjectStreams: false }) })
+  await answer(page, 'open')
+  await isReady(page)
+  await page.keyboard.press('ControlOrMeta+p')
+  const refusal = page.locator('.co-dialog')
+  await expect(refusal).toContainText('This PDF cannot be printed')
+  await expect(page.locator('.pdf-print-dialog')).toHaveCount(0)
+  await refusal.getByRole('button').click()
+
+  await chooseFromFile(page, /^Enter Owner Password/)
+  await answer(page, 'owner')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await isReady(page)
+  await page.keyboard.press('ControlOrMeta+p')
+  await expect(page.getByRole('dialog').locator('.btn-primary')).toBeEnabled()
+})

@@ -11,7 +11,6 @@ interface Change {
   isNext: boolean
 }
 
-/** When a save ends, GenOffice takes a change of the protection for saved, and starts the save that waited in that same render. */
 function useChangeBetweenSaves(dialog: Props) {
   const [change, setChange] = useState<Change | null>(null)
   useEffect(() => {

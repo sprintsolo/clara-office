@@ -62,10 +62,15 @@ export const PDF_REPLACED_MODULES = [
     importer: 'apps/pdf/src/renderer/App.tsx',
     stub: 'stub/pdf-ribbon.tsx',
   },
-  {
+  ...['App.tsx', 'usePrintJob.ts'].map((name) => ({
     id: './open-document',
-    importer: 'apps/pdf/src/renderer/App.tsx',
+    importer: `apps/pdf/src/renderer/${name}`,
     stub: 'stub/pdf-open-document.ts',
+  })),
+  {
+    id: './usePrintJob',
+    importer: 'apps/pdf/src/renderer/App.tsx',
+    stub: 'stub/pdf-print-job.ts',
   },
   {
     id: './PasswordDialog',
