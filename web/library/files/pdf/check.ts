@@ -9,6 +9,8 @@ import type {
   Place,
 } from '../contract'
 import type { Problem } from '../editing'
+import { compareForm } from './check-form'
+import { Difference, differ, onlyEditOf, same } from './difference'
 import { PROPERTIES } from './edits'
 import { ofKind, type EffectOf, type Expected } from './effect'
 import { areaOf, hasItsSpaces, isAt, isWithin, lettersOfEach, lettersOfEdits } from './letters'
@@ -18,21 +20,8 @@ import { around, rounded } from './rects'
 
 export type Comparison = { problem?: Problem; changes: Change[]; lost: Loss[] }
 
-class Difference extends Error {
-  constructor(readonly problem: Problem) {
-    super(problem.reason)
-  }
-}
-
 const TAGS =
   'The new text has no accessibility tags, or the text beside it has lost them, so a screen reader does not know what it is.'
-
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-const differ = (reason: string, edit: number | null, ...places: Place[]): never => {
-  throw new Difference({ reason, edit, places })
-}
-const onlyEditOf = (expected: readonly { edit: number }[]) =>
-  expected.length === 1 ? expected[0]!.edit : null
 
 const cannotChange = (page: number, harm: string) =>
   `The text of page ${page} can not be changed: ${harm}. Leave this text as it is, and say the change in a comment.`
@@ -75,7 +64,7 @@ function comparePage(before: Look, after: Look, page: number, expected: readonly
   for (const part of ['box', 'rotation', 'label'] as const)
     if (!same(was[part], is[part]))
       differ(`The new file has another ${part} of page ${page}.`, null, place)
-  if (before.pictures[page] !== after.pictures[page])
+  if (before.pictures[page]!.length !== after.pictures[page]!.length)
     differ(`The new file has other pictures on page ${page}.`, onlyEditOf(texts), place)
   if (texts.length) return compareTexts(before, after, page, texts)
   if (!same(was.lines, is.lines))
@@ -333,7 +322,6 @@ function compareProperties(
 
 function compareRest(before: PdfContent, after: PdfContent): void {
   const parts = {
-    fields: 'the fields',
     bookmarks: 'the bookmarks',
     attachments: 'the attached files',
     allowed: 'what the file allows',
@@ -352,8 +340,9 @@ function compared(before: Look, after: Look, expected: readonly Expected[]): Com
   if (!before.opensWithoutPassword && after.opensWithoutPassword)
     differ('The new file opens without its password.', null)
   compareRest(was, is)
+  const form = compareForm(before.widgets, after.widgets, expected)
   const properties = ofKind(expected, 'properties')
-  const changes = compareProperties(was.properties, is.properties, properties)
+  const changes = [...form.changes, ...compareProperties(was.properties, is.properties, properties)]
   const pagesWithoutTags: PagePlace[] = []
   for (const [page, old] of was.pages.entries()) {
     const now = is.pages[page]!
@@ -365,9 +354,12 @@ function compared(before: Look, after: Look, expected: readonly Expected[]): Com
     )
     if (texts.hasLostTags) pagesWithoutTags.push({ page })
   }
-  const lost: Loss[] = pagesWithoutTags.length
-    ? [{ what: 'tags', reason: TAGS, places: pagesWithoutTags }]
-    : []
+  const lost: Loss[] = [
+    ...(pagesWithoutTags.length
+      ? [{ what: 'tags' as const, reason: TAGS, places: pagesWithoutTags }]
+      : []),
+    ...form.lost,
+  ]
   return { changes: changes.sort((a, b) => a.edit! - b.edit!), lost }
 }
 

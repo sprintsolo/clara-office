@@ -3,6 +3,8 @@ import type { SavePdfRequest } from '../../../../apps/pdf/src/shared/ipc'
 import '../../../pdf/names'
 import { setPropertiesAsGiven } from '../../../pdf/properties-in-xmp'
 import { dropWhatNothingRefersTo } from '../../../pdf/unreferenced'
+import { changeForm } from './fill'
+import type { Request } from './rule'
 
 const name = (text: string) => PDFName.of(text)
 const [ANNOTATIONS, SUBTYPE] = [name('Annots'), name('Subtype')]
@@ -30,6 +32,7 @@ function dropWindowsOf(document: PDFDocument, isDeleted: (ref: PDFRef) => boolea
 function dropWhatIsGone(
   document: PDFDocument,
   { annotDeletes = [], noteEdits = [], textEdits = [] }: Changes,
+  gone: ReadonlySet<PDFRef>,
 ): void {
   const { context } = document
   const { trailerInfo } = context
@@ -45,7 +48,8 @@ function dropWhatIsGone(
   for (const { pageIndex } of textEdits)
     for (const copy of COPIES_OF_THE_PAGE) document.getPage(pageIndex).node.delete(copy)
   const deleted = new Set(annotDeletes.map(({ objNum }) => objNum))
-  const isDeleted = (ref: PDFRef) => deleted.has(ref.objectNumber) && !listed.has(ref)
+  const isDeleted = (ref: PDFRef) =>
+    gone.has(ref) || (deleted.has(ref.objectNumber) && !listed.has(ref))
   dropWindowsOf(document, isDeleted)
   dropWhatNothingRefersTo(document, isDeleted)
 }
@@ -58,13 +62,17 @@ function keepVersion(written: Uint8Array, { context }: PDFDocument): Uint8Array 
   return written
 }
 
-export async function writtenWhole(appended: Uint8Array, changes: Changes): Promise<Uint8Array> {
+export async function writtenWhole(
+  appended: Uint8Array,
+  changes: Changes,
+  requests: readonly Request[],
+): Promise<Uint8Array> {
   const document = await PDFDocument.load(appended, {
     updateMetadata: false,
     parseSpeed: WITHOUT_LIMIT,
   })
   if (changes.metadata) setPropertiesAsGiven(document, changes.metadata)
-  dropWhatIsGone(document, changes)
+  dropWhatIsGone(document, changes, changeForm(document, requests))
   const written = await document.save({
     useObjectStreams: Buffer.from(appended.buffer, appended.byteOffset, appended.length).includes(
       '/ObjStm',
