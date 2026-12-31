@@ -12,7 +12,9 @@ import {
   unsupported,
   type Printed,
 } from './printed'
+import { unlock } from '../files/lock'
 import { recognise } from '../files/recognise'
+import { whyTooLarge } from './size'
 import { printWorkbook } from './xlsx'
 
 const ONLY_IN_A_LIST_OF_EDITS =
@@ -20,10 +22,17 @@ const ONLY_IN_A_LIST_OF_EDITS =
 
 const PRINT = { docx: printDocument, xlsx: printWorkbook, pptx: printDeck }
 
+export type DrawRequest = RenderRequest & { memoryMb: number }
+
 export async function draw(
-  { source, as }: RenderRequest,
+  { source: given, password, as, memoryMb }: DrawRequest,
   openOffice: (onCrash: (reason: Error) => void) => Promise<Office>,
 ): Promise<RenderAnswer> {
+  const file = await unlock(given, password)
+  if ('status' in file) return file
+  const { bytes: source } = file
+  const tooLarge = whyTooLarge(source, memoryMb)
+  if (tooLarge) return tooLarge
   const found = recognise(source)
   if ('reason' in found) return unsupported(found.reason)
   const { format } = found
