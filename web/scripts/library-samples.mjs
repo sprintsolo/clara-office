@@ -263,6 +263,77 @@ const decks = [...[10, 100, 300].map((slides) => ({ slides })), { slides: 40, pi
   }),
 )
 
+const LINES_OF_A_PAGE = 45
+/** Pages of text, or of one gray picture each as a scan has it, for A4 at 200 dots per inch. */
+function pdf({ pages, seed, isScan }) {
+  const random = randomFrom(seed)
+  const latin = WORDS.filter((word) => /^[a-z]+$/.test(word))
+  const [width, height] = [1654, 2339]
+  const packed = (data, entries = '') => {
+    const bytes = deflateSync(data)
+    return [`<< /Length ${bytes.length} /Filter /FlateDecode ${entries} >>\nstream\n`, bytes]
+  }
+  const scan = () => {
+    const paper = Uint8Array.from({ length: width * height }, () => 250 + random(5))
+    const entries = `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceGray /BitsPerComponent 8`
+    return packed(paper, entries)
+  }
+  const lines = () =>
+    times(
+      LINES_OF_A_PAGE,
+      () => `(${times(13, () => latin[random(latin.length)]).join(' ')}) Tj T*`,
+    ).join('\n')
+  const objects = [
+    ['<< /Type /Catalog /Pages 2 0 R >>'],
+    [
+      `<< /Type /Pages /Count ${pages} /Kids [${times(pages, (at) => `${4 + at * 3} 0 R`).join(' ')}] >>`,
+    ],
+    ['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'],
+    ...times(pages, (at) => {
+      const own = 4 + at * 3
+      const resources = isScan ? `/XObject << /Scan ${own + 2} 0 R >>` : '/Font << /F 3 0 R >>'
+      return [
+        [
+          `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${own + 1} 0 R /Resources << ${resources} >> >>`,
+        ],
+        packed(
+          isScan ? '595 0 0 842 0 0 cm /Scan Do' : `BT /F 11 Tf 16 TL 60 780 Td ${lines()} ET`,
+        ),
+        isScan ? scan() : ['null'],
+      ]
+    }).flat(),
+  ]
+  const written = [Buffer.from('%PDF-1.7\n')]
+  let length = written[0].length
+  const starts = objects.map((parts, at) => {
+    const start = length
+    const isStream = parts.length > 1
+    const object = Buffer.concat(
+      [`${at + 1} 0 obj\n`, ...parts, isStream ? '\nendstream\nendobj\n' : '\nendobj\n'].map(
+        (part) => Buffer.from(part),
+      ),
+    )
+    written.push(object)
+    length += object.length
+    return start
+  })
+  const rows = starts.map((start) => `${String(start).padStart(10, '0')} 00000 n \n`).join('')
+  const size = objects.length + 1
+  written.push(
+    Buffer.from(
+      `xref\n0 ${size}\n0000000000 65535 f \n${rows}trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${length}\n%%EOF\n`,
+    ),
+  )
+  return Buffer.concat(written)
+}
+
+const pdfs = [
+  { name: 'PDF, 10 pages of text', given: { pages: 10, seed: 7 } },
+  { name: 'PDF, 100 pages of text', given: { pages: 100, seed: 7 } },
+  { name: 'PDF, 1,000 pages of text', given: { pages: 1_000, seed: 7 } },
+  { name: 'PDF, 20 scanned pages', given: { pages: 20, seed: 7, isScan: true } },
+]
+
 export const MEASURED = [
   ...workbooks.flatMap(({ name, given }) => [
     { name: `${name}: one cell`, make: () => workbook(given), edits: one(cellOf(given.rows)) },
@@ -309,6 +380,15 @@ export const MEASURED = [
       name: `${name}: picture of a slide`,
       make: () => deck(given),
       as: { pictures: [{ slide: given.slides >> 1 }] },
+    },
+  ]),
+  ...pdfs.flatMap(({ name, given }) => [
+    { name: `${name}: read`, make: () => pdf(given) },
+    { name: `${name}: pictures of all pages`, make: () => pdf(given), as: { pictures: 'all' } },
+    {
+      name: `${name}: picture of a page`,
+      make: () => pdf(given),
+      as: { pictures: [{ page: given.pages >> 1 }] },
     },
   ]),
 ]

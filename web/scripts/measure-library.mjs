@@ -7,6 +7,8 @@
  *   node scripts/measure-library.mjs [--runs 5] [--only <part of a name>]... [--chromium <path>]
  *     [--files <folder>]... [--render <folder>]... [--memory <MB>] [--time <ms>] [--json <file>]
  *
+ * Without "--chromium", only what needs none is rendered: a PDF.
+ *
  * With two folders, of a package before a change and after it, the runs of the two take turns.
  */
 import { execFile } from 'node:child_process'
@@ -89,13 +91,16 @@ async function measured(call) {
   }
 }
 
-const resultOf = ({ status, limit, reason, bytes, files }) =>
+const resultOf = ({ status, limit, reason, bytes, files, content }) =>
   status !== 'done'
     ? { status: limit ? `${status}: ${limit}` : status, reason }
     : {
         status,
         sha256: createHash('sha256')
-          .update(bytes ?? Buffer.concat(files.map((file) => file.bytes)))
+          .update(
+            bytes ??
+              (content ? serialize(content) : Buffer.concat(files.map((file) => file.bytes))),
+          )
           .digest('hex')
           .slice(0, 16),
       }
@@ -107,7 +112,8 @@ const range = (numbers, digits) => {
 
 const chosen = MEASURED.filter(
   ({ name, as }) =>
-    options.only.some((part) => name.includes(part)) && (!as || options.chromium !== undefined),
+    options.only.some((part) => name.includes(part)) &&
+    (!as || name.startsWith('PDF') || options.chromium !== undefined),
 )
 /** Not kept in this process, which would leave less memory for what is measured. */
 const folder = mkdtempSync(join(tmpdir(), 'measure-library-'))
@@ -129,10 +135,10 @@ for (let round = 0; round < Number(options.runs); round++)
   for (const { name, as, from, path, size, runs } of cases) {
     const { source, edits } = deserialize(readFileSync(path))
     const before = { load: loadavg()[0], freeMb: freemem() / 2 ** 20 }
-    const { edit, render } = packageAt(from)
+    const { edit, read, render } = packageAt(from)
     const call = as
       ? () => render({ source, as }, { ...limits, chromium: options.chromium })
-      : () => edit({ source, edits }, limits)
+      : () => (edits ? edit({ source, edits }, limits) : read({ source }, limits))
     const { answer, ...numbers } = await measured(call)
     const found = { name, from, bytes: size, ...before, ...numbers, ...resultOf(answer) }
     runs.push(found)
