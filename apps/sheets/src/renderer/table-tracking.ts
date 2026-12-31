@@ -294,6 +294,7 @@ export function installTableTracking(
       const tableName = tables.getTableById(unitId, tableId)?.getDisplayName()
       if (!updatePlace({ unitId, tableId }) && tableName) updateNamed({ unitId, tableName })
     }),
+    tables.tableNameChanged$.subscribe(updatePlace),
     tables.tableDelete$.subscribe(updateNamed),
   ]
   return {

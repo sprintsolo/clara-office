@@ -771,7 +771,7 @@ export function updateTableAdd(
     ;(next as Record<string, unknown>)[key] =
       key === 'columnNames' ? [...(value as readonly string[])] : value
   }
-  if (patch.area) recordTableAddPlace(journal, next)
+  if (patch.area) recordTableAddPlace(journal, next, existing.area)
   journal.tableAdds[index] = next
   return true
 }
@@ -3110,6 +3110,15 @@ export function snapshotJournalCells(journal: EditJournal): JournalCellSnapshot 
       [...journal.structuralOps].map(([sheetId, ops]) => [sheetId, ops.length]),
     ),
   }
+}
+
+export function withoutCells(
+  { cells, structuralOps }: JournalCellSnapshot,
+  unsaved: Iterable<{ readonly sheetId: string; readonly row: number; readonly column: number }>,
+): JournalCellSnapshot {
+  const saved = new Map([...cells].map(([sheetId, entries]) => [sheetId, new Map(entries)]))
+  for (const { sheetId, row, column } of unsaved) saved.get(sheetId)?.delete(`${row}:${column}`)
+  return { cells: saved, structuralOps }
 }
 
 /// Copies into `into` every cell entry of `journal` that was recorded (or

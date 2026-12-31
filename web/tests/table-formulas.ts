@@ -9,12 +9,13 @@ export const CALCULATED = {
   A2: formula('SUM(Stock[[#Data],[Count]])', 6),
   A3: formula('SUM(Stock[[Count]:[Price]])', 66),
   A4: formula('SUM(Stock[#Data])', 206),
-  A6: formula('VLOOKUP("Nut",Stock,2,FALSE)', 2),
+  A6: formula('VLOOKUP("Nut",Stock[],2,FALSE)', 2),
   A7: formula('SUM(재고[수량])', 15),
   A8: formula('SUM(Stock[Amount])', 140),
   A9: formula('SUMIFS(Stock[Price],Stock[Count],">1")', 50),
   A10: formula('INDEX(Data!C3:C5,MATCH("Nut",Stock[Item],0))', 2),
   A11: formula('SUM(Prices_2026[Net])', 9),
+  A12: formula('SUM(Stock[])', 206),
 }
 export const KEEPS_RESULT = {
   B1: formula('Stock[[#Totals],[Count]]', 6),
@@ -30,6 +31,13 @@ export const SAME_BY_ADDRESS = {
   C1: formula('SUM(Data!C3:C5)', 6),
   C3: formula('SUM(Data!C3:D5)', 66),
   C7: formula('SUM(Data!I3:I4)', 15),
+}
+/// Excel takes the row number of the formula, also on another sheet than the table.
+export const ON_ANOTHER_SHEET = {
+  D2: formula('IFERROR(Stock[[#This Row],[Count]],7)', 7),
+  D4: formula('Stock[[#This Row],[Count]]', 2),
+  D5: formula('SUM(Stock[[#This Row],[Count]:[Price]])', 33),
+  D6: formula('IFERROR(Stock[[#This Row],[Count]],7)', 7),
 }
 
 const row = (row: number, item: string, count: number, price: number) => ({
@@ -87,7 +95,10 @@ export const tablesAndFormulas = Buffer.from(
           rId3: ['table', '../tables/table3.xml'],
         },
       },
-      { name: 'Report', cells: { ...CALCULATED, ...KEEPS_RESULT, ...SAME_BY_ADDRESS } },
+      {
+        name: 'Report',
+        cells: { ...CALCULATED, ...KEEPS_RESULT, ...SAME_BY_ADDRESS, ...ON_ANOTHER_SHEET },
+      },
     ],
     parts: {
       'xl/tables/table1.xml': table(
@@ -122,9 +133,15 @@ export function formulasIn(workbook: Uint8Array, sheet: number): Record<string, 
   )
 }
 
-export function tableRefs(workbook: Uint8Array): string[] {
+const tableParts = (workbook: Uint8Array): string[] => {
   const parts = unzipSync(workbook, { filter: ({ name }) => name.startsWith('xl/tables/') })
   return Object.keys(parts)
     .sort()
-    .map((name) => /<table [^>]*ref="([^"]+)"/.exec(strFromU8(parts[name]!))![1]!)
+    .map((name) => strFromU8(parts[name]!))
 }
+export const tableRefs = (workbook: Uint8Array): string[] =>
+  tableParts(workbook).map((xml) => /<table [^>]*ref="([^"]+)"/.exec(xml)![1]!)
+export const tableColumns = (workbook: Uint8Array): string[][] =>
+  tableParts(workbook).map((xml) =>
+    [...xml.matchAll(/<tableColumn [^>]*?name="([^"]*)"/g)].map(([, name]) => plain(name!)),
+  )

@@ -710,7 +710,7 @@ function applyAreaChange(
     hasTotals: patch.totalsRow ?? ref.place.hasTotals,
     names: patch.columnNames ?? ref.place.names,
   }
-  recordTablePlace(state.editJournal, ref.sheetId, place)
+  recordTablePlace(state.editJournal, ref.sheetId, place, ref.table.range)
   replaceFileTable(ref, {
     range: area,
     headerRowCount: Number(place.hasHeader),
@@ -776,26 +776,20 @@ async function resizeTable(ctx: TableDesignContext, rawRef: string): Promise<str
   // Every refusal happens before the first cell write.
   if (options.totalsRow) assertTotalsRowCanMove(worksheet, current, next)
   const width = next.endColumn - next.startColumn + 1
-  let columnNames: string[]
+  const previous = ref.kind === 'session' ? ref.add.columnNames : ref.place.names
+  const keptName = (index: number) => previous[next.startColumn + index - current.startColumn]
+  const headers = options.headerRow
+    ? (worksheet.getRange(next.startRow, next.startColumn, 1, width).getValues()[0] ?? [])
+    : []
+  const columnNames = uniqueColumnNames(
+    Array.from({ length: width }, (_, index) => keptName(index) ?? headers[index] ?? ''),
+  )
   if (options.headerRow) {
-    const headers =
-      worksheet.getRange(next.startRow, next.startColumn, 1, width).getValues()[0] ?? []
-    columnNames = uniqueColumnNames(headers)
     columnNames.forEach((name, index) => {
-      if (name !== String(headers[index] ?? '').trim()) {
+      if (keptName(index) === undefined && name !== String(headers[index] ?? '').trim()) {
         worksheet.getRange(next.startRow, next.startColumn + index, 1, 1).setValue(name)
       }
     })
-  } else {
-    // No header cells to read: the stored names follow their sheet column,
-    // new columns take ColumnN.
-    const previous = ref.kind === 'session' ? ref.add.columnNames : ref.place.names
-    columnNames = uniqueColumnNames(
-      Array.from({ length: width }, (_, index) => {
-        const previousIndex = next.startColumn + index - current.startColumn
-        return previousIndex >= 0 ? (previous[previousIndex] ?? '') : ''
-      }),
-    )
   }
   if (options.totalsRow) {
     moveTotalsRow(worksheet, current, next)
