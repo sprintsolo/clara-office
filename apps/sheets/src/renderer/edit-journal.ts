@@ -30,6 +30,7 @@ import { INDENT_STEP_PX } from './selection-format'
 import { mapAreasToScreen, mapTitleRowsToScreen } from './print-settings'
 import type { SharedFormulaResolver } from './shared-formula-journal'
 import type { SheetProtectionInfo } from './sheet-protection'
+import { recordTableAddPlace, tableAddNow, tableEditNow } from './table-places'
 import { fileToScreen } from './view-transform'
 
 /// Tracks the user's cell edits on a streamed external workbook. Streaming
@@ -741,8 +742,11 @@ function mergeSeriesEdits(
   return [...byIndex.values()]
 }
 
+/// Modified by clara-office: the place of a table is recorded with its area, so that the
+/// save finds it after rows and columns have moved.
 export function recordTableAdd(journal: EditJournal, table: WorkbookTableAdd): void {
   journal.tableAdds.push(table)
+  recordTableAddPlace(journal, table)
 }
 
 /// Updates the stored area and optionally columnNames of a session-added table.
@@ -758,12 +762,13 @@ export function updateTableAdd(
   )
   if (index < 0) return false
   const existing = journal.tableAdds[index]!
-  const next: WorkbookTableAdd = { ...existing }
+  const next: WorkbookTableAdd = { ...((patch.area && tableAddNow(journal, existing)) ?? existing) }
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue
     ;(next as Record<string, unknown>)[key] =
       key === 'columnNames' ? [...(value as readonly string[])] : value
   }
+  if (patch.area) recordTableAddPlace(journal, next)
   journal.tableAdds[index] = next
   return true
 }
@@ -781,7 +786,10 @@ export function recordTableEdit(journal: EditJournal, edit: WorkbookTableEdit): 
     return
   }
   const previous = journal.tableEdits.get(key)
-  const merged: WorkbookTableEdit = { ...(previous ?? {}), ...edit }
+  const merged: WorkbookTableEdit = {
+    ...(previous && edit.area ? tableEditNow(journal, previous) : previous),
+    ...edit,
+  }
   journal.tableEdits.set(key, merged)
 }
 
@@ -794,7 +802,9 @@ export function tableEditFor(
 }
 
 export function toSaveTableEdits(journal: EditJournal): WorkbookTableEdit[] {
-  return [...journal.tableEdits.values()].filter((edit) => !isSheetRemoved(journal, edit.sheetId))
+  return [...journal.tableEdits.values()]
+    .filter((edit) => !isSheetRemoved(journal, edit.sheetId))
+    .map((edit) => tableEditNow(journal, edit))
 }
 
 export function recordPivotAdd(journal: EditJournal, pivot: WorkbookPivotAdd): void {
@@ -1254,7 +1264,9 @@ export function reorderVisualAdd(journal: EditJournal, visualId: string, to: num
 
 /// Session table adds for the save request; tables on removed sheets drop.
 export function toSaveTableAdds(journal: EditJournal): WorkbookTableAdd[] {
-  return journal.tableAdds.filter((table) => !isSheetRemoved(journal, table.sheetId))
+  return journal.tableAdds
+    .filter((table) => !isSheetRemoved(journal, table.sheetId))
+    .flatMap((table) => tableAddNow(journal, table) ?? [])
 }
 
 /// File-visual edits for the save request; edits on removed sheets drop

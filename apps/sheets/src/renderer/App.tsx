@@ -3799,7 +3799,7 @@ export function App({
             structuralSheetName,
             params.range,
           )
-          tableTracking.follow()
+          tableTracking.follow(structuralSheetId)
           if (structuralOp.kind === 'move-rows') {
             const outline = sheetOutline(state, structuralSheetId)
             moveOutlineEntries(

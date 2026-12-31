@@ -57,6 +57,7 @@
     "tests/docs-modal-open.test.ts",
     "tests/docs-questions.test.ts",
     "tests/sheets-calculated-tables.test.ts",
+    "tests/sheets-table-places.test.ts",
     "tests/sheets-hidden-cells.test.ts",
     "tests/sheets-journal-lock.test.ts",
     "tests/slides-copies.test.ts",

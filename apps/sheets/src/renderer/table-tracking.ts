@@ -4,13 +4,15 @@
  * another one, so SUM(Stock[Count]) became the sum of the column beside it. It also counts all
  * the deleted rows or columns as those of the table, when only some of them were. And a column
  * that it doesn't know is for it the one on the left of the table. Sales_2024[Count] is no
- * reference for it, because of the `_`.
+ * reference for it, because of the `_`. And Sales[@Count] in a row without the table is for it the
+ * cell in that row, where Excel gives #VALUE!.
  *
  * Univer keeps the cells in each parsed formula, too, as with defined names (defined-name-cache.ts).
  */
-import { shiftCellArea, StructuralShiftError } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
 import { ICommandService } from '@univerjs/core'
 import {
+  ErrorType,
+  ErrorValueObject,
   IFunctionService,
   ISuperTableService,
   LexerTreeBuilder,
@@ -20,104 +22,81 @@ import {
 } from '@univerjs/engine-formula'
 import { TableManager } from '@univerjs/sheets-table'
 
-import { MOVE_ROWS_MUTATION, ROW_COLUMN_MUTATIONS } from './app-constants'
-import { tableEditFor } from './edit-journal'
+import { isSheetRemoved } from './edit-journal'
 import { fileTableId } from './file-tables'
-import { originalFileTableName } from './table-design'
+import { fileTablePlace, tableAddPlace, type Area, type PlaceNow } from './table-places'
 import type { LazyWorkbookState, UniverRuntime } from './univer-state'
 
 type Table = NonNullable<ReturnType<TableManager['getTableById']>>
-type Area = Parameters<typeof shiftCellArea>[0]
-type Operations = Parameters<typeof shiftCellArea>[1]
-type NotNamedYet = undefined
-type Names = readonly (string | NotNamedYet)[]
-type Place = { area: Area; names: Names }
-type Start = { operations: number; headerRows: number; totalsRows: number; names: Names }
+type Cells = { range: Area; names: readonly string[] }
 
 const NOWHERE = 100_000
-const TORN: Place = {
-  area: { startRow: -2, endRow: -1, startColumn: NOWHERE, endColumn: NOWHERE },
-  names: [],
-}
+const NO_CELLS: Area = { startRow: -2, endRow: -1, startColumn: NOWHERE, endColumn: NOWHERE }
 class ColumnsByName extends Map<string, number> {
   override get(name: string): number {
     return super.get(name) ?? NOWHERE
   }
 }
 
-const isSameArea = (one: Area, other: Area) =>
-  one.startRow === other.startRow &&
-  one.endRow === other.endRow &&
-  one.startColumn === other.startColumn &&
-  one.endColumn === other.endColumn
-
-const namesOf = (table: Table): Names =>
-  table.getTableInfo().columns.map(({ displayName }) => displayName)
-
-function withNewNames(names: Names): string[] {
-  const taken = new Set(names)
-  return names.map((name) => {
-    if (name !== undefined) return name
-    let number = 1
-    while (taken.has(`Column${number}`)) number += 1
-    taken.add(`Column${number}`)
-    return `Column${number}`
-  })
+interface TableReferenceNode {
+  readonly _tableReferenceObject: {
+    readonly _isCurrentRowForRange: boolean
+    readonly _tableData: ISuperTable
+    getCurrentRow(): number
+  }
+  execute(): void
+  setValue(value: ErrorValueObject): void
+}
+const isBesideDataRow = ({ _tableReferenceObject: reference }: TableReferenceNode) => {
+  const row = reference.getCurrentRow()
+  const { startRow, endRow } = reference._tableData.range
+  return row > startRow && row <= endRow
 }
 
-function placeAfter(
-  range: Area,
-  { headerRows, totalsRows, names }: Start,
-  operations: Operations,
-): Place | null {
-  const columnMoves = operations.filter(({ kind }) => kind.endsWith('-cols'))
-  try {
-    const area = shiftCellArea(range, operations)
-    if (!area) return null
-    const isLeft = (startRow: number, rows: number) =>
-      rows > 0 && shiftCellArea({ ...range, startRow, endRow: startRow + rows - 1 }, operations)
-    const columns = Array.from<string | undefined>({
-      length: area.endColumn - area.startColumn + 1,
-    })
-    names.forEach((name, at) => {
-      const column = range.startColumn + at
-      const now = shiftCellArea({ ...range, startColumn: column, endColumn: column }, columnMoves)
-      if (now) columns[now.startColumn - area.startColumn] = name
-    })
-    const rowInPlaceOfHeader = area.startRow - 1
-    return {
-      area: {
-        ...area,
-        startRow: isLeft(range.startRow, headerRows) ? area.startRow : rowInPlaceOfHeader,
-        endRow: isLeft(range.endRow - totalsRows + 1, totalsRows)
-          ? area.endRow - totalsRows
-          : area.endRow,
-      },
-      names: columns,
-    }
-  } catch (error) {
-    // A move took some rows out of the table. The save refuses that.
-    if (error instanceof StructuralShiftError) return TORN
-    throw error
+const isSame = (one: Cells, other: Cells) =>
+  one.range.startRow === other.range.startRow &&
+  one.range.endRow === other.range.endRow &&
+  one.range.startColumn === other.range.startColumn &&
+  one.range.endColumn === other.range.endColumn &&
+  other.names.every((name, at) => name === one.names[at])
+
+const cellsOf = (table: Table): Cells => ({
+  range: table.getRange(),
+  names: table.getTableInfo().columns.map(({ displayName }) => displayName),
+})
+
+/// For Univer the first row of a table is its headings, and it knows no totals row.
+function cellsAt(place: Exclude<PlaceNow, 'deleted'>): Cells {
+  if (place === 'torn') return { range: NO_CELLS, names: [] }
+  const { area, hasHeader, hasTotals, names } = place
+  return {
+    range: {
+      ...area,
+      startRow: area.startRow - Number(!hasHeader),
+      endRow: area.endRow - Number(hasTotals),
+    },
+    names,
   }
 }
 
 export function installTableTracking(
   runtime: UniverRuntime,
   openWorkbook: { readonly current: LazyWorkbookState | null },
-): { follow(): void; dispose(): void } {
+): { follow(sheetId: string): void; dispose(): void } {
   const injector = runtime.univer.__getInjector()
   const commands = injector.get(ICommandService)
   const tables = injector.get(TableManager)
   const named = injector.get(ISuperTableService)
   const functions = injector.get(IFunctionService)
   const lexer = injector.get(LexerTreeBuilder)
-  const { updateTableRange, setTableByConfig } = tables
+  const { updateTableRange } = tables
   const { registerTable } = named
   const references = ReferenceNodeFactory.prototype as unknown as {
     _checkTokenIsTableReference(token: string): boolean
+    _getTableReferenceNode(...token: unknown[]): TableReferenceNode | undefined
   }
-  const isReference = references._checkTokenIsTableReference
+  const { _checkTokenIsTableReference: isReference, _getTableReferenceNode: referenceNode } =
+    references
 
   references._checkTokenIsTableReference = function (token) {
     return isReference.call(
@@ -125,134 +104,208 @@ export function installTableTracking(
       token.replace(/^[^[]*/, (name) => name.replace(/[_.]/g, 'x')),
     )
   }
+  references._getTableReferenceNode = function (...token) {
+    const node = referenceNode.apply(this, token)
+    if (node?._tableReferenceObject._isCurrentRowForRange) {
+      const { execute } = node
+      node.execute = () => {
+        execute.call(node)
+        if (!isBesideDataRow(node)) node.setValue(ErrorValueObject.create(ErrorType.VALUE))
+      }
+    }
+    return node
+  }
   named.registerTable = (unitId, name, table) =>
     registerTable.call(named, unitId, name, {
       ...table,
       titleMap: new ColumnsByName(table.titleMap),
     })
 
-  let hasWrongColumns = false
-  const setTable = (unitId: string, table: Table, newRange: Area, names: Names) => {
+  const setCells = (unitId: string, table: Table, { range, names }: Cells) => {
     const { columns } = table.getTableInfo()
-    const present = withNewNames(names).map(
-      (displayName) =>
-        columns.find((column) => column.displayName === displayName) ?? {
-          ...columns[0]!,
-          id: `${table.getId()}-${crypto.randomUUID()}`,
-          displayName,
-        },
-    )
-    hasWrongColumns = true
-    updateTableRange.call(tables, unitId, table.getId(), { newRange })
-    table.setColumns(present)
-    hasWrongColumns = false
-    // Once more, without a change, for the formulas to get these columns.
-    updateTableRange.call(tables, unitId, table.getId(), { newRange })
+    const oldRange = table.getRange()
+    table.setRange(range)
+    if (names.length > 0)
+      table.setColumns(
+        names.map(
+          (displayName) =>
+            columns.find((column) => column.displayName === displayName) ?? {
+              ...columns[0]!,
+              id: `${table.getId()}-${crypto.randomUUID()}`,
+              displayName,
+            },
+        ),
+      )
+    const { _tableRangeChanged$: changes } = tables as unknown as {
+      _tableRangeChanged$: { next(change: object): void }
+    }
+    changes.next({
+      unitId,
+      subUnitId: table.getSubunitId(),
+      tableId: table.getId(),
+      range,
+      oldRange,
+    })
   }
 
-  let isResize = false
-  tables.setTableByConfig = (...change) => {
-    isResize = true
+  const setPlace = (
+    unitId: string,
+    sheetId: string,
+    name: string,
+    inUniver: Table | undefined,
+    now: PlaceNow,
+  ) => {
+    if (now === 'deleted') return
+    const cells = cellsAt(now)
+    if (inUniver && now !== 'torn' && !isSame(cellsOf(inUniver), cells))
+      setCells(unitId, inUniver, cells)
+    const forFormulas = named.getTableMap(unitId)?.get(name)
+    if (
+      forFormulas?.sheetId === sheetId &&
+      isSame({ range: forFormulas.range as Area, names: [...forFormulas.titleMap.keys()] }, cells)
+    )
+      return
+    const reference: ISuperTable = {
+      sheetId,
+      range: cells.range,
+      titleMap: new Map(cells.names.map((column, at) => [column, at])),
+    }
+    void commands.executeCommand(SetSuperTableMutation.id, { unitId, tableName: name, reference })
+  }
+
+  type FileTable = { sheetId: string; index: number; nameInUniver?: string }
+  const known = new WeakMap<LazyWorkbookState, Map<string, FileTable>>()
+  const fileTables = (state: LazyWorkbookState): Map<string, FileTable> => {
+    let byId = known.get(state)
+    if (!byId) {
+      byId = new Map()
+      for (const { id: sheetId, tables: ofSheet } of state.file.sheets)
+        for (const index of ofSheet.keys())
+          byId.set(fileTableId(sheetId, index), { sheetId, index })
+      known.set(state, byId)
+    }
+    return byId
+  }
+  const ofSession = ({ editJournal }: LazyWorkbookState, table: Table) =>
+    editJournal.tableAdds.find(
+      ({ sheetId, name }) => sheetId === table.getSubunitId() && name === table.getDisplayName(),
+    )
+
+  const place = (state: LazyWorkbookState, unitId: string, tableId: string): boolean => {
+    const { file, editJournal } = state
+    const inUniver = tables.getTableById(unitId, tableId)
+    const inFile = fileTables(state).get(tableId)
+    if (!inFile) {
+      const add = inUniver && ofSession(state, inUniver)
+      if (!add) return false
+      setPlace(unitId, add.sheetId, add.name, inUniver, tableAddPlace(editJournal, add))
+      return true
+    }
+    const { sheetId, index } = inFile
+    if (inUniver) inFile.nameInUniver = inUniver.getDisplayName()
+    const { nameInUniver: name } = inFile
+    const isTaken = () =>
+      editJournal.tableAdds.some((add) => add.name === name) ||
+      [...fileTables(state)].some(
+        ([id, other]) => other.nameInUniver === name && tables.getTableById(unitId, id),
+      )
+    if (name === undefined || isSheetRemoved(editJournal, sheetId) || (!inUniver && isTaken()))
+      return true
+    const table = file.sheets.find(({ id }) => id === sheetId)!.tables[index]!
+    setPlace(unitId, sheetId, name, inUniver, fileTablePlace(editJournal, sheetId, table))
+    return true
+  }
+
+  const forgetParsed = () => {
+    functions.deleteFormulaAstCacheKey('')
+    lexer.dispose()
+  }
+  let isPlacing = false
+  let isOutdated = false
+  const placing = (step: (state: LazyWorkbookState) => void) => {
+    const state = openWorkbook.current
+    if (isPlacing || !state) return
+    isPlacing = true
     try {
-      setTableByConfig.apply(tables, change)
+      step(state)
     } finally {
-      isResize = false
+      isPlacing = false
+      if (isOutdated) forgetParsed()
+      isOutdated = false
     }
   }
+
+  const idsWhere = (
+    state: LazyWorkbookState,
+    unitId: string,
+    isWanted: (sheetId: string, name: string | undefined) => boolean,
+  ): string[] => [
+    ...[...fileTables(state)]
+      .filter(([, { sheetId, nameInUniver }]) => isWanted(sheetId, nameInUniver))
+      .map(([id]) => id),
+    ...state.editJournal.tableAdds
+      .filter(({ sheetId, name }) => isWanted(sheetId, name))
+      .flatMap(({ sheetId, name }) =>
+        tables
+          .getTablesInfoBySubunitId(unitId, sheetId)
+          .filter((table) => table.name === name)
+          .map(({ id }) => id),
+      ),
+  ]
+  const follow = (sheetId: string) => {
+    const unitId = runtime.univerAPI.getActiveWorkbook()?.getId()
+    if (unitId === undefined) return
+    placing((state) => {
+      for (const id of idsWhere(state, unitId, (sheet) => sheet === sheetId))
+        place(state, unitId, id)
+    })
+  }
+
+  const updatePlace = ({ unitId, tableId }: { unitId: string; tableId: string }): boolean => {
+    let isTracked = false
+    placing((state) => {
+      isTracked = place(state, unitId, tableId)
+    })
+    return isTracked
+  }
+  /// A copied sheet has tables with the same names, and Univer uses a name for the last one.
+  const updateNamed = ({ unitId, tableName }: { unitId: string; tableName: string }) =>
+    placing((state) => {
+      for (const id of idsWhere(state, unitId, (_, name) => name === tableName))
+        place(state, unitId, id)
+    })
+
   tables.updateTableRange = (unitId, tableId, { newRange }) => {
     const table = tables.getTableById(unitId, tableId)
-    if (!table) return
-    const names = namesOf(table)
-    const moved = newRange.startColumn - table.getRange().startColumn
-    const width = newRange.endColumn - newRange.startColumn + 1
-    setTable(
-      unitId,
-      table,
-      newRange,
-      isResize ? Array.from({ length: width }, (_, at) => names[at + moved]) : names,
-    )
-  }
-
-  const startOfSize = new WeakMap<Area, Start>()
-  const known = new WeakMap<LazyWorkbookState, Map<string, { name: string; names: Names }>>()
-
-  const follow = () => {
-    const state = openWorkbook.current
-    const unitId = runtime.univerAPI.getActiveWorkbook()?.getId()
-    if (hasWrongColumns || !state || unitId === undefined) return
-    const inFile = known.get(state) ?? new Map<string, { name: string; names: Names }>()
-    known.set(state, inFile)
-    for (const { id: sheetId, tables: ofSheet } of state.file.sheets) {
-      const operations = state.editJournal.structuralOps.get(sheetId) ?? []
-      ofSheet.forEach((table, index) => {
-        const tableId = fileTableId(sheetId, index)
-        const inUniver = tables.getTableById(unitId, tableId)
-        const before = inFile.get(tableId)
-        if (!inUniver && !before) return
-        const edit = tableEditFor(
-          state.editJournal,
-          sheetId,
-          originalFileTableName(state, sheetId, index, table),
-        )
-        const present = inUniver ? namesOf(inUniver) : before!.names
-        const start = startOfSize.get(table.range) ?? {
-          operations: edit?.area ? operations.length : 0,
-          headerRows: table.headerRowCount,
-          totalsRows: table.totalsRowCount ?? 0,
-          names: edit?.area ? present : (table.columns ?? present),
-        }
-        start.operations = Math.min(start.operations, operations.length)
-        startOfSize.set(table.range, start)
-        const place = placeAfter(table.range, start, operations.slice(start.operations))
-        const name = inUniver?.getDisplayName() ?? before!.name
-        inFile.set(tableId, { name, names: place?.names ?? present })
-        if (!place) return
-        const isInPlace = (area: Area, names: Names) =>
-          isSameArea(area, place.area) &&
-          place.names.every((name, at) => name === undefined || name === names[at])
-        if (inUniver && place !== TORN && !isInPlace(inUniver.getRange(), present))
-          setTable(unitId, inUniver, place.area, place.names)
-        const isOfAnother =
-          !inUniver && tables.getTableList(unitId).some((other) => other.name === name)
-        const forFormulas = named.getTableMap(unitId)?.get(name)
-        const isKnown =
-          forFormulas && isInPlace(forFormulas.range as Area, [...forFormulas.titleMap.keys()])
-        if (!isOfAnother && !isKnown) {
-          const reference: ISuperTable = {
-            sheetId,
-            range: place.area,
-            titleMap: new Map(withNewNames(place.names).map((name, at) => [name, at])),
-          }
-          void commands.executeCommand(SetSuperTableMutation.id, {
-            unitId,
-            tableName: name,
-            reference,
-          })
-        }
-      })
-    }
+    if (table && !updatePlace({ unitId, tableId }))
+      setCells(unitId, table, { range: newRange, names: cellsOf(table).names })
   }
 
   const subscriptions = [
     named.update$.subscribe(() => {
-      functions.deleteFormulaAstCacheKey('')
-      lexer.dispose()
+      if (isPlacing) isOutdated = true
+      else forgetParsed()
     }),
-    tables.tableAdd$.subscribe(follow),
-    tables.tableRangeChanged$.subscribe(follow),
-    tables.tableDelete$.subscribe(follow),
+    tables.tableAdd$.subscribe((table) => {
+      updatePlace(table)
+      updateNamed(table)
+    }),
+    tables.tableRangeChanged$.subscribe(({ unitId, tableId }) => {
+      const tableName = tables.getTableById(unitId, tableId)?.getDisplayName()
+      if (!updatePlace({ unitId, tableId }) && tableName) updateNamed({ unitId, tableName })
+    }),
+    tables.tableDelete$.subscribe(updateNamed),
   ]
-  const startNewSizes = commands.beforeCommandExecuted(({ id }) => {
-    if (id in ROW_COLUMN_MUTATIONS || id === MOVE_ROWS_MUTATION) follow()
-  })
   return {
     follow,
     dispose: () => {
       for (const subscription of subscriptions) subscription.unsubscribe()
-      startNewSizes.dispose()
-      Object.assign(tables, { updateTableRange, setTableByConfig })
+      tables.updateTableRange = updateTableRange
       named.registerTable = registerTable
-      references._checkTokenIsTableReference = isReference
+      Object.assign(references, {
+        _checkTokenIsTableReference: isReference,
+        _getTableReferenceNode: referenceNode,
+      })
     },
   }
 }

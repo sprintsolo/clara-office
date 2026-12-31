@@ -14,6 +14,7 @@ import {
   recordTableEdit,
   removeTableAdd,
   tableEditFor,
+  toSaveTableAdds,
   updateTableAdd,
 } from './edit-journal'
 import { fileTableId, planFileTableRegistrations } from './file-tables'
@@ -24,7 +25,6 @@ import {
   areaToA1,
   areasIntersect,
   containsCell,
-  fileTableArea,
   isValidTableName,
   liveFileTables,
   optionsOfFileTable,
@@ -43,6 +43,7 @@ import {
   builtinTablePalette,
   isBuiltinTableStyle,
 } from './table-styles'
+import { recordTablePlace, type TablePlace } from './table-places'
 import { ensureLazyRangeLoaded, loadVisibleRange } from './univer-sync'
 import {
   lazySheetScreenExtent,
@@ -83,6 +84,7 @@ type TableRef =
       readonly table: FileTable
       readonly originalName: string
       readonly edit: WorkbookTableEdit | undefined
+      readonly place: TablePlace
     }
 
 interface TableFacade {
@@ -127,13 +129,13 @@ export function findTableAt(
   row: number,
   column: number,
 ): TableRef | null {
-  for (const add of state.editJournal.tableAdds) {
+  for (const add of toSaveTableAdds(state.editJournal)) {
     if (add.sheetId === sheetId && containsCell(add.area, row, column)) {
       return { kind: 'session', sheetId, add }
     }
   }
   for (const live of liveFileTables(state, sheetId)) {
-    if (containsCell(fileTableArea(live.table), row, column)) {
+    if (containsCell(live.place.area, row, column)) {
       return { kind: 'file', sheetId, ...live }
     }
   }
@@ -142,7 +144,7 @@ export function findTableAt(
 
 function tablesOnSheet(state: LazyWorkbookState, sheetId: string): TableRef[] {
   const refs: TableRef[] = []
-  for (const add of state.editJournal.tableAdds) {
+  for (const add of toSaveTableAdds(state.editJournal)) {
     if (add.sheetId === sheetId) refs.push({ kind: 'session', sheetId, add })
   }
   for (const live of liveFileTables(state, sheetId)) refs.push({ kind: 'file', sheetId, ...live })
@@ -150,7 +152,7 @@ function tablesOnSheet(state: LazyWorkbookState, sheetId: string): TableRef[] {
 }
 
 function refArea(ref: TableRef): TableRegion {
-  return ref.kind === 'session' ? ref.add.area : fileTableArea(ref.table)
+  return ref.kind === 'session' ? ref.add.area : ref.place.area
 }
 
 function refName(ref: TableRef): string {
@@ -160,7 +162,7 @@ function refName(ref: TableRef): string {
 function refOptions(ref: TableRef): TableStyleOptionFlags {
   return ref.kind === 'session'
     ? optionsOfTableAdd(ref.add)
-    : optionsOfFileTable(ref.table, ref.edit)
+    : optionsOfFileTable(ref.table, ref.edit, ref.place)
 }
 
 function refStyle(ref: TableRef): string | null {
@@ -426,7 +428,7 @@ function shiftDataDown(worksheet: UniverWorksheet, area: TableRegion): void {
 function assertNameAvailable(state: LazyWorkbookState, name: string, self: TableRef): void {
   const lower = name.toLowerCase()
   for (const add of state.editJournal.tableAdds) {
-    if (self.kind === 'session' && self.add === add) continue
+    if (self.kind === 'session' && self.add.name === add.name) continue
     if (add.name.toLowerCase() === lower) throw new Error(t('appTableNameUsed', { name }))
   }
   for (const sheet of state.file.sheets) {
@@ -623,7 +625,7 @@ function toggleHeaderRow(
   const { ref, state, worksheet, runtime } = selected
   const area = refArea(ref)
   const width = area.endColumn - area.startColumn + 1
-  const columnNames = ref.kind === 'session' ? ref.add.columnNames : (ref.table.columns ?? [])
+  const columnNames = ref.kind === 'session' ? ref.add.columnNames : ref.place.names
   if (on) {
     const row = area.startRow - 1
     if (!rowIsFree(worksheet, row, area)) throw new Error(t('appTableHeaderRowBlocked'))
@@ -702,11 +704,19 @@ function applyAreaChange(
     }
     return
   }
-  const fileTablePatch: Partial<FileTable> = { range: area }
-  if (patch.totalsRow !== undefined) fileTablePatch.totalsRowCount = patch.totalsRow ? 1 : 0
-  if (patch.headerRow !== undefined) fileTablePatch.headerRowCount = patch.headerRow ? 1 : 0
-  if (patch.columnNames) fileTablePatch.columns = patch.columnNames
-  replaceFileTable(ref, fileTablePatch)
+  const place: TablePlace = {
+    area,
+    hasHeader: patch.headerRow ?? ref.place.hasHeader,
+    hasTotals: patch.totalsRow ?? ref.place.hasTotals,
+    names: patch.columnNames ?? ref.place.names,
+  }
+  recordTablePlace(state.editJournal, ref.sheetId, place)
+  replaceFileTable(ref, {
+    range: area,
+    headerRowCount: Number(place.hasHeader),
+    totalsRowCount: Number(place.hasTotals),
+    ...(place.names.length > 0 && { columns: [...place.names] }),
+  })
   commitFileTable(state, ref)
   recordTableEdit(state.editJournal, {
     sheetId: ref.sheetId,
@@ -749,7 +759,7 @@ async function resizeTable(ctx: TableDesignContext, rawRef: string): Promise<str
     const same =
       other.kind === ref.kind &&
       (other.kind === 'session'
-        ? other.add === (ref as { add?: WorkbookTableAdd }).add
+        ? other.add.name === refName(ref)
         : other.index === (ref as { index?: number }).index)
     if (!same && areasIntersect(next, refArea(other))) {
       throw new Error(t('appTableOverlapsSession', { name: refName(other) }))
@@ -779,7 +789,7 @@ async function resizeTable(ctx: TableDesignContext, rawRef: string): Promise<str
   } else {
     // No header cells to read: the stored names follow their sheet column,
     // new columns take ColumnN.
-    const previous = ref.kind === 'session' ? ref.add.columnNames : (ref.table.columns ?? [])
+    const previous = ref.kind === 'session' ? ref.add.columnNames : ref.place.names
     columnNames = uniqueColumnNames(
       Array.from({ length: width }, (_, index) => {
         const previousIndex = next.startColumn + index - current.startColumn

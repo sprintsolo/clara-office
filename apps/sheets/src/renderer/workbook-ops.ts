@@ -38,10 +38,11 @@ import {
   recordPivotCacheRefresh,
   recordPivotRefreshUpdate,
   recordTableAdd,
+  toSaveTableAdds,
   updateTableAdd,
 } from './edit-journal'
 import { planFileTableRegistrations } from './file-tables'
-import { areasIntersect, fileTableArea, liveFileTables, optionsOfTableAdd } from './table-design'
+import { areasIntersect, liveFileTables, optionsOfTableAdd } from './table-design'
 import { DEFAULT_TABLE_STYLE, builtinTablePalette, tableThemeJson } from './table-styles'
 import { FieldError } from './error-text'
 import { t } from './i18n/locale'
@@ -75,13 +76,14 @@ export function applyAiTableAdd(
   if (fileTableNames.some((table) => table.toLowerCase() === name.toLowerCase())) {
     throw new Error(t('appTableNameInFile', { name }))
   }
-  for (const table of state.editJournal.tableAdds) {
+  // Modified by clara-office: where the rows and columns that moved have taken them.
+  for (const table of toSaveTableAdds(state.editJournal)) {
     if (table.sheetId === op.sheetId && areasIntersect(bounds, table.area)) {
       throw new Error(t('appTableOverlapsSession', { name: table.name }))
     }
   }
-  for (const { table, originalName } of liveFileTables(state, op.sheetId)) {
-    if (areasIntersect(bounds, fileTableArea(table))) {
+  for (const { table, originalName, place } of liveFileTables(state, op.sheetId)) {
+    if (areasIntersect(bounds, place.area)) {
       throw new Error(t('appTableOverlapsFile', { name: table.name ?? originalName }))
     }
   }
@@ -151,7 +153,7 @@ export function applyAiTableRowAdd(
   state: LazyWorkbookState,
   op: AddTableRowOperation,
 ): void {
-  const tableEntry = state.editJournal.tableAdds.find(
+  const tableEntry = toSaveTableAdds(state.editJournal).find(
     (t) => t.sheetId === op.sheetId && t.name.toLowerCase() === op.tableName.toLowerCase(),
   )
   if (!tableEntry) throw new Error(`Table "${op.tableName}" not found in session journal.`)
@@ -177,7 +179,7 @@ export function applyAiTableRowDelete(
   state: LazyWorkbookState,
   op: DeleteTableRowOperation,
 ): void {
-  const tableEntry = state.editJournal.tableAdds.find(
+  const tableEntry = toSaveTableAdds(state.editJournal).find(
     (t) => t.sheetId === op.sheetId && t.name.toLowerCase() === op.tableName.toLowerCase(),
   )
   if (!tableEntry) throw new Error(`Table "${op.tableName}" not found in session journal.`)
@@ -197,7 +199,7 @@ export function applyAiTableColumnDelete(
   state: LazyWorkbookState,
   op: DeleteTableColumnOperation,
 ): void {
-  const tableEntry = state.editJournal.tableAdds.find(
+  const tableEntry = toSaveTableAdds(state.editJournal).find(
     (t) => t.sheetId === op.sheetId && t.name.toLowerCase() === op.tableName.toLowerCase(),
   )
   if (!tableEntry) throw new Error(`Table "${op.tableName}" not found in session journal.`)
@@ -219,7 +221,7 @@ export function applyAiTableColumnAdd(
   state: LazyWorkbookState,
   op: AddTableColumnOperation,
 ): void {
-  const tableEntry = state.editJournal.tableAdds.find(
+  const tableEntry = toSaveTableAdds(state.editJournal).find(
     (t) => t.sheetId === op.sheetId && t.name.toLowerCase() === op.tableName.toLowerCase(),
   )
   if (!tableEntry) throw new Error(`Table "${op.tableName}" not found in session journal.`)
