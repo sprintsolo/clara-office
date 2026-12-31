@@ -23,6 +23,7 @@ import {
   commentsIn,
   correct,
   draw,
+  goTo,
   GUIDE,
   highlight,
   isReady,
@@ -225,6 +226,19 @@ test('an empty comment does not stay open for viewing', async ({ page, baseURL }
   await expect(frame.locator('.pdf-note-draft-box')).toBeVisible()
   await set(page, { mode: 'viewing' })
   await expect(frame.locator('.pdf-note-draft-box')).toHaveCount(0)
+})
+
+test('viewing begins while a person is in an empty reply', async ({ page, baseURL }) => {
+  await visit(page)
+  const frame = await open(page, baseURL)
+  await tab(frame, 'View')
+  await goTo(frame, 2)
+  const card = frame.locator('.pdf-note-card', { hasText: 'winter' })
+  await card.click()
+  await card.locator('.pdf-note-reply-box textarea').click()
+  await set(page, { mode: 'viewing' })
+  await expect(card.locator('.pdf-note-reply-box')).toHaveCount(0)
+  expect(await unsaved(page)).toEqual([])
 })
 
 test('an export under the name of the document is not the document', async ({ page, baseURL }) => {
