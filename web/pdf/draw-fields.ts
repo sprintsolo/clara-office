@@ -11,6 +11,7 @@ import {
   StandardFonts,
   type PDFField,
   type PDFFont,
+  type PDFForm,
   type PDFObject,
   type PDFWidgetAnnotation,
 } from 'pdf-lib'
@@ -173,9 +174,11 @@ function keepingFontOfField(
   })
 }
 
-function isShownAfterRedraw(field: PDFField, font: PDFFont): boolean {
-  const hasLetters = LETTER_FIELDS.some((kind) => field instanceof kind)
-  if (!hasLetters && !field.needsAppearancesUpdate()) return true
+const hasLetters = (field: PDFField) => LETTER_FIELDS.some((kind) => field instanceof kind)
+const asksForNewDrawings = (form: PDFForm) =>
+  form.acroForm.dict.lookup(NEEDS_APPEARANCES) === PDFBool.True
+
+function isRedrawn(field: PDFField, font: PDFFont): boolean {
   try {
     field.defaultUpdateAppearances(font)
     return !field.needsAppearancesUpdate()
@@ -188,12 +191,23 @@ function isShownAfterRedraw(field: PDFField, font: PDFFont): boolean {
 /** A program that finds the flag draws each field with a font of its own, and the letters which that lacks are gone. */
 export function drawAllInsteadOfAsking(document: PDFDocument): PDFField[] {
   const form = document.getForm()
-  if (form.acroForm.dict.lookup(NEEDS_APPEARANCES) !== PDFBool.True) return []
+  if (!asksForNewDrawings(form)) return []
   const notShown = form
     .getFields()
-    .filter((field) => !isShownAfterRedraw(field, form.getDefaultFont()))
+    .filter((field) => hasLetters(field) || field.needsAppearancesUpdate())
+    .filter((field) => !isRedrawn(field, form.getDefaultFont()))
   if (!notShown.length) form.acroForm.dict.delete(NEEDS_APPEARANCES)
   return notShown
+}
+
+export async function drawPresentValues(document: PDFDocument): Promise<void> {
+  if (!document.catalog.has(PDFName.of('AcroForm'))) return
+  const form = document.getForm()
+  const areAllOutdated = asksForNewDrawings(form)
+  for (const field of form.getFields())
+    if ((areAllOutdated && hasLetters(field)) || field.needsAppearancesUpdate())
+      isRedrawn(field, form.getDefaultFont())
+  await document.flush()
 }
 
 export function drawFieldsWithFonts(
