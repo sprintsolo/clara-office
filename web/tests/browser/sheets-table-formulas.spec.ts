@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import type {} from '@univerjs/sheets-filter/facade'
 import {
   SAME_BY_ADDRESS,
   CALCULATED,
