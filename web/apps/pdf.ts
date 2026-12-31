@@ -46,5 +46,8 @@ void startPage({
   refusals,
   isEdited: isTextUnfinished,
   finishTyping,
+  answersToAgent: () => ({
+    run: async (command) => (await import('./pdf-agent-page')).runInEditor(command),
+  }),
   showsGivenOrEmptyDocument: isGivenDocumentSettled,
 })

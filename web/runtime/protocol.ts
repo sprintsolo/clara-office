@@ -49,7 +49,7 @@ export interface OpenFailure {
 export type Question =
   'message' | 'open' | 'save' | 'external' | 'video-poster' | 'keep' | 'kept-files' | 'agent'
 
-export type CommandInPage = 'selection' | 'goTo' | 'undo' | 'openText'
+export type CommandInPage = 'selection' | 'goTo' | 'undo' | 'openText' | 'run'
 export type AnswersToAgent = Partial<Record<CommandInPage, (input: unknown) => Promise<unknown>>>
 
 export type ToPage =

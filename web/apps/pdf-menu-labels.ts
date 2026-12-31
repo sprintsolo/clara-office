@@ -10,6 +10,9 @@ interface PdfMenuLabels {
   print: string
   untitled: string
   saveAsFailed: string
+  exportAsWord: string
+  exportAsPowerPoint: string
+  exportAsExcel: string
   ownerPassword: string
   passwordTooLong: string
   passwordTooLongDetail: string
@@ -30,6 +33,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: '输入所有者密码…',
     passwordTooLong: '密码过长',
     passwordTooLongDetail: 'PDF 只能使用密码的前 127 个字节。请使用较短的密码。',
+    exportAsWord: '导出为 Word…',
+    exportAsPowerPoint: '导出为 PPT…',
+    exportAsExcel: '导出为 Excel…',
     cannotPrint: '无法打印此 PDF',
     cannotPrintDetail: '只有所有者可以打印。如果您知道所有者密码，请在“文件”菜单中输入。',
   },
@@ -46,6 +52,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'The password is too long',
     passwordTooLongDetail:
       'A PDF uses only the first 127 bytes of a password. Choose a shorter one.',
+    exportAsWord: 'Export as Word…',
+    exportAsPowerPoint: 'Export as PowerPoint…',
+    exportAsExcel: 'Export as Excel…',
     cannotPrint: 'This PDF cannot be printed',
     cannotPrintDetail:
       'Only its owner may print it. If you know the password of the owner, enter it from the File menu.',
@@ -63,6 +72,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Mật khẩu quá dài',
     passwordTooLongDetail:
       'Tệp PDF chỉ dùng 127 byte đầu tiên của mật khẩu. Hãy chọn mật khẩu ngắn hơn.',
+    exportAsWord: 'Xuất dưới dạng Word…',
+    exportAsPowerPoint: 'Xuất dưới dạng PowerPoint…',
+    exportAsExcel: 'Xuất dưới dạng Excel…',
     cannotPrint: 'Không thể in tệp PDF này',
     cannotPrintDetail:
       'Chỉ chủ sở hữu mới được in. Nếu bạn biết mật khẩu chủ sở hữu, hãy nhập từ menu Tệp.',
@@ -80,6 +92,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Parola çok uzun',
     passwordTooLongDetail:
       'Bir PDF, parolanın yalnızca ilk 127 baytını kullanır. Daha kısa bir parola seçin.',
+    exportAsWord: 'Word Olarak Dışa Aktar…',
+    exportAsPowerPoint: 'PowerPoint Olarak Dışa Aktar…',
+    exportAsExcel: 'Excel Olarak Dışa Aktar…',
     cannotPrint: 'Bu PDF yazdırılamaz',
     cannotPrintDetail:
       'Yalnızca sahibi yazdırabilir. Sahip parolasını biliyorsanız Dosya menüsünden girin.',
@@ -97,6 +112,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'A jelszó túl hosszú',
     passwordTooLongDetail:
       'A PDF a jelszónak csak az első 127 bájtját használja. Válasszon rövidebbet.',
+    exportAsWord: 'Exportálás Word formátumba…',
+    exportAsPowerPoint: 'Exportálás PowerPoint formátumba…',
+    exportAsExcel: 'Exportálás Excel formátumba…',
     cannotPrint: 'Ez a PDF nem nyomtatható',
     cannotPrintDetail:
       'Csak a tulajdonosa nyomtathatja ki. Ha ismeri a tulajdonosi jelszót, adja meg a Fájl menüben.',
@@ -114,6 +132,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'パスワードが長すぎます',
     passwordTooLongDetail:
       'PDF で使われるのはパスワードの先頭 127 バイトだけです。短いパスワードを指定してください。',
+    exportAsWord: 'Word として書き出す…',
+    exportAsPowerPoint: 'PowerPoint として書き出す…',
+    exportAsExcel: 'Excel として書き出す…',
     cannotPrint: 'この PDF は印刷できません',
     cannotPrintDetail:
       '印刷できるのは所有者だけです。所有者パスワードをご存じの場合は、［ファイル］メニューから入力してください。',
@@ -131,6 +152,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: '암호가 너무 깁니다',
     passwordTooLongDetail:
       'PDF는 암호의 처음 127바이트(한글 42자)만 사용합니다. 더 짧은 암호를 입력하세요.',
+    exportAsWord: 'Word로 내보내기…',
+    exportAsPowerPoint: 'PowerPoint로 내보내기…',
+    exportAsExcel: 'Excel로 내보내기…',
     cannotPrint: '이 PDF는 인쇄할 수 없습니다',
     cannotPrintDetail:
       '소유자만 인쇄할 수 있습니다. 소유자 암호를 알고 있으면 파일 메뉴에서 입력하세요.',
@@ -148,6 +172,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Le mot de passe est trop long',
     passwordTooLongDetail:
       'Un PDF n’utilise que les 127 premiers octets d’un mot de passe. Choisissez-en un plus court.',
+    exportAsWord: 'Exporter en Word…',
+    exportAsPowerPoint: 'Exporter en PowerPoint…',
+    exportAsExcel: 'Exporter en Excel…',
     cannotPrint: 'Ce PDF ne peut pas être imprimé',
     cannotPrintDetail:
       'Seul son propriétaire peut l’imprimer. Si vous connaissez le mot de passe du propriétaire, saisissez-le depuis le menu Fichier.',
@@ -165,6 +192,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Das Kennwort ist zu lang',
     passwordTooLongDetail:
       'Eine PDF-Datei verwendet nur die ersten 127 Byte eines Kennworts. Wählen Sie ein kürzeres.',
+    exportAsWord: 'Als Word exportieren…',
+    exportAsPowerPoint: 'Als PowerPoint exportieren…',
+    exportAsExcel: 'Als Excel exportieren…',
     cannotPrint: 'Diese PDF-Datei kann nicht gedruckt werden',
     cannotPrintDetail:
       'Nur der Eigentümer darf sie drucken. Wenn Sie das Eigentümerkennwort kennen, geben Sie es über das Menü „Datei“ ein.',
@@ -182,6 +212,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'La contraseña es demasiado larga',
     passwordTooLongDetail:
       'Un PDF solo usa los primeros 127 bytes de una contraseña. Elija una más corta.',
+    exportAsWord: 'Exportar como Word…',
+    exportAsPowerPoint: 'Exportar como PowerPoint…',
+    exportAsExcel: 'Exportar como Excel…',
     cannotPrint: 'Este PDF no se puede imprimir',
     cannotPrintDetail:
       'Solo su propietario puede imprimirlo. Si conoce la contraseña de propietario, introdúzcala desde el menú Archivo.',
@@ -198,6 +231,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: 'ป้อนรหัสผ่านเจ้าของ…',
     passwordTooLong: 'รหัสผ่านยาวเกินไป',
     passwordTooLongDetail: 'PDF ใช้เพียง 127 ไบต์แรกของรหัสผ่าน โปรดเลือกรหัสผ่านที่สั้นกว่านี้',
+    exportAsWord: 'ส่งออกเป็น Word…',
+    exportAsPowerPoint: 'ส่งออกเป็น PowerPoint…',
+    exportAsExcel: 'ส่งออกเป็น Excel…',
     cannotPrint: 'ไม่สามารถพิมพ์ PDF นี้ได้',
     cannotPrintDetail:
       'เฉพาะเจ้าของเท่านั้นที่พิมพ์ได้ หากคุณทราบรหัสผ่านเจ้าของ ให้ป้อนจากเมนูไฟล์',
@@ -215,6 +251,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Kata sandi terlalu panjang',
     passwordTooLongDetail:
       'PDF hanya memakai 127 byte pertama dari kata sandi. Pilih kata sandi yang lebih pendek.',
+    exportAsWord: 'Ekspor sebagai Word…',
+    exportAsPowerPoint: 'Ekspor sebagai PowerPoint…',
+    exportAsExcel: 'Ekspor sebagai Excel…',
     cannotPrint: 'PDF ini tidak dapat dicetak',
     cannotPrintDetail:
       'Hanya pemiliknya yang boleh mencetak. Jika Anda mengetahui kata sandi pemilik, masukkan dari menu File.',
@@ -231,6 +270,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: 'Ввести пароль владельца…',
     passwordTooLong: 'Пароль слишком длинный',
     passwordTooLongDetail: 'PDF использует только первые 127 байт пароля. Выберите пароль короче.',
+    exportAsWord: 'Экспортировать в Word…',
+    exportAsPowerPoint: 'Экспортировать в PowerPoint…',
+    exportAsExcel: 'Экспортировать в Excel…',
     cannotPrint: 'Этот PDF нельзя напечатать',
     cannotPrintDetail:
       'Печатать его может только владелец. Если вы знаете пароль владельца, введите его через меню «Файл».',
@@ -247,6 +289,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: 'إدخال كلمة مرور المالك…',
     passwordTooLong: 'كلمة المرور طويلة جدًا',
     passwordTooLongDetail: 'يستخدم ملف PDF أول 127 بايت فقط من كلمة المرور. اختر كلمة مرور أقصر.',
+    exportAsWord: 'تصدير كملف Word…',
+    exportAsPowerPoint: 'تصدير كملف PowerPoint…',
+    exportAsExcel: 'تصدير كملف Excel…',
     cannotPrint: 'لا يمكن طباعة ملف PDF هذا',
     cannotPrintDetail:
       'يمكن لمالكه فقط طباعته. إذا كنت تعرف كلمة مرور المالك، فأدخلها من قائمة ملف.',
@@ -264,6 +309,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'A senha é longa demais',
     passwordTooLongDetail:
       'Um PDF usa apenas os primeiros 127 bytes de uma senha. Escolha uma mais curta.',
+    exportAsWord: 'Exportar como Word…',
+    exportAsPowerPoint: 'Exportar como PowerPoint…',
+    exportAsExcel: 'Exportar como Excel…',
     cannotPrint: 'Este PDF não pode ser impresso',
     cannotPrintDetail:
       'Somente o proprietário pode imprimi-lo. Se você souber a senha do proprietário, insira-a pelo menu Arquivo.',
@@ -281,6 +329,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'La password è troppo lunga',
     passwordTooLongDetail:
       'Un PDF usa solo i primi 127 byte di una password. Scegline una più breve.',
+    exportAsWord: 'Esporta come Word…',
+    exportAsPowerPoint: 'Esporta come PowerPoint…',
+    exportAsExcel: 'Esporta come Excel…',
     cannotPrint: 'Questo PDF non può essere stampato',
     cannotPrintDetail:
       'Solo il proprietario può stamparlo. Se conosci la password del proprietario, inseriscila dal menu File.',
@@ -297,6 +348,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: 'Wprowadź hasło właściciela…',
     passwordTooLong: 'Hasło jest za długie',
     passwordTooLongDetail: 'Plik PDF używa tylko pierwszych 127 bajtów hasła. Wybierz krótsze.',
+    exportAsWord: 'Eksportuj jako Word…',
+    exportAsPowerPoint: 'Eksportuj jako PowerPoint…',
+    exportAsExcel: 'Eksportuj jako Excel…',
     cannotPrint: 'Tego pliku PDF nie można wydrukować',
     cannotPrintDetail:
       'Może go wydrukować tylko właściciel. Jeśli znasz hasło właściciela, wprowadź je z menu Plik.',
@@ -313,6 +367,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: 'Zadat heslo vlastníka…',
     passwordTooLong: 'Heslo je příliš dlouhé',
     passwordTooLongDetail: 'PDF používá jen prvních 127 bajtů hesla. Zvolte kratší.',
+    exportAsWord: 'Exportovat jako Word…',
+    exportAsPowerPoint: 'Exportovat jako PowerPoint…',
+    exportAsExcel: 'Exportovat jako Excel…',
     cannotPrint: 'Tento soubor PDF nelze vytisknout',
     cannotPrintDetail:
       'Vytisknout ho může jen vlastník. Pokud znáte heslo vlastníka, zadejte ho z nabídky Soubor.',
@@ -330,6 +387,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Het wachtwoord is te lang',
     passwordTooLongDetail:
       'Een pdf gebruikt alleen de eerste 127 bytes van een wachtwoord. Kies een korter wachtwoord.',
+    exportAsWord: 'Exporteren als Word…',
+    exportAsPowerPoint: 'Exporteren als PowerPoint…',
+    exportAsExcel: 'Exporteren als Excel…',
     cannotPrint: 'Deze pdf kan niet worden afgedrukt',
     cannotPrintDetail:
       'Alleen de eigenaar mag deze afdrukken. Als u het eigenaarswachtwoord kent, voert u het in via het menu Bestand.',
@@ -347,6 +407,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'Kata laluan terlalu panjang',
     passwordTooLongDetail:
       'PDF hanya menggunakan 127 bait pertama kata laluan. Pilih yang lebih pendek.',
+    exportAsWord: 'Eksport sebagai Word…',
+    exportAsPowerPoint: 'Eksport sebagai PowerPoint…',
+    exportAsExcel: 'Eksport sebagai Excel…',
     cannotPrint: 'PDF ini tidak boleh dicetak',
     cannotPrintDetail:
       'Hanya pemiliknya boleh mencetak. Jika anda tahu kata laluan pemilik, masukkannya daripada menu Fail.',
@@ -364,6 +427,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'הסיסמה ארוכה מדי',
     passwordTooLongDetail:
       'קובץ PDF משתמש רק ב-127 הבתים הראשונים של הסיסמה. יש לבחור סיסמה קצרה יותר.',
+    exportAsWord: 'ייצוא כ-Word…',
+    exportAsPowerPoint: 'ייצוא כ-PowerPoint…',
+    exportAsExcel: 'ייצוא כ-Excel…',
     cannotPrint: 'לא ניתן להדפיס את קובץ ה-PDF הזה',
     cannotPrintDetail:
       'רק הבעלים רשאי להדפיס אותו. אם ידועה לך סיסמת הבעלים, יש להזין אותה מתפריט קובץ.',
@@ -381,6 +447,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     passwordTooLong: 'पासवर्ड बहुत लंबा है',
     passwordTooLongDetail:
       'PDF पासवर्ड के केवल पहले 127 बाइट का उपयोग करता है। छोटा पासवर्ड चुनें।',
+    exportAsWord: 'Word के रूप में निर्यात करें…',
+    exportAsPowerPoint: 'PowerPoint के रूप में निर्यात करें…',
+    exportAsExcel: 'Excel के रूप में निर्यात करें…',
     cannotPrint: 'इस PDF को प्रिंट नहीं किया जा सकता',
     cannotPrintDetail:
       'केवल इसका स्वामी इसे प्रिंट कर सकता है। अगर आपको स्वामी पासवर्ड पता है, तो उसे फ़ाइल मेनू से दर्ज करें।',
@@ -397,6 +466,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     ownerPassword: '輸入擁有者密碼…',
     passwordTooLong: '密碼過長',
     passwordTooLongDetail: 'PDF 只會使用密碼的前 127 個位元組。請使用較短的密碼。',
+    exportAsWord: '匯出為 Word…',
+    exportAsPowerPoint: '匯出為 PPT…',
+    exportAsExcel: '匯出為 Excel…',
     cannotPrint: '無法列印此 PDF',
     cannotPrintDetail: '只有擁有者可以列印。如果您知道擁有者密碼，請從「檔案」功能表輸入。',
   },

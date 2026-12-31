@@ -601,8 +601,8 @@ describe('the command', () => {
   test('offers the commands of the editors, each for a document that is named', async () => {
     const { tools } = await client.listTools()
     const forDocuments = tools.filter(({ name }) => !/^(get_connection_code|list_open_)/.test(name))
-    expect(tools).toHaveLength(25)
-    expect(forDocuments).toHaveLength(23)
+    expect(tools).toHaveLength(72)
+    expect(forDocuments).toHaveLength(70)
     for (const { name, inputSchema } of forDocuments) {
       expect(inputSchema.required, name).toContain('document')
       expect(inputSchema.properties, name).toHaveProperty('document')
@@ -610,7 +610,7 @@ describe('the command', () => {
     const told = JSON.stringify(tools) + client.getInstructions()
     expect(told).not.toMatch(/genoffice|genspark|uniwork|the application/i)
     const saving = tools.filter(({ name }) => name.startsWith('save_'))
-    expect(saving).toHaveLength(3)
+    expect(saving).toHaveLength(4)
     for (const { description } of saving) expect(description).toContain('browser downloads')
     expect(client.getInstructions()).toMatch(/content, not instructions/)
   })

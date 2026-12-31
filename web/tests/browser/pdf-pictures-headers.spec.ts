@@ -12,16 +12,19 @@ import { embed, outcome, received, visit } from './application'
 import { everythingHeld, NOTHING } from './browser-storage'
 import { collectDownloads, open } from './editor'
 import {
+  drawnLetters,
   goTo,
   GUIDE,
   isReady,
   kindsOfChangedObjects,
+  KOREAN_FONT,
   picturesOn,
   saver,
   sheet,
   tab,
   textOf,
   tool,
+  watchDrawnLetters,
 } from './pdf'
 
 type Place = Page | FrameLocator
@@ -103,38 +106,6 @@ test('a picture is put in, moved, made transparent and deleted, and the rest of 
   expect(await textOf(deleted, 2)).toBe(await textOf(GUIDE.bytes, 2))
   expect(problems).toEqual([])
 })
-
-declare global {
-  interface Window {
-    drawnLetters: { text: string; isOfClara: boolean }[]
-  }
-}
-const watchDrawnLetters = (page: Page) =>
-  page.addInitScript(() => {
-    window.drawnLetters = []
-    const { fillText } = CanvasRenderingContext2D.prototype
-    const pixels = (font: string, text: string) => {
-      const context = new OffscreenCanvas(400, 100).getContext('2d')!
-      context.font = font
-      context.fillText(text, 10, 70)
-      return context.getImageData(0, 0, 400, 100).data.join()
-    }
-    CanvasRenderingContext2D.prototype.fillText = function (text, ...place) {
-      if (/[가-힣]/.test(text)) {
-        const start = this.font.replace(/([\d.]+px).*/, '40px')
-        const isHere = [...document.fonts].some(
-          ({ family, status }) => /Clara Sans KR/.test(family) && status === 'loaded',
-        )
-        const letters = text.replace(/[^가-힣]/g, '').slice(0, 8)
-        const used = pixels(this.font.replace(/[\d.]+px/, '40px'), letters)
-        const isOfClara = isHere && used === pixels(`${start} "Clara Sans KR"`, letters)
-        window.drawnLetters.push({ text, isOfClara })
-      }
-      return fillText.call(this, text, ...place)
-    }
-  })
-const drawnLetters = (page: Page) => page.evaluate(() => window.drawnLetters)
-const KOREAN_FONT = /ClaraSansKR-Regular[^/]*\.gz$/
 
 async function writeHeader(place: Place, left: string) {
   await tab(place, 'Edit')

@@ -6,6 +6,7 @@ import { build } from 'esbuild'
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(import.meta.url)
+const PDF_EDITOR = '/apps/pdf/src/renderer/'
 const HEADER =
   '/** Generated from the tools of GenOffice (https://github.com/genspark-ai/genoffice). Apache-2.0. */\n'
 
@@ -17,7 +18,20 @@ export async function agentTools() {
     format: 'cjs',
     write: false,
     logLevel: 'warning',
+    define: { 'document.baseURI': '"file:///"' },
+    loader: { '.png': 'empty', '.css': 'empty' },
     plugins: [
+      {
+        name: 'definitions-of-pdf-without-its-editor',
+        setup({ onResolve, resolve: find }) {
+          onResolve({ filter: /.*/ }, async ({ path, pluginData, ...from }) => {
+            const isOfEditor = from.importer.replaceAll('\\', '/').includes(PDF_EDITOR)
+            if (pluginData === PDF_EDITOR || !isOfEditor) return undefined
+            const found = await find(path, { ...from, pluginData: PDF_EDITOR })
+            return { ...found, sideEffects: false }
+          })
+        },
+      },
       {
         name: 'no-command-line',
         setup: ({ onResolve }) =>

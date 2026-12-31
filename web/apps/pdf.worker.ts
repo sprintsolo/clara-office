@@ -5,6 +5,7 @@ import { configurePdfRuntime, pdfIsDirty } from '../../apps/pdf/src/main/pdf-mai
 import { changePropertiesInXmpToo } from '../pdf/properties-in-xmp'
 import { app, shell } from '../runtime/electron-main'
 import { serve } from '../runtime/host'
+import { commandsThatRead, runAgentCommand } from './pdf-agent'
 import { compareWithLockedPdfs } from './pdf-compare'
 import { fetchPdfiumWhenContentIsEdited } from './pdf-content-edits'
 import { findShownPdfByFormerNames, moveShownPdf, newPdf, shownPdf, showPdf } from './pdf-document'
@@ -60,6 +61,8 @@ serve({
   isOpenDocumentOutsideWork: (_id, path) => path.startsWith(`${folderOfNewFiles}/`),
   hasUnsavedEdits: (id) => pdfIsDirty(id) || isAheadOfApplication(),
   drawMenu: drawPdfMenu,
+  commandsThatRead,
+  runAgentCommand,
   setViewing: async () => noteEditsBeforeReadOnly(),
   rename(_id, _from, to) {
     moveShownPdf(to(shownPdf().path).replace(/\.pdf(?=\.pdf$)/i, ''))
