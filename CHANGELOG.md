@@ -16,7 +16,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- `clara-office-render`: on a busy computer, a chart was missing in the PDF and the pictures of an Excel file, and so were the rows and columns behind it. Only `leftOut` said so. GenOffice waits a few seconds for the charts and pictures of a sheet and then prints without them. It now waits until they are drawn. When the time limit comes first, the answer is `tooLarge` with `limit: 'time'`.
+- `clara-office-render`: on a busy computer, a chart, or the picture that fills a shape, was missing in the PDF and the pictures of an Excel file, and so were rows and columns that only the chart reached. Only `leftOut` said so. GenOffice waits a few seconds for the charts and pictures of a sheet and then prints without them. It now waits until they are drawn. When the time limit comes first, the answer is `tooLarge` with `limit: 'time'`.
+- `clara-office-render`: the charts and pictures of the sheet that was open when an Excel file was saved were missing, unless it was the first sheet.
+- `clara-office-render`: on a busy computer, the PDF of a Word file could be `done` with fewer pages than the document has, and its pictures could be `failed`.
 
 ## [0.3.0] - 2026-12-31
 

@@ -42,12 +42,14 @@ function laidOut(doc: Document, id: string): boolean {
   )
 }
 
+const LOADING = '[data-chart-hydrating], .xlsx-visual-loading, [data-fill-loading]'
+
 /// Modified by clara-office: whether React has put every frame's node on the page, and no chart
 /// still reads its points and no picture its file.
 export function areVisualsDrawn(doc: Document, frames: readonly InstalledVisualFrame[]): boolean {
   return frames.every((frame) => {
     const node = doc.querySelector(`[data-print-visual="${frame.visual.id}"]`)
-    return node?.querySelector('[data-chart-hydrating], .xlsx-visual-loading') === null
+    return node?.querySelector(LOADING) === null
   })
 }
 

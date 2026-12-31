@@ -566,7 +566,7 @@ describe('headless export (outPath): every sheet, formulas settled', () => {
   })
 
   // Modified by clara-office: this test
-  it('waits for a chart until it is installed, on the page and has its points', async () => {
+  it('waits for a visual until it is installed, on the page and has all it shows', async () => {
     vi.useFakeTimers()
     const LONGER_THAN_ANY_LIMIT_MS = 60_000
     const h = headlessContext()
@@ -590,6 +590,8 @@ describe('headless export (outPath): every sheet, formulas settled', () => {
     node.dataset.printVisual = visual.id
     node.innerHTML = '<div data-chart-hydrating="true"></div>'
     await comesLate(() => document.body.append(node))
+    await comesLate(() => (node.innerHTML = '<div class="xlsx-visual-loading"></div>'))
+    await comesLate(() => (node.innerHTML = '<svg data-fill-loading="true"></svg>'))
     await comesLate(() => (node.innerHTML = '<svg>every point</svg>'))
     await vi.advanceTimersByTimeAsync(LONGER_THAN_ANY_LIMIT_MS)
 

@@ -21,13 +21,14 @@ export type Sheet = {
 
 export type BlockOfText = { block: number; rows: number }
 
+export type SheetsOfPart = { sheets: [page: number, sheet: Sheet][]; commentsShown: string[] }
+
 /**
  * Runs in the page, and stands alone for that. GenOffice lays out only the sheets of the part that
- * it is about to print.
+ * it is about to print. It divides the document into pages anew when it gets a turn while the page
+ * looks as it does in print, so the page looks like that only until this returns.
  */
-export function readSheets(
-  blockByDataIdx: Record<string, BlockOfText>,
-): [page: number, sheet: Sheet][] {
+export function readSheets(blockByDataIdx: Record<string, BlockOfText>): SheetsOfPart {
   // TABLE_SEAM_PX and ROW_SEAM_TOL_PX of GenOffice: so much of a border shows on the next sheet too.
   const SEAM_PX = 1.5
   const STORIES: [Story, string][] = [
@@ -73,10 +74,20 @@ export function readSheets(
     }
   }
 
-  const pages = document.querySelectorAll<HTMLElement>(
-    '.pagination-preview .pv-page:not(.pv-print-skip)',
-  )
-  return [...pages].map((page) => {
+  const changedMedia: [MediaList, string][] = []
+  const lookAsInPrint = ({ media, cssRules }: { media?: MediaList; cssRules?: CSSRuleList }) => {
+    const before = media?.mediaText ?? ''
+    const inPrint = before.replace(/\b(?:print|screen)\b/g, (type) =>
+      type === 'print' ? 'screen' : 'speech',
+    )
+    if (inPrint !== before) {
+      changedMedia.push([media!, before])
+      media!.mediaText = inPrint
+    }
+    for (const rule of cssRules ?? []) lookAsInPrint(rule as CSSMediaRule)
+  }
+
+  const readSheet = (page: HTMLElement): [page: number, sheet: Sheet] => {
     const shown = new Set<number>()
     const sheet: Sheet = {
       section: Number(page.dataset.pvSection),
@@ -112,15 +123,20 @@ export function readSheets(
       }
     sheet.blocks = [...shown].sort((a, b) => a - b)
     return [Number(page.dataset.pvPage), sheet]
-  })
-}
+  }
 
-export const readCommentsShown = (): string[] =>
-  [
-    ...document.querySelectorAll(
-      '.pagination-preview .pv-page:not(.pv-print-skip) .pv-comment-bubble:not(.pv-rev-bubble)',
-    ),
-  ].map((bubble) => bubble.textContent)
+  const PAGES = '.pagination-preview .pv-page:not(.pv-print-skip)'
+  const COMMENTS = `${PAGES} .pv-comment-bubble:not(.pv-rev-bubble)`
+  try {
+    for (const styles of document.styleSheets) lookAsInPrint(styles)
+    return {
+      sheets: [...document.querySelectorAll<HTMLElement>(PAGES)].map(readSheet),
+      commentsShown: [...document.querySelectorAll(COMMENTS)].map((bubble) => bubble.textContent),
+    }
+  } finally {
+    for (const [media, before] of changedMedia) media.mediaText = before
+  }
+}
 
 export type Row = { block: number; row: number }
 

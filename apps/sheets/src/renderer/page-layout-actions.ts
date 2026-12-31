@@ -411,6 +411,7 @@ async function sheetPrintDocument(
   now: Date,
   /// Only the active sheet has installed float DOM to snapshot.
   withVisuals: boolean,
+  visualFrames = settledVisualFrames,
 ): Promise<SheetPrintDocument> {
   const sheetId = worksheet.getSheetId()
   // A sheet the viewport never visited has no captured file state, so its
@@ -434,7 +435,7 @@ async function sheetPrintDocument(
   const pictures = state
     ? await loadHeaderFooterPictures(state.file.sessionId, setup.headerFooterPictures)
     : new Map<string, HeaderFooterPictureImage>()
-  const frames = withVisuals ? await settledVisualFrames(ctx, state, sheetId) : []
+  const frames = withVisuals ? await visualFrames(ctx, state, sheetId) : []
   return layoutSheetPrint(
     worksheet as unknown as PrintWorksheet,
     setup,
@@ -799,10 +800,12 @@ async function workbookPrintPayload(
   const now = new Date()
   const documents: SheetPrintDocument[] = []
   for (const sheet of sheets) {
-    if (sheet.getSheetId() !== activeId) sheet.activate()
-    if (state) await waitForVisuals(ctx, state, sheet.getSheetId())
+    // Modified by clara-office: activates the first active sheet again when its turn comes
+    if (sheet.getSheetId() !== current.getActiveSheet()?.getSheetId()) sheet.activate()
     if (ctx.lazyWorkbookRef.current !== state) return null
-    documents.push(await sheetPrintDocument(ctx, state, sheet, {}, null, now, true))
+    documents.push(
+      await sheetPrintDocument(ctx, state, sheet, {}, null, now, true, drawnVisualFrames),
+    )
   }
   if (activeId !== undefined) current.getSheetBySheetId(activeId)?.activate()
   const baseName = (state?.file.name ?? 'Book1').replace(/\.[^.]+$/, '')
@@ -858,25 +861,30 @@ export async function handleExportPdf(ctx: PageLayoutContext, outPath?: string):
   }
 }
 
-/// Modified by clara-office: the export without a window waits here until every visual of the
-/// active sheet is drawn. settledVisualFrames goes on after a few seconds without those that a
+/// Modified by clara-office: the visuals of the active sheet when each of them is drawn, for the
+/// export without a window. settledVisualFrames goes on after a few seconds without those that a
 /// busy computer has not drawn yet.
-async function waitForVisuals(
+async function drawnVisualFrames(
   ctx: PageLayoutContext,
-  state: LazyWorkbookState,
+  state: LazyWorkbookState | null,
   sheetId: string,
-): Promise<void> {
-  if (!state.file.visuals.some((visual) => visual.sheetId === sheetId)) return
+): Promise<readonly InstalledVisualFrame[]> {
+  if (!state?.file.visuals.some((visual) => visual.sheetId === sheetId)) return []
   const until = async (isDone: () => boolean): Promise<void> => {
     while (ctx.lazyWorkbookRef.current === state && !isDone()) {
       await new Promise((resolve) => setTimeout(resolve, 60))
     }
   }
-  if (state.installedVisualSheetId !== sheetId) ctx.requestVisualInstall?.()
+  // An install that is still to come would take the drawn visuals away again.
+  delete state.installedVisualSheetId
+  ctx.requestVisualInstall?.()
   await until(() => state.installedVisualSheetId === sheetId)
+  const frames = installedVisualFrames(sheetId)
   rereadChartCells()
   await new Promise((resolve) => setTimeout(resolve, 0))
-  await until(() => areVisualsDrawn(document, installedVisualFrames(sheetId)))
+  await until(() => areVisualsDrawn(document, frames))
+  await settleVisualNodes(document, frames)
+  return frames
 }
 
 /// The floating visuals of the sheet with their float DOM laid out. Install

@@ -1575,7 +1575,7 @@ function ShapeVisual({
   const gradientId = `shape-fill-${shapeId}`
   const clipId = `shape-clip-${shapeId}`
   // a:blipFill: the image paints clipped to the geometry, under the stroke.
-  const { url: fillImage } = useWorkbookMediaUrl(
+  const { url: fillImage, unavailable: lacksFillImage } = useWorkbookMediaUrl(
     visual.fillMediaPath && file ? file.sessionId : undefined,
     visual.id,
   )
@@ -1666,7 +1666,15 @@ function ShapeVisual({
   }
   const content = (
     <>
-      <svg viewBox={`0 0 ${boxWidth} ${boxHeight}`} preserveAspectRatio="none" aria-hidden="true">
+      <svg
+        viewBox={`0 0 ${boxWidth} ${boxHeight}`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+        // Modified by clara-office: print-visuals.ts waits for the picture
+        data-fill-loading={
+          (visual.fillMediaPath && file && !fillImage && !lacksFillImage) || undefined
+        }
+      >
         {gradient && !isStraightLine && (
           <defs>
             <linearGradient id={gradientId} {...gradientEndpoints(gradient.angle)}>

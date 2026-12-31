@@ -37,7 +37,7 @@ import {
   unsupported,
   type Printed,
 } from './printed'
-import { readCommentsShown, readSheets, rowsOfSheets, type BlockOfText, type Sheet } from './sheets'
+import { readSheets, rowsOfSheets, type BlockOfText, type Sheet } from './sheets'
 
 const TWIPS_PER_INCH = 1440
 async function join(parts: readonly Buffer[], links: PdfInternalLink[] = []): Promise<Uint8Array> {
@@ -90,16 +90,19 @@ export async function printDocument(
   const printed: Buffer[] = []
   let pdf: Uint8Array | undefined
   const print = async (width: number, height: number, scale = 1) => {
-    await page.emulateMedia({ media: 'print' })
-    for (const [index, sheet] of await page.evaluate(readSheets, blockOf)) sheetOf.set(index, sheet)
-    commentsShown.push(...(await page.evaluate(readCommentsShown)))
-    await page.emulateMedia({ media: null })
-    return page.pdf({
+    const part = await page.evaluate(readSheets, blockOf)
+    for (const [index, sheet] of part.sheets) sheetOf.set(index, sheet)
+    commentsShown.push(...part.commentsShown)
+    const pdf = await page.pdf({
       width: `${width / TWIPS_PER_INCH}in`,
       height: `${height / TWIPS_PER_INCH}in`,
       printBackground: true,
       scale,
     })
+    const count = (await PDFDocument.load(pdf)).getPageCount()
+    if (count < part.sheets.length)
+      throw new Error(`Only ${count} of ${part.sheets.length} pages were printed.`)
+    return pdf
   }
   const report = await exportFrom(
     office,
