@@ -660,10 +660,13 @@ export default defineConfig({
       input: app && { [app]: resolve(here, `apps/${app}.html`) },
       output: {
         // GenOffice reads the addresses of fonts out of a style sheet and fetches them from the page.
+        // Not every server knows that `.mjs`, the ending of the worker of PDF.js, is JavaScript.
         assetFileNames: ({ names }) =>
           names.some((name) => name.endsWith('.css'))
             ? '[name]-[hash][extname]'
-            : 'assets/[name]-[hash][extname]',
+            : names.some((name) => name.endsWith('.mjs'))
+              ? 'assets/[name]-[hash].js'
+              : 'assets/[name]-[hash][extname]',
       },
     },
   },
