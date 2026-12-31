@@ -4,7 +4,6 @@ import { basename } from '../runtime/node/path'
 import { SAVE_TO_APPLICATION, IS_AHEAD_OF_APPLICATION } from '../runtime/pdf-channels'
 import { shownPdf, type PdfView } from './pdf-document'
 
-/** GenOffice writes some edits at once. */
 interface Kept {
   view: PdfView
   ofApplication: Buffer
