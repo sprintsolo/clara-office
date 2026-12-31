@@ -1,8 +1,10 @@
 import { hasOle2Signature } from '@genoffice/compound-file'
 import { strFromU8, unzipSync } from 'fflate'
-import type { Format } from './contract'
+import type { Format, Locked } from './contract'
 
-const MAIN_PARTS = new Map<string, Format>([
+export type OfficeFormat = Exclude<Format, 'pdf'>
+
+const MAIN_PARTS = new Map<string, OfficeFormat>([
   ['word/document.xml', 'docx'],
   ['xl/workbook.xml', 'xlsx'],
   ['ppt/presentation.xml', 'pptx'],
@@ -11,10 +13,18 @@ const [RELATIONSHIPS, TYPES] = ['_rels/.rels', '[Content_Types].xml']
 const MOST_BYTES = 1 << 20
 const ENTRY_BYTES = 128
 export const HAS_PASSWORD = 'The file is protected with a password.'
+export const notOpenedBy = (password: string | undefined): Locked =>
+  password
+    ? {
+        status: 'locked',
+        password: 'wrong',
+        reason: `${HAS_PASSWORD} The one in the request does not open it.`,
+      }
+    : { status: 'locked', password: 'missing', reason: `${HAS_PASSWORD} The request has none.` }
 
 const WORD = /\sContentType\s*=\s*["'][^"']*(?:wordprocessingml|ms-word)\.[^"']*main\+xml["']/
 
-function formatOf(source: Uint8Array): Format | undefined {
+function formatOf(source: Uint8Array): OfficeFormat | undefined {
   let parts: Record<string, Uint8Array>
   try {
     parts = unzipSync(source, {
@@ -51,13 +61,21 @@ export function hasStream({ buffer, byteOffset, byteLength }: Uint8Array, name: 
 export const isLocked = (source: Uint8Array): boolean =>
   hasOle2Signature(source) && hasStream(source, 'EncryptedPackage')
 
+/** Readers of PDF let other bytes stand before the header. */
+const PDF_HEADER_WITHIN = 1024
+const ZIP_HEADER = 'PK\x03\x04'
+function isPdf({ buffer, byteOffset, byteLength }: Uint8Array): boolean {
+  const start = Buffer.from(buffer, byteOffset, Math.min(byteLength, PDF_HEADER_WITHIN))
+  return start.includes('%PDF-') && !start.toString('latin1').startsWith(ZIP_HEADER)
+}
+
 export function recognise(source: Uint8Array): { format: Format } | { reason: string } {
   if (hasOle2Signature(source))
     return isLocked(source)
       ? { reason: HAS_PASSWORD }
       : { reason: 'The file has an older Office format, such as .doc, .xls or .ppt.' }
-  const format = formatOf(source)
+  const format = formatOf(source) ?? (isPdf(source) ? 'pdf' : undefined)
   return format
     ? { format }
-    : { reason: 'The file was not recognised as a Word, Excel or PowerPoint file.' }
+    : { reason: 'The file was not recognised as a Word, Excel, PowerPoint or PDF file.' }
 }
