@@ -20,10 +20,6 @@ export function writeTypes(source, out, change = (text) => text) {
   writeFileSync(out, change(outputText))
 }
 
-/**
- * Puts modules of ours in the place of those that `importers` import. The build stops when one of
- * them is imported nowhere any more: GenOffice or a library has then changed around it.
- */
 export const inThePlaceOf = (name, importers, modules) => ({
   name,
   setup({ onResolve, onEnd }) {
@@ -64,7 +60,9 @@ const zipByNode = () => [
     new Map([
       ['./flate', 'zip/flate.cjs'],
       ['./crc32', 'zip/crc32.cjs'],
+      ['../crc32', 'zip/crc32.cjs'],
       ['./base64', 'zip/base64.cjs'],
+      ['../base64', 'zip/base64.cjs'],
     ]),
   ),
   inThePlaceOf('zip-gate-once', /./, new Map([['@genoffice/zip-gate', 'zip/gate.ts']])),
