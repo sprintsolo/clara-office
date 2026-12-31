@@ -60,6 +60,7 @@
     "tests/docs-file-actions.test.ts",
     "tests/docs-modal-open.test.ts",
     "tests/docs-questions.test.ts",
+    "tests/pdf-read-only.test.ts",
     "tests/sheets-calculated-tables.test.ts",
     "tests/sheets-table-places.test.ts",
     "tests/sheets-hidden-cells.test.ts",

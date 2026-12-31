@@ -8,6 +8,7 @@ import { fetchPdfiumWhenContentIsEdited } from './pdf-content-edits'
 import { findShownPdfByFormerNames, moveShownPdf, newPdf, shownPdf, showPdf } from './pdf-document'
 import { drawPdfMenu } from './pdf-menu'
 import { openDroppedPdfs } from './pdf-open'
+import { keepEarlierEdits, refuseChangesWhileReadOnly } from './pdf-read-only'
 import { saveCopiesUnderTheirName } from './pdf-save'
 
 const folderOfNewFiles = configuredDefaultSaveDir(app)
@@ -22,12 +23,14 @@ serve({
     fetchPdfiumWhenContentIsEdited()
     findShownPdfByFormerNames()
     openDroppedPdfs()
+    refuseChangesWhileReadOnly()
     drawPdfMenu()
     return view
   },
   isOpenDocumentOutsideWork: (_id, path) => path.startsWith(`${folderOfNewFiles}/`),
   hasUnsavedEdits: pdfIsDirty,
   drawMenu: drawPdfMenu,
+  setViewing: keepEarlierEdits,
   rename(_id, _from, to) {
     moveShownPdf(to(shownPdf().path).replace(/\.pdf(?=\.pdf$)/i, ''))
     return shownPdf().path

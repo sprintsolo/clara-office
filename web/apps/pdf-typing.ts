@@ -2,11 +2,12 @@ import { ipcRenderer } from '../runtime/electron-renderer'
 import { IS_TEXT_LEFT } from '../runtime/pdf-channels'
 
 type Box = HTMLTextAreaElement | HTMLInputElement
+const LINE_OF_TEXT = '.pdf-textedit-input'
 const BOXES = [
   '.pdf-note-draft-box textarea',
   '.pdf-note-edit-box textarea',
   '.pdf-note-reply-box textarea',
-  '.pdf-textedit-input',
+  LINE_OF_TEXT,
 ].join()
 const isBox = (target: EventTarget | null): target is Box =>
   target instanceof Element && target.matches(BOXES)
@@ -16,6 +17,19 @@ const textAtFirst = new Map<Box, string>()
 /** GenOffice counts a comment or a line of text as an edit only after it left its box. */
 export const isTextUnfinished = (): boolean =>
   [...textAtFirst].some(([box, text]) => box.isConnected && box.value !== text)
+
+const untilShown = () => new Promise((resolve) => setTimeout(resolve))
+
+/** GenOffice drops the text of an open box when the document may no longer change. */
+export async function finishTyping(): Promise<void> {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  await untilShown()
+  for (const box of [...textAtFirst.keys()].filter(({ isConnected }) => isConnected)) {
+    if (box.matches(LINE_OF_TEXT)) box.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    else box.parentElement!.querySelector<HTMLElement>('.primary')!.click()
+    await untilShown()
+  }
+}
 
 /** GenOffice's menu saves nothing, and its close asks nothing, while no edit is reported. */
 export function tellWorkerOfUnfinishedText(): void {

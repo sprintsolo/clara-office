@@ -1,0 +1,12 @@
+/** GenOffice also offers these in a protected document. */
+[data-viewing]
+  :is(
+    .tb-readonly,
+    .thumb-menu:not(.pdf-page-menu),
+    .pdf-attachments-add,
+    .pdf-attachment > .rb-icon:last-child,
+    .pdf-bookmark-add,
+    .pdf-bookmark-actions
+  ) {
+  display: none;
+}

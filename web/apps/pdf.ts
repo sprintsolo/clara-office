@@ -8,7 +8,7 @@ import { runPdfMenuFromKeys } from './pdf-keys'
 import { openLinksOfPages } from './pdf-links'
 import { whatPdfShows } from './pdf-shown'
 import './pdf-print'
-import { isTextUnfinished } from './pdf-typing'
+import { finishTyping, isTextUnfinished } from './pdf-typing'
 import { refusalsIn } from './refusals'
 import './pdf-without-ai.css'
 
@@ -44,5 +44,6 @@ void startPage({
   openableExtensions: ['pdf'],
   refusals,
   isEdited: isTextUnfinished,
+  finishTyping,
   showsGivenOrEmptyDocument: isGivenDocumentSettled,
 })

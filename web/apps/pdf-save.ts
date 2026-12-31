@@ -13,7 +13,7 @@ import { atomicCopyFile } from '../runtime/stub/atomic-write'
 import { moveShownPdf, shownPdf } from './pdf-document'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
 
-const SAVE_COPY_AS_IT_IS = 'pdf:save-as'
+export const SAVE_COPY_AS_IT_IS = 'pdf:save-as'
 const STAGE = '/tmp/save-as.pdf'
 
 interface Copy {

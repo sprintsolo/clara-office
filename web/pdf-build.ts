@@ -37,6 +37,11 @@ export const PDF_REPLACED_MODULES = [
     importer: 'apps/pdf/src/renderer/App.tsx',
     stub: 'stub/pdf-autosave.ts',
   },
+  {
+    id: './ribbon/PdfRibbon',
+    importer: 'apps/pdf/src/renderer/App.tsx',
+    stub: 'stub/pdf-ribbon.tsx',
+  },
 ]
 
 export const PDF_BUILT_IN_AI: BuiltInAi = {
@@ -46,6 +51,38 @@ export const PDF_BUILT_IN_AI: BuiltInAi = {
     messages: ['aiRegionToolTip', 'aiRegionTool', 'ocrRecognizeTip'],
   },
   separators: ['ribbon-sep'],
+}
+
+const WHERE_EDITS_ARE_REFUSED = [
+  ['const readOnly =\n', 'const readOnly = useReadOnly() ||\n'],
+  ['const undo = () => {\n', 'const undo = () => {\n    if (readOnly) return\n'],
+  ['const redo = () => {\n', 'const redo = () => {\n    if (readOnly) return\n'],
+] as const
+
+/** GenOffice asks one condition of its own whether a document may change, and nothing outside of its window can answer. */
+export function readOnlyWhileViewing(repo: string): Plugin {
+  const editor = resolve(repo, 'apps/pdf/src/renderer/App.tsx')
+  const answer = resolve(repo, 'web/apps/pdf-viewing.ts')
+  let isApplied = false
+  return {
+    name: 'read-only-while-viewing',
+    enforce: 'pre',
+    transform(code, id) {
+      if (id !== editor) return null
+      let changed = `import { useReadOnly } from ${JSON.stringify(answer)}\n${code}`
+      for (const [original, replacement] of WHERE_EDITS_ARE_REFUSED) {
+        if (code.split(original).length !== 2)
+          this.error(`the PDF editor refuses edits in another way: ${original.trim()}`)
+        changed = changed.replace(original, replacement)
+      }
+      isApplied = true
+      return { code: changed, map: null }
+    },
+    renderStart() {
+      if (!isApplied)
+        this.error('the PDF editor can still change a document that is open for viewing')
+    },
+  }
 }
 
 /** PDF.js also publishes a sandbox for scripts in a document, which GenOffice does not run. */
