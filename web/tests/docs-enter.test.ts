@@ -265,6 +265,46 @@ describe('a section ends with the second half of its last paragraph after', () =
     }
   })
 
+  test('Enter at its end and a save, when the new line is deleted again', async () => {
+    const press = ({ editor }: Awaited<ReturnType<typeof open>>, key: string, at: number) => {
+      editor.commands.setTextSelection(at)
+      const event = new KeyboardEvent('keydown', { key })
+      editor.view.someProp('handleKeyDown', (handle) => handle(editor.view, event))
+    }
+    const before = (words: string) => (opened: Awaited<ReturnType<typeof open>>) =>
+      press(opened, 'Backspace', opened.place(words))
+    const inLine = (opened: Awaited<ReturnType<typeof open>>) =>
+      press(opened, 'Delete', opened.place('Next') - 2)
+    for (const [content, all] of [
+      [paragraph('OneTwo', END), '#'],
+      [control(7, paragraph('OneTwo', END)), '[7 # ]'],
+    ] as const)
+      for (const removeLine of [before('Next'), inLine])
+        for (const lines of [1, 2]) {
+          const opened = await open(paragraph('First') + content + paragraph('Next'))
+          const { editor, enter, place, saveOn } = opened
+          const outlineWith = (halves: string) => `¶First ${all.replace('#', halves)} ¶Next`
+          for (let line = 0; line < lines; line++) enter(place('Next') - 2)
+          const withLines = outlineWith(`¶OneTwo${' ¶'.repeat(lines)}§`)
+          expect(outline(await saveOn())).toBe(withLines)
+          editor.view.dispatch(closeHistory(editor.state.tr))
+          for (let line = 0; line < lines; line++) removeLine(opened)
+          const removed = await saveOn()
+          expect(outline(removed)).toBe(outlineWith('¶OneTwo§'))
+          expect(removed).toContain(END)
+          editor.commands.undo()
+          expect(outline(await saveOn())).toBe(withLines)
+        }
+  })
+
+  test('its text and then the paragraph are deleted, and the section ends no more', async () => {
+    const { editor, place, saveOn } = await open(inSection(END))
+    editor.commands.deleteRange({ from: place('OneTwo'), to: place('OneTwo', 6) })
+    expect(outline(await saveOn())).toBe('¶First ¶§ ¶Next')
+    editor.commands.deleteRange({ from: place('Next') - 3, to: place('Next') - 1 })
+    expect(outline(await saveOn())).toBe('¶First ¶Next')
+  })
+
   test('Enter twice, when the last part comes back after a save without it', async () => {
     const { editor, enter, place, saveOn } = await open(inSection(END))
     enter(place('OneTwo', 3))
@@ -499,6 +539,16 @@ describe('both halves of a paragraph stay in its content control after', () => {
     expect(outline(await saveOn())).toBe(dragged)
     editor.commands.insertContentAt(1, 'x')
     expect(outline(await saveOn())).toBe(dragged.replace('¶', '¶x'))
+  })
+
+  test('its text at the end of a section is deleted, also in a control in another', async () => {
+    const { editor, place, saveOn } = await open(
+      around(control(7, control(8, paragraph('One', END)))),
+    )
+    editor.commands.deleteRange({ from: place('One'), to: place('One', 3) })
+    expect(outline(await saveOn())).toBe('¶First [7 [8 ¶§ ] ] ¶Next')
+    editor.commands.insertContentAt(1, 'x')
+    expect(outline(await saveOn())).toBe('¶xFirst [7 [8 ¶§ ] ] ¶Next')
   })
 
   test('Enter, when one half is deleted', async () => {

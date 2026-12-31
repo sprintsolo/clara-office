@@ -109,6 +109,7 @@ import { textEditedInPlace, type RunIdentity } from './text-in-place'
 import {
   refreshedShell,
   sdtShellOf,
+  shellAround,
   wrapControlsAroundNewBlocks,
   type InControl,
 } from './control-ends'
@@ -4555,7 +4556,7 @@ const controlAttrs = (block: Block) => ({
 
 // Modified by clara-office: a paragraph in a content control that is joined to the end of a section is written anew with the control
 function isOtherControl({ sdtShell: now }: GeneratedBlock, original: Block | undefined): boolean {
-  const before = original?.sdtShell
+  const before = original && shellAround(original)
   return !!now && (now.openXml !== before?.openXml || now.closeXml !== before?.closeXml)
 }
 
