@@ -69,7 +69,7 @@ export class EmbedError extends Error {
 export interface EditorSettings {
   /**
    * While `viewing`, nothing changes the document, and the person cannot end that state. Edits made
-   * before are kept and can be saved.
+   * before are kept and can be saved. The PDF editor does not know this state yet and stays editable.
    */
   mode: 'editing' | 'viewing'
   /** The name on the comments and tracked changes that are made from now on. */
@@ -77,17 +77,17 @@ export interface EditorSettings {
   /** The language of the interface as a tag, such as `ko` or `pt-BR`. */
   language: string
   theme: 'light' | 'dark' | 'system'
-  /** Inches, centimeters, millimeters, points or picas. Without it the language decides. */
+  /** Inches, centimeters, millimeters, points or picas. Without it the language decides. PDF has no such unit. */
   measurementUnit: 'in' | 'cm' | 'mm' | 'pt' | 'pi'
-  /** Whether the editor saves by itself. The person can switch it in the editor until the next change from here. */
+  /** Whether the editor saves by itself. The person can switch it in the editor until the next change from here. Not for PDF yet. */
   autoSave: boolean
-  /** Whether `runAgentCommand` does anything. Until this is `true` every command is refused. */
+  /** Whether `runAgentCommand` does anything. Until this is `true` every command is refused. The PDF editor has no commands. */
   agents: boolean
-  /** Whether the person has the AutoSave switch. While this is `false`, AutoSave is off, whatever `autoSave` says. */
+  /** Whether the person has the AutoSave switch. While this is `false`, AutoSave is off, whatever `autoSave` says. Not for PDF yet. */
   showAutoSave: boolean
   /**
    * Whether the person can hide a part of the document from AI. While this is `false`, the menu entry is gone. What a
-   * file marks as hidden stays marked.
+   * file marks as hidden stays marked. PDF has no such entry.
    */
   showHideFromAi: boolean
 }
@@ -115,7 +115,7 @@ export interface RecentFiles<File extends { name: string } = { name: string }> {
 
 export interface EmbedOptions<File extends { name: string } = { name: string }> {
   editor: EditorName
-  /** The folder that holds `docs.html`, `sheets.html` and `slides.html`. */
+  /** The folder that holds `docs.html`, `sheets.html`, `slides.html` and `pdf.html`. */
   from: string | URL
   /** The document to open, or `new` for an empty one. */
   document: OfficeFile | 'new'
