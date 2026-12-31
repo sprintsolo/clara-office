@@ -14,9 +14,11 @@ import {
 import { keepTimersSteady } from './pdf-steady-timers'
 import './pdf-hidden-word.css'
 
+const LOOK_AGAIN_MS = 250
+
 type Target = NonNullable<Awaited<ReturnType<DesktopApi['consumeHeadlessExport']>>>
 type Report = Parameters<DesktopApi['headlessExportDone']>[0]
-type WordWindow = Window & { desktop?: DesktopApi }
+type WordWindow = Window & typeof globalThis & { desktop?: DesktopApi }
 
 function giveExportOrder(word: WordWindow, target: Target, done: (report: Report) => void) {
   let orders: Target | null = target
@@ -40,8 +42,14 @@ function giveExportOrder(word: WordWindow, target: Target, done: (report: Report
 const filesIn = (saved: SavedFile | SavedFiles): ExportedFile[] =>
   'files' in saved ? saved.files : [saved]
 const asConversionError = (error: unknown) => {
-  const isAbsent = error instanceof EmbedError && error.code === 'no-editor'
-  return new ConversionError(asFailure(error, isAbsent ? 'not-loaded' : 'other'))
+  const didNotStart =
+    error instanceof EmbedError && (error.code === 'no-editor' || error.code === 'failed')
+  return new ConversionError(asFailure(error, didNotStart ? 'not-loaded' : 'other'))
+}
+
+/** Chrome gives the focus to a frame whose script asks for it, also when the frame is inert and hidden. */
+function leaveFocusToPerson(word: WordWindow): void {
+  word.focus = word.HTMLElement.prototype.focus = () => {}
 }
 
 /**
@@ -76,12 +84,12 @@ async function exportFromWord({
       const { contentWindow } = word.frame
       onHello = ({ source, data }) => {
         if (source !== contentWindow || data?.type !== 'clara-office:hello') return
-        endTimers = keepTimersSteady(contentWindow!)
-        giveExportOrder(
-          contentWindow as WordWindow,
-          { outPath: `/work/${title}.${format}`, format },
-          resolve,
+        const hidden = contentWindow as WordWindow
+        endTimers = keepTimersSteady(hidden, () =>
+          reject(new ConversionError({ reason: 'not-loaded', message: 'no timers' })),
         )
+        leaveFocusToPerson(hidden)
+        giveExportOrder(hidden, { outPath: `/work/${title}.${format}`, format }, resolve)
       }
       window.addEventListener('message', onHello)
       word.opened.catch((error: unknown) => reject(asConversionError(error)))
@@ -101,8 +109,17 @@ async function exportFromWord({
   }
 }
 
+/** An application may hide the editor with `display: none`, and Word then measures nothing. */
+const isLaidOut = () => document.body.checkVisibility()
+async function exportWhileLaidOut(request: WordExport): Promise<ExportedFile[]> {
+  const files = await exportFromWord(request)
+  if (isLaidOut()) return files
+  while (!isLaidOut()) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+  return exportWhileLaidOut(request)
+}
+
 const answer = (request: WordExport): Promise<FromWord> =>
-  exportFromWord(request).then(
+  exportWhileLaidOut(request).then(
     (files) => ({ files }),
     (error: unknown) => ({ failure: asFailure(error) }),
   )

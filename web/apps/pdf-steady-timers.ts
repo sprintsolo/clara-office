@@ -10,8 +10,9 @@ const ABOVE_IDS_OF_BROWSER = 2 ** 30
  * A tab behind another one gets a timer once in a second, after some minutes once in a minute, and no animation frame.
  * A worker gets its timers on time.
  */
-export function keepTimersSteady(window: Window): () => void {
+export function keepTimersSteady(window: Window, onFailure: () => void): () => void {
   const clock = new Worker(new URL('./pdf-timers.worker.ts', import.meta.url), { type: 'module' })
+  clock.onerror = onFailure
   const waiting = new Map<number, () => void>()
   let lastId = ABOVE_IDS_OF_BROWSER
   clock.onmessage = ({ data: id }: MessageEvent<number>) => waiting.get(id)?.()

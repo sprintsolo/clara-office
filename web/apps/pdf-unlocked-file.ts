@@ -10,6 +10,19 @@ import { UNLOCKED_FILE_LABELS } from './pdf-unlocked-file-labels'
 
 export class CannotUnlockError extends Error {}
 
+/** ISO 32000-2, 7.5.5: the trailer has this name in plain text, also when the rest of the file is locked. */
+const NAME_OF_LOCK = '/Encrypt'
+
+/** The editor and the converter read some damaged files that `pdf-lib` does not. */
+async function hasLock(pdf: Uint8Array): Promise<boolean> {
+  try {
+    return await isLocked(pdf)
+  } catch (cause) {
+    if (passwordOfShownPdf() === null && !Buffer.from(pdf).includes(NAME_OF_LOCK)) return false
+    throw new CannotUnlockError(String(cause), { cause })
+  }
+}
+
 async function sayCopyForbidden(): Promise<void> {
   const { copyForbidden, needsOwnerPassword } = UNLOCKED_FILE_LABELS[getUiLang()]
   const { file, ownerPassword } = PDF_MENU_LABELS[getUiLang()]
@@ -37,7 +50,7 @@ export async function unlockedForNewFile(
   pdf: Uint8Array,
   goOn: string,
 ): Promise<Uint8Array | null> {
-  if (!(await isLocked(pdf))) return pdf
+  if (!(await hasLock(pdf))) return pdf
   await fetchWasm()
   const { bytes, unlockedAs, permissions } = await decryptDocument(
     pdf,

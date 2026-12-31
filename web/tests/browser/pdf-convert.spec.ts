@@ -258,6 +258,8 @@ test('a PDF whose owner forbids copying is converted only for the owner', async 
 for (const [part, file, format] of [
   ['PDFium', '**/pdfium-*.wasm', 'Excel'],
   ['Word editor', '**/docs.html*', 'Markdown'],
+  ['code of the Word editor', '**/docs.worker-*.js', 'Markdown'],
+  ['clock of the Word editor', '**/pdf-timers.worker-*.js', 'Markdown'],
 ] as const)
   test(`a download of the ${part} that fails is told, and the next one works`, async ({ page }) => {
     const downloads = collectDownloads(page)
@@ -280,6 +282,44 @@ for (const [part, file, format] of [
     await expect.poll(() => downloads.length).toBe(2)
     expect(downloads[1]!.name).toBe('contract.pdf')
   })
+
+const CUT_SAVE = '\n9999 0 obj\n<</Length 4000 /Type /XObject>>\nstream\nabcdefgh'
+test('a PDF whose last save was cut off is converted, but not when it is protected', async ({
+  page,
+}) => {
+  const downloads = collectDownloads(page)
+  await openPdf(page, Buffer.concat([CONTRACT, Buffer.from(CUT_SAVE)]))
+  await isReady(page)
+  await convert(page, 'Word')
+  await expect.poll(() => downloads.length).toBe(1)
+  expect(officeFile(await downloads[0]!.bytes).text).toContain(WORDS[0])
+  await press(page, 'OK')
+
+  await openPdf(page, Buffer.concat([FORBIDDEN.file, Buffer.from(CUT_SAVE)]))
+  await enter(page, FORBIDDEN.user)
+  await isReady(page)
+  await choose(page, 'Word')
+  await expect(dialog(page)).toContainText('encryption')
+  expect(downloads).toHaveLength(1)
+})
+
+test('a person goes on typing while the PDF is converted', async ({ page }) => {
+  await page.setContent('<p>The first trays go in at half past five.</p>')
+  const letter = await page.pdf()
+  const downloads = collectDownloads(page)
+  await openPdf(page, letter, 'letter.pdf')
+  await isReady(page)
+  await draw(page, page, 'Note', [0.6, 0.6])
+  const box = page.locator('.pdf-note-draft-box textarea')
+  await convert(page, 'HTML')
+  await box.click()
+  let typed = ''
+  while (downloads.length === 0) {
+    await page.keyboard.type('and so on ')
+    typed += 'and so on '
+  }
+  await expect(box).toHaveValue(typed)
+})
 
 test('the conversion ends in a tab behind another one', async ({ page }) => {
   await page.addInitScript(() => {
@@ -311,6 +351,35 @@ test('a Word editor that does not finish is stopped with a message', async ({ pa
   await page.clock.runFor(300_000)
   await expect(dialog(page)).toContainText('took too long')
   expect(page.frames()).toHaveLength(1)
+})
+
+test('an application may hide the editor while it converts', async ({ page, baseURL }) => {
+  await visit(page)
+  const document = { name: 'contract.pdf', bytes: CONTRACT }
+  const frame = await embed(page, baseURL!, 'pdf', document, { language: 'en' })
+  await isReady(frame)
+  const html = async (index: number) => {
+    await expect
+      .poll(async () => (await received(page)).length, { timeout: 25_000 })
+      .toBe(index + 1)
+    await press(frame, 'OK')
+    return Buffer.from((await received(page))[index]!.bytes).toString()
+  }
+  await convert(frame, 'HTML')
+  const seen = await html(0)
+
+  const editor = page.locator('#editor')
+  const show = (display: string) =>
+    editor.evaluate(
+      (element, display) => void ((element as HTMLElement).style.display = display),
+      display,
+    )
+  await convert(frame, 'HTML')
+  await show('none')
+  await page.waitForTimeout(6000)
+  expect(await received(page)).toHaveLength(1)
+  await show('')
+  expect(await html(1)).toBe(seen)
 })
 
 test('the application gets what is made as an export, also while the PDF is only viewed', async ({
