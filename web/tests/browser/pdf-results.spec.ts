@@ -381,6 +381,19 @@ test('a locked PDF is compared with a PDF that has another password, and with on
   await isTheSameText()
 })
 
+test('the file to compare is asked for before PDFium has arrived', async ({ page }) => {
+  let letGo = () => {}
+  const isAsked = new Promise<void>((go) => (letGo = go))
+  await page.route(/\.wasm/, async (route) => {
+    await isAsked
+    await route.continue()
+  })
+  await start(page)
+  await compareWith(page, 'other.pdf', GUIDE.bytes)
+  letGo()
+  await expect(page.locator('.pdf-compare-other')).toHaveText('other.pdf')
+})
+
 test('a PDF is compared whose lock PDFium does not know', async ({ page }) => {
   await start(page, sample('form-lock-except-texts.pdf'), 'open')
   await compareWith(page, 'other.pdf', sample('form.pdf'))

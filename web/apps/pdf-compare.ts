@@ -9,6 +9,7 @@ import {
   GIVE_UP_COMPARING,
   IS_PASSWORD_OF_COMPARED,
 } from '../runtime/pdf-channels'
+import { fetchWasm } from '../runtime/pdf-wasm'
 import { decryptDocument } from '../runtime/stub/pdf-crypt'
 
 interface Question {
@@ -56,6 +57,7 @@ dialog.showOpenDialog = async (...args) => {
   const chosen = await showOpenDialog(...args)
   const [path] = chosen.filePaths
   if (!comparison || chosen.canceled || !path) return chosen
+  await fetchWasm()
   const bytes = await unlocked(path, readFileSync(path) as Uint8Array)
   if (!bytes) return { canceled: true, filePaths: [] }
   comparison.unlockedCopy = join(mkdtempSync(join(tmpdir(), 'compare-')), basename(path))
@@ -63,6 +65,7 @@ dialog.showOpenDialog = async (...args) => {
   return { canceled: false, filePaths: [comparison.unlockedCopy] }
 }
 
+/** A browser asks for a file only shortly after a click, so PDFium is fetched when the file is chosen. */
 export function compareWithLockedPdfs(): void {
   wrapHandler(PDF_CHANNELS.compareReadPdf, (read) => async (event) => {
     const comparison: Comparison = {}
