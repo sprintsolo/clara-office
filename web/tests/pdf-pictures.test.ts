@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { nativeImage } from 'electron'
 import { clip, endPath, PDFDocument, popGraphicsState, pushGraphicsState, rectangle } from 'pdf-lib'
 import { beforeAll, describe, expect, test, vi } from 'vitest'
 import {
@@ -75,6 +76,17 @@ async function colorOnPage(bytes: Uint8Array, x: number, y: number) {
 
 beforeAll(() => {
   loadImageCodecFromBytes(readFileSync(new URL('../engine/dist/image-codec.wasm', import.meta.url)))
+})
+
+describe('GenOffice alone (docs/upstream.md says what to remove when it fails)', () => {
+  test('hands colors over that are not multiplied, though Electron takes them for multiplied', async () => {
+    const handedOver = vi.spyOn(nativeImage, 'createFromBitmap')
+    await renderImagePng(await pageWithPictures(HALF, PLACE), 0, PLACE)
+    const [blue, green, red, alpha] = handedOver.mock.lastCall![0]
+    handedOver.mockRestore()
+    expect(alpha).toBe(HALF)
+    expect(isNear([red!, green!, blue!], RED)).toBe(true)
+  })
 })
 
 describe('a half transparent picture keeps its color', () => {

@@ -48,6 +48,11 @@ export const PDF_REPLACED_MODULES = [
     stub: '../pdf/signatures.ts',
   })),
   {
+    id: './pdf-attachments',
+    importer: 'apps/pdf/src/main/save-pdf.ts',
+    stub: '../pdf/attachments.ts',
+  },
+  {
     id: './cert-sign-strings',
     importer: 'apps/pdf/src/renderer/i18n/strings.ts',
     stub: 'stub/pdf-cert-sign-strings.ts',
@@ -82,6 +87,30 @@ export function certificatesFromFilesOnly(repo: string): Plugin {
     },
     renderStart() {
       if (!isApplied) this.error('the dialog for signing still offers certificates of the system')
+    },
+  }
+}
+
+const GENERIC_FONT_LAST = /(?<=")(, (?:cursive|sans-serif|serif))(?=[`'])/g
+const DRAWN_AS_PICTURES = ['SignatureDialog.tsx', 'stamps.ts', 'static-form-fill.ts']
+
+/** Text that GenOffice draws as a picture asks the computer for Korean letters, and not every computer has them. */
+export function koreanLettersOnPictures(repo: string): Plugin {
+  const left = new Set(
+    DRAWN_AS_PICTURES.map((name) => resolve(repo, 'apps/pdf/src/renderer', name)),
+  )
+  return {
+    name: 'korean-letters-on-pictures',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!left.has(id)) return null
+      const changed = code.replace(GENERIC_FONT_LAST, ', "Clara Sans KR"$1')
+      if (changed === code) this.error(`${id} names its fonts in another way`)
+      left.delete(id)
+      return { code: changed, map: null }
+    },
+    renderStart() {
+      if (left.size > 0) this.error(`no Korean letters for ${[...left].join(', ')}`)
     },
   }
 }

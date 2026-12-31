@@ -13,9 +13,9 @@ import {
   PDFTextField,
   type PDFObject,
 } from 'pdf-lib'
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { getDocument, OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { PASSWORD } from '../certificates'
-import { sample } from './editor'
+import { collectDownloads, sample } from './editor'
 
 export const GUIDE = { name: 'guide.pdf', bytes: sample('guide.pdf') }
 
@@ -124,6 +124,38 @@ export async function textOf(bytes: Uint8Array, number: number) {
   const { items } = await (await pdf.getPage(number)).getTextContent()
   await loading.destroy()
   return items.map((item) => ('str' in item ? item.str : '')).join(' ')
+}
+
+export function saver(page: Page) {
+  const downloads = collectDownloads(page)
+  return async (ask = () => page.keyboard.press('ControlOrMeta+s')) => {
+    const before = downloads.length
+    await ask()
+    await expect.poll(() => downloads.length).toBe(before + 1)
+    await expect(page.getByText('Saving…')).toHaveCount(0)
+    return downloads.at(-1)!.bytes
+  }
+}
+
+/** Where the pictures of a page are, in points from its lower left corner. */
+export async function picturesOn(bytes: Uint8Array, number: number) {
+  const loading = getDocument({ data: new Uint8Array(bytes), verbosity: 0 })
+  const page = await (await loading.promise).getPage(number)
+  const { fnArray, argsArray } = await page.getOperatorList()
+  await loading.destroy()
+  const pictures: { x: number; y: number; width: number; height: number }[] = []
+  const saved: number[][] = []
+  let matrix = [1, 0, 0, 1, 0, 0]
+  for (const [index, operator] of fnArray.entries()) {
+    if (operator === OPS.save) saved.push(matrix)
+    else if (operator === OPS.restore) matrix = saved.pop()!
+    else if (operator === OPS.transform) matrix = Util.transform(matrix, argsArray[index])
+    else if (operator === OPS.paintImageXObject) {
+      const [a, b, c, d, x, y] = matrix as [number, number, number, number, number, number]
+      pictures.push({ x, y, width: Math.hypot(a, b), height: Math.hypot(c, d) })
+    }
+  }
+  return pictures
 }
 
 const text = (value: PDFObject | undefined) =>

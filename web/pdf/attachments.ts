@@ -1,0 +1,53 @@
+import {
+  PDFArray,
+  PDFDict,
+  PDFName,
+  PDFRef,
+  PDFStream,
+  type PDFDocument,
+  type PDFObject,
+} from 'pdf-lib'
+import { applyAttachments as changeAttachments } from '../../apps/pdf/src/main/pdf-attachments'
+import { UnsupportedPdfStructure } from '../../apps/pdf/src/main/pdf-file-reader'
+import type { PdfAttachmentOps } from '../../apps/pdf/src/shared/ipc'
+import { collectSignatureFields } from './signatures'
+
+const isSigned = (pdf: PDFDocument): boolean =>
+  pdf.catalog.has(PDFName.of('Perms')) ||
+  collectSignatureFields(pdf).some(({ value }) => value.has(PDFName.of('ByteRange')))
+
+/** GenOffice appends what changed to a file that it reads object by object. */
+const willBeAppended = ({ context }: PDFDocument): boolean => {
+  const { indirectObjects } = context as unknown as { indirectObjects: Map<PDFRef, PDFObject> }
+  return Object.getPrototypeOf(indirectObjects) !== Map.prototype
+}
+
+function partsOf(object: PDFObject | undefined): PDFObject[] {
+  if (object instanceof PDFStream) return object.dict.values()
+  if (object instanceof PDFDict) return object.values()
+  return object instanceof PDFArray ? object.asArray() : []
+}
+
+function dropWhatNothingRefersTo({ context }: PDFDocument): void {
+  const { Root, Info } = context.trailerInfo
+  const found = new Set<PDFRef>()
+  const left = [Root, Info]
+  while (left.length > 0) {
+    const next = left.pop()
+    if (!(next instanceof PDFRef)) left.push(...partsOf(next))
+    else if (!found.has(next)) {
+      found.add(next)
+      left.push(context.lookup(next))
+    }
+  }
+  for (const [ref] of context.enumerateIndirectObjects()) if (!found.has(ref)) context.delete(ref)
+}
+
+/** A file that is removed leaves the PDF, unless a signature covers it. */
+export function applyAttachments(pdf: PDFDocument, changes: PdfAttachmentOps): void {
+  changeAttachments(pdf, changes)
+  if (!changes.remove?.length || isSigned(pdf)) return
+  if (willBeAppended(pdf))
+    throw new UnsupportedPdfStructure('a removed file would stay in the part that is kept')
+  dropWhatNothingRefersTo(pdf)
+}
