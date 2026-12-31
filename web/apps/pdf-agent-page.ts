@@ -24,6 +24,7 @@ import {
   untilOpen,
 } from './pdf-editor-for-agent'
 import { presentSaving, savePdf } from './pdf-hand-over'
+import { bringLettersFor } from './pdf-letters-on-pictures'
 import { isSettingUpField, isTextOpen } from './pdf-typing'
 
 type Input = Record<string, unknown>
@@ -43,6 +44,8 @@ const USER_ADDS_A_FIELD =
   'the user is setting up a form field, which would not be saved. Retry in a moment.'
 const MARKS_ARE_LEFT =
   'the marks for redaction are not in the file. They wait until the user applies or removes them.'
+const NO_LETTERS =
+  'the Korean letters could not be downloaded. Nothing was changed. Retry in a moment.'
 const NOT_SAVED = 'the PDF was not saved: the editor asks the user for something first'
 
 const texts = inChosenLanguage({
@@ -83,6 +86,7 @@ async function askUser(name: string, { summary }: FileOpConfirm): Promise<boolea
   return response === 1
 }
 
+const DRAWS_ITS_TEXT = ['set_watermark', 'set_header_footer']
 const READS_PAGES = ['read_pages', 'search_text', 'list_form_fields']
 
 const PICTURE = /^data:(image\/(?:png|jpe?g|gif));base64,/i
@@ -174,7 +178,17 @@ async function assertCanBeDone(name: string): Promise<void> {
   if (name !== TAKES_LOCKED_PDFS && (await isLockedOnceSaved())) throw new Error(NOT_WHILE_LOCKED)
 }
 
+async function bringLettersToDraw(input: Input): Promise<void> {
+  try {
+    await bringLettersFor(Object.values(input).join())
+  } catch (error) {
+    throw new Error(`${NO_LETTERS} (${String(error)})`, { cause: error })
+  }
+  await untilFileRests()
+}
+
 async function runToolOfGenOffice(name: string, input: Input): Promise<unknown> {
+  if (DRAWS_ITS_TEXT.includes(name)) await bringLettersToDraw(input)
   const isReading = PDF_COMMANDS_THAT_READ.includes(name) && input.mark !== true
   if (!isReading || name === 'goto_page') assertNothingIsTyped()
   const asksTheUser = ASKS_THE_USER.includes(name)

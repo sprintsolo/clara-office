@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import { expect, type FrameLocator, type Locator, type Page } from '@playwright/test'
+import { expect, type Frame, type FrameLocator, type Locator, type Page } from '@playwright/test'
 import {
   PDFArray,
   PDFCheckBox,
@@ -137,8 +137,8 @@ export function saver(page: Page) {
   }
 }
 
-export async function picturesOn(bytes: Uint8Array, number: number) {
-  const loading = getDocument({ data: new Uint8Array(bytes), verbosity: 0 })
+export async function picturesOn(bytes: Uint8Array, number: number, password?: string) {
+  const loading = getDocument({ data: new Uint8Array(bytes), password, verbosity: 0 })
   const page = await (await loading.promise).getPage(number)
   const { fnArray, argsArray } = await page.getOperatorList()
   await loading.destroy()
@@ -156,6 +156,38 @@ export async function picturesOn(bytes: Uint8Array, number: number) {
   }
   return pictures
 }
+
+declare global {
+  interface Window {
+    drawnLetters: { text: string; isOfClara: boolean }[]
+  }
+}
+export const watchDrawnLetters = (page: Page) =>
+  page.addInitScript(() => {
+    window.drawnLetters = []
+    const { fillText } = CanvasRenderingContext2D.prototype
+    const pixels = (font: string, text: string) => {
+      const context = new OffscreenCanvas(400, 100).getContext('2d')!
+      context.font = font
+      context.fillText(text, 10, 70)
+      return context.getImageData(0, 0, 400, 100).data.join()
+    }
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...place) {
+      if (/[가-힣]/.test(text)) {
+        const start = this.font.replace(/([\d.]+px).*/, '40px')
+        const isHere = [...document.fonts].some(
+          ({ family, status }) => /Clara Sans KR/.test(family) && status === 'loaded',
+        )
+        const letters = text.replace(/[^가-힣]/g, '').slice(0, 8)
+        const used = pixels(this.font.replace(/[\d.]+px/, '40px'), letters)
+        const isOfClara = isHere && used === pixels(`${start} "Clara Sans KR"`, letters)
+        window.drawnLetters.push({ text, isOfClara })
+      }
+      return fillText.call(this, text, ...place)
+    }
+  })
+export const drawnLetters = (page: Page | Frame) => page.evaluate(() => window.drawnLetters)
+export const KOREAN_FONT = /ClaraSansKR-Regular[^/]*\.gz$/
 
 const text = (value: PDFObject | undefined) =>
   value instanceof PDFString || value instanceof PDFHexString ? value.decodeText() : undefined

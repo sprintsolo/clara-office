@@ -3,7 +3,7 @@ import { PDFDocument } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { innerFrame, received } from './application'
 import { sample } from './editor'
-import { isReady, tab, tool } from './pdf'
+import { isReady, picturesOn, tab, tool } from './pdf'
 import { ask, openForAgent, question, refusal, told, whileAsked } from './pdf-agent'
 
 const LOCKED_FORMS = [
@@ -84,6 +84,38 @@ for (const name of LOCKED_FORMS)
       expect(await contentsOf(saved!.bytes, FORM.user)).toMatchObject({ rights: before.rights })
       expect(await told(page, 'read_pages', { start: 1 })).toContain('Town')
     })
+
+for (const name of ['form-lock-aes-256.pdf', 'form-lock-except-texts.pdf'])
+  test(`${name}: an agent puts a picture in and changes it, and each save stays locked`, async ({
+    page,
+    baseURL,
+  }) => {
+    await openLocked(page, baseURL!, name, FORM.user)
+    const url = `data:image/png;base64,${sample('stamp.png').toString('base64')}`
+    const picture = { page: 1, image_number: 1 }
+    const changes = [
+      ['insert_image', { page: 1, url, x: 300, y: 300, width: 100 }, 100],
+      ['crop_image', { ...picture, left: 0.5 }, 50],
+      ['flip_image', { ...picture, axis: 'horizontal' }, 50],
+      ['set_image_opacity', { ...picture, opacity: 0.5 }, 50],
+      ['transform_image', { ...picture, x: 100, y: 100, width: 80 }, 80],
+      ['replace_image', { ...picture, url }, 80],
+    ] as const
+    for (const [change, input] of changes) {
+      await ask(page, change, input)
+      await ask(page, 'save_pdf')
+    }
+    const files = await received(page)
+    expect(files).toHaveLength(changes.length)
+    for (const [index, [change, , width]] of changes.entries()) {
+      const { bytes } = files[index]!
+      expect(await contentsOf(bytes), change).toBe('PasswordException')
+      for (const password of Object.values(FORM))
+        expect(await picturesOn(bytes, 1, password), change).toEqual([
+          expect.objectContaining({ width: expect.closeTo(width, 0) }),
+        ])
+    }
+  })
 
 for (const [name, password] of [
   ['contract-locked.pdf', CONTRACT.user],

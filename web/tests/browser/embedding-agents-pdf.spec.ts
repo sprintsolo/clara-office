@@ -7,16 +7,19 @@ import { sample } from './editor'
 import {
   commentsIn,
   draw,
+  drawnLetters,
   fillForm,
   goTo,
   GUIDE,
   isReady,
+  KOREAN_FONT,
   note,
   select,
   sheet,
   tab,
   textOf,
   valuesIn,
+  watchDrawnLetters,
 } from './pdf'
 import { ask, everythingRead, openForAgent, question, refusal, told, whileAsked } from './pdf-agent'
 
@@ -114,6 +117,10 @@ test('every command that changes something is undone by one undo of the agent', 
     ['insert_image', { page: 1, url: PNG }],
     ['transform_image', { ...picture, x: 50, y: 50 }],
     ['rotate_image', picture],
+    ['flip_image', { ...picture, axis: 'horizontal' }],
+    ['crop_image', { ...picture, left: 0.5 }],
+    ['set_image_opacity', { ...picture, opacity: 0.5 }],
+    ['remove_image_background', picture],
     ['replace_image', { ...picture, url: PNG }],
     ['delete_image', picture],
     ['insert_blank_page', { after_page: 0 }],
@@ -142,6 +149,28 @@ test('every command that changes something is undone by one undo of the agent', 
     await ask(page, 'undo_pdf')
     expect(await state(), `${name}, undone`).toEqual(before)
   }
+})
+
+test('an agent writes headers and watermarks in Korean with the letters of the editor', async ({
+  page,
+  baseURL,
+}) => {
+  await watchDrawnLetters(page)
+  await page.route(KOREAN_FONT, (route) => route.abort())
+  const frame = await openGuide(page, baseURL!)
+  const drawn = sheet(frame).locator('.pdf-stamp-preview')
+  const watermark = { text: '초안' }
+  expect(await refusal(page, 'set_watermark', watermark)).toContain(
+    'Korean letters could not be downloaded',
+  )
+  await expect(drawn).toHaveCount(0)
+  await page.unroute(KOREAN_FONT)
+  await ask(page, 'set_watermark', watermark)
+  await ask(page, 'set_header_footer', { header_left: '한빛상사' })
+  await expect(drawn).toHaveCount(2)
+  const letters = await drawnLetters(innerFrame(page))
+  expect(letters.map(({ text }) => text)).toEqual(expect.arrayContaining(['초안', '한빛상사']))
+  expect(letters.filter(({ isOfClara }) => !isOfClara)).toEqual([])
 })
 
 test('the person sees the change of an agent, and both take it back', async ({ page, baseURL }) => {
