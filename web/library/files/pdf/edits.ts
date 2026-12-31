@@ -4,7 +4,6 @@ import type {
   MarkupInput,
   MetadataInput,
   NoteReplyTarget,
-  SavePdfRequest,
   TextEditInput,
   TextInsertInput,
 } from '../../../../apps/pdf/src/shared/ipc'
@@ -14,10 +13,8 @@ import type {
   Edit,
   PdfAnnotation,
   PdfContent,
-  PdfPage,
   PdfRect,
   PdfTarget,
-  Place,
   SavedAnnotation,
   Supported,
 } from '../contract'
@@ -35,32 +32,30 @@ import {
   text,
   word,
 } from '../fields'
-import { both, own, place, possibleEdits, type Fields, type Rule } from '../rules'
+import { both, own, place, possibleEdits, type Fields } from '../rules'
 import { ofKind, type Effect, type Expected } from './effect'
+import {
+  assertOnPage,
+  color,
+  coordinate,
+  isTurnedOver,
+  page,
+  pageOf,
+  placeOf,
+  point,
+  rect,
+  rule,
+  share,
+  WRONG_WAY,
+  type PdfRule,
+} from './rule'
+import { FORM_EDITS } from './form-edits'
+import { OUTSIDE_EDITS } from './outside-edits'
 
-export type Request = Partial<Omit<SavePdfRequest, 'path'>>
-type PdfRule<Given = Edit> = Omit<Rule, 'problem'> & {
-  problem?(edit: Given): string | false | undefined
-  /** GenOffice writes the content of the page again, and can harm what no edit names. */
-  rewritesPage?: true
-  annotates?: true
-  placesOf(edit: Given): Place[]
-  /** Throws a WrongPlace when the file does not have what the edit names. */
-  effectOf(edit: Given, file: PdfContent, earlier: readonly Expected[]): Effect
-  requestOf(edit: Given, file: PdfContent): Request
-}
-
-const LONGEST_SIDE_OF_A_PAGE = 14_400
 const LARGEST_FONT = 1_000
 const THICKEST_LINE = 1_000
 const LAST_FOUR_DIGIT_YEAR = Date.UTC(9999, 0)
 
-const page = place('page')
-const coordinate = number(-LONGEST_SIDE_OF_A_PAGE, LONGEST_SIDE_OF_A_PAGE)
-const point = exactly(2, coordinate)
-const rect = exactly(4, coordinate)
-const share = exactly(3, number(0, 1))
-const color = exactly(3, integer(0, 255))
 const fontSize = number(0.1, LARGEST_FONT)
 const width = number(0, THICKEST_LINE)
 const MARKED = ['highlight', 'underline', 'squiggly', 'strikeout']
@@ -75,41 +70,12 @@ const annotation = (kinds: readonly string[]) =>
     { quadPoints: list(coordinate) },
   )
 
-const rule = <Given>(
-  required: Fields,
-  optional: Fields,
-  how: Omit<PdfRule<Edit & Given>, 'shape'>,
-): PdfRule => ({
-  shape: object({ op: text, ...required }, optional),
-  ...(how as unknown as Omit<PdfRule, 'shape'>),
-})
-
-function pageOf(file: PdfContent, index: unknown): PdfPage {
-  const found = Number.isInteger(index) && file.pages[index as number]
-  if (found) return found
-  const last = file.pages.length - 1
-  throw new WrongPlace(`The file has no page ${JSON.stringify(index)}: its pages are 0 to ${last}.`)
-}
-
-const isTurnedOver = ([left, bottom, right, top]: PdfRect) => left > right || bottom > top
-const WRONG_WAY = 'a "rect" is left, bottom, right, top, with the smaller number first.'
-
-function assertOnPage({ place, box }: PdfPage, points: readonly (readonly number[])[]): void {
-  const [left, bottom, right, top] = box
-  const isRight = Math.min(...points.map(([x]) => x!)) > right
-  const isLeft = Math.max(...points.map(([x]) => x!)) < left
-  const isAbove = Math.min(...points.map(([, y]) => y!)) > top
-  const isBelow = Math.max(...points.map(([, y]) => y!)) < bottom
-  if (isRight || isLeft || isAbove || isBelow)
-    throw new WrongPlace(`This is outside of page ${place.page}, which is ${box.join(', ')}.`)
-}
-
 const inPairs = (numbers: readonly number[]): number[][] =>
   Array.from({ length: numbers.length / 2 }, (_, index) => numbers.slice(index * 2, index * 2 + 2))
 
 const isClose = (a: PdfRect, b: PdfRect) => a.every((side, index) => Math.abs(side - b[index]!) < 1)
 
-function indexOf(file: PdfContent, named: SavedAnnotation): number {
+export function indexOf(file: PdfContent, named: SavedAnnotation): number {
   const { annotations } = pageOf(file, named.pageIndex)
   const index = annotations.findIndex(
     ({ annot }) =>
@@ -151,11 +117,6 @@ function withAnswers(annotations: readonly PdfAnnotation[], first: number): numb
     annotations.forEach(({ answerTo }, answer) => answerTo === index && all.add(answer))
   return [...all]
 }
-
-const placeOf = ({ pageIndex, rect }: { pageIndex: number; rect?: PdfRect }): Place => ({
-  page: pageIndex,
-  ...(rect && { rect }),
-})
 
 /** A PDF keeps an address in ASCII, and ends it at a bracket without its other half. */
 function addressOf(url: string): string | undefined {
@@ -519,14 +480,17 @@ const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
       requestOf: ({ metadata }) => ({ metadata: definedIn(metadata) }),
     },
   ),
+  ...FORM_EDITS,
+  ...OUTSIDE_EDITS,
 }
 
 const UNSAVED = 'It changes an edit that is not saved yet. Pass the edit as it is meant to be.'
-const LATER = 'This version does not edit forms, pictures and pages.'
+const LATER = 'This version does not add, turn, sort or delete pages.'
 const ON_UNSAVED = new Set([
   ...['removeMarkup', 'removeDrawing', 'setNoteContents', 'moveDrawing', 'setDrawingRect'],
   ...['removeTextEdit', 'removeTextInsert', 'patchTextInsert', 'setImageEditRect'],
   ...['bakeImageEdit', 'patchImageEdit', 'removeImageEdit', 'patchFormField', 'removeFormField'],
+  'setStaticFillImage',
 ])
 const reasonAgainst = (op: string) => (ON_UNSAVED.has(op) ? UNSAVED : LATER)
 
@@ -537,10 +501,11 @@ export function whyNotSupported(edit: Edit): string | undefined {
   return `"${edit?.op}" is not supported in a PDF. ${isKnown ? reasonAgainst(edit.op) : 'GenOffice has no such edit.'}`
 }
 
-const usageWithoutAdviceOnTools = (op: string) => OP_DOCS[op]!.sig.split(' — ')[0]!
+const withoutAdviceOnTools = (usage: string) => usage.split(' — ')[0]!
+const usageOf = (op: string) => PDF_EDITS[op]!.usage ?? withoutAdviceOnTools(OP_DOCS[op]!.sig)
 
 export const pdfEdits = (): Supported[] => {
-  const names = Object.keys(OP_DOCS)
+  const names = [...new Set([...Object.keys(OP_DOCS), ...Object.keys(PDF_EDITS)])]
   const reasons = Object.fromEntries(names.map((op) => [op, reasonAgainst(op)]))
-  return possibleEdits(names, PDF_EDITS, reasons, usageWithoutAdviceOnTools)
+  return possibleEdits(names, PDF_EDITS, reasons, usageOf)
 }

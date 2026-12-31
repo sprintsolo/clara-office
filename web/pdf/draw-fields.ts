@@ -51,7 +51,8 @@ function canDraw(font: PDFFont, text: string): boolean {
   return [...text].every((each) => /[\n\r]/.test(each) || characters.has(each.codePointAt(0)!))
 }
 
-const isWrittenFromTheRight = (text: string) => /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(text)
+export const isWrittenFromTheRight = (text: string) =>
+  /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(text)
 
 const hasFont = (appearance: string) => /\sTf\b/.test(appearance)
 const fontSizeIn = (appearance: string) => Number(/([\d.]+)\s+Tf\b/.exec(appearance)?.[1] ?? 0)

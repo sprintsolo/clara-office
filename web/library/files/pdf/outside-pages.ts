@@ -1,5 +1,5 @@
 import type { OpenPdf } from '../../pdf/open'
-import { utf16, type Pdfium } from '../../pdf/pdfium'
+import { utf16, withRoom, type Pdfium } from '../../pdf/pdfium'
 import type { PdfBookmark, PdfContent } from '../contract'
 import { attachedFile } from './attached-file'
 import { targetOf } from './targets'
@@ -17,6 +17,24 @@ const PERMISSIONS = { change: 1 << 3, annotate: 1 << 5, copy: 1 << 4, print: 1 <
 /** The kinds of forms in fpdf_formfill.h that are XFA. */
 const XFA = [2, 3]
 
+function topOf(pdfium: Pdfium, document: number, bookmark: number): number | undefined {
+  const action = pdfium.FPDFBookmark_GetAction(bookmark)
+  const destination = action
+    ? pdfium.FPDFAction_GetDest(document, action)
+    : pdfium.FPDFBookmark_GetDest(document, bookmark)
+  if (!destination) return
+  return withRoom(pdfium, 6 * 4, (start) => {
+    const [hasX, hasY, hasZoom, x, y, zoom] = [0, 1, 2, 3, 4, 5].map((each) => start + each * 4)
+    pdfium.memory.HEAP32[hasY! >> 2] = 0
+    const isKnown = pdfium.FPDFDest_GetLocationInPage(
+      destination,
+      ...([hasX, hasY, hasZoom, x, y, zoom] as [number, number, number, number, number, number]),
+    )
+    if (!isKnown || !pdfium.memory.HEAP32[hasY! >> 2]) return
+    return Math.round(pdfium.memory.HEAPF32[y! >> 2]! * 1_000) / 1_000
+  })
+}
+
 export function readBookmarks(pdfium: Pdfium, { document }: OpenPdf): PdfBookmark[] {
   const seen = new Set<number>()
   const under = (parent: number, way: readonly number[]): PdfBookmark[] => {
@@ -30,12 +48,14 @@ export function readBookmarks(pdfium: Pdfium, { document }: OpenPdf): PdfBookmar
         action: pdfium.FPDFBookmark_GetAction(bookmark),
         destination: pdfium.FPDFBookmark_GetDest(document, bookmark),
       })
+      const top = topOf(pdfium, document, bookmark)
       bookmarks.push({
         place,
         title: utf16(pdfium, (start, bytes) =>
           pdfium.FPDFBookmark_GetTitle(bookmark, start, bytes),
         ),
         ...(target && { target }),
+        ...(top !== undefined && { top }),
         children: under(bookmark, place.bookmark),
       })
       next = pdfium.FPDFBookmark_GetNextSibling(document, bookmark)

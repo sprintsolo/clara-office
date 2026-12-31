@@ -1,19 +1,11 @@
-import { PDFDocument, type PDFForm } from 'pdf-lib'
 import { savePdfToPath, type SavePdfSkips } from '../../../../apps/pdf/src/main/save-pdf'
 import type { SavePdfRequest, TextEditInput } from '../../../../apps/pdf/src/shared/ipc'
 import { readFileSync, rmSync, writeFileSync } from '../../../runtime/node/fs'
 import { EditFailure } from '../editing'
-import type { Request } from './edits'
+import type { Request } from './rule'
 import { writtenWhole } from './whole-file'
 
 const AUTHOR = 'Clara Office'
-const FORM_WITHOUT_FIELDS = { getFields: () => [] } as Partial<PDFForm> as PDFForm
-/**
- * GenOffice draws each field without a picture of its own at every save, in another font, and pdf-lib drops the XFA of a
- * form that it opens.
- */
-PDFDocument.prototype.getForm = () => FORM_WITHOUT_FIELDS
-
 const GENOFFICE_VERIFY_FAILURE =
   /^save-verify-failed pages=([\d,]+): (.*); the file was not written$/
 
@@ -39,6 +31,7 @@ function combined(requests: readonly Request[]): Omit<SavePdfRequest, 'path'> {
     ...(requests.some(({ metadata }) => metadata) && {
       metadata: Object.assign({}, ...requests.map(({ metadata }) => metadata)),
     }),
+    outline: requests.find(({ outline }) => outline)?.outline,
     annotationAuthor: AUTHOR,
     formValues: [],
     stamps: [],
@@ -118,7 +111,7 @@ export async function savedByGenOffice(
     const { skipped, bytes } = await saved(file, request)
     const failure = await failureIn(skipped, requests, file)
     if (failure) throw failure
-    return await writtenWhole(bytes, request)
+    return await writtenWhole(bytes, request, requests)
   } catch (error) {
     throw lostWords(error, requests) ?? error
   }
