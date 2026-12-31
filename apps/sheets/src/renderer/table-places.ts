@@ -71,22 +71,22 @@ function changeShown(
 
 function edgesOf(lines: readonly Lines[]): { start: number; end: number; isTorn: boolean } | null {
   let shown = 0
-  let own: { start: number; end: number } | null = null
   let isTorn = false
-  let [header, totals]: (number | undefined)[] = []
+  let [first, last, header, totals]: (number | undefined)[] = []
   for (const run of lines) {
     if (!isShown(run)) continue
     if (run.isOfTable) {
-      if (own && own.end !== shown - 1) isTorn = true
-      own = { start: own?.start ?? shown, end: shown + run.count - 1 }
+      if (last !== undefined && last !== shown - 1) isTorn = true
+      first ??= shown
+      last = shown + run.count - 1
       if (run.mark === 'header') header = shown
       if (run.mark === 'totals') totals ??= shown
     }
     shown += run.count
   }
-  if (!own) return null
-  const [start, end] = [header ?? own.start, totals ?? own.end]
-  return { start, end, isTorn: isTorn || start !== own.start || end !== own.end }
+  if (first === undefined || last === undefined) return null
+  const [start, end] = [header ?? first, totals ?? last]
+  return { start, end, isTorn: isTorn || start !== first || end !== last }
 }
 
 function withUniqueNames(names: readonly (string | undefined)[]): string[] {
@@ -150,7 +150,8 @@ function withEdges(
   if (start === before?.start && end === before.end) return lines
   const { lines: right } = cut(lines, end + 1)
   const { lines: both, at: first } = cut(right, start)
-  const last = both.slice(0, cut(both, end + 1).at).findLastIndex(isShown) + 1
+  let last = cut(both, end + 1).at
+  while (!isShown(both[last - 1]!)) last -= 1
   return both.map((run, at) => {
     const isOut = (at < first && start !== before?.start) || (at >= last && end !== before?.end)
     if (at >= first && at < last) return { ...run, isOfTable: true }
