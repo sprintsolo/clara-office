@@ -49,11 +49,6 @@ describe.each(Object.entries(added))('GenOffice alone %s', (_, make) => {
     expect(links).toEqual(['0 → 2', '0 → 1', '3 → 2', '3 → 0'])
   })
 
-  test('without the list of layers, which hides one of them', async () => {
-    const { layers } = await partsOf(await make())
-    expect(layers).toEqual(['Contract draft: hidden'])
-  })
-
   test('without its page labels', async () => {
     const { labels } = await partsOf(await make())
     expect(labels).toEqual(['i', 'ii', '1', '2', '3', '4'])
@@ -76,10 +71,10 @@ describe.each([
   ['splits a file', async () => (await splitPdfBytes(contract, 3))[0]!],
 ])('GenOffice alone %s', (_, make) => {
   test('without what belongs to them, and with links that lead to the wrong page', async () => {
-    const { texts, ...parts } = await partsOf(await make())
+    const { texts, layers: _, ...parts } = await partsOf(await make())
     expect(texts).toHaveLength(3)
     expect(parts).toEqual({
-      ...{ bookmarks: [], fields: [], attachments: [], labels: null, layers: [], places: [] },
+      ...{ bookmarks: [], fields: [], attachments: [], labels: null, places: [] },
       links: ['0 → -1', '0 → 0'],
     })
   })

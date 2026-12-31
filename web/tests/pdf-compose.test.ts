@@ -510,6 +510,19 @@ describe('the pages of a form', () => {
     expect(none).toContain('Pro')
   })
 
+  test('come without a field of another page that is written into the list itself', async () => {
+    const own = (value: string, page: number) =>
+      `<< /FT /Tx /T (${value}) /V (${value}) /Rect [20 100 200 120] /P ${page} 0 R >>`
+    const file = pdfOf(
+      [{}, {}],
+      [`<< /T (group) /Kids [${own('Han', 3)} ${own('Choi', 5)}] >>`],
+      `/AcroForm << /Fields [${own('Kim', 3)} ${own('Lee', 5)} 100 0 R] >>`,
+    )
+    const written = await writtenIn((await composePdf([file], of(0, 0))).bytes)
+    expect(written).toMatch(/Kim.*Han|Han.*Kim/s)
+    expect(written).not.toMatch(/Lee|Choi/)
+  })
+
   test('come without the font of a field that is on another page', async () => {
     const asian = `<< /Type /Font /Subtype /Type0 /BaseFont /Asian /Encoding /UniKS-UTF16-H
       /DescendantFonts [${fontNamed('Asian')}] >>`

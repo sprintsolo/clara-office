@@ -53,12 +53,13 @@ export function dropFields(document: PDFDocument, gone: Set<PDFRef>, staying: Re
     const above = withParents(dictOf(context.lookup(entry)))
     return above.at(-2)?.get(name('Parent')) ?? entry
   }
-  const seen = new Set<PDFObject>()
+  const answers = new Map<PDFDict, boolean>()
   const stays = (entry: PDFObject): boolean => {
     const field = context.lookup(entry)
     if (!(field instanceof PDFDict)) return true
-    if (seen.has(field)) return !(entry instanceof PDFRef && gone.has(entry))
-    seen.add(field)
+    const known = answers.get(field)
+    if (known !== undefined) return known
+    answers.set(field, true)
     const page = field.get(name('P'))
     const kids = itemsAt(field, 'Kids')
     const left = kids.filter(stays)
@@ -66,6 +67,7 @@ export function dropFields(document: PDFDocument, gone: Set<PDFRef>, staying: Re
       (entry instanceof PDFRef && gone.has(entry)) ||
       (page instanceof PDFRef && gone.has(page) && !staying.has(entry)) ||
       (kids.length > 0 && left.length === 0)
+    answers.set(field, !isGone)
     if (isGone && entry instanceof PDFRef) gone.add(entry)
     if (!isGone && left.length < kids.length) {
       setItems(field, 'Kids', left)
