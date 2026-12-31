@@ -1,0 +1,150 @@
+import { withPdf, type OpenPdf } from '../../pdf/open'
+import { withPdfium, withRoom, type Pdfium } from '../../pdf/pdfium'
+import type { PdfContent, PdfRect } from '../contract'
+import { codeOf, HIGHEST_LETTER, type Line } from './lines'
+import { around } from './rects'
+import { readContent } from './read'
+
+export type LetterOnPage = { text: string; rect: PdfRect }
+export type Picture = {
+  width: number
+  height: number
+  /** Four bytes for each pixel, of which the last one says nothing. */
+  pixels: Uint8Array
+  pixelsOf(rect: PdfRect): PdfRect
+}
+export type CloseLook = {
+  letters: readonly LetterOnPage[]
+  /** Letters, lines and pictures that no accessibility tag stands for. Null on a page without tags. */
+  untagged: number | null
+  picture: Picture
+}
+export type Look = {
+  content: PdfContent
+  /** How many pictures each page shows itself. */
+  pictures: readonly number[]
+  closely: ReadonlyMap<number, CloseLook>
+  opensWithoutPassword: boolean
+  /** Whether a program that knows XFA makes the pages, and those in the file only say so. */
+  isMadeByXfa: boolean
+}
+
+const LONGEST_SIDE = 1_000
+const WHITE = 0xffffffff
+/** By its number in fpdf_formfill.h. */
+const XFA_FULL = 2
+const [NO_ALPHA, NO_FLAGS] = [0, 0]
+const BYTES_OF_A_PIXEL = 4
+/** By their numbers in fpdf_edit.h. */
+const [TEXT, IMAGE] = [1, 3]
+
+/** PDFium counts a letter outside of the first 65,536 as two, of which the second one is no letter. */
+const SECOND_HALF = /^[\s\udc00-\udfff]$/
+const lettersOf = (lines: readonly Line[]): LetterOnPage[] =>
+  lines.flatMap(({ text, letters }) =>
+    letters.flatMap(({ at, rect }) => {
+      const letter = String.fromCodePoint(text.codePointAt(at)!)
+      return SECOND_HALF.test(letter) ? [] : { text: letter, rect }
+    }),
+  )
+
+const objectsOn = (pdfium: Pdfium, page: number): number[] =>
+  Array.from({ length: pdfium.FPDFPage_CountObjects(page) }, (_, index) =>
+    pdfium.FPDFPage_GetObject(page, index),
+  )
+
+function untaggedOn(pdfium: Pdfium, page: number): number | null {
+  const known = new Map<number, boolean>()
+  const isTagged = (object: number) => {
+    const found = known.get(object) ?? pdfium.FPDFPageObj_GetMarkedContentID(object) >= 0
+    known.set(object, found)
+    return found
+  }
+  const others = objectsOn(pdfium, page).filter(
+    (object) => pdfium.FPDFPageObj_GetType(object) !== TEXT && !isTagged(object),
+  )
+  const text = pdfium.FPDFText_LoadPage(page)
+  let letters = 0
+  for (let index = 0; index < pdfium.FPDFText_CountChars(text); index++) {
+    const object = pdfium.FPDFText_GetTextObject(text, index)
+    const code = codeOf(pdfium, text, index)
+    const isShown = code <= HIGHEST_LETTER && String.fromCodePoint(code).trim()
+    if (object && isShown && !isTagged(object)) letters++
+  }
+  pdfium.FPDFText_ClosePage(text)
+  return [...known.values()].includes(true) ? others.length + letters : null
+}
+
+/** What is on the page itself, without the comments and fields that lie over it. */
+function pictureOf(pdfium: Pdfium, page: number): Picture {
+  const [wide, high] = [pdfium.FPDF_GetPageWidthF(page), pdfium.FPDF_GetPageHeightF(page)]
+  const scale = LONGEST_SIDE / Math.max(wide, high)
+  const [width, height] = [wide, high].map((side) => Math.max(1, Math.round(side * scale))) as [
+    number,
+    number,
+  ]
+  const deviceOf = (x: number, y: number): [number, number] =>
+    withRoom(pdfium, 2 * 4, (start) => {
+      pdfium.FPDF_PageToDevice(page, 0, 0, width, height, 0, x, y, start, start + 4)
+      return [pdfium.memory.HEAP32[start >> 2]!, pdfium.memory.HEAP32[(start >> 2) + 1]!]
+    })
+  const FAR = 1_000
+  const [origin, right, up] = [deviceOf(0, 0), deviceOf(FAR, 0), deviceOf(0, FAR)]
+  const pixelsOf = ([x1, y1, x2, y2]: PdfRect): PdfRect => {
+    const corner = (x: number, y: number): PdfRect => {
+      const [column, row] = [0, 1].map(
+        (axis) =>
+          origin[axis]! +
+          ((right[axis]! - origin[axis]!) * x + (up[axis]! - origin[axis]!) * y) / FAR,
+      ) as [number, number]
+      return [column, row, column, row]
+    }
+    return around([corner(x1, y1), corner(x2, y2)])
+  }
+  const bitmap = pdfium.FPDFBitmap_Create(width, height, NO_ALPHA)
+  pdfium.FPDFBitmap_FillRect(bitmap, 0, 0, width, height, WHITE)
+  pdfium.FPDF_RenderPageBitmap(bitmap, page, 0, 0, width, height, 0, NO_FLAGS)
+  pdfium.assertEnoughMemory()
+  const start = pdfium.FPDFBitmap_GetBuffer(bitmap)
+  const pixels = pdfium.memory.HEAPU8.slice(start, start + width * height * BYTES_OF_A_PIXEL)
+  pdfium.FPDFBitmap_Destroy(bitmap)
+  return { width, height, pixels, pixelsOf }
+}
+
+function opens(pdfium: Pdfium, file: Uint8Array): boolean {
+  try {
+    return withPdf(pdfium, file, undefined, () => true)
+  } catch {
+    pdfium.assertEnoughMemory()
+    return false
+  }
+}
+
+export const lookAt = (
+  file: Uint8Array,
+  password: string | undefined,
+  pagesToSeeClosely: ReadonlySet<number>,
+): Promise<Look> =>
+  withPdfium((pdfium) => {
+    const opensWithoutPassword = !password || opens(pdfium, file)
+    return withPdf(pdfium, file, password, (pdf: OpenPdf) => {
+      const pictures: number[] = []
+      const closely = new Map<number, CloseLook>()
+      const content = readContent(pdfium, pdf, {
+        look: (page, index, lines) => {
+          pictures.push(
+            objectsOn(pdfium, page).filter((each) => pdfium.FPDFPageObj_GetType(each) === IMAGE)
+              .length,
+          )
+          if (pagesToSeeClosely.has(index))
+            closely.set(index, {
+              letters: lettersOf(lines),
+              untagged: untaggedOn(pdfium, page),
+              picture: pictureOf(pdfium, page),
+            })
+        },
+      })
+      const isMadeByXfa = pdfium.FPDF_GetFormType(pdf.document) === XFA_FULL
+      return { content, pictures, closely, opensWithoutPassword, isMadeByXfa }
+    })
+  })

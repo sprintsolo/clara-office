@@ -35,6 +35,7 @@ export async function use(source: Uint8Array): Promise<Uint8Array | string> {
     case 'failed': return answer.step + answer.reason + answer.places.length
     case 'tooLarge': return answer.limit
     case 'locked': return answer.password
+    case 'signed': return answer.reason
   }
 }
 export const word: Places['docx'][] = [{ block: 3 }, { block: 3, row: 0, col: 1 }, { part: 'word/header1.xml' }]
@@ -60,6 +61,9 @@ export async function use(source: Uint8Array): Promise<string | FieldShape> {
     const { lines, links } = deck.content.pages[0]!
     const place: Places['pdf'] = lines[0]!.place
     const target = links[0]!.target
+    const [comment] = deck.content.pages[0]!.annotations
+    const answer = await edit({ source, edits: [{ op: 'deleteSavedAnnot', annot: comment!.annot }] })
+    if (answer.status === 'done' && answer.lost) return answer.lost[0]!.what
     return place.page + (typeof target === 'string' ? target : String(target.page))
   }
   const [title] = deck.content.slides[0]!.elements

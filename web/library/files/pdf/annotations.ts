@@ -32,6 +32,12 @@ const KINDS = new Map([
   [26, 'richmedia'],
   [28, 'redact'],
 ])
+/** The kinds that GenOffice's edits take. */
+const EDITED = new Set(
+  'note line square circle polygon highlight underline squiggly strikeout stamp caret ink'.split(
+    ' ',
+  ),
+)
 const HIDDEN = 1 << 1
 /** The annotation that this one answers, or that it is grouped with. */
 const IN_REPLY_TO = 'IRT'
@@ -44,6 +50,16 @@ function answered(pdfium: Pdfium, page: number, annotation: number): number | un
   const index = pdfium.FPDFPage_GetAnnotIndex(page, parent)
   pdfium.FPDFPage_CloseAnnot(parent)
   return index < 0 ? undefined : index
+}
+
+function cornersOf(pdfium: Pdfium, annotation: number): number[] {
+  const EIGHT_NUMBERS = 8 * 4
+  return withRoom(pdfium, EIGHT_NUMBERS, (start) =>
+    Array.from({ length: pdfium.FPDFAnnot_CountAttachmentPoints(annotation) }, (_, index) => {
+      pdfium.FPDFAnnot_GetAttachmentPoints(annotation, index, start)
+      return [...pdfium.memory.HEAPF32.slice(start >> 2, (start + EIGHT_NUMBERS) >> 2)]
+    }).flat(),
+  )
 }
 
 export function readAnnotations(pdfium: Pdfium, page: number, pageIndex: number): PdfAnnotation[] {
@@ -63,6 +79,16 @@ export function readAnnotations(pdfium: Pdfium, page: number, pageIndex: number)
       const time = parsePdfDate(field('CreationDate')) ?? parsePdfDate(field('M'))
       const parent = answered(pdfium, page, annotation)
       const attachment = kind === FILE_ATTACHMENT && pdfium.FPDFAnnot_GetFileAttachment(annotation)
+      const objNum = EDITED.has(kind) && pdfium.EPDFAnnot_GetObjectNumber(annotation)
+      const quadPoints = objNum ? cornersOf(pdfium, annotation) : []
+      const annot = objNum && {
+        pageIndex,
+        objNum,
+        type: kind,
+        rect,
+        ...(quadPoints.length && { quadPoints }),
+        contents: text,
+      }
       const read: PdfAnnotation = {
         place: { page: pageIndex, rect },
         kind,
@@ -70,6 +96,7 @@ export function readAnnotations(pdfium: Pdfium, page: number, pageIndex: number)
         ...(author && { author }),
         ...(time !== null && { date: new Date(time).toISOString() }),
         ...(attachment && { file: attachedFile(pdfium, attachment) }),
+        ...(annot && { annot }),
       }
       return { read, parent }
     }),

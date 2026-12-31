@@ -118,3 +118,43 @@ export const inFontWithoutFile = (words: string, font: string, order: string, en
     ],
   )
 const utf16Of = (words: string) => Buffer.from(words, 'utf16le').swap16().toString('hex')
+
+/** Two paragraphs that say what they are, for a screen reader. */
+export const withTags = () =>
+  pdfOf(
+    [
+      {
+        drawing: `/P << /MCID 0 >> BDC ${text('The first paragraph', 20, 200)} EMC /P << /MCID 1 >> BDC ${text('The second paragraph', 20, 150)} EMC`,
+        entries: '/StructParents 0',
+      },
+    ],
+    [
+      '<< /Type /StructTreeRoot /K [101 0 R 102 0 R] /ParentTree << /Nums [0 [101 0 R 102 0 R]] >> >>',
+      '<< /Type /StructElem /S /P /P 100 0 R /Pg 3 0 R /K 0 >>',
+      '<< /Type /StructElem /S /P /P 100 0 R /Pg 3 0 R /K 1 >>',
+    ],
+    '/MarkInfo << /Marked true >> /StructTreeRoot 100 0 R',
+  )
+
+export const withXfa = ({ makesPages = false } = {}) =>
+  pdfOf(
+    [{ drawing: text('A form', 20, 200), entries: '/Annots [101 0 R]' }],
+    [
+      '<< /Fields [101 0 R] /XFA 102 0 R /DA (/Helv 12 Tf 0 g) >>',
+      '<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (Kim) /Rect [20 100 200 120] /P 3 0 R >>',
+      stream('<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"></xdp:xdp>'),
+    ],
+    `/AcroForm 100 0 R ${makesPages ? '/NeedsRendering true' : ''}`,
+  )
+
+export const onCalibratedGrey = () =>
+  pdfOf([
+    {
+      drawing: `/Grey cs 0.8 sc 20 40 300 100 re f 0 g ${text('Total', 20, 200)}`,
+      resources: '/ColorSpace << /Grey [/CalGray << /WhitePoint [0.95 1 1.09] >>] >>',
+    },
+  ])
+
+/** The cells of a row are one piece of text, with many spaces between them. */
+export const rowOfCells = () =>
+  pdfOf([{ drawing: text(['1,485', '1,582', '1,633'].join(' '.repeat(25)), 20, 200) }])

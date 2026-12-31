@@ -48,10 +48,11 @@ export type PartPlace = { part: string }
 export type PdfRect = readonly [left: number, bottom: number, right: number, top: number]
 /** A page of a PDF, counted from 0, and an area of it. */
 export type PagePlace = { page: number; rect?: PdfRect }
-/** What a PDF has beside its pages: a form field or an attached file by its name, or a bookmark. */
+/** What a PDF has beside its pages: a form field, a property or an attached file by its name, or a bookmark. */
 export type PdfPartPlace =
   | { field: string }
   | { attachment: string }
+  | { property: 'title' | 'author' | 'subject' | 'keywords' }
   /** The way down the tree: `[2, 0]` is the first bookmark under the third. */
   | { bookmark: readonly number[] }
 
@@ -122,6 +123,18 @@ export type Change = {
   after: Place | null
 }
 
+/** What an edit takes away beside what it is asked for, because GenOffice can not keep it. */
+export type Loss = {
+  /**
+   * `tags`: what the text is, for a screen reader, such as a heading. The text itself is there.
+   * `xfa`: the second form, of the older kind XFA, that some forms have beside their `fields`.
+   */
+  what: 'tags' | 'xfa'
+  reason: string
+  /** In the file as it was passed in. None when it is the whole file. */
+  places: readonly Place[]
+}
+
 /** Every edit is in the file, which was opened again and compared. */
 export type Done = {
   status: 'done'
@@ -130,6 +143,8 @@ export type Done = {
   changes: readonly Change[]
   /** Cells of the new file that depend on an edit and could not be calculated, when there are any. */
   staleFormulas?: readonly SheetPlace[]
+  /** PDF: what the edits could not keep, when there is something. Everything else is still there. */
+  lost?: readonly Loss[]
 }
 
 /** The library does not know how to do this, and the file was not touched. Another tool may. */
@@ -155,10 +170,16 @@ export type Failed = {
 
 export type TooLarge = { status: 'tooLarge'; limit: 'size' | 'time' | 'memory'; reason: string }
 
-/** The file has a password, and the request has none, or an empty one, or another one. */
-export type Locked = { status: 'locked'; password: 'missing' | 'wrong'; reason: string }
+/**
+ * The file has a password, and the request has none, or an empty one, or another one. `owner`: the
+ * PDF opens, and forbids changes to everyone but its owner, whose password the edit needs.
+ */
+export type Locked = { status: 'locked'; password: 'missing' | 'wrong' | 'owner'; reason: string }
 
-export type Refusal = Unsupported | Failed | TooLarge | Locked
+/** A PDF that somebody signed. An edit would break the signature, and the file was not touched. */
+export type Signed = { status: 'signed'; reason: string }
+
+export type Refusal = Unsupported | Failed | TooLarge | Locked | Signed
 export type EditAnswer = Done | Refusal
 
 /** A number of a drawing: 914,400 are an inch. */
@@ -437,6 +458,18 @@ export type PdfAnnotation = {
   answerTo?: number
   /** Of a `fileattachment`. `size` is in bytes. `attachments` lists only the files of the whole PDF. */
   file?: { name: string; size: number }
+  /** What `deleteSavedAnnot`, `editSavedNote` and an answer to it take. Absent when they can not. */
+  annot?: SavedAnnotation
+}
+/** An annotation as GenOffice's edits name it. */
+export type SavedAnnotation = {
+  pageIndex: number
+  objNum: number
+  type: string
+  rect: PdfRect
+  /** The corners of the marked text, eight numbers for each part of it. */
+  quadPoints?: readonly number[]
+  contents: string
 }
 export type PdfPage = {
   place: PagePlace
@@ -510,7 +543,8 @@ export type ReadAnswer =
  * `after` is the block that something goes behind, or -1 for the start of the document.
  * `rowNumber` counts from 1 and `columnName` is letters, as in Excel. `rowEdge` and `columnEdge`
  * are how many rows or columns are before a border. `sheetPosition` is where that sheet of the
- * file is, from 1. `formula`, `link` and `titles` are text in which every reference is a place.
+ * file is, from 1. `page` counts from 0 and `pageNumber` from 1. `annotation` is an `annot` of
+ * the content. `formula`, `link` and `titles` are text in which every reference is a place.
  */
 export type PlaceKind =
   | 'slide'
@@ -540,6 +574,9 @@ export type PlaceKind =
   | 'formula'
   | 'link'
   | 'titles'
+  | 'page'
+  | 'pageNumber'
+  | 'annotation'
 
 /**
  * What a field takes, in the words of JSON Schema. Two words are not of JSON Schema: the type
@@ -560,6 +597,7 @@ export type FieldShape = {
   maximum?: number
   items?: FieldShape
   minItems?: number
+  maxItems?: number
   properties?: Readonly<Record<string, FieldShape>>
   required?: readonly string[]
   propertyNames?: { pattern: string }
