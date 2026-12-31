@@ -405,7 +405,7 @@ For a document:
 
 - Every block has its order and its content: its words, the look of each run, its paragraph, its cells. A block that no edit names has the same XML as before.
 - The comments, notes, tracked changes, fields, styles, sections, headers, footers, watermark and properties are what the edits left. So are the definitions of styles and lists, one by one. Every other part has its bytes.
-- Every picture, chart, embedded file, note, comment and end of a section is still in the block that held it, except where an edit is there to delete it. A content control is still around its block.
+- Every picture, chart, embedded file, note, comment and end of a section is still in the block that held it, except where an edit is there to delete it. A content control is still around its block, and around every block that took the place of one in it.
 - The fields, form fields, equations, bookmarks and content controls in the text of a block are still there, unless other text took the place of the block. When a row or a column of a table was deleted, that holds for each cell that is left.
 - The workbook of an edited chart has the numbers that the chart shows, and still has its other sheets, formulas and data.
 - No reference leads to a part that is not there, unless it did before.
@@ -428,7 +428,6 @@ The check does not see:
 - **Whether PowerPoint opens the file.** It is GenOffice that reads it again.
 - **Comments in the newer form with replies.** GenOffice does not read them, so `read` does not give them. The part that holds them stays as it is.
 - **What was wrong in your file before.**
-- **In a document, which of several new blocks are in the content control** of the paragraph that they take the place of. GenOffice leaves one of them in it.
 - **In a workbook, the values that a chart stores for a name, for a range that goes on to the end of the sheet, or for cells of another file.** Programs read them again when they open the file. The reference itself is compared.
 - **In a workbook, what a sort, `find_replace` or `convert_to_values` makes of a formula.** It is taken as GenOffice wrote it. The result is calculated again.
 - **In a workbook, a look, a size or a setting that GenOffice reads wrong in both files.** Only GenOffice reads those.
@@ -439,6 +438,8 @@ The check does not see:
 - **How large a watermark picture without `scale` is.** GenOffice fits it to the page when it saves.
 - **The empty paragraph behind a table that has become the last block.** The editor adds it, and Word needs it.
 
+`replace_blocks` puts all new blocks into the content control that all replaced blocks were in. When only some of them were in it, new blocks behind it are not in it. A control for plain text, a date, a picture, a check box or a choice from a list holds one paragraph, so several blocks in the place of that are `failed`. A block that is inserted behind the last one in a control is behind the control.
+
 After `accept_changes` or `reject_changes`, a table that lost rows or cells and a paragraph that was joined with another cannot be followed. An edit in the same list that points at one of them is `unsupported`, and so is `accept_changes` or `reject_changes` itself when an earlier edit named a row, a column or a cell of such a table, or changed a paragraph that is joined to the one before it. Make the later edit in the next call. The other blocks can be edited in the same list.
 
 Some correct edits are `failed` as well, and your file is untouched. Make the second edit in the next call:
@@ -447,10 +448,13 @@ Some correct edits are `failed` as well, and your file is untouched. Make the se
 - `delete_comment`, `resolve_comment`, `delete_note` or `edit_note` for a comment or a note whose paragraph an earlier edit of the list deleted
 - the header or the footer of the last section together with the one of another section or of another `view`, in a document that had none
 - `accept_changes` or `reject_changes` that takes away a paragraph with a content control around it: delete the paragraph with `deleteBlocks`
+- `replace_blocks` that puts several blocks in the place of one that `wrap_content_control` wrapped before it
 
 GenOffice still loses some things in rare documents. The answer is then `failed`, and your file is untouched:
 
-- a content control around a heading or an item of a list that a normal paragraph takes the place of, or around a paragraph that a table, or several headings or items of a list, take the place of
+- a content control that holds only a table, when other blocks take the place of it
+- a content control directly inside another one, when both hold only the paragraph that is replaced
+- a content control that holds only a picture, when text takes the place of it: the picture stays, and the text would be beside the control
 - fields, form fields and content controls in the cells of a table, when anything in the table changes
 - a content control in a line of text, when its words are replaced or a field goes in beside it
 - a content control, when `accept_changes` or `reject_changes` joins its paragraph with another

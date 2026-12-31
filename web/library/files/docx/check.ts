@@ -9,11 +9,13 @@ import {
 } from '../../../../packages/cli/src/formats/docx'
 import { listSections } from '../../../../packages/cli/src/formats/docx-sections'
 import { hfFromPart } from '../../../../apps/docs/src/renderer/doc-state'
+import { HOLDS_ONE_PARAGRAPH } from '../../../../apps/docs/src/renderer/editor/control-ends'
 import {
   resolveCtxOf,
   resolveParagraphPropsXml,
 } from '../../../../packages/docx-engine/src/resolve-props'
 import { applyRevisionResolutions } from '../../../../packages/docx-engine/src/revision-xml'
+import { sdtMeta, sdtRanges } from '../../../../packages/docx-engine/src/parse-sdt'
 import { readSections } from '../../../../packages/docx-engine/src/section'
 import { decodeXmlText } from '../../../../packages/docx-engine/src/zotero-doc-props'
 import type { Edit, Place } from '../contract'
@@ -601,10 +603,12 @@ function notAsEdited(checked: Checked): Problem | undefined {
     return missed(`${places.nameOf(unseen)} changed nothing in the new file.`, [unseen])
 }
 
+type Control = ReturnType<typeof controlsAround>[number]
+const named = ({ tag, alias, lock }: Partial<Control>) =>
+  [tag, alias, lock === 'none' ? '' : lock].map((each) => each?.trim() ?? '').join('|')
+
 function controlProblem({ edited, saved, places, edits }: Checked): Problem | undefined {
   const nodes = childrenOf(saved.doc.editor.state.doc)
-  const named = ({ tag, alias, lock }: { tag?: string; alias?: string; lock?: string }) =>
-    [tag, alias, lock === 'none' ? '' : lock].map((each) => each?.trim() ?? '').join('|')
   for (const together of places.replacedTogether()) {
     if (together.some(({ lossOrdered }) => lossOrdered === 'anything')) continue
     const now = inPlaceOf(together[0]!).filter((block) => places.now.includes(block))
@@ -634,6 +638,105 @@ function controlProblem({ edited, saved, places, edits }: Checked): Problem | un
       reason: `The new file ${isLost} the content control ${written(tag || title)} around block ${together[0]!.first}, and no edit asks for that.${names}`,
       edit,
       places: together.flatMap(placeOf),
+    }
+  }
+}
+
+function outsideOfControl({ edited, saved, places, edits }: Checked): Problem | undefined {
+  const nodes = childrenOf(saved.doc.editor.state.doc)
+  const isTakenAway = (tag: string, from: number) =>
+    edits.some(
+      (edit, at) =>
+        at >= from && edit.op === 'unwrap_content_control' && `${edit.tag}`.trim() === tag,
+    )
+  const wraps = edits.flatMap(({ op, tag, title: alias, lock }, by) => {
+    const control = { tag, alias, lock } as Partial<Control>
+    const isLeft = op === 'wrap_content_control' && !isTakenAway(`${tag ?? ''}`.trim(), by)
+    return isLeft ? [{ control, by, was: `edit ${by}` }] : []
+  })
+  const startOf = ({ openBlock, openOffset }: Control) => `${openBlock} ${openOffset}`
+  const [became, cameFrom] = [new Map<string, string>(), new Map<string, string>()]
+  for (const together of places.replacedTogether()) {
+    if (together.some(({ lossOrdered }) => lossOrdered === 'anything')) continue
+    const now = inPlaceOf(together[0]!)
+      .flatMap((block) => [block, ...(block.newBlocksBeside ?? [])])
+      .filter((block) => places.now.includes(block))
+    const [first, ...rest] = together.map(({ firstNode }) => controlsAround(edited, firstNode))
+    const inFile = first!.filter(
+      (control) =>
+        !isTakenAway(control.tag, 0) &&
+        rest.every((controls) => controls.some((each) => startOf(each) === startOf(control))),
+    )
+    const made = wraps.filter(({ by }) =>
+      together.every((block) => places.editsOf(block).includes(by)),
+    )
+    const all = [...made, ...inFile.map((control) => ({ control, was: startOf(control) }))]
+    const wrong = (control: Partial<Control>, is: string): Problem => {
+      const by = [...new Set([...together, ...now].flatMap(places.editsOf))].sort((a, b) => a - b)
+      const { edit, names } = onlyEdit(by, places.nameOf)
+      const name = written(control.tag?.trim() || control.alias)
+      return {
+        reason: `The content control ${name} around block ${together[0]!.first} ${is}.${names}`,
+        edit,
+        places: together.flatMap(placeOf),
+      }
+    }
+    for (const [at, { control, was }] of all.entries()) {
+      if (now.length > 1 && HOLDS_ONE_PARAGRAPH.test(control.openXml ?? ''))
+        return wrong(control, `holds one paragraph, and ${now.length} blocks took its place`)
+      const outer = all.slice(0, at).filter((each) => named(each.control) === named(control)).length
+      for (const block of now) {
+        const place = places.now.indexOf(block)
+        const found = controlsAround(saved.doc, nodes[place]).filter(
+          (each) => named(each) === named(control),
+        )[outer]
+        if (!found) return wrong(control, `is not around block ${place} of the new file`)
+        const is = startOf(found)
+        if ((became.get(was) ?? is) !== is || (cameFrom.get(is) ?? was) !== was)
+          return wrong(control, `is another one around block ${place} of the new file`)
+        became.set(was, is)
+        cameFrom.set(is, was)
+      }
+    }
+  }
+}
+
+function doubledControl({ source, saved, places, edits }: Checked): Problem | undefined {
+  const startsIn = (parts: Parts) => {
+    const xml = textOf(parts, parts.main) ?? ''
+    return sdtRanges(xml).map(({ openStart, openEnd }) => xml.slice(openStart, openEnd))
+  }
+  const left = startsIn(source)
+  for (const start of startsIn(saved.parts)) {
+    const at = left.indexOf(start)
+    if (at >= 0) left.splice(at, 1)
+    else if (startsIn(source).includes(start)) {
+      const { edit, names } = onlyEdit([...edits.keys()], places.nameOf)
+      const { tag, alias } = sdtMeta(start)
+      return {
+        reason: `The content control ${written(tag.trim() || alias)} is in the new file once more than before.${names}`,
+        edit,
+        places: [{ part: saved.parts.main }],
+      }
+    }
+  }
+}
+
+const crowdedIn = (xml = '') =>
+  sdtRanges(xml).filter(
+    ({ openStart, openEnd, closeStart }) =>
+      HOLDS_ONE_PARAGRAPH.test(xml.slice(openStart, openEnd)) &&
+      xml.slice(openEnd, closeStart).split(/<w:p[\s/>]/).length > 2,
+  ).length
+
+function crowdedInHeader({ source, saved, places }: Checked): Problem | undefined {
+  for (const { edit, header, section } of places.headersAsked()) {
+    const part = ownOrInheritedPart(saved, header, section)
+    if (!part || crowdedIn(textOf(saved.parts, part)) <= crowdedIn(textOf(source, part))) continue
+    return {
+      reason: `A content control in ${part} holds one paragraph, and the lines of the text make more.`,
+      edit,
+      places: [{ part }],
     }
   }
 }
@@ -669,6 +772,9 @@ function chartProblem({ source, saved, rules, places }: Checked): Problem | unde
 export const problemOf = (checked: Checked): Problem | undefined =>
   lostFrom(checked) ??
   controlProblem(checked) ??
+  outsideOfControl(checked) ??
+  doubledControl(checked) ??
+  crowdedInHeader(checked) ??
   brokenLink(checked) ??
   chartProblem(checked) ??
   notAsEdited(checked)

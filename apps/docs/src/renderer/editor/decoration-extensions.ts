@@ -1681,13 +1681,16 @@ export const SdtExtension = Extension.create({
             const { from, to } = state.selection
             // A multi-paragraph control (blocks sharing sdtShell.group) is one
             // control: the caret anywhere inside lights up every member block.
-            type Entry = { offset: number; end: number; alias: string; group?: number }
+            // Modified by clara-office: only the half with the caret was lit up after Enter
+            type Entry = { offset: number; end: number; alias: string; group?: number | string }
             const entries: Entry[] = []
             state.doc.forEach((node, offset) => {
               const raw = node.attrs?.sdtShell as string | null
               if (!raw) return
               let alias = ''
-              let group: number | undefined
+              const { docxIndex } = node.attrs
+              let group: number | string | undefined
+              if (docxIndex != null) group = `parts of ${docxIndex}`
               try {
                 const parsed = JSON.parse(raw)
                 alias = parsed?.alias || parsed?.tag || t('editorContentControl')

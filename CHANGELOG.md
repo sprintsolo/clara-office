@@ -20,6 +20,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A presentation counts as unsaved when the person takes back an edit that was stored already, also while the application is still storing it. It counted as stored, so AutoSave and the question before the page closes left the older file behind.
 - Embedding: Word starts no AutoSave after a slow one when the application switched AutoSave off meanwhile.
 - `leftOut` of `clara-office-render` names every picture of a deck or a workbook that is damaged, missing in the file or not drawn by GenOffice, with its slide, layout, master, theme or cells. Before, it named only pictures that the file links to, also those that the deck hides. What it says for these is now "picture that is linked from another place or can not be drawn", as for Word files.
+- Word editor: Enter in the last paragraph of a section, or a paste of several paragraphs into it, leaves both parts in the section. GenOffice ends the section with the first part, and the rest gets the page setup of the next one. A new line that Enter makes there can still be typed into after a save.
+- Word editor: a paragraph that Enter or a paste splits stays in its content control. GenOffice saves two controls with one id, or the second half behind the control. In a control for plain text, a date or a choice, which may have only one paragraph, Enter puts a line break where the text may have several lines, as in Word, and does nothing elsewhere.
+- Word editor: a document can be saved after undo brings back a paragraph of a content control that the last save left out. In GenOffice that save fails.
+- Documents: when several paragraphs take the place of one in a content control, all of them are in the control, also with headings, lists and tables among them. The ones after the first were behind the control when it was the last or the only paragraph there, and `clara-office-files` answered `done`. It now answers `failed` when a new paragraph would not be in the control, or when the control holds one paragraph only, as one for plain text does.
 
 ## [0.2.0] - 2026-12-30
 

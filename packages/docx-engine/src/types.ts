@@ -2923,6 +2923,8 @@ export interface GeneratedBlock {
   // Modified by clara-office: a rebuilt w:pPr left out the end of the section
   /** the w:sectPr of a paragraph that ends a section, for a w:pPr that is rebuilt */
   sectPr?: string
+  /** the original paragraph that had this sectPr, when it is another one than this block replaces */
+  sectionDocxIndex?: number
   /** bookmark names to re-emit at the paragraph start (w:bookmarkStart/End pair) */
   bookmarks?: string[]
   /** internal (_-prefixed) bookmark names, re-emitted before `bookmarks` */

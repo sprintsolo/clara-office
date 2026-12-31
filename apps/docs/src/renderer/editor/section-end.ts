@@ -1,8 +1,11 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { ReplaceStep } from '@tiptap/pm/transform'
+import { isHistoryTransaction } from '@tiptap/pm/history'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { activeTracking, TRACK_IGNORE } from './revisions'
+import type { PmNode as JsonNode } from './convert'
+import { anchorOf, sdtShellOf } from './control-ends'
 
 /**
  * Modified by clara-office: a new file.
@@ -13,54 +16,130 @@ import { activeTracking, TRACK_IGNORE } from './revisions'
  * `docxIndex`, which the joined paragraph takes from the second one here.
  */
 type Attrs = PmNode['attrs']
-type Joined = { pos: number; end: Attrs }
+/** `joinedTo`: the paragraph in front of one that undo takes out of it */
+type Part = { pos: number; end: Attrs; isFirst?: boolean; joinedTo?: number }
 
-function joinedSectionEnds(
+function partsOfParagraphs(
   transactions: readonly Transaction[],
   isTracking: boolean,
-): readonly Joined[] {
-  let found: Joined[] = []
+): readonly Part[] {
+  let found: Part[] = []
   for (const tr of transactions) {
-    const isReverted = isTracking && !tr.getMeta(TRACK_IGNORE)
+    const isJoinReverted = isTracking && !tr.getMeta(TRACK_IGNORE)
+    const isHistory = isHistoryTransaction(tr)
     tr.steps.forEach((step, at) => {
       const before = found
       const map = tr.mapping.maps[at]!
-      found = before.map(({ pos, end }) => ({ pos: map.map(pos), end }))
-      if (isReverted || !(step instanceof ReplaceStep)) return
+      const isGone = ({ pos }: Part) =>
+        step instanceof ReplaceStep && map.mapResult(pos).deletedAfter
+      found = before
+        .filter((part) => !isGone(part))
+        .map(({ joinedTo, ...part }) => ({
+          ...part,
+          pos: map.map(part.pos),
+          joinedTo: joinedTo === undefined ? undefined : map.map(joinedTo),
+        }))
+      if (!(step instanceof ReplaceStep)) return
       const { content, openEnd } = step.slice
       if (content.firstChild?.isBlock && !openEnd) return
       const [$from, $to] = [tr.docs[at]!.resolve(step.from), tr.docs[at]!.resolve(step.to)]
-      if ($from.depth !== 1 || $to.depth !== 1 || $from.index(0) === $to.index(0)) return
-      const end = before.find(({ pos }) => pos === $to.before())?.end ?? $to.parent.attrs
-      const $joined = (tr.docs[at + 1] ?? tr.doc).resolve(map.map(step.to))
-      if (!end.endsSection || end.docxIndex == null || $joined.depth !== 1) return
-      const pos = $joined.before()
-      found = [...found.filter((each) => each.pos !== pos), { pos, end }]
+      if ($from.depth !== 1 || $to.depth !== 1) return
+      const shown = isHistory
+        ? tr.before.nodeAt(
+            tr.mapping.maps
+              .slice(0, at)
+              .reduceRight((pos, earlier) => earlier.invert().map(pos, -1), $to.before()),
+          )
+        : null
+      const end = before.find(({ pos }) => pos === $to.before())?.end ?? (shown ?? $to.parent).attrs
+      const after = tr.docs[at + 1] ?? tr.doc
+      const [$first, $last] = [
+        after.resolve(map.map(step.from, -1)),
+        after.resolve(map.map(step.to)),
+      ]
+      if (end.docxIndex == null || !hasPlacedParts(end) || $last.depth !== 1) return
+      const parts: Part[] = [{ pos: $last.before(), end }]
+      if ($from.index(0) === $to.index(0)) {
+        if ($first.sameParent($last)) return
+        if (isHistory) parts[0]!.joinedTo = $first.before()
+        else parts.push({ pos: $first.before(), end, isFirst: true })
+      } else if (isJoinReverted || !end.endsSection) return
+      found = [...found.filter((each) => parts.every(({ pos }) => pos !== each.pos)), ...parts]
     })
   }
   return found
 }
 
-const isInGroup = (shell: unknown) =>
-  typeof shell === 'string' && JSON.parse(shell).group !== undefined
+/** whether the file has something at the paragraph that only one of its parts may have */
+const hasPlacedParts = (attrs: Attrs) =>
+  attrs.endsSection ||
+  attrs.sdtShell ||
+  ['bookmarks', 'hiddenBookmarks', 'commentStarts', 'commentEnds'].some((key) => attrs[key]?.length)
+
+/** the start and the end of a control with several paragraphs stay with the place in the file */
+function shellInPlace(attrs: Attrs): string | null {
+  const shell = sdtShellOf({ attrs })
+  return shell?.group === undefined
+    ? attrs.sdtShell
+    : JSON.stringify({ ...shell, tookPlaceOf: anchorOf({ attrs }) })
+}
 
 export function keepSectionEnds(
   transactions: readonly Transaction[],
   state: EditorState,
 ): Transaction | null {
   const { tr } = state
-  for (const { pos, end } of joinedSectionEnds(transactions, !!activeTracking(state))) {
-    const node = tr.doc.nodeAt(pos)
-    if (!node?.isTextblock || node.attrs.docxIndex === end.docxIndex) continue
+  const give = (pos: number, end: Attrs, isPutBefore?: boolean) => {
+    const { attrs } = tr.doc.nodeAt(pos)!
     const { docxIndex, docxEpoch, endsSection, sectPrChange } = end
-    const own = isInGroup(node.attrs.sdtShell) ? null : node.attrs.sdtShell
-    const sdtShell = end.sdtShell ?? own
     tr.setNodeMarkup(pos, undefined, {
-      ...node.attrs,
-      ...{ docxIndex, docxEpoch, endsSection, sectPrChange, sdtShell },
+      ...attrs,
+      ...{
+        docxIndex,
+        docxEpoch,
+        endsSection,
+        sectPrChange,
+        sdtShell: end.sdtShell ?? shellInPlace(attrs),
+      },
+      ...(isPutBefore && { isPutBefore }),
     })
   }
+  const parts = partsOfParagraphs(transactions, !!activeTracking(state))
+  const endsAgain = ({ pos, joinedTo }: Part) =>
+    joinedTo !== undefined && tr.doc.nodeAt(pos)?.attrs.endsSection
+  const isBeforeEnd = new Set(parts.filter(endsAgain).map(({ joinedTo }) => joinedTo))
+  for (const { pos, end, isFirst, joinedTo } of parts) {
+    if (isBeforeEnd.has(pos)) continue
+    const node = tr.doc.nodeAt(pos)
+    if (!node?.isTextblock) continue
+    if (joinedTo !== undefined) {
+      if (!end.sdtShell || node.attrs.sdtShell || !node.attrs.endsSection) continue
+      give(joinedTo, end)
+      give(pos, { ...end, sdtShell: null })
+      continue
+    }
+    if (node.attrs.docxIndex === end.docxIndex) continue
+    if (node.attrs.docxIndex != null && !end.endsSection) continue
+    give(pos, end, isFirst)
+  }
   return tr.docChanged ? tr.setMeta(TRACK_IGNORE, true) : null
+}
+
+/**
+ * A save reads the file back, where an empty paragraph that ends a section is a protected block.
+ * `next` (the file as read) with the paragraph that `prev` (the editor) has, for more text.
+ */
+export function keepEmptySectionEnds(prev: JsonNode, next: JsonNode): JsonNode {
+  const [before, after] = [prev.content ?? [], next.content ?? []]
+  if (before.length !== after.length) return next
+  const content = after.map((read, at) => {
+    const node = before[at]!
+    const isEmptyEnd = node.attrs?.endsSection && !node.content?.length
+    if (!isEmptyEnd || read.type !== 'docProtected') return read
+    const { docxIndex, docxEpoch } = read.attrs ?? {}
+    return { ...node, attrs: { ...node.attrs, docxIndex, docxEpoch, isPutBefore: false } }
+  })
+  return { ...next, content }
 }
 
 export const SectionEndExtension = Extension.create({
