@@ -95,8 +95,6 @@ export function lettersOfEdits(
 
 const areaOf = (letters: readonly LetterOnPage[]) =>
   rounded(around(letters.map(({ rect }) => rect)))
-const inOrder = (text: string) => [...text].sort().join('')
-const TAKEN = '\0'
 
 /** Where each new text stands, or nothing when the page does not show them all and nothing else. */
 export function placesOfTexts(
