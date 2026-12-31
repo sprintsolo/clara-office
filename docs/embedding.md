@@ -262,7 +262,7 @@ It prints an address to open in the browser, and the command that adds the serve
 Keyboard shortcuts, the dictionary, templates, themes, AutoText, options, and the signatures and seals of the PDF editor stay in the browser, for the site of the editors. No document is kept, and nothing you give in `settings`.
 
 - A browser may keep things apart for each site that embeds the editors. What a person sets up in your application is then not there in another application or in the stand-alone page. Where it does not keep them apart, all of them share it.
-- A browser can also be set to keep nothing for a frame of another site. The editor works, but the person starts again each time, and a theme cannot be saved into the gallery.
+- A browser can also be set to keep nothing for a frame of another site. The editor works, but the person starts again each time, and a theme or a signature is not kept.
 
 With `personal` your application keeps all of this instead, and it follows the person to another computer. The browser then keeps only the names of the installed fonts, which are of no use on another computer.
 

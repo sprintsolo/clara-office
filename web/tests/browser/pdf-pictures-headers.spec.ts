@@ -207,6 +207,18 @@ test('nothing is drawn without the Korean letters, and the next try gets them', 
   expect(letters.filter(({ isOfClara }) => !isOfClara)).toEqual([])
 })
 
+test('Chinese characters and signs of Korean documents get the same letters', async ({ page }) => {
+  await openGuide(page)
+  const letters = page.waitForResponse(KOREAN_FONT)
+  await writeHeader(page, '㈜韓國 ₩1,000')
+  expect((await letters).ok()).toBe(true)
+  await confirm(page)
+  await expect(sheet(page).locator('.pdf-stamp-preview')).toHaveCount(2)
+  const has = (text: string) =>
+    page.evaluate((text) => document.fonts.check('12px "Clara Sans KR"', text), text)
+  expect(await has('㈜韓₩')).toBe(true)
+})
+
 async function openInTab(context: BrowserContext) {
   const page = await context.newPage()
   await openGuide(page)

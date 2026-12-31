@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName } from 'pdf-lib'
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFInvalidObject, PDFName } from 'pdf-lib'
 import { expect, test } from 'vitest'
 import { openFileBackedDocument } from '../../apps/pdf/src/main/file-backed-document'
 import { UnsupportedPdfStructure } from '../../apps/pdf/src/main/pdf-file-reader'
@@ -54,6 +54,28 @@ test('a removed file leaves the PDF also when the document names it as belonging
   expect(belonging.lookup(0, PDFDict).get(PDFName.of('F'))).toEqual(
     PDFHexString.fromText(PLAN.name),
   )
+})
+
+test('what an object that pdf-lib cannot read refers to stays', async () => {
+  const before = await contract((pdf) => {
+    applyAttachments(pdf, { add: [QUOTE] })
+    const picture = pdf.context.register(pdf.context.stream('the picture'))
+    const unreadable = Buffer.from(`<< /StemV --5 /Picture ${picture} >>`)
+    const place = pdf.context.register(PDFInvalidObject.of(unreadable))
+    pdf.catalog.set(PDFName.of('Unreadable'), place)
+  })
+  const after = await withoutQuote(before)
+  expect(after.includes('three million won')).toBe(false)
+  expect(after.includes('/StemV --5')).toBe(true)
+  expect(after.includes('the picture')).toBe(true)
+})
+
+test('a file is removed from a PDF with a very long list', async () => {
+  const before = await contract((pdf) => {
+    applyAttachments(pdf, { add: [QUOTE] })
+    pdf.catalog.set(PDFName.of('Long'), pdf.context.obj(Array.from({ length: 200_000 }, () => 0)))
+  })
+  expect((await withoutQuote(before)).includes('three million won')).toBe(false)
 })
 
 test('a file is not removed by writing behind the bytes that hold it', async () => {

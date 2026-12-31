@@ -1,6 +1,15 @@
 import { readFileSync } from 'node:fs'
 import { nativeImage } from 'electron'
-import { clip, endPath, PDFDocument, popGraphicsState, pushGraphicsState, rectangle } from 'pdf-lib'
+import {
+  clip,
+  endPath,
+  PDFDocument,
+  popGraphicsState,
+  pushGraphicsState,
+  rectangle,
+  type PDFImage,
+  type PDFPage,
+} from 'pdf-lib'
 import { beforeAll, describe, expect, test, vi } from 'vitest'
 import {
   applyImageEdits,
@@ -133,24 +142,6 @@ describe('a picture that the page clips to its place', () => {
     )
   })
 
-  test('shows no less after its hidden half was cropped away', async () => {
-    const whole: Rect = [50, 250, 250, 350]
-    const pdf = await PDFDocument.create()
-    const page = pdf.addPage([PAGE.width, PAGE.height])
-    page.pushOperators(pushGraphicsState(), rectangle(50, 250, 100, 100), clip(), endPath())
-    const picture = await pdf.embedPng(pictureOf(255))
-    page.drawImage(picture, { x: 50, y: 250, width: 200, height: 100 })
-    page.pushOperators(popGraphicsState())
-    const bytes = await edited(await pdf.save(), {
-      kind: 'replaceImage',
-      pageIndex: 0,
-      oldRect: whole,
-      rect: PLACE,
-      image: pictureOf(255),
-    })
-    for (const x of [55, 145]) expect(isNear(await colorOnPage(bytes, x, 300), RED)).toBe(true)
-  })
-
   test('is whole after it was turned', async () => {
     const wide: Rect = [50, 200, 250, 300]
     const bytes = await edited(await pageWithPictures(255, wide), {
@@ -162,5 +153,87 @@ describe('a picture that the page clips to its place', () => {
     })
     expect(isNear(await colorOnPage(bytes, 150, 345), RED)).toBe(true)
     expect(isNear(await colorOnPage(bytes, 150, 155), RED)).toBe(true)
+  })
+})
+
+describe('the saved page shows new pixels of a picture as the screen did', () => {
+  const BLUE = [20, 60, 200]
+  const twoColors = (left: number[], right: number[]) => {
+    const row = [left, right].flatMap(([red, green, blue]) =>
+      Array.from({ length: 5 }, () => [blue!, green!, red!, 255]),
+    )
+    const pixels = Array.from({ length: 10 }, () => row).flat(2)
+    const size = { width: 10, height: 10 }
+    return pictures.createFromBitmap(new Uint8Array(pixels), size).toPNG().toString('base64')
+  }
+  async function pageWith(draw: (page: PDFPage, picture: PDFImage) => void): Promise<Uint8Array> {
+    const pdf = await PDFDocument.create()
+    const page = pdf.addPage([PAGE.width, PAGE.height])
+    draw(page, await pdf.embedPng(twoColors(RED, BLUE)))
+    return pdf.save()
+  }
+  const replaced = (bytes: Uint8Array, oldRect: Rect, image: string, rect = oldRect) =>
+    edited(bytes, { kind: 'replaceImage', pageIndex: 0, oldRect, rect, image })
+  const WIDE: Rect = [50, 250, 250, 350]
+  const halfShown = () =>
+    pageWith((page, picture) => {
+      page.pushOperators(pushGraphicsState(), rectangle(50, 250, 100, 100), clip(), endPath())
+      page.drawImage(picture, { x: 50, y: 250, width: 200, height: 100 })
+      page.pushOperators(popGraphicsState())
+    })
+
+  test('after the hidden half of a clipped one was cropped away', async () => {
+    const bytes = await replaced(await halfShown(), WIDE, pictureOf(255), PLACE)
+    for (const x of [55, 145]) expect(isNear(await colorOnPage(bytes, x, 300), RED)).toBe(true)
+  })
+
+  test('after a clipped one was flipped', async () => {
+    const bytes = await replaced(await halfShown(), WIDE, twoColors(BLUE, RED))
+    expect(isNear(await colorOnPage(bytes, 60, 300), BLUE)).toBe(true)
+    expect(isNear(await colorOnPage(bytes, 240, 300), RED)).toBe(true)
+  })
+
+  test('when it had been turned and saved before', async () => {
+    const page = await pageWith((page, picture) =>
+      page.drawImage(picture, { x: 50, y: 250, width: 100, height: 100 }),
+    )
+    const turned = await edited(page, {
+      kind: 'transformImage',
+      pageIndex: 0,
+      oldRect: PLACE,
+      rect: PLACE,
+      quarterTurns: 1,
+    })
+    const bytes = await replaced(turned, PLACE, (await renderImagePng(turned, 0, PLACE, 3))!)
+    for (const [y, color] of [
+      [340, RED],
+      [260, BLUE],
+    ] as const) {
+      expect(isNear(await colorOnPage(turned, 100, y), color)).toBe(true)
+      expect(isNear(await colorOnPage(bytes, 100, y), color)).toBe(true)
+    }
+  })
+
+  test('when the page draws it half transparent', async () => {
+    const page = await pageWith((page, picture) =>
+      page.drawImage(picture, { x: 50, y: 250, width: 100, height: 100, opacity: 0.5 }),
+    )
+    const bytes = await replaced(page, PLACE, (await renderImagePng(page, 0, PLACE, 3))!)
+    expect(isNear(await colorOnPage(bytes, 60, 300), await colorOnPage(page, 60, 300))).toBe(true)
+  })
+
+  test('and one in a page that lies on another moves whole', async () => {
+    const pdf = await PDFDocument.create()
+    const [sheet] = await pdf.embedPdf(await halfShown())
+    pdf.addPage([PAGE.width, PAGE.height]).drawPage(sheet!, { xScale: 0.5, yScale: 0.5 })
+    const bytes = await edited(await pdf.save(), {
+      kind: 'transformImage',
+      pageIndex: 0,
+      oldRect: [25, 125, 125, 175],
+      rect: [225, 25, 325, 75],
+    })
+    for (const y of [30, 70])
+      expect(isNear(await colorOnPage(bytes, 230, y), RED), String(y)).toBe(true)
+    expect(await colorOnPage(bytes, 320, 50)).toEqual([255, 255, 255])
   })
 })

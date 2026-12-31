@@ -140,6 +140,22 @@ describe('the properties of a document', () => {
     ])
   })
 
+  test('keep the metadata readable for XML', async () => {
+    const DC = ' xmlns:dc="http://purl.org/dc/elements/1.1/"'
+    const own = OF_LIBREOFFICE.replace(DC, '').replace('<dc:title>', `<dc:title${DC}>`)
+    const document = await changed(await contract(own), { title: 'a\u000bb\u{1F4C4}' })
+    expect(metadataStreams(document)[0]).toContain(
+      `<dc:title${DC}><rdf:Alt><rdf:li xml:lang="x-default">ab\u{1F4C4}</rdf:li></rdf:Alt></dc:title>`,
+    )
+  })
+
+  test('are changed although the metadata is damaged', async () => {
+    const damaged: typeof plain = (context) =>
+      context.stream('not compressed', { Subtype: 'XML', Filter: 'FlateDecode' })
+    const document = await changed(await contract(OF_LIBREOFFICE, damaged), { title: '최종본' })
+    expect(document.getTitle()).toBe('최종본')
+  })
+
   test('of a file without such metadata are changed too', async () => {
     const document = await changed(await contract(null), { title: '최종본' })
     expect(document.getTitle()).toBe('최종본')

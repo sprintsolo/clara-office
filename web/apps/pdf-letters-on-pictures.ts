@@ -9,8 +9,8 @@ const labels = inChosenLanguage({
 
 const FONT = 'Clara Sans KR'
 const WITHOUT_LATIN =
-  'U+1100-11FF, U+2460-24FF, U+2E80-9FFF, U+A960-A97F, U+AC00-D7FF, U+F900-FAFF, U+FF00-FFEF'
-const HANGUL = /\p{Script=Hangul}/u
+  'U+1100-11FF, U+203B, U+20A9, U+2100-9FFF, U+A960-A97F, U+AC00-D7FF, U+F900-FAFF, U+FF00-FFEF'
+const KOREAN = /[\p{Script=Hangul}\p{Script=Han}\u2460-\u24FF\u3200-\u33FF]/u
 const FIELDS = 'input:not([type=file]), textarea'
 const DRAWN_AS_PICTURES = ':is(.pdf-stamp-dialog, .pdf-sign-dialog, .pdf-static-text-dialog)'
 
@@ -41,12 +41,18 @@ function bringLetters(): Promise<void> {
   return letters
 }
 
+const waiting = new WeakSet<HTMLButtonElement>()
 async function pressWithLetters(button: HTMLButtonElement): Promise<void> {
+  if (waiting.has(button)) return
+  waiting.add(button)
   try {
     await bringLetters()
   } catch (error) {
+    if (!button.isConnected) return
     await showMessage({ message: labels.failed, detail: `${labels.detail} (${String(error)})` })
     return
+  } finally {
+    waiting.delete(button)
   }
   button.click()
 }
@@ -55,7 +61,7 @@ async function pressWithLetters(button: HTMLButtonElement): Promise<void> {
 export function drawKoreanLettersOnPictures(): void {
   window.addEventListener('input', ({ target }) => {
     if (target instanceof Element && target.matches(`${DRAWN_AS_PICTURES} :is(${FIELDS})`))
-      if (HANGUL.test((target as HTMLInputElement).value)) bringLetters().catch(() => {})
+      if (KOREAN.test((target as HTMLInputElement).value)) bringLetters().catch(() => {})
   })
   window.addEventListener(
     'click',
@@ -63,7 +69,7 @@ export function drawKoreanLettersOnPictures(): void {
       if (areLettersHere || !(event.target instanceof Element)) return
       const button = event.target.closest<HTMLButtonElement>('.modal-actions .btn-primary')
       const fields = button?.closest(DRAWN_AS_PICTURES)?.querySelectorAll<HTMLInputElement>(FIELDS)
-      if (!button || !fields || ![...fields].some(({ value }) => HANGUL.test(value))) return
+      if (!button || !fields || ![...fields].some(({ value }) => KOREAN.test(value))) return
       event.preventDefault()
       event.stopImmediatePropagation()
       void pressWithLetters(button)

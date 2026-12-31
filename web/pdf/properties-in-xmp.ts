@@ -11,10 +11,13 @@ import {
 
 const METADATA = PDFName.of('Metadata')
 const FILTER = PDFName.of('Filter')
+const PARAMETERS = PDFName.of('DecodeParms')
 const READABLE_FILTERS = [undefined, '/FlateDecode', '[ /FlateDecode ]']
 
+/** https://www.w3.org/TR/xml/#charsets */
+const NOT_IN_XML = /[^\t\n\r\u{20}-\u{D7FF}\u{E000}-\u{FFFD}\u{10000}-\u{10FFFF}]/gu
 const escaped = (text: string) =>
-  text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`)
+  text.replace(NOT_IN_XML, '').replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`)
 
 const inEveryLanguage = (text: string) =>
   `<rdf:Alt><rdf:li xml:lang="x-default">${text}</rdf:li></rdf:Alt>`
@@ -22,6 +25,8 @@ const inOrder = (text: string) => `<rdf:Seq><rdf:li>${text}</rdf:li></rdf:Seq>`
 const inAnyOrder = (texts: string[]) => () =>
   `<rdf:Bag>${texts.map((text) => `<rdf:li>${escaped(text)}</rdf:li>`).join('')}</rdf:Bag>`
 const asItIs = (text: string) => text
+
+const NAMESPACES = /\s+xmlns:[\w.-]+\s*=\s*(?:"[^"]*"|'[^']*')/g
 
 function withProperty(
   xmp: string,
@@ -32,8 +37,9 @@ function withProperty(
   const text = escaped(value)
   return xmp
     .replace(
-      new RegExp(`<${name}(?=[\\s/>])[^>]*?(?:/>|>[^]*?</${name}\\s*>)`, 'g'),
-      () => `<${name}>${written(text)}</${name}>`,
+      new RegExp(`<${name}(?=[\\s/>])([^>]*?)(?:/>|>[^]*?</${name}\\s*>)`, 'g'),
+      (_, attributes: string) =>
+        `<${name}${attributes.match(NAMESPACES)?.join('') ?? ''}>${written(text)}</${name}>`,
     )
     .replace(
       new RegExp(`(\\s${name}\\s*=\\s*)(?:"[^"]*"|'[^']*')`, 'g'),
@@ -41,19 +47,26 @@ function withProperty(
     )
 }
 
+function readXmp(stream: PDFRawStream): string | undefined {
+  if (!READABLE_FILTERS.includes(stream.dict.lookup(FILTER)?.toString())) return
+  if (stream.dict.has(PARAMETERS)) return
+  try {
+    const bytes = decodePDFRawStream(stream).decode()
+    return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)
+  } catch {
+    return
+  }
+}
+
 function changeXmp(document: PDFDocument, change: (xmp: string) => string): void {
   const place = document.catalog.get(METADATA)
   const stream = document.context.lookup(place)
   if (!(place instanceof PDFRef && stream instanceof PDFRawStream)) return
-  if (!READABLE_FILTERS.includes(stream.dict.lookup(FILTER)?.toString())) return
-  const xmp = new TextDecoder('utf-8', { ignoreBOM: true }).decode(
-    decodePDFRawStream(stream).decode(),
-  )
-  const changed = change(xmp)
-  if (changed === xmp) return
+  const xmp = readXmp(stream)
+  const changed = xmp && change(xmp)
+  if (!changed || changed === xmp) return
   const dict = stream.dict.clone()
   dict.delete(FILTER)
-  dict.delete(PDFName.of('DecodeParms'))
   document.context.assign(place, PDFRawStream.of(dict, new TextEncoder().encode(changed)))
 }
 

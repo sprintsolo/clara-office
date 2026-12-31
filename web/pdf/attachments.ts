@@ -1,6 +1,7 @@
 import {
   PDFArray,
   PDFDict,
+  PDFInvalidObject,
   PDFName,
   PDFRef,
   PDFStream,
@@ -22,7 +23,18 @@ const willBeAppended = ({ context }: PDFDocument): boolean => {
   return Object.getPrototypeOf(indirectObjects) !== Map.prototype
 }
 
+/** pdf-lib keeps the bytes of an object that it cannot read, and writes them as they are. */
+function namedInBytesOf(object: PDFInvalidObject): PDFRef[] {
+  const bytes = Buffer.alloc(object.sizeInBytes())
+  object.copyBytesInto(bytes, 0)
+  const references = bytes.toString('latin1').matchAll(/(\d+)\s+(\d+)\s+R\b/g)
+  return Array.from(references, ([, number, generation]) =>
+    PDFRef.of(Number(number), Number(generation)),
+  )
+}
+
 function partsOf(object: PDFObject | undefined): PDFObject[] {
+  if (object instanceof PDFInvalidObject) return namedInBytesOf(object)
   if (object instanceof PDFStream) return object.dict.values()
   if (object instanceof PDFDict) return object.values()
   return object instanceof PDFArray ? object.asArray() : []
@@ -31,10 +43,10 @@ function partsOf(object: PDFObject | undefined): PDFObject[] {
 function dropWhatNothingRefersTo({ context }: PDFDocument): void {
   const { Root, Info } = context.trailerInfo
   const found = new Set<PDFRef>()
-  const left = [Root, Info]
+  const left: (PDFObject | undefined)[] = [Root, Info]
   while (left.length > 0) {
     const next = left.pop()
-    if (!(next instanceof PDFRef)) left.push(...partsOf(next))
+    if (!(next instanceof PDFRef)) for (const part of partsOf(next)) left.push(part)
     else if (!found.has(next)) {
       found.add(next)
       left.push(context.lookup(next))

@@ -1,4 +1,4 @@
-// Modified by clara-office: a picture takes the frame it is clipped to along when it moves.
+// Modified by clara-office: what clips or turns a picture goes along when it moves, and ends with its old pixels.
 import { nativeImage } from 'electron'
 import {
   FPDF_PAGEOBJ_TEXT,
@@ -17,7 +17,7 @@ import {
   transformRect,
   walkPageText,
 } from './form-text'
-import type { FormChain, FormDrawTree } from './form-text'
+import type { FormChain, FormDrawTree, Mat } from './form-text'
 import type {
   ImageEditFailure,
   ImageEditInput,
@@ -46,6 +46,7 @@ interface ImageObj {
   bounds: [number, number, number, number]
   chain: FormChain
   ordinals: readonly number[]
+  toPage: Mat
 }
 
 function collectObjects(m: Pdfium, page: number): PageObj[] {
@@ -89,6 +90,7 @@ function collectImages(m: Pdfium, page: number): ImageObj[] {
       bounds: chain.length > 0 ? transformRect(local, toPage) : local,
       chain,
       ordinals,
+      toPage,
     })
   })
   for (const p of [bl, bb, br, bt]) m._free(p)
@@ -153,6 +155,7 @@ async function resolveImage(
       throw new Error(SHARED_TEMPLATE_IMAGE_REASON)
     }
     liftOutOfForms(m, page, target.obj, target.chain)
+    withClips(m)._FPDFPageObj_TransformClipPath(target.obj, ...target.toPage)
     target.chain = []
   }
   return target
@@ -195,6 +198,13 @@ function imageMatrix(rect: Rect, rotate: number): number[] {
   }
 }
 
+function setMatrix(m: Pdfium, obj: number, matrix: number[]): void {
+  const matPtr = m._malloc(24)
+  m.HEAPF32.set(matrix, matPtr >> 2)
+  m._FPDFPageObj_SetMatrix(obj, matPtr)
+  m._free(matPtr)
+}
+
 function insertImage(m: Pdfium, doc: number, page: number, edit: ImageEditInput): void {
   if (edit.kind !== 'insertImage') return
   const { width, height, bgra } = decodeImage(edit.image)
@@ -213,10 +223,7 @@ function insertImage(m: Pdfium, doc: number, page: number, edit: ImageEditInput)
     if (imgObj) m._FPDFPageObj_Destroy(imgObj)
     throw new Error('FPDFImageObj_SetBitmap failed')
   }
-  const matPtr = m._malloc(24)
-  m.HEAPF32.set(imageMatrix(edit.rect, edit.rotate ?? 0), matPtr >> 2)
-  m._FPDFPageObj_SetMatrix(imgObj, matPtr)
-  m._free(matPtr)
+  setMatrix(m, imgObj, imageMatrix(edit.rect, edit.rotate ?? 0))
   const textIdx = edit.layer === 'belowText' ? firstTextIndex(collectObjects(m, page)) : undefined
   if (textIdx !== undefined && m._FPDFPage_InsertObjectAtIndex) {
     if (!m._FPDFPage_InsertObjectAtIndex(page, imgObj, textIdx)) {
@@ -253,19 +260,58 @@ const QUARTER_TURN_MATS: ReadonlyArray<readonly [number, number, number, number]
 ]
 
 type Transform = Pdfium['_FPDFPageObj_Transform']
-type ReplaceImageInput = Extract<ImageEditInput, { kind: 'replaceImage' }>
+
+/** ISO 32000-1, annex C: no side of a page is longer */
+const MAX_PAGE_SIDE = 14400
+interface ClipFunctions {
+  _FPDFPageObj_TransformClipPath: Transform
+  _FPDFPageObj_GetClipPath(obj: number): number
+  _FPDFClipPath_CountPaths(clip: number): number
+  _FPDFClipPath_CountPathSegments(clip: number, path: number): number
+  _FPDFClipPath_GetPathSegment(clip: number, path: number, index: number): number
+  _FPDFPathSegment_GetPoint(segment: number, x: number, y: number): boolean
+  _FPDFPage_GetRotation(page: number): number
+}
+const withClips = (m: Pdfium) => m as Pdfium & ClipFunctions
 
 /** The clip is in page coordinates: left where it was, it would cut the moved picture off */
 const transformWithClip = (m: Pdfium, ...change: Parameters<Transform>): void => {
   m._FPDFPageObj_Transform(...change)
-  ;(m as Pdfium & { _FPDFPageObj_TransformClipPath: Transform })._FPDFPageObj_TransformClipPath(
-    ...change,
-  )
+  withClips(m)._FPDFPageObj_TransformClipPath(...change)
 }
 
-/** A cropped picture keeps its place, so what the clip showed of it has to stay visible */
-const isCropOf = (old: Rect, { rect, quarterTurns }: ReplaceImageInput): boolean =>
-  !quarterTurns && old.every((side, i) => (i < 2 ? rect[i]! - side : side - rect[i]!) > -0.01)
+/** PDFium tells the opacity of an object with its color, and a picture has none before one is set */
+function opacityOf(m: Pdfium, obj: number): number {
+  const at = m._malloc(16)
+  m._FPDFPageObj_SetStrokeColor(obj, 0, 0, 0, 255)
+  const known = m._FPDFPageObj_GetFillColor(obj, at, at + 4, at + 8, at + 12)
+  const opacity = known ? m.HEAP32[(at >> 2) + 3]! / 255 : 1
+  m._free(at)
+  return opacity
+}
+
+/** Widens the clip until it cuts nothing off: PDFium cannot take it away */
+function openClip(m: Pdfium & ClipFunctions, obj: number): void {
+  const clip = m._FPDFPageObj_GetClipPath(obj)
+  const at = m._malloc(8)
+  let [x1, y1, x2, y2] = [-Infinity, -Infinity, Infinity, Infinity]
+  for (let path = m._FPDFClipPath_CountPaths(clip) - 1; path >= 0; path--) {
+    const points = Array.from({ length: m._FPDFClipPath_CountPathSegments(clip, path) }, (_, i) => {
+      m._FPDFPathSegment_GetPoint(m._FPDFClipPath_GetPathSegment(clip, path, i), at, at + 4)
+      return [m.HEAPF32[at >> 2]!, m.HEAPF32[(at >> 2) + 1]!] as const
+    })
+    const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)]
+    x1 = Math.max(x1, Math.min(...xs))
+    y1 = Math.max(y1, Math.min(...ys))
+    x2 = Math.min(x2, Math.max(...xs))
+    y2 = Math.min(y2, Math.max(...ys))
+  }
+  m._free(at)
+  if (!(x2 - x1 > 0 && y2 - y1 > 0 && x2 < Infinity)) return
+  const [sx, sy] = [(2 * MAX_PAGE_SIDE) / (x2 - x1), (2 * MAX_PAGE_SIDE) / (y2 - y1)]
+  const [cx, cy] = [(x1 + x2) / 2, (y1 + y2) / 2]
+  m._FPDFPageObj_TransformClipPath(obj, sx, 0, 0, sy, cx - sx * cx, cy - sy * cy)
+}
 
 /** Optional center rotation, then the axis-aligned map old bounds → final rect
     (content orientation otherwise survives, as before) */
@@ -275,16 +321,14 @@ function applyImageGeometry(
   bounds: Rect,
   rect: Rect,
   quarterTurns?: number,
-  clipStays = false,
 ): void {
-  const transform = clipStays ? m._FPDFPageObj_Transform : transformWithClip.bind(null, m)
   let [ox1, oy1, ox2, oy2] = bounds
   const turns = (((quarterTurns ?? 0) % 4) + 4) % 4
   if (turns) {
     const cx = (ox1 + ox2) / 2
     const cy = (oy1 + oy2) / 2
     const [a, b, c, d] = QUARTER_TURN_MATS[turns]!
-    transform(obj, a, b, c, d, cx - a * cx - c * cy, cy - b * cx - d * cy)
+    transformWithClip(m, obj, a, b, c, d, cx - a * cx - c * cy, cy - b * cx - d * cy)
     if (turns % 2 === 1) {
       const w = ox2 - ox1
       const h = oy2 - oy1
@@ -298,7 +342,7 @@ function applyImageGeometry(
     const sx = (nx2 - nx1) / ow
     const sy = (ny2 - ny1) / oh
     // Post-multiplied axis-aligned map old bounds → new rect
-    transform(obj, sx, 0, 0, sy, nx1 - sx * ox1, ny1 - sy * oy1)
+    transformWithClip(m, obj, sx, 0, 0, sy, nx1 - sx * ox1, ny1 - sy * oy1)
   }
 }
 
@@ -316,8 +360,8 @@ async function transformImage(
   applyImageGeometry(m, target.obj, target.bounds, edit.rect, edit.quarterTurns)
 }
 
-/** Swap the image object's pixels for a new bitmap (matrix untouched: the footprint,
-    z-order and any original rotation stay), then apply the shared geometry pass */
+/** Swap the image object's pixels for a new bitmap (footprint and z-order stay; what turned
+    and clipped the old pixels would do it to the new ones again), then apply the shared geometry pass */
 async function replaceImage(
   m: Pdfium,
   page: number,
@@ -328,6 +372,10 @@ async function replaceImage(
   const target = await resolveImage(m, page, edit.oldRect, guard)
   if (edit.layer) moveToLayer(m, page, target.obj, edit.layer)
   const { width, height, bgra } = decodeImage(edit.image)
+  // PDFium keeps the opacity of the object, and the new pixels are drawn with it once more
+  const opacity = opacityOf(m, target.obj)
+  if (opacity > 0)
+    for (let i = 3; i < bgra.length; i += 4) bgra[i] = Math.min(255, bgra[i]! / opacity)
   const bufPtr = m._malloc(bgra.length)
   m.HEAPU8.set(bgra, bufPtr)
   const bmp = m._FPDFBitmap_CreateEx(width, height, FPDF_BITMAP_BGRA, bufPtr, width * 4)
@@ -343,8 +391,11 @@ async function replaceImage(
   m._FPDFBitmap_Destroy(bmp)
   m._free(bufPtr)
   if (!ok) throw new Error('FPDFImageObj_SetBitmap failed')
-  const clipStays = isCropOf(target.bounds, edit)
-  applyImageGeometry(m, target.obj, target.bounds, edit.rect, edit.quarterTurns, clipStays)
+  openClip(withClips(m), target.obj)
+  // The new pixels are upright on an upright page. A turned page may need the old matrix for them
+  if (withClips(m)._FPDFPage_GetRotation(page) === 0)
+    setMatrix(m, target.obj, imageMatrix(target.bounds, 0))
+  applyImageGeometry(m, target.obj, target.bounds, edit.rect, edit.quarterTurns)
 }
 
 async function deleteImage(
