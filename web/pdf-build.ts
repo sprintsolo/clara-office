@@ -33,6 +33,11 @@ export const PDF_REPLACED_MODULES = [
     stub: 'stub/pdf-save-pdf.ts',
   },
   {
+    id: './font-locate',
+    importer: 'apps/pdf/src/main/text-edit.ts',
+    stub: 'stub/pdf-font-locate.ts',
+  },
+  {
     id: './App',
     importer: 'apps/pdf/src/renderer/main.tsx',
     stub: 'stub/pdf-app.tsx',

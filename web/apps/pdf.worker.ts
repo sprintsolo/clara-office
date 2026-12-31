@@ -11,6 +11,7 @@ import { readUnlockedCopies, rememberPassword } from './pdf-lock'
 import { drawPdfMenu } from './pdf-menu'
 import { openDroppedPdfs } from './pdf-open'
 import { onLockChange } from './pdf-password'
+import { drawFieldsWithOwnFonts, writeTextWithOwnFonts } from './pdf-own-fonts'
 import { letEarlierEditsBeSaved, refuseChangesWhileReadOnly } from './pdf-read-only'
 import {
   keepNameWhilePagesChange,
@@ -23,6 +24,7 @@ import { isSignedCopy, signWithCertificateFiles } from './pdf-sign'
 const folderOfNewFiles = configuredDefaultSaveDir(app)
 shell.showItemInFolder = () => {}
 configurePdfRuntime({ preloadPath: '', openGeneratedPath: () => true })
+drawFieldsWithOwnFonts()
 
 serve({
   isDocument: (path) => isHandedOverAtOnce(path) || path === shownPdf().path || isSignedCopy(path),
@@ -37,6 +39,7 @@ serve({
       drawPdfMenu()
     })
     readUnlockedCopies()
+    writeTextWithOwnFonts()
     signWithCertificateFiles()
     fetchPdfiumWhenContentIsEdited()
     findShownPdfByFormerNames()

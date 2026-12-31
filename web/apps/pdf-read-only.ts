@@ -1,12 +1,9 @@
+import { pdfIsDirty } from '../../apps/pdf/src/main/pdf-main'
 import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
-import { dialog, ipcMain, wrapHandlers } from '../runtime/electron-main'
+import { dialog, wrapHandlers } from '../runtime/electron-main'
 import { isViewing } from '../runtime/host'
-import {
-  ARE_EDITS_PENDING,
-  IS_PASSWORD_OF_OWNER,
-  MAY_OPEN_AGAIN,
-  SAVE_TO_APPLICATION,
-} from '../runtime/pdf-channels'
+import { IS_PASSWORD_OF_OWNER, MAY_OPEN_AGAIN, SAVE_TO_APPLICATION } from '../runtime/pdf-channels'
+import { shownPdf } from './pdf-document'
 import { isClosedToChanges } from './pdf-password'
 import { SAVE_COPY_AS_IT_IS } from './pdf-save'
 
@@ -58,19 +55,15 @@ const REFUSAL = 'the document is open for viewing only, so it cannot be changed 
 
 export const isReadOnly = (): boolean => isViewing() || isClosedToChanges()
 
-let areEditsPending = false
-let mayBeSaved = false
+let hasEarlierEdits = false
 let wasReadOnly = false
 /** Only edits from before the document became read-only may still be saved. */
 export function letEarlierEditsBeSaved(): void {
-  if (isReadOnly() !== wasReadOnly) mayBeSaved = !wasReadOnly && areEditsPending
+  if (isReadOnly() !== wasReadOnly) hasEarlierEdits = !wasReadOnly && pdfIsDirty(shownPdf().view.id)
   wasReadOnly = isReadOnly()
 }
-ipcMain.on(ARE_EDITS_PENDING, (_event, arePending: boolean) => {
-  areEditsPending = arePending
-  mayBeSaved &&= arePending
-})
-const savesEarlierEdits = (channel: string): boolean => channel === PDF_CHANNELS.save && mayBeSaved
+const savesEarlierEdits = (channel: string): boolean =>
+  channel === PDF_CHANNELS.save && (hasEarlierEdits &&= pdfIsDirty(shownPdf().view.id))
 
 const { showOpenDialog } = dialog
 /** GenOffice asks for the file of an edit when the request has already begun. */

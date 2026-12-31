@@ -1,0 +1,7 @@
+/* GenOffice lays the fields of a page over all of it, and its text and links are out of reach. */
+.pdf-form-layer {
+  pointer-events: none;
+}
+.pdf-form-layer > * {
+  pointer-events: auto;
+}

@@ -1,5 +1,6 @@
-import { requestPdfClose } from '../../apps/pdf/src/main/pdf-main'
-import { dialog, ipcMain, post } from '../runtime/electron-main'
+import { pdfIsDirty, requestPdfClose } from '../../apps/pdf/src/main/pdf-main'
+import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
+import { dialog, eventFrom, ipcMain, post } from '../runtime/electron-main'
 import { betweenCommandsOfAgents, replaceDocument, replaceView } from '../runtime/host'
 import { readFileSync } from '../runtime/node/fs'
 import { oneAtATime } from '../runtime/one-at-a-time'
@@ -16,7 +17,7 @@ import {
 import { isPasswordOfOwner } from '../pdf/lock'
 import { filesOf } from './office-open'
 import { shownPdf, showPdf } from './pdf-document'
-import { handOverShownPdf } from './pdf-kept-writes'
+import { handOverShownPdf, isAheadOfApplication } from './pdf-kept-writes'
 
 const pdfs = filesOf('PDF', ['pdf'])
 
@@ -38,8 +39,20 @@ function putInPlaceOfShown(path: string): void {
 let isTextLeft = false
 ipcMain.on(IS_TEXT_LEFT, (_event, isLeft: boolean) => void (isTextLeft = isLeft))
 
+/** GenOffice asks only about edits that its page has reported. */
+function mayBeReplaced(): Promise<boolean> {
+  const { view } = shownPdf()
+  if (pdfIsDirty(view.id) || !isAheadOfApplication()) return requestPdfClose(view)
+  const report = (isDirty: boolean) =>
+    ipcMain.emit(PDF_CHANNELS.dirtyChanged, eventFrom(view), isDirty)
+  report(true)
+  const answer = requestPdfClose(view)
+  report(false)
+  return answer
+}
+
 async function askAboutEditsOfShown() {
-  const { mayGoOn, answer } = await askAboutEdits(() => requestPdfClose(shownPdf().view))
+  const { mayGoOn, answer } = await askAboutEdits(mayBeReplaced)
   const isSaved = async () => !isTextLeft && (await handOverShownPdf())
   return { mayGoOn: mayGoOn && (answer !== 'save' || (await isSaved())), answer }
 }

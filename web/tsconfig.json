@@ -19,6 +19,8 @@
   ],
   "exclude": [
     "pdf/lock.ts",
+    "pdf/draw-fields.ts",
+    "pdf/field-font.ts",
     "runtime/stub/auto-save.ts",
     "runtime/stub/doc2docx-lazy.ts",
     "runtime/stub/docs-agent-tools.ts",
@@ -71,6 +73,8 @@
     "tests/pdf-lock-genoffice.test.ts",
     "tests/pdf-lock.test.ts",
     "tests/pdf-read-only.test.ts",
+    "tests/pdf-korean-fields.test.ts",
+    "tests/pdf-own-fonts.test.ts",
     "tests/browser/pdf-signatures.spec.ts",
     "tests/pdf-signatures.test.ts",
     "tests/pdf-signing.test.ts",
