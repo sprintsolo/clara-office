@@ -7,6 +7,7 @@ import {
 } from 'react'
 import type { AutoSaveDefault, AutoSaveDefaultApi } from '@genoffice/ui'
 import * as original from '../../../apps/pdf/src/renderer/ribbon/PdfRibbon'
+import { useI18n } from '../../../apps/pdf/src/renderer/i18n/locale'
 import { useAutosave } from '../../../apps/pdf/src/renderer/useAutosave'
 import {
   isSavingAs,
@@ -16,7 +17,14 @@ import {
   writePendingWith,
 } from '../../apps/pdf-hand-over'
 import { ConversionProgress } from '../../apps/pdf-conversion-progress'
-import { showRibbon } from '../../apps/pdf-editor-for-agent'
+import { hasPagesNotSaved, onPanelShown, showRibbon } from '../../apps/pdf-editor-for-agent'
+import {
+  forgetPartsLeftOut,
+  onPartsLeftOut,
+  partsLeftOut,
+  sentenceOf,
+} from '../../apps/pdf-left-out'
+import { PAGE_EDIT_LABELS } from '../../apps/pdf-page-edit-labels'
 import type { MayExportPictures } from '../../apps/pdf-pictures'
 import { finishTyping, isTextUnfinished } from '../../apps/pdf-typing'
 import { ipcRenderer } from '../electron-renderer'
@@ -57,6 +65,21 @@ function SaveFailure({ t, reason }: { t: Host['t']; reason: string }) {
   const [isRead, setRead] = useState(false)
   if (isRead) return null
   return <Notice t={t} text={`${t('saveFailed')}: ${reason}`} onRead={() => setRead(true)} />
+}
+
+function PartsLeftOut({ t }: { t: Host['t'] }) {
+  const { lang } = useI18n()
+  const parts = useSyncExternalStore(onPartsLeftOut, partsLeftOut)
+  if (!parts.length) return null
+  return <Notice t={t} text={sentenceOf(parts, lang)} onRead={forgetPartsLeftOut} />
+}
+
+function SignatureWillGo({ t }: { t: Host['t'] }) {
+  const { lang } = useI18n()
+  const [isRead, setRead] = useState(false)
+  if (isRead) return null
+  const text = PAGE_EDIT_LABELS[lang].signatureWillGo
+  return <Notice t={t} text={text} onRead={() => setRead(true)} />
 }
 
 interface NewFile {
@@ -107,6 +130,7 @@ export function PdfRibbon({ h }: { h: Host }) {
   const saveState = latest === 'saved' && dirty ? 'idle' : latest
   const isRefused = latest === 'error' && !isOfEditor
   useAutoSave(dirty, saveState === 'saving')
+  const hasNewPages = useSyncExternalStore(onPanelShown, hasPagesNotSaved)
   const [refusal, setRefusal] = useState<string | null>(null)
   const makeFileWithEdits = useFileWithEdits(h, setRefusal)
   return (
@@ -135,6 +159,8 @@ export function PdfRibbon({ h }: { h: Host }) {
           setSplitPagesDlg: (isOpen) => void finishTyping().then(() => h.setSplitPagesDlg(isOpen)),
         }}
       />
+      <PartsLeftOut t={h.t} />
+      {hasNewPages && h.digitalSignatures.length > 0 && <SignatureWillGo t={h.t} />}
       {isRefused && <SaveFailure t={h.t} reason={error} />}
       {refusal && <Notice t={h.t} text={refusal} onRead={() => setRefusal(null)} />}
       <ConversionProgress text={h.t('exporting')} />

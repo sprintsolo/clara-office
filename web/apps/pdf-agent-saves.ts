@@ -1,5 +1,6 @@
 import type { SavePdfResult } from '../../apps/pdf/src/shared/ipc'
 import type { Done } from './pdf-agent-changes'
+import { startHearingPartsLeftOut, toldOfPartsLeftOut } from './pdf-left-out'
 
 const WRITTEN_BEFORE =
   'Earlier changes became part of the document before that: undo_pdf no longer reaches them, and page numbers follow ' +
@@ -20,11 +21,18 @@ function leftOut(): string {
 
 export async function hearingOfSave<T>(
   run: () => Promise<T>,
-): Promise<{ value: T; error?: string; leftOut: string }> {
+): Promise<{ value: T; error?: string; leftOut: string; notKept: string }> {
   written = null
+  startHearingPartsLeftOut()
   const value = await run()
   const result = written as SavePdfResult | null
-  return { value, leftOut: leftOut(), ...(result && !result.ok && { error: result.error }) }
+  const notKept = toldOfPartsLeftOut()
+  return {
+    value,
+    leftOut: leftOut(),
+    notKept,
+    ...(result && !result.ok && { error: result.error }),
+  }
 }
 
 const alsoLost = (): string =>
@@ -33,9 +41,10 @@ const alsoLost = (): string =>
 /** GenOffice writes the earlier changes into the file before it does what the user agreed to. */
 export async function afterEarlierChanges(run: () => Promise<Done>): Promise<Done> {
   written = null
+  startHearingPartsLeftOut()
   try {
     const done = await run()
-    return { ...done, output: done.output + alsoLost() }
+    return { ...done, output: `${done.output} ${toldOfPartsLeftOut()}`.trimEnd() + alsoLost() }
   } catch (error) {
     const { message } = error as Error
     const isToldAlready = message.includes('became part of the document')
