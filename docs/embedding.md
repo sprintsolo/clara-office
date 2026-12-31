@@ -370,7 +370,7 @@ After an error the editor shows the reason and nothing else. An empty document i
 - **A converted PDF is an export.** `PDF Converter` makes a Word, Excel, PowerPoint, HTML or Markdown file, and `onSave` gets it with `kind: 'export'`. A Markdown file with pictures comes as [several files](#several-files-at-once). The new file has no password. The person is told so when the PDF has one, and a PDF whose owner forbids copying is converted only after the person entered the password of the owner. While `mode` is `'viewing'` the person cannot enter it. For HTML and Markdown the editor opens `docs.html` in a frame that nobody sees, and removes it afterwards. Keep that page beside `pdf.html`. When your application hides the editor with `display: none` meanwhile, the file comes after it is shown again.
 - **The files of `Split PDF` come one by one**, each with a call of `onSave`, and not as one set.
 - **Signing:** when a person signs the document, `onSave` gets the signed copy as `'document'`, under the name that the person gave it. Refuse it, and the editor stays with the document as it was. The certificate and its password never reach the application.
-- **Left out:** GenOffice's built-in AI with its search for and creation of pictures, the recognition of text in scanned pages, and signing with a certificate that the operating system keeps. The last two need programs of the operating system. [The README](../README.md#not-working-yet) lists what is not there yet.
+- **Left out:** GenOffice's built-in AI with its search for and creation of pictures, and signing with a certificate that the operating system keeps, which needs a program of the operating system. [The README](../README.md#not-working-yet) lists what is not there yet.
 
 ## What your page needs
 

@@ -137,7 +137,7 @@ export function PdfRibbon({ h }: { h: Host }) {
       />
       {isRefused && <SaveFailure t={h.t} reason={error} />}
       {refusal && <Notice t={h.t} text={refusal} onRead={() => setRefusal(null)} />}
-      <ConversionProgress text={h.t('exporting')} />
+      <ConversionProgress t={h.t} />
     </>
   )
 }

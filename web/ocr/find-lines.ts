@@ -40,12 +40,7 @@ const LONG_LINE = 8
 
 const median = (sorted: number[]) => sorted[sorted.length >> 1]
 
-function sizeForModel({ width, height }: Pixels): Size {
-  const scale = Math.min(1, LONGEST_SIDE / Math.max(width, height))
-  const side = (length: number) =>
-    Math.max(SIDE_STEP, Math.round((length * scale) / SIDE_STEP) * SIDE_STEP)
-  return { width: side(width), height: side(height) }
-}
+const roundedUp = (length: number) => Math.ceil(Math.round(length) / SIDE_STEP) * SIDE_STEP
 
 function patchFrom(pixels: Int32Array, width: number): Patch {
   let sumX = 0
@@ -127,27 +122,25 @@ function edgesOf({ pixels, x, y }: Patch, slope: number, width: number): Edges {
   return edges
 }
 
-function stripOf(patch: Patch, pageSlope: number, map: Size, picture: Pixels): Strip {
+function stripOf(patch: Patch, pageSlope: number, width: number, scale: number): Strip {
   let slope = pageSlope
-  let edges = edgesOf(patch, slope, map.width)
+  let edges = edgesOf(patch, slope, width)
   const isLong = edges.right - edges.left >= LONG_LINE * (edges.bottom - edges.top)
   if (isLong && Math.abs(patch.slope) < STEEPEST_SLOPE) {
     slope = patch.slope
-    edges = edgesOf(patch, slope, map.width)
+    edges = edgesOf(patch, slope, width)
   }
   const length = edges.right - edges.left
   const thickness = edges.bottom - edges.top
   const growth = (length * thickness * GROWTH) / (2 * (length + thickness))
-  const scaleX = picture.width / map.width
-  const scaleY = picture.height / map.height
   return {
-    x: (patch.x + 0.5) * scaleX,
-    y: (patch.y + 0.5) * scaleY,
+    x: (patch.x + 0.5) / scale,
+    y: (patch.y + 0.5) / scale,
     angle: Math.atan(slope),
-    left: (edges.left - growth) * scaleX,
-    right: (edges.right + growth) * scaleX,
-    top: (edges.top - growth) * scaleY,
-    bottom: (edges.bottom + growth) * scaleY,
+    left: (edges.left - growth) / scale,
+    right: (edges.right + growth) / scale,
+    top: (edges.top - growth) / scale,
+    bottom: (edges.bottom + growth) / scale,
   }
 }
 
@@ -156,22 +149,26 @@ export async function findLines(
   model: Ort.InferenceSession,
   picture: Pixels,
 ): Promise<FoundLines> {
-  const size = sizeForModel(picture)
-  const wholePicture: Strip = {
+  const scale = Math.min(1, LONGEST_SIDE / Math.max(picture.width, picture.height))
+  const map = {
+    width: roundedUp(picture.width * scale),
+    height: roundedUp(picture.height * scale),
+  }
+  const pictureWithMargin: Strip = {
     x: 0,
     y: 0,
     angle: 0,
     left: 0,
-    right: picture.width,
+    right: map.width / scale,
     top: 0,
-    bottom: picture.height,
+    bottom: map.height / scale,
   }
-  const planes = drawStrip(picture, wholePicture, size, size, COLOR_LEVELS)
-  const { data } = await runModel(ort, model, planes, size)
-  const patches = patchesOf(data, size)
+  const planes = drawStrip(picture, pictureWithMargin, map, map, COLOR_LEVELS)
+  const { data } = await runModel(ort, model, planes, map)
+  const patches = patchesOf(data, map)
   const slope = slopeOfPage(patches)
   return {
-    strips: patches.map((patch) => stripOf(patch, slope, size, picture)),
+    strips: patches.map((patch) => stripOf(patch, slope, map.width, scale)),
     tilt: Math.atan(slope),
   }
 }

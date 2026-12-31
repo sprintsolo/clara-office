@@ -18,7 +18,7 @@ const LEAST_INK_IN_ROW = 0.004
 const INK_LEVEL = 0.3
 /** Specks of dust are darker than the letters, but few. */
 const SPECKS = 0.005
-/** The strokes of a letter such as 호 lie this far apart. */
+/** The strokes of one Korean letter can lie this far apart. */
 const ROWS_BETWEEN_STROKES = 3
 
 export const lengthOf = ({ from, to }: Run) => to - from

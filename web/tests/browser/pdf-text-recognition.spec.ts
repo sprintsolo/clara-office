@@ -1,0 +1,261 @@
+import { expect, test, type Page } from '@playwright/test'
+import { strFromU8, unzipSync } from 'fflate'
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { linesOn, photograph, scanOf, tablesIn, WIDTH, type DrawnWord } from '../scans'
+import { collectDownloads, open } from './editor'
+import { draw, isReady, saver, tab, tool } from './pdf'
+
+const ENGINE = /onnx|ort-wasm|recogni[sz]|may-recognize/
+const LIMITS = ['9 MB', 'Korean, English and digits', 'Hanja, Japanese', 'can be wrong']
+
+const openScan = (page: Page, file: Buffer<ArrayBuffer>) =>
+  open(page, 'pdf', 'scan.pdf', file, '', 'en')
+const dialog = (page: Page) => page.locator('dialog.co-dialog')
+const press = (page: Page, name: string) =>
+  dialog(page).getByRole('button', { name, exact: true }).click()
+const toast = (page: Page) => page.locator('.pdf-toast')
+const said = (page: Page, words: RegExp | string) =>
+  expect(page.getByText(words).first()).toBeVisible({ timeout: 90_000 })
+async function recognize(page: Page) {
+  await tab(page, 'View')
+  await tool(page, 'Recognize text')
+}
+const recognized = (page: Page, number: number) =>
+  page
+    .locator('.pdf-page')
+    .nth(number - 1)
+    .locator('.pdf-ocr-layer span')
+
+async function placesOnScreen(page: Page): Promise<DrawnWord[]> {
+  const sheet = (await page.locator('.pdf-page').first().boundingBox())!
+  const scale = WIDTH / sheet.width
+  const spans = await recognized(page, 1).evaluateAll((all) =>
+    all.map((span) => {
+      const { left, top, right, bottom } = span.getBoundingClientRect()
+      return { text: span.textContent.trim(), left, top, right, bottom }
+    }),
+  )
+  return spans.map(({ text, left, top, right, bottom }) => ({
+    text,
+    left: (left - sheet.x) * scale,
+    top: (top - sheet.y) * scale,
+    right: (right - sheet.x) * scale,
+    bottom: (bottom - sheet.y) * scale,
+  }))
+}
+
+/** PDF.js joins words that stand close to each other. */
+async function placesInFile(bytes: Uint8Array): Promise<DrawnWord[]> {
+  const loading = getDocument({ data: new Uint8Array(bytes), verbosity: 0 })
+  const page = await (await loading.promise).getPage(1)
+  const { height } = page.getViewport({ scale: 1 })
+  const { items } = await page.getTextContent()
+  await loading.destroy()
+  return items.flatMap((item) => {
+    if (!('str' in item)) return []
+    const [start, baseline] = [item.transform[4] as number, item.transform[5] as number]
+    const letter = item.width / item.str.length
+    return [...item.str.matchAll(/\S+/g)].map(({ 0: text, index }) => ({
+      text,
+      left: start + index * letter,
+      top: height - baseline - item.height * 0.8,
+      right: start + (index + text.length) * letter,
+      bottom: height - baseline + item.height * 0.2,
+    }))
+  })
+}
+
+/** The words whose middle no recognized word of the same length covers. A letter can be read wrong. */
+const besideTheirPlace = (places: DrawnWord[], name: string) =>
+  linesOn(name)
+    .flat()
+    .filter((word) => {
+      const [x, y] = [(word.left + word.right) / 2, (word.top + word.bottom) / 2]
+      return !places.some(
+        ({ text, left, top, right, bottom }) =>
+          text.length === word.text.length && left <= x && x <= right && top <= y && y <= bottom,
+      )
+    })
+    .map(({ text }) => text)
+
+function wordFile(bytes: Uint8Array) {
+  const parts = unzipSync(bytes)
+  const markup = strFromU8(parts['word/document.xml']!)
+  const table = markup.match(/<w:tbl>.*<\/w:tbl>/s)?.[0] ?? ''
+  return {
+    tables: tablesIn(bytes),
+    pointsInTable: [...table.matchAll(/<w:sz w:val="(\d+)"/g)].map(([, half]) => Number(half) / 2),
+    pictures: Object.keys(parts).filter((name) => /\.(png|jpe?g)$/.test(name)).length,
+    koreanRuns: (markup.match(/<w:r[ >].*?<\/w:r>/gs) ?? []).filter((run) => /[가-힣]/.test(run)),
+  }
+}
+async function convertToWord(page: Page) {
+  await tab(page, 'Home')
+  await tool(page, 'PDF Converter')
+  await page.getByRole('menuitem', { name: 'PDF to Word' }).click()
+  await expect(dialog(page)).toContainText('Save as')
+  await press(page, 'Save')
+}
+
+test('the words of a scan are read when the person asks, and lie on their places in the file', async ({
+  page,
+}) => {
+  const requests: string[] = []
+  const sizes: Promise<number>[] = []
+  page.context().on('request', (request) => requests.push(request.url()))
+  page.context().on('requestfinished', (request) => {
+    if (!ENGINE.test(request.url())) return
+    sizes.push(request.sizes().then(({ responseBodySize }) => responseBodySize))
+  })
+  const save = saver(page)
+  const problems = await openScan(page, await scanOf('table-turned-right', 'columns'))
+  await isReady(page)
+  await recognize(page)
+  for (const fact of LIMITS) await expect(dialog(page)).toContainText(fact)
+  expect(requests.filter((url) => /\.gz$|recognition\.worker/.test(url))).toEqual([])
+  await press(page, 'Cancel')
+  await expect(toast(page)).toHaveCount(0)
+  expect(requests.filter((url) => /\.gz$|recognition\.worker/.test(url))).toEqual([])
+
+  await recognize(page)
+  await press(page, 'Download and recognize')
+  await said(page, 'Recognized 2 of 2 scanned pages')
+  const downloaded = (await Promise.all(sizes)).reduce((sum, size) => sum + size, 0)
+  expect(LIMITS[0]).toBe(`${Math.round(downloaded / 1e6)} MB`)
+  const { origin } = new URL(page.url())
+  expect(requests.filter((url) => !/^(blob|data):/.test(url) && !url.startsWith(origin))).toEqual(
+    [],
+  )
+  expect(besideTheirPlace(await placesOnScreen(page), 'table-turned-right')).toEqual([])
+
+  await page.keyboard.press('ControlOrMeta+f')
+  await page.locator('.pdf-search-input').fill('사무용 의자')
+  const found = page.locator('.pdf-search-count')
+  await expect(found).toHaveText(/^1 ?\/ ?1$/)
+
+  const saved = await save()
+  expect(besideTheirPlace(await placesInFile(saved), 'table-turned-right')).toEqual([])
+  await expect(page.locator('.pdf-ocr-layer')).toHaveCount(0)
+  await expect(found).toHaveText(/^1 ?\/ ?1$/)
+  expect(problems).toEqual([])
+})
+
+test('the person stops, keeps the pages that are done, and goes on with the others', async ({
+  page,
+}) => {
+  await openScan(page, await scanOf(...Array<string>(6).fill('small-print')))
+  await isReady(page)
+  await recognize(page)
+  await press(page, 'Download and recognize')
+  await said(page, 'Recognizing scanned pages: 1 / 6')
+  await toast(page).getByRole('button', { name: 'Cancel' }).click()
+  await said(page, /Stopped recognizing scanned pages: [1-5] of 6/)
+  await expect(recognized(page, 1).first()).toBeAttached()
+
+  await recognize(page)
+  await expect(dialog(page)).toHaveCount(0)
+  await said(page, /Recognized [1-5] of [1-5] scanned pages/)
+  await expect(recognized(page, 1).first()).toBeAttached()
+})
+
+test('a save during the recognition does not end it', async ({ page }) => {
+  const save = saver(page)
+  await openScan(page, await scanOf(...Array<string>(4).fill('small-print')))
+  await isReady(page)
+  await draw(page, page, 'Rectangle', [0.4, 0.4], [0.6, 0.6])
+  await recognize(page)
+  await press(page, 'Download and recognize')
+  await said(page, 'Recognizing scanned pages: 1 / 4')
+  await save()
+  await expect(toast(page)).toHaveCount(0, { timeout: 90_000 })
+  for (const number of [2, 3, 4]) {
+    await page
+      .locator('.pdf-thumb')
+      .nth(number - 1)
+      .click()
+    await expect(
+      page
+        .locator('.pdf-page')
+        .nth(number - 1)
+        .locator('.pdf-ocr-layer span, .textLayer span')
+        .first(),
+    ).toBeAttached()
+  }
+})
+
+test('the recognition goes on while the tab is behind another one', async ({ page }) => {
+  await openScan(page, await scanOf('small-print', 'small-print'))
+  await isReady(page)
+  await recognize(page)
+  await page.evaluate(() => {
+    window.requestAnimationFrame = () => 0
+  })
+  await press(page, 'Download and recognize')
+  await said(page, 'Recognized 2 of 2 scanned pages')
+})
+
+test('an engine that does not start is no page without text, and one that has started is not asked about again', async ({
+  page,
+}) => {
+  await openScan(page, await scanOf('table'))
+  await isReady(page)
+  await page.route(/\.onnx.*\.gz$/, (route) => route.abort())
+  await recognize(page)
+  await press(page, 'Download and recognize')
+  await expect(dialog(page)).toContainText('Text recognition could not be started')
+  await press(page, 'OK')
+  await expect(page.getByText(/No text was found|No scanned pages/)).toHaveCount(0)
+  await expect(toast(page)).toHaveCount(0)
+
+  await page.unroute(/\.onnx.*\.gz$/)
+  await recognize(page)
+  await press(page, 'Download and recognize')
+  await said(page, 'Recognized 1 of 1 scanned pages')
+
+  await page.reload()
+  await isReady(page)
+  await recognize(page)
+  await said(page, 'Recognized 1 of 1 scanned pages')
+})
+
+test('a tilted table becomes one table in Word, with a Korean font, and a photograph stays a picture', async ({
+  page,
+}) => {
+  const downloads = collectDownloads(page)
+  await openScan(page, await scanOf('table-turned-right', photograph()))
+  await isReady(page)
+  await convertToWord(page)
+  for (const fact of LIMITS) await expect(dialog(page)).toContainText(fact)
+  await press(page, 'Download and recognize')
+  await expect.poll(() => downloads.length, { timeout: 90_000 }).toBe(1)
+  await expect(dialog(page)).toContainText('Page(s) 2 ')
+  await expect(dialog(page)).toContainText('proofread')
+  const { tables, pointsInTable, koreanRuns, pictures } = wordFile(await downloads[0]!.bytes)
+  expect(tables).toHaveLength(1)
+  expect(Math.max(...pointsInTable) - Math.min(...pointsInTable)).toBeLessThanOrEqual(0.5)
+  expect(tables[0]!.map((cells) => cells.filter(Boolean))).toContainEqual([
+    '1',
+    '사무용 의자',
+    '24',
+    '1,234,000',
+  ])
+  expect(koreanRuns.length).toBeGreaterThan(10)
+  expect(koreanRuns.filter((run) => !run.includes('w:eastAsia="Malgun Gothic"'))).toEqual([])
+  expect(pictures).toBe(1)
+})
+
+test('whoever keeps the pages as pictures gets pictures, and nothing is downloaded', async ({
+  page,
+}) => {
+  const requests: string[] = []
+  page.context().on('request', (request) => requests.push(request.url()))
+  const downloads = collectDownloads(page)
+  await openScan(page, await scanOf('table'))
+  await isReady(page)
+  await convertToWord(page)
+  await press(page, 'Keep as pictures')
+  await expect.poll(() => downloads.length, { timeout: 30_000 }).toBe(1)
+  const { tables, pictures, koreanRuns } = wordFile(await downloads[0]!.bytes)
+  expect({ tables, pictures, koreanRuns }).toEqual({ tables: [], pictures: 1, koreanRuns: [] })
+  expect(requests.filter((url) => /\.onnx|ort-wasm/.test(url))).toEqual([])
+})

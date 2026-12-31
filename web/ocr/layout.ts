@@ -1,11 +1,11 @@
-import type { OcrChar, OcrLine } from '../../packages/pdf2docx/src/ocr'
 import type { FoundLines } from './find-lines'
 import type { Size } from './picture'
+import type { Box, RecognizedLine } from './recognition'
 import type { Line } from './words'
 
 /**
  * `seen`: boxes lie on the ink, also on a tilted page. `levelled`: boxes as if the page had been
- * scanned straight, where the lines of one row share one height and one middle.
+ * scanned straight, where the lines of one row share one size and one middle.
  */
 export type Placement = 'seen' | 'levelled'
 
@@ -19,7 +19,6 @@ interface Block {
 }
 
 type Row = Block[]
-type Box = OcrLine['box']
 
 /** The edges of a box above and below the baseline, in ems. */
 interface Reach {
@@ -31,7 +30,7 @@ const LETTERS_WITH_MARGIN: Reach = { above: 0.9, below: 0.21 }
 /** The converter to Word takes the size and the baseline of the letters from boxes of these forms. */
 const KOREAN_FOR_CONVERTER: Reach = { above: 0.81, below: 0.301 }
 const LATIN_FOR_CONVERTER: Reach = { above: 0.9495, below: 0.4394 }
-const SEPARATOR: OcrChar = { text: ' ', box: { x0: 0, y0: 1, x1: 0, y1: 1 } }
+const SEPARATOR = { text: ' ', box: { x0: 0, y0: 1, x1: 0, y1: 1 } }
 
 const SAME_SIZE = 0.06
 const FEWEST_LINES_IN_COLUMN = 4
@@ -145,7 +144,7 @@ const around = (boxes: Box[]): Box => ({
   y1: Math.max(...boxes.map((box) => box.y1)),
 })
 
-function withBoxes(line: Line, boxes: Box[]): OcrLine {
+function withBoxes(line: Line, boxes: Box[]): RecognizedLine {
   const chars = line.words.flatMap(({ text }, index) => [
     ...(index ? [SEPARATOR] : []),
     ...[...text].map((character) => ({ text: character, box: boxes[index]! })),
@@ -162,7 +161,7 @@ function onPage(left: number, right: number, top: number, bottom: number, page: 
   }
 }
 
-function seenLine({ line, em }: Block, page: Size): OcrLine {
+function seenLine({ line, em }: Block, page: Size): RecognizedLine {
   const { above, below } = LETTERS_WITH_MARGIN
   const middle = line.baseline + ((below - above) / 2) * em
   const halfHeight = ((above + below) / 2) * em
@@ -174,11 +173,12 @@ function seenLine({ line, em }: Block, page: Size): OcrLine {
   return withBoxes(line, boxes)
 }
 
-function levelledRow(row: Row, page: Size): OcrLine[] {
-  const { above, below } = row.some(isMostlyKorean) ? KOREAN_FOR_CONVERTER : LATIN_FOR_CONVERTER
+function levelledRow(row: Row, page: Size): RecognizedLine[] {
   const em = median(row.map((block) => block.em))
   const baseline = median(row.map((block) => block.baseline))
-  return row.map(({ line, left }) => {
+  return row.map((block) => {
+    const { line, left } = block
+    const { above, below } = isMostlyKorean(block) ? KOREAN_FOR_CONVERTER : LATIN_FOR_CONVERTER
     const start = left - line.words[0]!.left
     const boxes = line.words.map((word) =>
       onPage(
@@ -198,7 +198,7 @@ export function placeLines(
   tilt: FoundLines['tilt'],
   placement: Placement,
   page: Size,
-): OcrLine[] {
+): RecognizedLine[] {
   const blocks = evenSizes(lines.map((line) => levelled(line, tilt, page)))
   return inReadingOrder(blocks).flatMap((row) =>
     placement === 'seen' ? row.map((block) => seenLine(block, page)) : levelledRow(row, page),

@@ -98,6 +98,22 @@ export const COPIED = [
     text: 'web/licenses/MPL-1.1.txt',
   },
   {
+    name: 'The libraries inside ONNX Runtime 1.31.1',
+    license: 'a license for each library',
+    url: 'https://github.com/microsoft/onnxruntime/blob/v1.31.1/ThirdPartyNotices.txt',
+    files: ['web/node_modules/onnxruntime-web/dist/*'],
+    note: 'The list is that of the publisher for all builds, without its e-mail addresses. The runtime is compressed and otherwise unchanged.',
+    text: 'web/licenses/onnxruntime-parts.txt',
+  },
+  {
+    name: 'PP-OCRv6_tiny_det and korean_PP-OCRv5_mobile_rec, the models that recognize text',
+    license: 'Apache-2.0',
+    url: 'https://huggingface.co/PaddlePaddle',
+    files: ['web/ocr/models/*'],
+    note: `By the PaddlePaddle authors. The revisions are 2ba1506c0380b8f0b03dd142459aac66d4421f6c and 5c6f574b8e2230adf4287b33e736d71b9fabd28e, and the SHA-256 of each inference.onnx is 193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8 and 92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08. The weights were rounded to half precision and the files compressed by clara-office with web/scripts/recognition-models.py, which checks both.`,
+    text: APACHE,
+  },
+  {
     name: 'Korean spelling dictionary, hunspell-dict-ko 0.7.94',
     license: 'GPL-3.0-or-later',
     url: 'https://github.com/spellcheck-ko/hunspell-dict-ko/tree/0.7.94',

@@ -14,6 +14,7 @@ import {
   isTextFormat,
   type ConversionState,
   type Converted,
+  type ConverterJob,
   type ExportedFile,
   type FailureReason,
   type FromWord,
@@ -103,16 +104,25 @@ async function sayWhatIsNoText(
   format: PdfConvertFormat,
   { pageResults, scannedDocument }: Converted,
 ): Promise<void> {
-  const pages = pageResults.filter(({ status }) => status !== 'ok' && status !== 'ocr')
-  if (pages.length === 0) return
+  const recognized = pageResults.filter(({ status }) => status === 'ocr')
+  const noText = pageResults.filter(({ status }) => status !== 'ok' && status !== 'ocr')
   const isAll =
     format === 'md' ? pageResults.every(({ status }) => status === 'scanned') : scannedDocument
+  const { someScanned, scanned } = WORDINGS[format]
+  const facts = [
+    { pages: noText, wording: isAll ? scanned : someScanned },
+    { pages: recognized, wording: ['recognized', 'recognizedDetail'] as const },
+  ].filter(({ pages }) => pages.length > 0)
+  if (facts.length === 0) return
   const labels = labelsNow()
-  const [message, detail] = WORDINGS[format][isAll ? 'scanned' : 'someScanned']
   await dialog.showMessageBox({
     type: 'info',
-    message: labels[message],
-    detail: labels[detail].replace('{pages}', pages.map(({ page }) => page).join(', ')),
+    message: labels[facts[0]!.wording[0]],
+    detail: facts
+      .map(({ pages, wording: [, detail] }) =>
+        labels[detail].replace('{pages}', pages.map(({ page }) => page).join(', ')),
+      )
+      .join('\n\n'),
   })
 }
 
@@ -129,6 +139,20 @@ function explain(error: unknown): string {
   return reasons[reason]
 }
 
+const convertShowingPages = (job: ConverterJob): Promise<Converted> =>
+  convertInWorker(job, (done) => show({ done }))
+
+/** The converter wants the text of a scan at once, and recognizing it takes a while. */
+async function convertWithScans(job: ConverterJob): Promise<Converted> {
+  const converted = await convertShowingPages(job)
+  if (converted.scans.length === 0) return converted
+  show('working')
+  const { recognizeScans } = await import('../ocr/scans')
+  const { scans } = converted
+  const recognized = await recognizeScans(scans, (read) => show({ read, scans: scans.length }))
+  return recognized ? convertShowingPages({ ...job, recognized }) : converted
+}
+
 async function convertFile(path: string, format: PdfConvertFormat): Promise<void> {
   try {
     const pdf = await unlocked(readFileSync(path) as Uint8Array)
@@ -136,9 +160,7 @@ async function convertFile(path: string, format: PdfConvertFormat): Promise<void
     if (!target) return
     show('working')
     const isText = isTextFormat(format)
-    const converted = await convertInWorker({ pdf, format: isText ? 'docx' : format }, (done) =>
-      show({ done }),
-    )
+    const converted = await convertWithScans({ pdf, format: isText ? 'docx' : format })
     show('working')
     const title = basename(target, `.${format}`)
     const files = isText

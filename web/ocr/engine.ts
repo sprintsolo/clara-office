@@ -1,8 +1,8 @@
 import type * as Ort from 'onnxruntime-web/wasm'
-import type { OcrRecognition } from '../../packages/pdf2docx/src/ocr'
 import { findLines } from './find-lines'
 import { placeLines, type Placement } from './layout'
 import { paperShare, type Pixels } from './picture'
+import type { RecognizedPage } from './recognition'
 import { readLine, type ReadStrip } from './read-lines'
 import { linesFrom } from './words'
 
@@ -16,7 +16,7 @@ export interface Models {
 }
 
 export interface Engine {
-  recognize(picture: Pixels, placement: Placement): Promise<OcrRecognition>
+  recognize(picture: Pixels, placement: Placement): Promise<RecognizedPage>
   release(): Promise<void>
 }
 
