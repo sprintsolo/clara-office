@@ -17,7 +17,7 @@ function algorithmNamed(name: string) {
   if (!algorithm) throw new Error(`Digest method not supported: ${name}`)
   return algorithm
 }
-function asNodeHash(state: NobleHash) {
+export function asNodeHash(state: NobleHash) {
   const hash = {
     update(data: string | Uint8Array, encoding: BufferEncoding = 'utf8') {
       state.update(typeof data === 'string' ? Buffer.from(data, encoding) : data)
