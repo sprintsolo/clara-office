@@ -5,6 +5,7 @@ import {
   type TextEditInput,
   type TextInsertInput,
 } from '../../apps/pdf/src/shared/ipc'
+import { inWholeSyllables } from '../pdf/drawn-letters'
 import { KOREAN_FONT } from '../runtime/pdf-fonts'
 import { findSystemFont } from '../runtime/stub/pdf-font-locate'
 
@@ -18,9 +19,6 @@ export const byName = (font: string | undefined) => {
   const family = font && familyOf.get(font)
   return family ? systemFontId(family) : font
 }
-
-/** The name of a file of a Mac has its syllables in parts, and so has text that is copied from it. */
-export const inWholeSyllables = (text: string) => text.normalize('NFC')
 
 export const editByName = (edit: TextEditInput): TextEditInput => ({
   ...edit,

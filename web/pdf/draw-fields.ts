@@ -29,8 +29,7 @@ const ACTIONS = PDFName.of('AA')
 const FORMAT_ACTION = PDFName.of('F')
 const NEEDS_APPEARANCES = PDFName.of('NeedAppearances')
 
-/** What Acrobat gives a field of several lines whose size is automatic. */
-const LARGEST_AUTOMATIC_SIZE = 12
+const AUTOMATIC_SIZE_OF_ACROBAT = 12
 const SMALLEST_SIZE = 4
 const LINE_SPACING = 1.2
 
@@ -53,7 +52,6 @@ function canDraw(font: PDFFont, text: string): boolean {
   return [...text].every((each) => /[\n\r]/.test(each) || characters.has(each.codePointAt(0)!))
 }
 
-/** pdf-lib draws every text from the left. */
 const isWrittenFromTheRight = (text: string) => /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(text)
 
 const hasFont = (appearance: string) => /\sTf\b/.test(appearance)
@@ -96,7 +94,7 @@ function fitted(field: PDFTextField, widget: PDFWidgetAnnotation, font: PDFFont,
 
   const appearance = widget.getDefaultAppearance() ?? field.acroField.getDefaultAppearance() ?? ''
   const given = fontSizeIn(appearance)
-  let size = given || LARGEST_AUTOMATIC_SIZE
+  let size = given || AUTOMATIC_SIZE_OF_ACROBAT
   while (
     !given &&
     size > SMALLEST_SIZE &&
@@ -180,10 +178,9 @@ function drawAllInsteadOfAsking(document: PDFDocument): void {
   if (isShown.every(Boolean)) form.acroForm.dict.delete(NEEDS_APPEARANCES)
 }
 
-/** Changes how pdf-lib draws the fields of every document. `beforeWriting` may throw to keep a document from being written. */
 export function drawFieldsWithFonts(
   fontFor: (text: string) => Buffer | null,
-  beforeWriting: () => void,
+  throwIfUnwritable: () => void,
 ): void {
   const drawn = new WeakSet<PDFDocument>()
   const embedded = new WeakMap<PDFDocument, Map<Buffer, PDFFont>>()
@@ -229,7 +226,7 @@ export function drawFieldsWithFonts(
   PDFDocument.prototype.flush = async function () {
     if (drawn.has(this)) drawAllInsteadOfAsking(this)
     drawn.delete(this)
-    beforeWriting()
+    throwIfUnwritable()
     return flush.call(this)
   }
 }

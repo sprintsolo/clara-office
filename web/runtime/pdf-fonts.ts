@@ -60,7 +60,7 @@ export function loadStandIn(family: string, style: FontStyle): Buffer | null {
   return file ? load(addressOf.get(`${file}-${style}.ttf`)!) : null
 }
 
-/** GenOffice leaves out text whose font failed, and saves the rest. A font that did not arrive has to stop the save instead. */
+/** GenOffice leaves out text whose font failed, and saves the rest. */
 export function stopIfFontFailed(): void {
   if (failuresInSave?.length) throw failuresInSave[0]
 }

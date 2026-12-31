@@ -2,7 +2,6 @@
 # requires-python = ">=3.11"
 # dependencies = ["fonttools==4.61.1"]
 # ///
-"""Builds Clara Sans KR, the font that the PDF editor puts Korean text into a file with."""
 import gzip
 import hashlib
 from io import BytesIO

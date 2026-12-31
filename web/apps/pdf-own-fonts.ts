@@ -5,6 +5,7 @@ import {
   type ValidateTextEditsRequest,
 } from '../../apps/pdf/src/shared/ipc'
 import { drawFieldsWithFonts } from '../pdf/draw-fields'
+import { inWholeSyllables } from '../pdf/drawn-letters'
 import { wrapHandler } from '../runtime/electron-main'
 import {
   loadKoreanFont,
@@ -14,13 +15,7 @@ import {
   stopIfFontFailed,
 } from '../runtime/pdf-fonts'
 import { pathOfWasm } from '../runtime/pdf-wasm'
-import {
-  byName,
-  editByName,
-  insertByName,
-  inWholeSyllables,
-  OFFERED_FONTS,
-} from './pdf-font-choice'
+import { byName, editByName, insertByName, OFFERED_FONTS } from './pdf-font-choice'
 
 function fontForField(text: string): Buffer | null {
   noticingFailure(() => pathOfWasm('harfbuzz'))
