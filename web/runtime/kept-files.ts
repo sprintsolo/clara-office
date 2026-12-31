@@ -14,6 +14,7 @@ import {
   APP_SETTINGS,
   isKeptFile,
   KEYBOARDS,
+  SIGNATURES,
   USER_DATA,
   type KeptFile,
   type KeptFolder,
@@ -105,12 +106,27 @@ const USES_FOLDER: Record<string, KeptFolder> = {
 }
 /** Another tab may have added a file, and a person with many large ones needs them only here. */
 async function bring(folder: KeptFolder): Promise<void> {
-  const files = await ask<KeptFile[]>('kept-files', folder, true)
+  const files = await ask<KeptFile[]>('kept-files', `${folder}/`, true)
   const onDisk = `${USER_DATA}/${folder}`
   makeDirs(onDisk)
   for (const name of readdirSync(onDisk) as string[])
     if (isKeptFile(`${folder}/${name}`)) rmSync(`${onDisk}/${name}`)
   for (const { name, bytes } of files) placeFile(`${USER_DATA}/${name}`, bytes)
+}
+
+const USES_SIGNATURES = /^pdf:(?:list-signatures|add-signature|remove-signature)$/
+const SIGNATURES_FILE = `${USER_DATA}/${SIGNATURES}`
+/** Another tab may have added one. */
+async function bringSignatures(): Promise<void> {
+  const [file] = await ask<KeptFile[]>('kept-files', SIGNATURES, true)
+  if (file) placeFile(SIGNATURES_FILE, file.bytes)
+  else rmSync(SIGNATURES_FILE, { force: true })
+}
+let signatures: Promise<unknown> = Promise.resolve()
+function inTurn<T>(use: () => Promise<T>): Promise<T> {
+  const turn = signatures.then(use)
+  signatures = turn.catch(() => {})
+  return turn
 }
 
 const SAVES_TEMPLATE = /:save-(as-)?template$/
@@ -132,6 +148,15 @@ export function keepWhatThePersonSetsUp(): void {
         await bring(USES_FOLDER[channel]!)
         return handler(...args)
       },
+  )
+  wrapHandlers(
+    (channel) => USES_SIGNATURES.test(channel),
+    (_channel, use) =>
+      (...args) =>
+        inTurn(async () => {
+          await bringSignatures()
+          return use(...args)
+        }),
   )
   wrapHandlers(
     (channel) => SAVES_TEMPLATE.test(channel),

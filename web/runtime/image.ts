@@ -130,16 +130,18 @@ export class NativeImage {
     return Buffer.from(out)
   }
 
+  /** BGRA with the colors multiplied by the opacity, as Electron gives it. */
   toBitmap(): Buffer {
     if (!this.headerSize) return Buffer.alloc(0)
     if (!this.decoded) return unavailable('nativeImage.toBitmap')()
     const { rgba } = this.decoded
     const bgra = Buffer.allocUnsafe(rgba.byteLength)
     for (let i = 0; i < rgba.byteLength; i += 4) {
-      bgra[i] = rgba[i + 2]!
-      bgra[i + 1] = rgba[i + 1]!
-      bgra[i + 2] = rgba[i]!
-      bgra[i + 3] = rgba[i + 3]!
+      const alpha = rgba[i + 3]!
+      bgra[i] = Math.round((rgba[i + 2]! * alpha) / 255)
+      bgra[i + 1] = Math.round((rgba[i + 1]! * alpha) / 255)
+      bgra[i + 2] = Math.round((rgba[i]! * alpha) / 255)
+      bgra[i + 3] = alpha
     }
     return bgra
   }
@@ -194,6 +196,10 @@ export type ThumbnailProvider = (
   maxSize: { width: number; height: number },
 ) => Promise<NativeImage>
 
+/**
+ * Electron reads the colors as multiplied by the opacity. GenOffice's PDF editor passes PDFium's, which are not,
+ * so a half transparent picture gets lighter on the desktop.
+ */
 function bgraToRgba(bgra: Uint8Array): Uint8Array {
   const rgba = new Uint8Array(bgra.byteLength)
   for (let i = 0; i < bgra.byteLength; i += 4) {

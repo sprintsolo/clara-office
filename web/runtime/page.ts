@@ -41,7 +41,7 @@ import {
   writeKeptText,
 } from './kept'
 import { askToForgetEverything, askWhereToSave } from './kept-dialogs'
-import { APP_SETTINGS, KEYBOARDS, type KeptFolder } from './kept-names'
+import { APP_SETTINGS, KEYBOARDS } from './kept-names'
 import { changeLanguage, inChosenLanguage, language, onMac } from './language'
 import { takeHandover, type HandedDocument } from './new-tab'
 import {
@@ -360,7 +360,7 @@ async function openPage(
           return { error: error instanceof Error ? error.message : String(error) }
         }
       },
-      'kept-files': (folder) => readKeptFiles(folder as KeptFolder),
+      'kept-files': (start) => readKeptFiles(start as string),
       async agent(options) {
         const { command, input } = options as { command: CommandInPage; input: unknown }
         try {

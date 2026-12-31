@@ -1,4 +1,6 @@
 import { flushSync } from 'react-dom'
+import { tellWhenSignaturesAreNotKept } from './pdf-kept-signatures'
+import { drawKoreanLettersOnPictures } from './pdf-letters-on-pictures'
 import { refuseFieldsWithoutFont } from './pdf-letters-without-font'
 import { answerWhetherPdfCanBeRead } from './pdf-readable'
 import { tellWorkerOfUnfinishedText } from './pdf-typing'
@@ -18,4 +20,6 @@ window.pdfApi.pickCertificate = async () => {
 answerWhetherPdfCanBeRead()
 tellWorkerOfUnfinishedText()
 refuseFieldsWithoutFont()
+drawKoreanLettersOnPictures()
+tellWhenSignaturesAreNotKept()
 await import('../../apps/pdf/src/renderer/main')

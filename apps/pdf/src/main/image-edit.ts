@@ -1,3 +1,4 @@
+// Modified by clara-office: a picture takes the frame it is clipped to along when it moves.
 import { nativeImage } from 'electron'
 import {
   FPDF_PAGEOBJ_TEXT,
@@ -251,6 +252,16 @@ const QUARTER_TURN_MATS: ReadonlyArray<readonly [number, number, number, number]
   [0, 1, -1, 0],
 ]
 
+type Transform = Pdfium['_FPDFPageObj_Transform']
+
+/** The clip is in page coordinates: left where it was, it would cut the moved picture off */
+const transformWithClip = (m: Pdfium, ...change: Parameters<Transform>): void => {
+  m._FPDFPageObj_Transform(...change)
+  ;(m as Pdfium & { _FPDFPageObj_TransformClipPath: Transform })._FPDFPageObj_TransformClipPath(
+    ...change,
+  )
+}
+
 /** Optional center rotation, then the axis-aligned map old bounds → final rect
     (content orientation otherwise survives, as before) */
 function applyImageGeometry(
@@ -266,7 +277,7 @@ function applyImageGeometry(
     const cx = (ox1 + ox2) / 2
     const cy = (oy1 + oy2) / 2
     const [a, b, c, d] = QUARTER_TURN_MATS[turns]!
-    m._FPDFPageObj_Transform(obj, a, b, c, d, cx - a * cx - c * cy, cy - b * cx - d * cy)
+    transformWithClip(m, obj, a, b, c, d, cx - a * cx - c * cy, cy - b * cx - d * cy)
     if (turns % 2 === 1) {
       const w = ox2 - ox1
       const h = oy2 - oy1
@@ -280,7 +291,7 @@ function applyImageGeometry(
     const sx = (nx2 - nx1) / ow
     const sy = (ny2 - ny1) / oh
     // Post-multiplied axis-aligned map old bounds → new rect
-    m._FPDFPageObj_Transform(obj, sx, 0, 0, sy, nx1 - sx * ox1, ny1 - sy * oy1)
+    transformWithClip(m, obj, sx, 0, 0, sy, nx1 - sx * ox1, ny1 - sy * oy1)
   }
 }
 

@@ -3,12 +3,11 @@ import type { PersonalValue } from '../embed/embed'
 import { isChildWindow } from './child-windows'
 import {
   isKeptFile,
-  KEPT_FOLDERS,
+  KEPT_FILES,
   KEPT_TEXTS,
   withoutTheDocument,
   WRITTEN_UNPROMPTED,
   type KeptFile,
-  type KeptFolder,
 } from './kept-names'
 
 interface Keeper {
@@ -16,7 +15,7 @@ interface Keeper {
   writeText(name: string, value: string | null): Promise<void>
   /** Unlike `writeText` with `null`, it changes nothing here when the keeper refuses. */
   forgetText(name: string): Promise<void>
-  readFiles(folder: KeptFolder): Promise<KeptFile[]>
+  readFiles(start: string): Promise<KeptFile[]>
   writeFile(name: string, bytes: Uint8Array | null): Promise<void>
 }
 
@@ -68,9 +67,9 @@ const browser: Keeper = {
     return Promise.resolve()
   },
   forgetText: (name) => browser.writeText(name, null),
-  readFiles: (folder) =>
+  readFiles: (start) =>
     inDatabase<KeptFile[]>('readonly', (files) =>
-      files.getAll(IDBKeyRange.bound(`${folder}/`, `${folder}/\uffff`)),
+      files.getAll(IDBKeyRange.bound(start, `${start}\uffff`)),
     ),
   async writeFile(name, bytes) {
     await inDatabase('readwrite', (files) =>
@@ -138,8 +137,9 @@ const tellThisTab = (name: string, oldValue: string | null): void =>
     new StorageEvent('storage', { key: name, oldValue, newValue: readText(name) }),
   )
 
-export const readKeptFiles = (folder: KeptFolder): Promise<KeptFile[]> =>
-  keeper.readFiles(folder).catch((error: unknown) => {
+/** The files whose names begin with `start`. */
+export const readKeptFiles = (start: string): Promise<KeptFile[]> =>
+  keeper.readFiles(start).catch((error: unknown) => {
     report(error)
     return []
   })
@@ -154,8 +154,8 @@ export async function forgetEverything(): Promise<void> {
     await keeper.forgetText(name)
     tellThisTab(name, value)
   })
-  const files = KEPT_FOLDERS.map(async (folder) => {
-    const all = await keeper.readFiles(folder)
+  const files = KEPT_FILES.map(async (start) => {
+    const all = await keeper.readFiles(start)
     await Promise.all(all.map(({ name }) => keeper.writeFile(name, null)))
   })
   const failure = (await Promise.allSettled([...texts, ...files])).find(
@@ -196,8 +196,8 @@ export function keepInApplication(
       await handOver(name, null)
       if (texts.get(name) === before) take(name, null)
     },
-    readFiles: async (folder) =>
-      [...files].flatMap(([name, bytes]) => (name.startsWith(`${folder}/`) ? { name, bytes } : [])),
+    readFiles: async (start) =>
+      [...files].flatMap(([name, bytes]) => (name.startsWith(start) ? { name, bytes } : [])),
     async writeFile(name, bytes) {
       await handOver(name, bytes)
       take(name, bytes)
