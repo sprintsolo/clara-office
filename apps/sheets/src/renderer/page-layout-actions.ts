@@ -54,7 +54,12 @@ import {
   type EffectivePageSetup,
   type HeaderFooterPictureSlot,
 } from './print-settings'
-import { settleVisualNodes, snapshotPrintVisuals, type PrintVisualSnapshot } from './print-visuals'
+import {
+  areVisualsDrawn,
+  settleVisualNodes,
+  snapshotPrintVisuals,
+  type PrintVisualSnapshot,
+} from './print-visuals'
 import { cellFontFaceCss, withCanvasScopedFamilies } from './cell-font-fallback'
 import {
   installedVisualFrames,
@@ -795,6 +800,7 @@ async function workbookPrintPayload(
   const documents: SheetPrintDocument[] = []
   for (const sheet of sheets) {
     if (sheet.getSheetId() !== activeId) sheet.activate()
+    if (state) await waitForVisuals(ctx, state, sheet.getSheetId())
     if (ctx.lazyWorkbookRef.current !== state) return null
     documents.push(await sheetPrintDocument(ctx, state, sheet, {}, null, now, true))
   }
@@ -850,6 +856,27 @@ export async function handleExportPdf(ctx: PageLayoutContext, outPath?: string):
     ctx.setMessage(error instanceof Error ? error.message : t('appPdfExportFailed'))
     return false
   }
+}
+
+/// Modified by clara-office: the export without a window waits here until every visual of the
+/// active sheet is drawn. settledVisualFrames goes on after a few seconds without those that a
+/// busy computer has not drawn yet.
+async function waitForVisuals(
+  ctx: PageLayoutContext,
+  state: LazyWorkbookState,
+  sheetId: string,
+): Promise<void> {
+  if (!state.file.visuals.some((visual) => visual.sheetId === sheetId)) return
+  const until = async (isDone: () => boolean): Promise<void> => {
+    while (ctx.lazyWorkbookRef.current === state && !isDone()) {
+      await new Promise((resolve) => setTimeout(resolve, 60))
+    }
+  }
+  if (state.installedVisualSheetId !== sheetId) ctx.requestVisualInstall?.()
+  await until(() => state.installedVisualSheetId === sheetId)
+  rereadChartCells()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await until(() => areVisualsDrawn(document, installedVisualFrames(sheetId)))
 }
 
 /// The floating visuals of the sheet with their float DOM laid out. Install

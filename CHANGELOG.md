@@ -14,6 +14,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A PDF was `unsupported` in both packages. A program that relied on that gets `done` now, with `format: 'pdf'`. In TypeScript, `Format`, `Place` and the answer of `read` have one case more, so a program that took everything but Word and Excel for a deck has to look at `format`.
 
+### Fixed
+
+- `clara-office-render`: on a busy computer, a chart was missing in the PDF and the pictures of an Excel file, and so were the rows and columns behind it. Only `leftOut` said so. GenOffice waits a few seconds for the charts and pictures of a sheet and then prints without them. It now waits until they are drawn. When the time limit comes first, the answer is `tooLarge` with `limit: 'time'`.
+
 ## [0.3.0] - 2026-12-31
 
 Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.

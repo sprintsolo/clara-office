@@ -273,6 +273,38 @@ async function editedBy(library: { folder: string; node: string }, request: Edit
   return edited
 }
 
+test('a chart is on its page however late a busy computer puts it there', async ({ library }) => {
+  const PUTS_CHARTS_AFTER_MS = 100
+  const LONGER_THAN_GENOFFICE_WAITS_MS = 4000
+  const pages = join(library.installed, 'pages')
+  const [editor, late] = [join(pages, 'sheets.html'), join(pages, 'late.js')]
+  const original = readFileSync(editor, 'utf8')
+  writeFileSync(
+    late,
+    `{
+      const { setTimeout } = window
+      window.setTimeout = (run, ms, ...rest) =>
+        setTimeout(run, ms === ${PUTS_CHARTS_AFTER_MS} ? ${LONGER_THAN_GENOFFICE_WAITS_MS} : ms, ...rest)
+    }`,
+  )
+  writeFileSync(editor, original.replace('<script', '<script src="./late.js"></script><script'))
+  try {
+    const { files, leftOut } = await library.rendered({
+      source: sample('sales.xlsx'),
+      as: { pictures: 'all' },
+    })
+    expect(files.map(({ shows }) => shows)).toEqual([
+      [{ sheet: '매출', range: 'A1:F37' }],
+      [{ sheet: '요약', range: 'A1:I16' }],
+      [{ sheet: '요약', range: 'J1:L16' }],
+    ])
+    expect(leftOut).toEqual([])
+  } finally {
+    writeFileSync(editor, original)
+    rmSync(late)
+  }
+})
+
 test('what an edit answers as "after" is a place for pictures of the new file', async ({
   library,
 }) => {
