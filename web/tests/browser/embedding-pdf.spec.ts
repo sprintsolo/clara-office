@@ -13,6 +13,7 @@ import {
   visit,
 } from './application'
 import type { EditorSettings } from '../../embed/embed'
+import { certificateFile, issue, PASSWORD, PERSON } from '../signed-pdfs'
 import { collectDownloads } from './editor'
 import {
   annotationsIn,
@@ -29,6 +30,7 @@ import {
   stamp,
   tab,
   textOf,
+  tool,
   valuesIn,
 } from './pdf'
 
@@ -400,6 +402,48 @@ test.describe('Save As', () => {
     const [copy] = await received(page)
     expect((await commentsIn(copy!.bytes))[0]!.contents).toBe('Does this hold in summer?')
   })
+})
+
+test('a signed copy goes to the application, and a refused one leaves the document as it was', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const signer = issue('Alice Example', null, PERSON)
+  const frame = await open(page, baseURL)
+  const signing = frame.locator('.pdf-cert-dialog')
+  const sign = async () => {
+    await signing.getByRole('button', { name: /Sign and save/ }).click()
+    await frame.locator('.co-dialog input').fill('signed')
+    await frame.locator('.co-dialog').getByRole('button', { name: 'Save', exact: true }).click()
+  }
+  await tab(frame, 'Annotate')
+  await tool(frame, 'Certificate sign')
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    signing.getByRole('button', { name: /Choose certificate/ }).click(),
+  ])
+  await chooser.setFiles({
+    name: 'alice.p12',
+    mimeType: 'application/x-pkcs12',
+    buffer: certificateFile(signer),
+  })
+  await signing.locator('input[type=password]').fill(PASSWORD)
+  await signing.getByRole('button', { name: 'Check certificate' }).click()
+  await expect(signing.getByText('Alice Example').first()).toBeVisible()
+
+  await refuseWith(page, 'The shelf is full')
+  await sign()
+  await expect(signing.getByRole('alert')).toContainText('stays as it was')
+  await expect(frame.locator('.pdf-sig-banner')).toHaveCount(0)
+
+  await accept(page)
+  await sign()
+  await expect(signing).toHaveCount(0)
+  await expect(frame.locator('.pdf-sig-banner')).toContainText('Signature intact')
+  const signed = (await received(page)).at(-1)!
+  expect(signed).toMatchObject({ kind: 'document', name: 'signed.pdf' })
+  expect(Buffer.from(signed.bytes).subarray(0, GUIDE.bytes.length).equals(GUIDE.bytes)).toBe(true)
 })
 
 test('language and theme are taken at the start and while the PDF is open', async ({

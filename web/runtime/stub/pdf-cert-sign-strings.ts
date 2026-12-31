@@ -6,6 +6,7 @@ const en = {
   certErrFailed:
     'The signed copy could not be made or stored. The PDF may be damaged or too large, and stays as it was',
   sigStatusWarning: 'Needs your attention',
+  sigCoversPart: 'Not the whole document',
   sigChainTrusted: 'Chain reaches a root on the Mozilla list',
   sigChainUntrusted: 'No valid chain to a root on the Mozilla list',
   sigTrustRoots:
@@ -17,6 +18,7 @@ const en = {
 const zh: typeof en = {
   certErrFailed: '无法生成或保存签名副本。该 PDF 可能已损坏或过大，原文件保持不变',
   sigStatusWarning: '需要留意',
+  sigCoversPart: '并非整个文档',
   sigChainTrusted: '证书链指向 Mozilla 列表中的根证书',
   sigChainUntrusted: '没有通往 Mozilla 列表中根证书的有效证书链',
   sigTrustRoots:
@@ -27,6 +29,7 @@ const zh: typeof en = {
 const zhTW: typeof en = {
   certErrFailed: '無法產生或儲存簽署副本。該 PDF 可能已損毀或過大，原檔案保持不變',
   sigStatusWarning: '需要留意',
+  sigCoversPart: '並非整份文件',
   sigChainTrusted: '憑證鏈指向 Mozilla 清單中的根憑證',
   sigChainUntrusted: '沒有通往 Mozilla 清單中根憑證的有效憑證鏈',
   sigTrustRoots:
