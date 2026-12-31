@@ -32,8 +32,8 @@ export async function finishTyping(): Promise<void> {
       const buttons = [...box.parentElement!.querySelectorAll<HTMLButtonElement>('.pdf-modal-btn')]
       buttons
         .reverse()
-        .find(({ disabled }) => !disabled)!
-        .click()
+        .find(({ disabled }) => !disabled)
+        ?.click()
     }
     await untilShown()
   }
