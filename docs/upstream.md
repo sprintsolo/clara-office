@@ -56,7 +56,17 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
 - **What GenOffice does not do for a PDF yet.** `web/library/files/tests/pdf-genoffice.test.ts` runs GenOffice's code without ours and expects each problem to be there. A test that fails means that GenOffice, or the PDFium that it brings, has solved it. Then remove ours, and the test with it:
   - "does not say that a PDF needs more memory" and "draws nothing, and says nothing": `assertEnoughMemory` and what it listens to in `web/library/pdf/pdfium.ts`. Only when both fail.
   - "draws no Korean text": `web/library/pdf/fonts.ts`.
-  - "of which only the attachments are locked": `locksOnlyAttachments` in `web/library/files/pdf/index.ts`.
+  - "of which only the attachments are locked": `locksOnlyAttachments` in `web/library/files/pdf/lock-kinds.ts`.
+- **What GenOffice does not do for an edited PDF yet.** `web/library/files/tests/pdf-edit-genoffice.test.ts` saves with GenOffice's code without ours. A test that fails means that GenOffice has solved it. Then remove ours, and the test with it:
+  - "says nothing about what it leaves out", for each kind of edit: the check of that kind in `effectOf` of its rule in `web/library/files/pdf/edits.ts`, once GenOffice names what it left out in its answer as it does for text. Turn that answer into `failed` in `save.ts` beside it.
+  - "makes a comment of its own of an answer to none": `answeredBy` in `edits.ts`.
+  - "writes an address with a bracket or in Korean as another one": `addressOf` there.
+  - "writes the label of a measure in Latin letters only": `LATIN` there, and its limit in `capabilities`.
+  - "drops the commas of the keywords" and "leaves the old title in the metadata": `writeProperties` in `web/library/files/pdf/whole-file.ts`, and for the second one `xmp.ts`.
+  - "changes the colours of a page with a changed text": `pictures.ts`, and what `check.ts` and `look.ts` do with it.
+  - "moves the other cells of a row with a changed text": the comparison stays, because it also shows that an edit did what it was asked for. Remove only the sentence about it in the README of the package.
+  - "takes the tags from a changed text" and "takes the XFA from a form with a new note": that part of `lost` in `check.ts`. Without the entry a loss is `failed`.
+  - The maintainer keeps the test for `dropUnreachable` in `whole-file.ts`, and runs it against `origin/upstream`.
 - **What GenOffice does not do for a locked PDF in the editor yet.** `web/tests/pdf-lock-genoffice.test.ts` does the same for the PDF editor:
   - "saves no edit of a PDF whose trailer has the lock itself": `emptyPdfWith` in `web/pdf/lock.ts`.
   - "without an ID so that no password opens it": the line about the ID in `encryptDocumentWithOriginalProtection` there.

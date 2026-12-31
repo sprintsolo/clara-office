@@ -1,10 +1,10 @@
 # clara-office-files
 
-Reads and edits Office files, and reads PDFs, from a Node.js program, with no screen and no office application. You pass the bytes of a file and a list of edits, and get new bytes or a reason why not. Nothing is written to the disk, and nothing is requested from another computer.
+Reads and edits Office files and PDFs from a Node.js program, with no screen and no office application. You pass the bytes of a file and a list of edits, and get new bytes or a reason why not. Nothing is written to the disk, and nothing is requested from another computer.
 
 This is a port of [GenOffice](https://github.com/genspark-ai/genoffice), the open-source office suite by Genspark (Mainfunc, Inc.). It changes files with the same code as the clara-office editors. It is an independent project and is not affiliated with or endorsed by Genspark.
 
-It reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind: a deck to a deck, a document to a document, and a workbook to a workbook. It reads PDFs and does not edit them yet.
+It reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind: a deck to a deck, a document to a document, and a workbook to a workbook. In a PDF it replaces and adds text, adds, changes and deletes comments, adds links, shapes and drawings, and sets the properties. It does not fill in forms, and does not change pictures or pages yet.
 
 It needs Node.js 26 or later, on macOS or Linux, and refuses to load on an earlier version. Node.js 26 is the first long-term version that can keep a process off the network. Nobody has tried it on Windows, where memory would have to be measured in another way.
 
@@ -136,11 +136,81 @@ A PDF has no paragraphs or tables. It has letters at places, and `read` puts the
 
 PDFium reads a page that is damaged as far as it can, and does not say so. Text behind the damage is then missing. A PDF that can not be opened, or a page that can not be loaded, is `failed`.
 
-`edit` answers a PDF with `unsupported`, and `capabilities().pdf` lists every edit of GenOffice's PDF editor as not supported. [`clara-office-render`](https://github.com/sprintsolo/clara-office/blob/main/web/library/render/README.md) draws the pages.
+[`clara-office-render`](https://github.com/sprintsolo/clara-office/blob/main/web/library/render/README.md) draws the pages.
+
+## Correct a PDF
+
+```js
+const source = await readFile('contract.pdf')
+const contract = await read({ source, find: ['12,500,000'] })
+if (contract.status !== 'done') throw new Error(contract.reason)
+
+const [page] = contract.content.pages
+const price = page.lines.find(({ text }) => text.includes('12,500,000'))
+const [, bottom, right] = price.place.rect
+const comment = page.annotations.find(({ kind }) => kind === 'note')
+
+const answer = await edit({
+  source,
+  edits: [
+    {
+      op: 'putTextEdit',
+      input: {
+        pageIndex: 0,
+        rect: price.place.rect,
+        oldText: price.text,
+        newText: price.text.replace('12,500,000', '11,800,000'),
+        fontSize: price.fontSize,
+      },
+    },
+    {
+      op: 'addDrawing',
+      drawing: {
+        kind: 'note',
+        pageIndex: 0,
+        at: [right + 10, bottom],
+        contents: 'The price is the one of the second offer.',
+        color: [1, 0.8, 0],
+      },
+    },
+    { op: 'editSavedNote', annot: comment.annot, contents: 'Checked again.' },
+    { op: 'setMetadata', metadata: { title: 'Supply contract, second version' } },
+  ],
+})
+
+if (answer.status === 'done') await writeFile('contract-2.pdf', answer.bytes)
+else console.error(answer.status, answer.reason)
+```
+
+| Edit               | What it does                                                                                                                                                                        |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `putTextEdit`      | Puts `newText` in the place of `oldText`. Pass a line as `read` gives it, with its `place.rect`, `text` and `fontSize`. An empty `newText` deletes it                               |
+| `addTextInsert`    | Writes a new text on the page. `origin` is where its first line starts                                                                                                              |
+| `addMarkup`        | Marks text: `highlight`, `underline`, `squiggly` or `strikeout`. A rectangle of `find` becomes the eight numbers of `quads`: `[left, top, right, top, left, bottom, right, bottom]` |
+| `addDrawing`       | Adds a `note`, an answer to one, a `link`, a `line`, an `arrow`, a `rect`, an `ellipse`, a `polygon`, an `ink` drawing, a `caret` or a `measure`                                    |
+| `editSavedNote`    | Changes the text of a comment. `annot` is what `read` gives with it                                                                                                                 |
+| `deleteSavedAnnot` | Deletes a comment or a drawing, and the answers to it                                                                                                                               |
+| `setMetadata`      | Sets `title`, `author`, `subject` and `keywords`. An empty text clears one                                                                                                          |
+
+`capabilities().pdf` has all their fields. It also lists the edits of GenOffice's PDF editor that are not supported here, such as those of forms, pictures and pages.
+
+- **Nothing on the page moves.** A PDF has letters at places and no paragraphs. A longer text runs on to the right, over what stands there, and is `failed` when it runs over the edge of the page. Write `\n` in it where a new line starts, and look at the page with `clara-office-render`.
+- **A corrected line keeps its font** when that font has all the letters. Otherwise it gets another one from the package, so that a server needs none. For Korean letters that is Clara Sans KR. It has all 11,172 modern syllables and the Chinese characters of the Korean standard KS X 1001, in one weight. For Latin letters it is one as wide as Arial, Times New Roman, Courier New, Calibri or Cambria, whichever is closest. `newFont` and `font` choose `arial`, `times` or `courier`. A letter that no font here has, such as an emoji, is `failed`.
+- **Some pages can not be corrected.** GenOffice writes a page again when its text changes, and with some pages it moves other letters or changes a color or a picture. The library compares the pages and answers `failed`. Leave the text as it is then, and say the change in a comment: a comment, a link or a drawing does not touch the page. Of 585 public test files for PDF programs, many of them made to be difficult, 511 took a corrected line, 19 were refused for this reason, and in 26 GenOffice did not find the line.
+- **Tags for screen readers can go lost.** A new text has none, and GenOffice takes those of the text beside it away in some files. The answer is `done` then, with `lost`, which names the pages.
+- **A signed PDF is `signed`** and is not changed. An edit would break the signature.
+- **The new file holds nothing that an edit replaced or deleted.** It is written as a whole and does not carry its former version with it.
+
+| `lost`         | What is gone                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------ |
+| `what: 'tags'` | What a screen reader is told about the text on the pages in `places`. The text itself is there               |
+| `what: 'xfa'`  | The second form, of the older kind XFA, that some files have beside their fields. The fields are still there |
+
+`lost` is only in the answer when there is something. Everything else is still there, or the answer is not `done`.
 
 ## Open a file that has a password
 
-Pass the password of a Word or Excel file beside its bytes, to `read` and to `edit`, and the one of a PDF to `read`:
+Pass the password of a Word file, an Excel file or a PDF beside its bytes, to `read` and to `edit`:
 
 ```js
 const source = await readFile('salaries.xlsx')
@@ -165,9 +235,11 @@ else console.error(answer.status, answer.reason)
 - **A password for a file that has none changes nothing.** The file is read and edited, and the new one has no password either.
 - **The password is taken as it is**, with its spaces and capitals. It is not trimmed or normalized. When a PDF does not open with it, it is tried again in the ways in which older locks write letters such as `€`, and other programs those with accents.
 - **Only the process that does the work gets the password**, in the message that also holds the file. It is in no answer, no error, no file, and no argument or variable of a process.
-- **The new file is locked as current versions of Office do it**, with AES and 256 bits, also when the first one was locked in the way of Office 2007.
+- **A new Word or Excel file is locked as current versions of Office do it**, with AES and 256 bits, also when the first one was locked in the way of Office 2007. A new PDF is locked in the way that it was, with the same passwords and permissions.
 
 **A PDF can have two passwords**: one to open it, and one that also permits everything. Each of them reads all of it, and `allowed` says what the one that you passed permits. A PDF that has only the second one opens without a password.
+
+**A PDF whose owner forbids changes is `locked` for an edit**, with `password: 'owner'`, also when the password that you passed opens it. Pass the one of the owner. The new file still has both, and still forbids what it forbade.
 
 These files are still refused:
 
@@ -175,7 +247,7 @@ These files are still refused:
 - `.doc`, `.xls` and OpenDocument files, with every password.
 - A second file for `append_document` that has a password. Its edit is `unsupported`.
 - Files that are locked in a way that GenOffice does not open, such as with RC4, or by the rights management of a company, which has no password. They are `unsupported`, and never `wrong`.
-- PDFs that are locked with a certificate, which have no password, and PDFs of which only the attached files are locked. They are `unsupported`, and never `wrong`.
+- PDFs that are locked with a certificate, which have no password, and PDFs of which only the attached files are locked. They are `unsupported`, and never `wrong`. So is an edit of a PDF whose lock can be opened and not be made again as it was.
 - A password of more than 255 characters opens a Word or Excel file, and `edit` cannot set it again.
 
 ## Places
@@ -220,8 +292,11 @@ In a deck, three things count what is there when the edit runs, not what was in 
 | `{ field: 'buyer.name' }`  | A form field by its full name. Its `widgets` say where it stands           |
 | `{ bookmark: [2, 0] }`     | The way to a bookmark: the first one under the third                       |
 | `{ attachment: 'a.xlsx' }` | An attached file by its name                                               |
+| `{ property: 'title' }`    | A property. Only the answer to an edit gives this place                    |
 
 `rect` is `[left, bottom, right, top]` in points, 72 to an inch, with x to the right and y **up**. It means the page as the file has it, before the page is turned. `box` of the page is the part that is shown, in the same numbers. Its left and bottom are not always 0.
+
+The edits of GenOffice take the page as `pageIndex` and the area as `rect`. `destPage` of a new link is the one number that counts from 1, as in GenOffice.
 
 For a picture of `clara-office-render`, which has 192 dots to an inch, a place on a page that is not turned begins at the pixel `(left - box[0]) * 192 / 72` from the left and `(box[3] - top) * 192 / 72` from the top.
 
@@ -268,13 +343,14 @@ Every file that comes back also asks the program that opens it to calculate it a
 
 [The guide](https://github.com/sprintsolo/clara-office/blob/main/docs/library.md#what-each-answer-means) says what each status means and what to do about it.
 
-| `status`      | What it carries                                                                                                                                                    |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `done`        | `bytes`, `format`, and `changes`: each place that changed, with the number of its edit, `before` in your file and `after` in the new one. `read` carries `content` |
-| `unsupported` | `edit`: the number of the edit, or `null` for the file itself. `reason`                                                                                            |
-| `failed`      | `edit`, `step`, `reason`, `places`: the places in your file that were meant, and `earlierEdit`: the edit that is in the way, or `null`                             |
-| `tooLarge`    | `limit`: `size`, `time` or `memory`. `reason`                                                                                                                      |
-| `locked`      | `password`: `missing` or `wrong`. `reason`. [Open a file that has a password](#open-a-file-that-has-a-password) says more                                          |
+| `status`      | What it carries                                                                                                                                                                                                            |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `done`        | `bytes`, `format`, and `changes`: each place that changed, with the number of its edit, `before` in your file and `after` in the new one. `lost` for a PDF that [lost something](#correct-a-pdf). `read` carries `content` |
+| `unsupported` | `edit`: the number of the edit, or `null` for the file itself. `reason`                                                                                                                                                    |
+| `failed`      | `edit`, `step`, `reason`, `places`: the places in your file that were meant, and `earlierEdit`: the edit that is in the way, or `null`                                                                                     |
+| `tooLarge`    | `limit`: `size`, `time` or `memory`. `reason`                                                                                                                                                                              |
+| `locked`      | `password`: `missing`, `wrong` or `owner`. `reason`. [Open a file that has a password](#open-a-file-that-has-a-password) says more                                                                                         |
+| `signed`      | `reason`. Only for an edit of a PDF that somebody signed                                                                                                                                                                   |
 
 Only `done` carries bytes, and the types do not let you take them from another answer. Either every edit is in the file, or no file comes back. Edits are counted from 0.
 
@@ -293,7 +369,7 @@ The names and fields are those of GenOffice. `clara-office guide slides`, `clara
 ```js
 import { capabilities } from 'clara-office-files'
 
-const { docx, pptx, xlsx } = await capabilities()
+const { docx, pptx, xlsx, pdf } = await capabilities()
 ```
 
 Each entry has the `op` and says whether it is `supported`. A supported one has its `fields` as a JSON Schema, in which `place` marks what is a place and the type `bytes` a `Uint8Array`. A picture or a sound that is a string is base64, or a data URL where the schema says so. It also has GenOffice's line on its use, what `as` can name, and its limits. One that is not supported has the reason. An edit that a new version of GenOffice brings is not supported until its places are described.
@@ -506,6 +582,14 @@ For a workbook:
 - Every picture, chart, shape, sparkline, note and comment of your file is still there, except where an edit deleted its place. So is every other part of the file, and pictures and other parts that are not XML have the same bytes.
 - No reference leads to a part that is not there, unless it did before.
 
+For a PDF:
+
+- The new file opens with the same password, and not without it when yours did not.
+- Every page has its size, its text, letter by letter at its place, its links, its comments and drawings, and as many pictures, except for what the edits name. Only the comments that an edit names are changed, new or gone.
+- A page whose text an edit changes is drawn before and after, and both pictures are the same outside of the old and the new text.
+- The new text is on the page, inside its edges.
+- The fields with their values, the bookmarks, the attached files, the properties, the permissions and the accessibility tags are the same. What of that is allowed to go is in `lost`.
+
 If any of this is not so, the answer is `failed` with the step `check`, and no file comes back.
 
 The check does not see:
@@ -515,6 +599,9 @@ The check does not see:
 - **Whether PowerPoint opens the file.** It is GenOffice that reads it again.
 - **Comments in the newer form with replies.** GenOffice does not read them, so `read` does not give them. The part that holds them stays as it is.
 - **What was wrong in your file before.**
+- **In a PDF, a text that the new one covers.** Both are there, and nobody can read them.
+- **In a PDF, small things of a page whose text changes**: a line or a dot of a few pixels in a picture of the page that is 1,000 pixels long, and what a layer shows that is switched off.
+- **In a PDF, parts that `read` does not give**, such as scripts, layers and the settings of a viewer. They are written as they were and not compared.
 - **In a workbook, the values that a chart stores for a name, for a range that goes on to the end of the sheet, or for cells of another file.** Programs read them again when they open the file. The reference itself is compared.
 - **In a workbook, what a sort, `find_replace` or `convert_to_values` makes of a formula.** It is taken as GenOffice wrote it. The result is calculated again.
 - **In a workbook, a look, a size or a setting that GenOffice reads wrong in both files.** Only GenOffice reads those.
@@ -589,16 +676,20 @@ What an edit takes depends on the number of cells, paragraphs and slides more th
 - **Pictures add 6 to 13 times their size** to what the file takes without them, whatever the edit is. Those of both files count when one is appended.
 - **A password adds about a second to an edit and 0.3 seconds to reading**, for the unlocking and the locking. For a large file it adds more: 1.6 seconds and 320 MB to an edit of a document of 50 MB, and 5.4 seconds and 590 MB for one of 150 MB. These are the middle values of three runs.
 
-**A PDF takes about a second for every 100 pages of text to read.** These are the middle values of three runs. The computer was busier then, at a load of 15 to 22, so the time is that of the processor.
+**A PDF takes about a second for every 100 pages of text to read, and two for an edit**, because the new file is read as well. These are the middle values of three runs. The computer was busier then, at a load of 10 to 22, so the time is that of the processor.
 
-| PDF                                         | Read          |
-| ------------------------------------------- | ------------- |
-| 10 pages of text                            | 0.8 s, 240 MB |
-| 100 pages of text                           | 1.8 s, 280 MB |
-| 1,000 pages of text                         | 9.1 s, 600 MB |
-| 20 scanned pages at 200 dots an inch, 26 MB | 0.6 s, 290 MB |
+| PDF                                         | Read          | One line corrected | One comment added |
+| ------------------------------------------- | ------------- | ------------------ | ----------------- |
+| 10 pages of text                            | 0.8 s, 240 MB | 1.2 s, 320 MB      | 1.0 s, 290 MB     |
+| 100 pages of text                           | 1.8 s, 280 MB | 2.7 s, 400 MB      | 2.5 s, 410 MB     |
+| 1,000 pages of text                         | 9.1 s, 600 MB | 17 s, 910 MB       | 18 s, 890 MB      |
+| 20 scanned pages at 200 dots an inch, 26 MB | 0.6 s, 290 MB | 1.1 s, 560 MB      | 0.9 s, 490 MB     |
+
+A scan has no line to correct, so its number is that of a new text. An edit of scans takes about nine times the size of the file on top of 300 MB: 1.2 GB for 100 MB, and 2.8 GB for 300 MB, which needs a higher `memoryMb` than the default.
 
 In a Linux container with two processors, the same edits took up to half as long again and 30 to 120 MB less. `web/scripts/measure-library.mjs` in the repository makes these files and measures them on your own server.
+
+**The package has 16.3 MB, and 52.4 MB when it is installed.** 6.4 MB and 11.9 MB of that came with the edits of PDFs: the fonts for new text, and GenOffice's code for PDFs with what it needs. It asks for no other package.
 
 The call needs the package as installed. A bundler that puts it into one file with your program breaks it.
 

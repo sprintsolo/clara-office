@@ -121,7 +121,13 @@ test('GenOffice writes the label of a measure in Latin letters only', async () =
   expect(drawings.join()).toContain(`(${LAST_BYTE_OF_THE_LETTER} 7 cm) Tj`)
 })
 
-test('GenOffice drops the commas of the keywords, and leaves the old title in the metadata', async () => {
+test('GenOffice drops the commas of the keywords', async () => {
+  const { bytes } = await savedAlone(contract, { metadata: { keywords: 'a b, c; d' } })
+  const saved = await PDFDocument.load(bytes, { updateMetadata: false })
+  expect(saved.getKeywords()).toBe('a b c d')
+})
+
+test('GenOffice leaves the old title in the metadata', async () => {
   const packet =
     '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title><rdf:Alt><rdf:li xml:lang="x-default">Old</rdf:li></rdf:Alt></dc:title></rdf:Description></rdf:RDF></x:xmpmeta>'
   const file = pdfOf(
@@ -129,10 +135,9 @@ test('GenOffice drops the commas of the keywords, and leaves the old title in th
     [`<< /Type /Metadata /Subtype /XML /Length ${packet.length} >>\nstream\n${packet}\nendstream`],
     '/Metadata 100 0 R',
   )
-  const { bytes } = await savedAlone(file, { metadata: { title: 'New', keywords: 'a b, c; d' } })
+  const { bytes } = await savedAlone(file, { metadata: { title: 'New' } })
   const saved = await PDFDocument.load(bytes, { updateMetadata: false })
   expect(saved.getTitle()).toBe('New')
-  expect(saved.getKeywords()).toBe('a b c d')
   const { catalog, context } = saved
   const metadata = context.lookup(catalog.get(PDFName.of('Metadata'))) as PDFRawStream
   expect(textOf(metadata)).toContain('>Old<')
@@ -182,7 +187,7 @@ test('GenOffice moves the other cells of a row with a changed text', async () =>
   expect(await isInked(bytes)).toBe(false)
 })
 
-test('GenOffice takes the tags from a changed text, and the XFA from a form with a new note', async () => {
+test('GenOffice takes the tags from a changed text', async () => {
   const tagged = await savedAlone(
     withTags(),
     replaced([20, 197, 125, 210], 'The first paragraph', 'New'),
@@ -190,6 +195,9 @@ test('GenOffice takes the tags from a changed text, and the XFA from a form with
   expect(tagged.skipped).toEqual([])
   expect(await tagsOf(withTags())).toBe(2)
   expect(await tagsOf(tagged.bytes)).toBe(1)
+})
+
+test('GenOffice takes the XFA from a form with a new note', async () => {
   const hasXfa = async (file: Uint8Array) => {
     const { catalog } = await PDFDocument.load(file)
     return catalog.getAcroForm()!.dict.has(PDFName.of('XFA'))
