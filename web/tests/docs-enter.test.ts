@@ -486,6 +486,21 @@ describe('both halves of a paragraph stay in its content control after', () => {
     }
   })
 
+  test('its text is dragged away together with the end of the section behind it', async () => {
+    const { editor, place, saveOn } = await open(
+      around(control(7, paragraph('One')) + paragraph('Two', END)),
+    )
+    const [from, to] = [place('One'), place('Two', 3)]
+    const { tr, doc } = editor.state
+    editor.view.dispatch(
+      tr.delete(from, to).replace(place('First'), undefined, doc.slice(from, to)),
+    )
+    const dragged = '¶One ¶TwoFirst [7 ¶§ ] ¶Next'
+    expect(outline(await saveOn())).toBe(dragged)
+    editor.commands.insertContentAt(1, 'x')
+    expect(outline(await saveOn())).toBe(dragged.replace('¶', '¶x'))
+  })
+
   test('Enter, when one half is deleted', async () => {
     for (const [words, left] of [
       ['One', 'Two'],
