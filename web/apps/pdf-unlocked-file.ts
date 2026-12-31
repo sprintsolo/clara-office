@@ -1,5 +1,4 @@
 import { getUiLang } from '@genoffice/i18n'
-import { isLocked } from '../pdf/lock'
 import { dialog } from '../runtime/electron-main'
 import { isViewing } from '../runtime/host'
 import { fetchWasm } from '../runtime/pdf-wasm'
@@ -12,16 +11,7 @@ export class CannotUnlockError extends Error {}
 
 /** ISO 32000-2, 7.5.5: the trailer has this name in plain text, also when the rest of the file is locked. */
 const NAME_OF_LOCK = '/Encrypt'
-
-/** The editor and the converter read some damaged files that `pdf-lib` does not. */
-async function hasLock(pdf: Uint8Array): Promise<boolean> {
-  try {
-    return await isLocked(pdf)
-  } catch (cause) {
-    if (passwordOfShownPdf() === null && !Buffer.from(pdf).includes(NAME_OF_LOCK)) return false
-    throw new CannotUnlockError(String(cause), { cause })
-  }
-}
+const mayHaveLock = (pdf: Uint8Array) => Buffer.from(pdf).includes(NAME_OF_LOCK)
 
 async function sayCopyForbidden(): Promise<void> {
   const { copyForbidden, needsOwnerPassword } = UNLOCKED_FILE_LABELS[getUiLang()]
@@ -50,14 +40,17 @@ export async function unlockedForNewFile(
   pdf: Uint8Array,
   goOn: string,
 ): Promise<Uint8Array | null> {
-  if (!(await hasLock(pdf))) return pdf
+  if (!mayHaveLock(pdf)) return pdf
   await fetchWasm()
-  const { bytes, unlockedAs, permissions } = await decryptDocument(
+  const { bytes, protection, unlockedAs, permissions } = await decryptDocument(
     pdf,
     passwordOfShownPdf() ?? '',
   ).catch((cause: unknown) => {
     throw new CannotUnlockError(String(cause), { cause })
   })
+  const isLockLost = !protection && passwordOfShownPdf()
+  if (isLockLost) throw new CannotUnlockError('the lock was not found')
+  if (!protection) return bytes
   if (unlockedAs === 'user' && !permissions.copying) {
     await sayCopyForbidden()
     return null

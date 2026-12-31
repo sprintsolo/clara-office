@@ -175,6 +175,17 @@ test('the File menu converts, too', async ({ page }) => {
   await expect.poll(() => downloads.map(({ name }) => name)).toEqual(['contract.xlsx'])
 })
 
+test('a PDF whose name does not end in .pdf gives a file with a name of its own', async ({
+  page,
+}) => {
+  const downloads = collectDownloads(page)
+  await page.route('**/Invoice*', (route) => route.fulfill({ body: CONTRACT }))
+  await page.goto(`/pdf.html?lang=en&file=${encodeURIComponent('Invoice No.123')}`)
+  await isReady(page)
+  await convert(page, 'Word')
+  await expect.poll(() => downloads.map(({ name }) => name)).toEqual(['Invoice No.123.docx'])
+})
+
 test('a scanned page becomes a picture, and the person is told', async ({ page }) => {
   const downloads = collectDownloads(page)
   await openPdf(page, sample('scanned.pdf'), 'scanned.pdf')

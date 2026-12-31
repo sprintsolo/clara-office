@@ -69,7 +69,7 @@ async function unlocked(pdf: Uint8Array): Promise<Uint8Array | null> {
 
 async function askForPath(of: string, format: PdfConvertFormat): Promise<string | null> {
   const { canceled, filePath } = await dialog.showSaveDialog({
-    defaultPath: of.replace(/\.pdf$/i, `.${format}`),
+    defaultPath: of.replace(/(\.pdf)?$/i, `.${format}`),
     filters: [{ name: format.toUpperCase(), extensions: [format] }],
   })
   return canceled ? null : filePath

@@ -64,6 +64,7 @@
     "runtime/stub/slides-engine.ts",
     "runtime/stub/slides-file-actions.ts",
     "runtime/stub/slides-fonts.ts",
+    "tests/browser/pdf-convert-lost-lock.spec.ts",
     "tests/browser/pdf-passwords.spec.ts",
     "tests/docs-content-controls.test.ts",
     "tests/docs-enter.test.ts",
