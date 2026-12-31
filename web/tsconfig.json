@@ -70,6 +70,7 @@
     "tests/docs-modal-open.test.ts",
     "tests/docs-questions.test.ts",
     "tests/locked-pdfs.ts",
+    "tests/pdf-converter.test.ts",
     "tests/pdf-lock-genoffice.test.ts",
     "tests/pdf-lock.test.ts",
     "tests/pdf-read-only.test.ts",
