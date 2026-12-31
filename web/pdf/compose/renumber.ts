@@ -2,7 +2,11 @@ import { PDFArray, PDFInvalidObject, PDFRef, type PDFDocument, type PDFObject } 
 import { withRefs } from './move'
 import { containersIn } from './objects'
 
-/** qpdf takes a small file for a broken one when it has high numbers for its objects. */
+/** qpdf reads no object whose number is above a third of the bytes of the file. */
+const BYTES_FOR_EACH_NUMBER = 3
+export const hasTooHighNumbers = ({ context }: PDFDocument, written: Uint8Array): boolean =>
+  context.largestObjectNumber * BYTES_FOR_EACH_NUMBER > written.length
+
 export function numberFromOne(document: PDFDocument): void {
   const { context } = document
   const objects = context.enumerateIndirectObjects()

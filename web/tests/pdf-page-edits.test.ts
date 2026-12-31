@@ -256,6 +256,23 @@ test('the last page stays, as in GenOffice', async () => {
   expect((await partsOf(inOpen())).texts).toEqual(['Contract 1'])
 })
 
+test('a field that is moved while a page is being deleted is moved by the next save', async () => {
+  show(contract)
+  const places = async () => {
+    const field = (await PDFDocument.load(inOpen())).getForm().getField('name')
+    const [first, second] = field.acroField.getWidgets().map((widget) => widget.getRectangle())
+    return { first, second, idOfSecond: `${String(field.acroField.Kids()!.get(1)).split(' ')[0]}R` }
+  }
+  const before = await places()
+  await save({ deletedPages: [1] })
+  await save({
+    formWidgetEdits: [{ widgetId: before.idOfSecond, fieldName: 'name', rect: [10, 20, 110, 40] }],
+  })
+  const after = await places()
+  expect(after.first).toEqual(before.first)
+  expect(after.second).toEqual({ x: 10, y: 20, width: 100, height: 20 })
+})
+
 test('a save without page edits adds to the file as before', async () => {
   show(contract)
   await save({ rotations: [{ pageIndex: 0, delta: 90 }] })

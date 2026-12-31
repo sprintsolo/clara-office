@@ -8,7 +8,7 @@ import { insertBookmarks, movedTo, withoutPages, writeOutline } from './compose/
 import { readFillRecords, writeFillRecords } from './compose/fill-records'
 import { keepInheritedOn, writePages } from './compose/pages'
 import { reduce } from './compose/reduce'
-import { numberFromOne } from './compose/renumber'
+import { hasTooHighNumbers, numberFromOne } from './compose/renumber'
 import {
   hasXfaForm,
   openInput,
@@ -112,7 +112,9 @@ export async function composePdf(
   document.catalog.delete(name('Version'))
   cutReferencesTo(document, base.gone)
   dropWhatNothingRefersTo(document)
-  numberFromOne(document)
   const like = inputs.find(hasPackedObjects) ?? inputs[0]!
+  const written = await writeLike(like, document, version)
+  if (!hasTooHighNumbers(document, written)) return { bytes: written, renamed, lost }
+  numberFromOne(document)
   return { bytes: await writeLike(like, document, version), renamed, lost }
 }
