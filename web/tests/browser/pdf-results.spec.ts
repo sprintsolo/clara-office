@@ -318,6 +318,13 @@ test('a locked PDF is compared with a PDF that has another password, and with on
   await isTheSameText()
 })
 
+test('a PDF is compared whose lock PDFium does not know', async ({ page }) => {
+  await start(page, sample('form-lock-except-texts.pdf'), 'open')
+  await compareWith(page, 'other.pdf', sample('form.pdf'))
+  await expect(page.locator('.pdf-compare-other')).toHaveText('other.pdf')
+  await expect(page.locator('.pdf-compare')).toContainText('Both documents carry the same text')
+})
+
 test('the person is told why there are no pictures of a PDF whose lock stays', async ({ page }) => {
   const { downloads } = await start(page, sample('form-attachment-locked.pdf'), 'open')
   await exportPictures(page)
