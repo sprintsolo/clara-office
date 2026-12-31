@@ -22,7 +22,7 @@ It runs GenOffice's Word, Excel, PowerPoint and PDF editors in the browser as st
 | Edit one place and save | yes  | yes   | yes        | yes     |
 | Embedding API           | yes  | yes   | yes        | yes     |
 | Agents change files     | yes  | yes   | yes        | not yet |
-| Agents in an open page  | yes  | yes   | yes        | not yet |
+| Agents in an open page  | yes  | yes   | yes        | yes     |
 
 ## Build and try it
 
@@ -260,11 +260,11 @@ An agent outside the browser, such as Claude Code, needs a way to the page. Thes
 
 The first tab that opens the page has the connection until it is closed. The check in `serveAgent` keeps other sites out, and `127.0.0.1` in `server.mjs` keeps other computers out. Nothing here asks who a person or an agent is. An application on a network has to check both.
 
-[`web/examples/agent`](web/examples/agent) does the same for a Word, an Excel and a PowerPoint document on one page. After `npm run build` you can run it with files of your own:
+[`web/examples/agent`](web/examples/agent) does the same for a Word, an Excel, a PowerPoint and a PDF document on one page. After `npm run build` you can run it with files of your own:
 
 ```bash
 cd web
-node examples/agent/server.mjs ~/report.docx ~/budget.xlsx ~/plan.pptx
+node examples/agent/server.mjs ~/report.docx ~/budget.xlsx ~/plan.pptx ~/guide.pdf
 ```
 
 Open the address that it prints, tick the box on the page that allows agents, and run the `claude mcp add` command that it prints. [docs/embedding.md](docs/embedding.md#agents) lists the tools and what an agent may do.
@@ -345,7 +345,8 @@ These are medians of two or three runs in Chrome 159 on a Mac with an M4 process
 - In a PDF, as in GenOffice: a header, footer, page number or watermark on some pages only, because these go on every page. Bates numbers take a range. Undo does not bring back a deleted bookmark or a removed attachment. A PDF with two attachments of the same name cannot be saved until you remove one of them. On a page that the PDF itself shows turned, a picture that stands upright turns by 90° when you flip it or change its transparency.
 - In a PDF: signing with a certificate whose key is not an RSA key, as in GenOffice. The editor says so.
 - Some signatures of a PDF are listed as ones that cannot be checked: time stamps, RSA-PSS, Ed25519, and the older kinds `adbe.x509.rsa_sha1` and `adbe.pkcs7.sha1`. Whether a certificate was revoked is not checked, as in GenOffice. SHA-1 and RSA keys of 1024 bits count as valid. A signer is trusted by the list of root certificates that Mozilla trusts for e-mail, and only when the PDF holds the root certificate, too. The signers of many countries and companies are not below one of these roots. The editor then says that the content is intact and the signer not trusted.
-- Converting a PDF to Word, Excel, PowerPoint, Markdown or HTML, because GenOffice does it in its shell, outside the editor. The entries of `PDF Converter` for these do nothing yet. Exporting the pages as pictures works.
+- Converting a PDF as exactly as the desktop application does when the document uses a font that a page cannot measure, such as Georgia or Verdana. For Word, HTML and Markdown, GenOffice makes a line smaller when it would not fit in its font. The page knows the widths of Arial, Helvetica, Times New Roman, Courier New, Calibri and Cambria, and leaves Latin lines in other fonts at their size.
+- Recognizing the text of a scanned page when a PDF is converted. The page becomes a picture, and in Excel a row that says so. An Excel file gets no pictures at all, as in GenOffice.
 - In a PDF, `Split pages` hides the rest of a page and does not remove it. Each part still holds the text and the pictures of the whole page, and other programs can show them. Do not use it to take something out of a page.
 - In a PDF, `Merge pages` draws the comments and form fields onto the sheets, as GenOffice does for printing. They are then part of the page: a comment no longer opens, and a field cannot be filled in. A comment or field that is not meant for printing is left out. The new files of `Merge pages` and `Split pages` have no bookmarks. In some programs the fields on cut pages cannot be filled in. Both are as in GenOffice.
 - In a PDF with a password: printing it as a booklet or with several pages on a sheet, cropping and resizing its pages, splitting it into several files, and combining it with another file. GenOffice reads the file without the password for these. Comments, forms, corrections of text and pictures work, and so do rotating, moving, adding, deleting and extracting pages, `Merge pages`, `Split pages`, a smaller copy, comparing, and printing the pages one to a sheet. The saved file and the new PDFs keep the passwords. Pictures of the pages have none, and the editor asks before it makes them. A smaller copy of a PDF with a password is not as small as one without, so the editor can say that the file is already small. A PDF with an older lock whose password has letters such as `é` can only be read. So can the rare one that locks only its attachments, or parts of it in different ways. A PDF with a password cannot be signed, as in GenOffice, and the editor says so.

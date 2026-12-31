@@ -81,7 +81,7 @@ export interface EditorSettings {
   measurementUnit: 'in' | 'cm' | 'mm' | 'pt' | 'pi'
   /** Whether the editor saves by itself. The person can switch it in the editor until the next change from here. The PDF editor has no switch. */
   autoSave: boolean
-  /** Whether `runAgentCommand` does anything. Until this is `true` every command is refused. The PDF editor has no commands. */
+  /** Whether `runAgentCommand` does anything. Until this is `true` every command is refused. */
   agents: boolean
   /** Whether the person has the AutoSave switch. While this is `false`, AutoSave is off, whatever `autoSave` says. */
   showAutoSave: boolean

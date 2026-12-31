@@ -117,12 +117,17 @@ export function parseAnswer(data: unknown): Answer | null {
   if (error === undefined) return { type, id, value }
   return typeof error === 'string' ? { type, id, error } : null
 }
-const EDITORS: readonly unknown[] = ['word', 'excel', 'powerpoint'] satisfies EditorName[]
+const EDITORS = { word: true, excel: true, powerpoint: true, pdf: true } satisfies Record<
+  EditorName,
+  true
+>
+const isEditor = (name: unknown): name is EditorName =>
+  typeof name === 'string' && Object.hasOwn(EDITORS, name)
 export function parseDescription(value: unknown): Description | null {
   const { editor, name, visible } = (value ?? {}) as Fields
-  return EDITORS.includes(editor) &&
+  return isEditor(editor) &&
     (name === null || typeof name === 'string') &&
     typeof visible === 'boolean'
-    ? { editor: editor as EditorName, name, visible }
+    ? { editor, name, visible }
     : null
 }

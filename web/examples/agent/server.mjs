@@ -6,7 +6,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 
-const EDITORS = { '.docx': 'word', '.xlsx': 'excel', '.pptx': 'powerpoint' }
+const EDITORS = { '.docx': 'word', '.xlsx': 'excel', '.pptx': 'powerpoint', '.pdf': 'pdf' }
 const TYPES = {
   '.css': 'text/css',
   '.html': 'text/html; charset=utf-8',
@@ -32,7 +32,7 @@ for (const path of paths) {
   documents.set(EDITORS[extname(path)], { name: basename(path), path: resolve(path) })
 }
 if (paths.length === 0 || documents.size < paths.length || documents.has(undefined)) {
-  console.error('Usage: node server.mjs [report.docx] [budget.xlsx] [plan.pptx]')
+  console.error('Usage: node server.mjs [report.docx] [budget.xlsx] [plan.pptx] [guide.pdf]')
   process.exit(1)
 }
 const tools = [...documents.keys()].flatMap((editor) => agentTools[editor])
