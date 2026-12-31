@@ -2,8 +2,14 @@
 
 Maintainers make a release from `main`. Every commit there has passed CI.
 
-1. Open a pull request that sets `version` in `web/package.json`, renames `## [Unreleased]` in `CHANGELOG.md` to `## [<version>] - <date>`, and adds a new empty `## [Unreleased]`. Versions follow [Semantic Versioning](https://semver.org). A change that breaks an application embedding the editors raises the major version and says in the changelog how to migrate.
-2. After it is merged, tag the merge commit and push that one tag. Never push GenOffice's tags.
+1. Renew the root certificates that decide which signers of a PDF are trusted, and read what changed. The list is Mozilla's:
+
+   ```bash
+   node web/scripts/trusted-roots.mjs && git diff web/pdf/trusted-roots.ts
+   ```
+
+2. Open a pull request that sets `version` in `web/package.json`, renames `## [Unreleased]` in `CHANGELOG.md` to `## [<version>] - <date>`, and adds a new empty `## [Unreleased]`. Versions follow [Semantic Versioning](https://semver.org). A change that breaks an application embedding the editors raises the major version and says in the changelog how to migrate.
+3. After it is merged, tag the merge commit and push that one tag. Never push GenOffice's tags.
 
    ```bash
    git fetch origin main
@@ -11,15 +17,15 @@ Maintainers make a release from `main`. Every commit there has passed CI.
    git push origin v<version>
    ```
 
-3. The Release workflow builds and tests that commit, packages it, and makes a draft release with the archives, the packages for Node.js programs, `SHA256SUMS.txt` and the notes. It does not publish to npm and does not put the demo anywhere. It stops if the tag, `web/package.json` and `CHANGELOG.md` do not name the same version.
-4. Read the draft, try the archives, and publish it.
-5. Publish the package from the draft, so that npm and the release hold the same file:
+4. The Release workflow builds and tests that commit, packages it, and makes a draft release with the archives, the packages for Node.js programs, `SHA256SUMS.txt` and the notes. It does not publish to npm and does not put the demo anywhere. It stops if the tag, `web/package.json` and `CHANGELOG.md` do not name the same version.
+5. Read the draft, try the archives, and publish it.
+6. Publish the package from the draft, so that npm and the release hold the same file:
 
    ```bash
    npm publish clara-office-<version>.tgz
    ```
 
-6. Deploy the demo archive: run the **Demo** workflow (`.github/workflows/pages.yml`) to publish it to GitHub Pages, or unpack `clara-office-demo-<version>.zip` on your own site.
+7. Deploy the demo archive: run the **Demo** workflow (`.github/workflows/pages.yml`) to publish it to GitHub Pages, or unpack `clara-office-demo-<version>.zip` on your own site.
 
 The first release also changes the READMEs: their status, and the commands that install the package from a local file.
 
@@ -41,4 +47,4 @@ To see the files without a release, run the workflow by hand, or run `npm run pa
 
 Before you publish the draft, install its two files in an empty project outside of this repository, on Node.js 26, and run the three examples of the guide there.
 
-To let people try the packages before the version is finished, release a version such as `0.2.0-preview.1` in the same way, with a section of that name in `CHANGELOG.md`. Mark the draft as a pre-release before you publish it, and leave out steps 5 and 6.
+To let people try the packages before the version is finished, release a version such as `0.2.0-preview.1` in the same way, with a section of that name in `CHANGELOG.md`. Mark the draft as a pre-release before you publish it, and leave out steps 6 and 7.

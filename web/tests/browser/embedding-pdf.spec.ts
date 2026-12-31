@@ -13,9 +13,12 @@ import {
   visit,
 } from './application'
 import type { EditorSettings } from '../../embed/embed'
+import { certificateFile, issue, PERSON } from '../certificates'
 import { collectDownloads } from './editor'
 import {
   annotationsIn,
+  checkCertificate,
+  chooseCertificate,
   kindsOfChangedObjects,
   commentsIn,
   correct,
@@ -26,7 +29,10 @@ import {
   highlight,
   isReady,
   note,
+  signAs,
+  signing,
   stamp,
+  startSigning,
   tab,
   textOf,
   valuesIn,
@@ -400,6 +406,32 @@ test.describe('Save As', () => {
     const [copy] = await received(page)
     expect((await commentsIn(copy!.bytes))[0]!.contents).toBe('Does this hold in summer?')
   })
+})
+
+test('a signed copy goes to the application, and a refused one leaves the document as it was', async ({
+  page,
+  baseURL,
+}) => {
+  await visit(page)
+  const signer = issue('Alice Example', null, PERSON)
+  const frame = await open(page, baseURL)
+  await startSigning(frame)
+  await chooseCertificate(page, frame, 'alice.p12', certificateFile(signer))
+  await checkCertificate(frame)
+  await expect(signing(frame).getByText('Alice Example').first()).toBeVisible()
+
+  await refuseWith(page, 'The shelf is full')
+  await signAs(frame, 'signed')
+  await expect(signing(frame).getByRole('alert')).toContainText('stays as it was')
+  await expect(frame.locator('.pdf-sig-banner')).toHaveCount(0)
+
+  await accept(page)
+  await signAs(frame, 'signed')
+  await expect(signing(frame)).toHaveCount(0)
+  await expect(frame.locator('.pdf-sig-banner')).toContainText('Signature intact')
+  const signed = (await received(page)).at(-1)!
+  expect(signed).toMatchObject({ kind: 'document', name: 'signed.pdf' })
+  expect(Buffer.from(signed.bytes).subarray(0, GUIDE.bytes.length).equals(GUIDE.bytes)).toBe(true)
 })
 
 test('language and theme are taken at the start and while the PDF is open', async ({

@@ -14,6 +14,7 @@ import {
   type PDFObject,
 } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { PASSWORD } from '../certificates'
 import { sample } from './editor'
 
 export const GUIDE = { name: 'guide.pdf', bytes: sample('guide.pdf') }
@@ -179,4 +180,32 @@ export async function kindsOfChangedObjects(before: Uint8Array, after: Uint8Arra
     .enumerateIndirectObjects()
     .filter(([ref, object]) => written(object) !== written(now!.context.lookup(ref)))
     .map(([, object]) => kind(object))
+}
+
+export const signing = (place: Place) => place.locator('.pdf-cert-dialog')
+export async function startSigning(place: Place) {
+  await tab(place, 'Annotate')
+  await tool(place, 'Certificate sign')
+  await expect(signing(place)).toBeVisible()
+}
+export async function chooseCertificate(page: Page, place: Place, name: string, buffer: Buffer) {
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    signing(place)
+      .getByRole('button', { name: /Choose certificate/ })
+      .click(),
+  ])
+  await chooser.setFiles({ name, mimeType: 'application/x-pkcs12', buffer })
+}
+export async function checkCertificate(place: Place, password = PASSWORD) {
+  await signing(place).locator('input[type=password]').fill(password)
+  await signing(place).getByRole('button', { name: 'Check certificate' }).click()
+}
+export async function signAs(place: Place, name: string) {
+  await signing(place)
+    .getByRole('button', { name: /Sign and save/ })
+    .click()
+  const question = place.locator('.co-dialog')
+  await question.locator('input').fill(name)
+  await question.getByRole('button', { name: 'Save', exact: true }).click()
 }
