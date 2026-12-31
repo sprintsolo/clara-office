@@ -1,4 +1,4 @@
-import { PDFName } from 'pdf-lib'
+import { PDFName, decodePDFRawStream } from 'pdf-lib'
 import { expect, test } from 'vitest'
 import { decryptDocument, encryptDocument } from '../../apps/pdf/src/main/pdf-crypt'
 import { applySaveRequest, extractPagesBytes } from '../../apps/pdf/src/main/save-pdf'
@@ -13,6 +13,7 @@ import {
   edited,
   everythingAllowed,
   hasType,
+  lockedStreamWithLineEnd,
   readWith,
   REFUSED,
   sample,
@@ -49,6 +50,13 @@ test('GenOffice does not unlock a PDF with an attachment that it has saved', asy
   encryptDocument(document, { ...OPEN, permissions: everythingAllowed })
   const file = await document.save({ useObjectStreams: false })
   await expect(decryptDocument(file, 'open')).rejects.toThrow('could not decrypt stream')
+})
+
+test('GenOffice cuts the end of a locked stream whose length is written elsewhere', async () => {
+  const { file, contents } = await lockedStreamWithLineEnd('the words of a note')
+  const { bytes } = await decryptDocument(file, 'open')
+  const note = await streamOf(bytes, hasType('Note'))
+  expect(Buffer.from(decodePDFRawStream(note!).decode())).toEqual(contents.subarray(0, -1))
 })
 
 test('GenOffice takes no page out of a locked PDF', async () => {

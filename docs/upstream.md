@@ -60,7 +60,7 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
 - **What GenOffice does not do for a locked PDF in the editor yet.** `web/tests/pdf-lock-genoffice.test.ts` does the same for the PDF editor:
   - "saves no edit of a PDF whose trailer has the lock itself": `emptyPdfWith` in `web/pdf/lock.ts`.
   - "without an ID so that no password opens it": the line about the ID in `encryptDocumentWithOriginalProtection` there.
-  - "does not unlock a PDF with an attachment that it has saved": `unlockedByPdfium` there, with `sayWhatMetadataSays` and `forgetFormerLock`, which tidy up after PDFium.
+  - "does not unlock a PDF with an attachment that it has saved" and "cuts the end of a locked stream": `unlockedByPdfium` there, with `sayWhatMetadataSays` and `forgetFormerLock`, which tidy up after PDFium. Only when both fail.
   - "writes compressed metadata without saying that it is compressed": `sayWhatMetadataSays` there.
   - "takes no page out of a locked PDF": `web/runtime/stub/pdf-save-pdf.ts`.
   - "finds no pictures and checks no text in a locked PDF": `readUnlockedCopies` in `web/apps/pdf-lock.ts`.

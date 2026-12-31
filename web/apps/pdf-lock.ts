@@ -9,8 +9,7 @@ import { shownPdf, type PdfView } from './pdf-document'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
 import { checkedLock, passwordOfShownPdf, type LockCheck } from './pdf-password'
 
-/** GenOffice asks for the lock of a document each time that it reads the document. */
-export function rememberPassword(): void {
+export function followLockChecks(): void {
   wrapHandler(PDF_CHANNELS.checkPdfPassword, (check) => async (event, path, password) => {
     const lock = (await check(event, path, password)) as LockCheck
     if (path === shownPdf().path) checkedLock(password as string, lock)

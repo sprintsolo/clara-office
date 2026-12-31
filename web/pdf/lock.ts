@@ -29,7 +29,6 @@ const MAY_MODIFY = 1 << 3
 
 const name = (text: string) => PDFName.of(text)
 
-/** What a PDF says about its lock is the one part that a lock leaves readable. */
 interface Lock {
   document: PDFContext
   encrypt: PDFDict
@@ -124,6 +123,11 @@ function forgetFormerLock({ context }: PDFDocument): boolean {
   return isNamed
 }
 
+/**
+ * PDFium reads a stream by its length. GenOffice looks for the words around it: it takes the end of a type such as
+ * `application/octet-stream` for the start, and a last byte that looks like a line end for no part of the stream when
+ * the length is written elsewhere.
+ */
 async function unlockedByPdfium(
   bytes: Uint8Array,
   password: string,
@@ -140,10 +144,23 @@ async function unlockedByPdfium(
   })
 }
 
-/**
- * GenOffice finds the key and the rights. The contents come from PDFium, which reads a stream by its length:
- * GenOffice looks for its end, and takes the last byte of an encrypted stream for a line end when it looks like one.
- */
+async function contentsWithoutLock(
+  bytes: Uint8Array,
+  password: string,
+  lock: Lock,
+  load: LoadPdfium,
+): Promise<Uint8Array> {
+  const hasOneKindOfLock = filterOf(lock, 'StmF') === filterOf(lock, 'StrF')
+  if (!hasOneKindOfLock) return (await genOffice.decryptDocument(bytes, password)).bytes
+  const unlocked = await unlockedByPdfium(bytes, password, load)
+  const document = await loaded(unlocked)
+  const changes = [forgetFormerLock(document), sayWhatMetadataSays(document, lock.document)]
+  return changes.includes(true) ? document.save({ useObjectStreams: false }) : unlocked
+}
+
+const openLock = (lock: Lock, password: string) =>
+  genOffice.decryptDocument(emptyPdfWith(lock), password)
+
 export async function decryptDocument(
   bytes: Uint8Array,
   password: string,
@@ -151,21 +168,13 @@ export async function decryptDocument(
 ): Promise<genOffice.DecryptedPdf> {
   const lock = await lockOf(bytes)
   if (!lock) return genOffice.decryptDocument(bytes, password)
-  const opened = await genOffice.decryptDocument(emptyPdfWith(lock), password)
+  const opened = await openLock(lock, password)
   const attachments = filterOf(lock, 'EFF')
   if (attachments && attachments !== filterOf(lock, 'StmF'))
     throw new Error('the attachments of the document are locked in a way of their own')
-  const rights = lock.encrypt.lookup(name('P'), PDFNumber).asNumber()
-  const isOpenToPdfium = filterOf(lock, 'StmF') === filterOf(lock, 'StrF')
-  const unlock = async () => {
-    if (!isOpenToPdfium) return (await genOffice.decryptDocument(bytes, password)).bytes
-    const unlocked = await unlockedByPdfium(bytes, password, load)
-    const document = await loaded(unlocked)
-    const changes = [forgetFormerLock(document), sayWhatMetadataSays(document, lock.document)]
-    return changes.includes(true) ? document.save({ useObjectStreams: false }) : unlocked
-  }
-  const unlocked = await unlock()
+  const unlocked = await contentsWithoutLock(bytes, password, lock, load)
   if (await isLocked(unlocked)) throw new Error('the document could not be unlocked')
+  const rights = lock.encrypt.lookup(name('P'), PDFNumber).asNumber()
   return {
     ...opened,
     bytes: unlocked,
@@ -189,20 +198,17 @@ export function encryptDocumentWithOriginalProtection(
   if (protection.fileId.length === 0) document.context.trailerInfo.ID = undefined
 }
 
-/** The lock alone tells this, however large the document is. */
 export async function isPasswordOfOwner(bytes: Uint8Array, password: string): Promise<boolean> {
   const lock = await lockOf(bytes)
   if (!lock) return false
   try {
-    const opened = await genOffice.decryptDocument(emptyPdfWith(lock), password)
-    return opened.unlockedAs === 'owner'
+    return (await openLock(lock, password)).unlockedAs === 'owner'
   } catch (error) {
     if (error instanceof genOffice.WrongPasswordError) return false
     throw error
   }
 }
 
-/** Locks a file that was made from an unlocked one with the same passwords and rights. */
 export async function lockAgain(
   bytes: Uint8Array,
   protection: genOffice.OriginalProtection,

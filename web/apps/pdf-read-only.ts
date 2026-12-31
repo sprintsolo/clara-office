@@ -57,8 +57,7 @@ export const isReadOnly = (): boolean => isViewing() || isClosedToChanges()
 
 let hasEarlierEdits = false
 let wasReadOnly = false
-/** Only edits from before the document became read-only may still be saved. */
-export function letEarlierEditsBeSaved(): void {
+export function noteEditsBeforeReadOnly(): void {
   if (isReadOnly() !== wasReadOnly) hasEarlierEdits = !wasReadOnly && pdfIsDirty(shownPdf().view.id)
   wasReadOnly = isReadOnly()
 }

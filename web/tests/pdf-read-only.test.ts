@@ -9,7 +9,8 @@ vi.mock('../../apps/pdf/src/main/pdf-main', () => ({ pdfIsDirty: () => state.isD
 vi.mock('../apps/pdf-save', () => ({ SAVE_COPY_AS_IT_IS: 'pdf:save-as' }))
 
 const { invoke, ipcMain, WebContents } = await import('../runtime/electron-main')
-const { letEarlierEditsBeSaved, refuseChangesWhileReadOnly } = await import('../apps/pdf-read-only')
+const { noteEditsBeforeReadOnly, refuseChangesWhileReadOnly } =
+  await import('../apps/pdf-read-only')
 
 const view = new WebContents()
 const REFUSED = { ok: false, error: expect.stringContaining('viewing only') }
@@ -19,7 +20,7 @@ refuseChangesWhileReadOnly()
 
 function change(part: Partial<typeof state>) {
   Object.assign(state, part)
-  letEarlierEditsBeSaved()
+  noteEditsBeforeReadOnly()
 }
 const setViewing = (isViewing: boolean) => change({ isViewing })
 beforeEach(() => change({ isViewing: false, isClosed: false, isDirty: false }))

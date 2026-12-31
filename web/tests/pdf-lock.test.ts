@@ -9,6 +9,7 @@ import {
   everythingAllowed,
   filledInByPdfJs,
   hasType,
+  lockedStreamWithLineEnd,
   readWith,
   REFUSED,
   sample,
@@ -94,6 +95,13 @@ test('an attachment keeps its bytes after every save', async () => {
     )
     file = await lockAgain(bytes, protection!)
   }
+})
+
+test('a stream keeps its last byte, wherever its length is written', async () => {
+  const { file, contents } = await lockedStreamWithLineEnd('the words of a note')
+  const { bytes } = await decryptDocument(file, 'open')
+  const note = await streamOf(bytes, hasType('Note'))
+  expect(Buffer.from(decodePDFRawStream(note!).decode())).toEqual(contents)
 })
 
 for (const filter of ['FlateDecode', 'ASCIIHexDecode'] as const)
