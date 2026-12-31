@@ -32,6 +32,11 @@ export const PDF_REPLACED_MODULES = [
     importer: 'apps/pdf/src/main/pdf-main.ts',
     stub: 'stub/pdf-save-pdf.ts',
   },
+  ...['fontmap', 'fit'].map((name) => ({
+    id: '../../../font-metrics/src/index',
+    importer: `packages/pdf2docx/src/rebuild/${name}.ts`,
+    stub: 'stub/pdf-font-metrics.ts',
+  })),
   {
     id: './font-locate',
     importer: 'apps/pdf/src/main/text-edit.ts',

@@ -15,6 +15,7 @@ import {
   savePdf,
   writePendingWith,
 } from '../../apps/pdf-hand-over'
+import { ConversionProgress } from '../../apps/pdf-conversion-progress'
 import type { MayExportPictures } from '../../apps/pdf-pictures'
 import { finishTyping, isTextUnfinished } from '../../apps/pdf-typing'
 import { ipcRenderer } from '../electron-renderer'
@@ -132,6 +133,7 @@ export function PdfRibbon({ h }: { h: Host }) {
       />
       {isRefused && <SaveFailure t={h.t} reason={error} />}
       {refusal && <Notice t={h.t} text={refusal} onRead={() => setRefusal(null)} />}
+      <ConversionProgress text={h.t('exporting')} />
     </>
   )
 }

@@ -1,0 +1,9 @@
+.co-hidden-word {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: -1;
+  width: 1360px;
+  height: 900px;
+  visibility: hidden;
+  pointer-events: none;
+}

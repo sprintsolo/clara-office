@@ -10,6 +10,9 @@ interface PdfMenuLabels {
   print: string
   untitled: string
   saveAsFailed: string
+  exportAsWord: string
+  exportAsPowerPoint: string
+  exportAsExcel: string
   ownerPassword: string
   passwordTooLong: string
   passwordTooLongDetail: string
@@ -42,6 +45,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobodyDetail:
       '只有当所有者密码与打开文件的密码不同时，读者才会受到限制。请输入所有者密码，或允许所有操作。',
     hiddenLayers: '此 PDF 有隐藏的图层，而此命令会使它们显示出来，因此没有创建新文件。',
+    exportAsWord: '导出为 Word…',
+    exportAsPowerPoint: '导出为 PPT…',
+    exportAsExcel: '导出为 Excel…',
     cannotPrint: '无法打印此 PDF',
     cannotPrintDetail: '只有所有者可以打印。如果您知道所有者密码，请在“文件”菜单中输入。',
   },
@@ -66,6 +72,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'Readers are held to the limits only when the owner password differs from the password that opens the file. Enter an owner password, or allow everything.',
     hiddenLayers:
       'This PDF has hidden layers, and this command would show them. No new file was made.',
+    exportAsWord: 'Export as Word…',
+    exportAsPowerPoint: 'Export as PowerPoint…',
+    exportAsExcel: 'Export as Excel…',
     cannotPrint: 'This PDF cannot be printed',
     cannotPrintDetail:
       'Only its owner may print it. If you know the password of the owner, enter it from the File menu.',
@@ -91,6 +100,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'Người đọc chỉ bị giới hạn khi mật khẩu chủ sở hữu khác với mật khẩu mở tệp. Hãy nhập mật khẩu chủ sở hữu hoặc cho phép tất cả.',
     hiddenLayers:
       'PDF này có các lớp bị ẩn và lệnh này sẽ làm chúng hiện ra. Không có tệp mới nào được tạo.',
+    exportAsWord: 'Xuất dưới dạng Word…',
+    exportAsPowerPoint: 'Xuất dưới dạng PowerPoint…',
+    exportAsExcel: 'Xuất dưới dạng Excel…',
     cannotPrint: 'Không thể in tệp PDF này',
     cannotPrintDetail:
       'Chỉ chủ sở hữu mới được in. Nếu bạn biết mật khẩu chủ sở hữu, hãy nhập từ menu Tệp.',
@@ -116,6 +128,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'Okuyucular yalnızca sahip parolası dosyayı açan paroladan farklıysa sınırlanır. Bir sahip parolası girin ya da her şeye izin verin.',
     hiddenLayers:
       'Bu PDF’de gizli katmanlar var ve bu komut onları görünür yapardı. Yeni dosya oluşturulmadı.',
+    exportAsWord: 'Word Olarak Dışa Aktar…',
+    exportAsPowerPoint: 'PowerPoint Olarak Dışa Aktar…',
+    exportAsExcel: 'Excel Olarak Dışa Aktar…',
     cannotPrint: 'Bu PDF yazdırılamaz',
     cannotPrintDetail:
       'Yalnızca sahibi yazdırabilir. Sahip parolasını biliyorsanız Dosya menüsünden girin.',
@@ -141,6 +156,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'Az olvasókra csak akkor vonatkoznak, ha a tulajdonosi jelszó eltér a fájlt megnyitó jelszótól. Adjon meg tulajdonosi jelszót, vagy engedélyezzen mindent.',
     hiddenLayers:
       'Ebben a PDF-ben rejtett rétegek vannak, és ez a parancs láthatóvá tenné őket. Nem készült új fájl.',
+    exportAsWord: 'Exportálás Word formátumba…',
+    exportAsPowerPoint: 'Exportálás PowerPoint formátumba…',
+    exportAsExcel: 'Exportálás Excel formátumba…',
     cannotPrint: 'Ez a PDF nem nyomtatható',
     cannotPrintDetail:
       'Csak a tulajdonosa nyomtathatja ki. Ha ismeri a tulajdonosi jelszót, adja meg a Fájl menüben.',
@@ -166,6 +184,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       '読者に制限がかかるのは、所有者のパスワードがファイルを開くパスワードと異なる場合だけです。所有者のパスワードを入力するか、すべての操作を許可してください。',
     hiddenLayers:
       'この PDF には非表示のレイヤーがあり、このコマンドを実行すると表示されてしまいます。新しいファイルは作成されませんでした。',
+    exportAsWord: 'Word として書き出す…',
+    exportAsPowerPoint: 'PowerPoint として書き出す…',
+    exportAsExcel: 'Excel として書き出す…',
     cannotPrint: 'この PDF は印刷できません',
     cannotPrintDetail:
       '印刷できるのは所有者だけです。所有者パスワードをご存じの場合は、［ファイル］メニューから入力してください。',
@@ -191,6 +212,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       '제한은 소유자 비밀번호가 열기 비밀번호와 다를 때만 지켜집니다. 소유자 비밀번호를 입력하거나 모든 작업을 허용하세요.',
     hiddenLayers:
       '이 PDF에는 숨겨진 레이어가 있고, 이 명령은 그것을 보이게 만듭니다. 새 파일을 만들지 않았습니다.',
+    exportAsWord: 'Word로 내보내기…',
+    exportAsPowerPoint: 'PowerPoint로 내보내기…',
+    exportAsExcel: 'Excel로 내보내기…',
     cannotPrint: '이 PDF는 인쇄할 수 없습니다',
     cannotPrintDetail:
       '소유자만 인쇄할 수 있습니다. 소유자 암호를 알고 있으면 파일 메뉴에서 입력하세요.',
@@ -216,6 +240,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'Les lecteurs n’y sont soumis que si le mot de passe propriétaire est différent de celui qui ouvre le fichier. Saisissez un mot de passe propriétaire ou autorisez tout.',
     hiddenLayers:
       'Ce PDF contient des calques masqués, et cette commande les rendrait visibles. Aucun fichier n’a été créé.',
+    exportAsWord: 'Exporter en Word…',
+    exportAsPowerPoint: 'Exporter en PowerPoint…',
+    exportAsExcel: 'Exporter en Excel…',
     cannotPrint: 'Ce PDF ne peut pas être imprimé',
     cannotPrintDetail:
       'Seul son propriétaire peut l’imprimer. Si vous connaissez le mot de passe du propriétaire, saisissez-le depuis le menu Fichier.',
@@ -241,6 +268,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'Sie gelten für Leser nur, wenn sich das Besitzer-Kennwort von dem Kennwort unterscheidet, das die Datei öffnet. Geben Sie ein Besitzer-Kennwort ein, oder erlauben Sie alles.',
     hiddenLayers:
       'Diese PDF hat ausgeblendete Ebenen, und dieser Befehl würde sie sichtbar machen. Es wurde keine neue Datei erstellt.',
+    exportAsWord: 'Als Word exportieren…',
+    exportAsPowerPoint: 'Als PowerPoint exportieren…',
+    exportAsExcel: 'Als Excel exportieren…',
     cannotPrint: 'Diese PDF-Datei kann nicht gedruckt werden',
     cannotPrintDetail:
       'Nur der Eigentümer darf sie drucken. Wenn Sie das Eigentümerkennwort kennen, geben Sie es über das Menü „Datei“ ein.',
@@ -266,6 +296,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'Los lectores solo quedan sujetos a ellos si la contraseña de propietario es distinta de la que abre el archivo. Introduzca una contraseña de propietario o permita todo.',
     hiddenLayers:
       'Este PDF tiene capas ocultas y este comando las mostraría. No se ha creado ningún archivo.',
+    exportAsWord: 'Exportar como Word…',
+    exportAsPowerPoint: 'Exportar como PowerPoint…',
+    exportAsExcel: 'Exportar como Excel…',
     cannotPrint: 'Este PDF no se puede imprimir',
     cannotPrintDetail:
       'Solo su propietario puede imprimirlo. Si conoce la contraseña de propietario, introdúzcala desde el menú Archivo.',
@@ -290,6 +323,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'ผู้อ่านจะถูกจำกัดก็ต่อเมื่อรหัสผ่านเจ้าของต่างจากรหัสผ่านที่ใช้เปิดไฟล์ โปรดป้อนรหัสผ่านเจ้าของ หรืออนุญาตทุกอย่าง',
     hiddenLayers:
       'PDF นี้มีเลเยอร์ที่ซ่อนอยู่ และคำสั่งนี้จะทำให้เลเยอร์เหล่านั้นแสดงขึ้นมา จึงไม่ได้สร้างไฟล์ใหม่',
+    exportAsWord: 'ส่งออกเป็น Word…',
+    exportAsPowerPoint: 'ส่งออกเป็น PowerPoint…',
+    exportAsExcel: 'ส่งออกเป็น Excel…',
     cannotPrint: 'ไม่สามารถพิมพ์ PDF นี้ได้',
     cannotPrintDetail:
       'เฉพาะเจ้าของเท่านั้นที่พิมพ์ได้ หากคุณทราบรหัสผ่านเจ้าของ ให้ป้อนจากเมนูไฟล์',
@@ -315,6 +351,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'Pembaca hanya dibatasi jika kata sandi pemilik berbeda dari kata sandi yang membuka file. Masukkan kata sandi pemilik, atau izinkan semuanya.',
     hiddenLayers:
       'PDF ini memiliki lapisan tersembunyi, dan perintah ini akan menampilkannya. Tidak ada file baru yang dibuat.',
+    exportAsWord: 'Ekspor sebagai Word…',
+    exportAsPowerPoint: 'Ekspor sebagai PowerPoint…',
+    exportAsExcel: 'Ekspor sebagai Excel…',
     cannotPrint: 'PDF ini tidak dapat dicetak',
     cannotPrintDetail:
       'Hanya pemiliknya yang boleh mencetak. Jika Anda mengetahui kata sandi pemilik, masukkan dari menu File.',
@@ -339,6 +378,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'Они действуют на читателей, только если пароль владельца отличается от пароля, который открывает файл. Введите пароль владельца или разрешите всё.',
     hiddenLayers:
       'В этом PDF есть скрытые слои, и эта команда сделала бы их видимыми. Новый файл не создан.',
+    exportAsWord: 'Экспортировать в Word…',
+    exportAsPowerPoint: 'Экспортировать в PowerPoint…',
+    exportAsExcel: 'Экспортировать в Excel…',
     cannotPrint: 'Этот PDF нельзя напечатать',
     cannotPrintDetail:
       'Печатать его может только владелец. Если вы знаете пароль владельца, введите его через меню «Файл».',
@@ -363,6 +405,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'لا تسري القيود على القراء إلا إذا اختلفت كلمة مرور المالك عن كلمة المرور التي تفتح الملف. أدخل كلمة مرور للمالك، أو اسمح بكل شيء.',
     hiddenLayers:
       'يحتوي ملف PDF هذا على طبقات مخفية، وسيؤدي هذا الأمر إلى إظهارها. لم يتم إنشاء ملف جديد.',
+    exportAsWord: 'تصدير كملف Word…',
+    exportAsPowerPoint: 'تصدير كملف PowerPoint…',
+    exportAsExcel: 'تصدير كملف Excel…',
     cannotPrint: 'لا يمكن طباعة ملف PDF هذا',
     cannotPrintDetail:
       'يمكن لمالكه فقط طباعته. إذا كنت تعرف كلمة مرور المالك، فأدخلها من قائمة ملف.',
@@ -388,6 +433,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'Os leitores só ficam sujeitos a eles quando a senha do proprietário é diferente da que abre o arquivo. Insira uma senha do proprietário ou permita tudo.',
     hiddenLayers:
       'Este PDF tem camadas ocultas, e este comando as mostraria. Nenhum arquivo novo foi criado.',
+    exportAsWord: 'Exportar como Word…',
+    exportAsPowerPoint: 'Exportar como PowerPoint…',
+    exportAsExcel: 'Exportar como Excel…',
     cannotPrint: 'Este PDF não pode ser impresso',
     cannotPrintDetail:
       'Somente o proprietário pode imprimi-lo. Se você souber a senha do proprietário, insira-a pelo menu Arquivo.',
@@ -413,6 +461,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'I lettori sono soggetti ai limiti solo se la password del proprietario è diversa da quella che apre il file. Inserisci una password del proprietario oppure consenti tutto.',
     hiddenLayers:
       'Questo PDF contiene livelli nascosti e questo comando li renderebbe visibili. Non è stato creato alcun file.',
+    exportAsWord: 'Esporta come Word…',
+    exportAsPowerPoint: 'Esporta come PowerPoint…',
+    exportAsExcel: 'Esporta come Excel…',
     cannotPrint: 'Questo PDF non può essere stampato',
     cannotPrintDetail:
       'Solo il proprietario può stamparlo. Se conosci la password del proprietario, inseriscila dal menu File.',
@@ -437,6 +488,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'Czytających obowiązują one tylko wtedy, gdy hasło właściciela różni się od hasła otwierającego plik. Wprowadź hasło właściciela albo zezwól na wszystko.',
     hiddenLayers:
       'Ten plik PDF ma ukryte warstwy, a to polecenie by je pokazało. Nie utworzono nowego pliku.',
+    exportAsWord: 'Eksportuj jako Word…',
+    exportAsPowerPoint: 'Eksportuj jako PowerPoint…',
+    exportAsExcel: 'Eksportuj jako Excel…',
     cannotPrint: 'Tego pliku PDF nie można wydrukować',
     cannotPrintDetail:
       'Może go wydrukować tylko właściciel. Jeśli znasz hasło właściciela, wprowadź je z menu Plik.',
@@ -461,6 +515,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'Čtenáři se jimi musí řídit jen tehdy, když se heslo vlastníka liší od hesla, které soubor otevírá. Zadejte heslo vlastníka, nebo povolte vše.',
     hiddenLayers:
       'Toto PDF má skryté vrstvy a tento příkaz by je zobrazil. Nový soubor nebyl vytvořen.',
+    exportAsWord: 'Exportovat jako Word…',
+    exportAsPowerPoint: 'Exportovat jako PowerPoint…',
+    exportAsExcel: 'Exportovat jako Excel…',
     cannotPrint: 'Tento soubor PDF nelze vytisknout',
     cannotPrintDetail:
       'Vytisknout ho může jen vlastník. Pokud znáte heslo vlastníka, zadejte ho z nabídky Soubor.',
@@ -486,6 +543,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'Ze gelden voor lezers alleen als het eigenaarswachtwoord verschilt van het wachtwoord waarmee het bestand opent. Voer een eigenaarswachtwoord in, of sta alles toe.',
     hiddenLayers:
       'Deze PDF heeft verborgen lagen en deze opdracht zou ze zichtbaar maken. Er is geen nieuw bestand gemaakt.',
+    exportAsWord: 'Exporteren als Word…',
+    exportAsPowerPoint: 'Exporteren als PowerPoint…',
+    exportAsExcel: 'Exporteren als Excel…',
     cannotPrint: 'Deze pdf kan niet worden afgedrukt',
     cannotPrintDetail:
       'Alleen de eigenaar mag deze afdrukken. Als u het eigenaarswachtwoord kent, voert u het in via het menu Bestand.',
@@ -511,6 +571,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'Pembaca hanya dihadkan apabila kata laluan pemilik berbeza daripada kata laluan yang membuka fail. Masukkan kata laluan pemilik, atau benarkan semuanya.',
     hiddenLayers:
       'PDF ini mempunyai lapisan tersembunyi, dan perintah ini akan memaparkannya. Tiada fail baharu dibuat.',
+    exportAsWord: 'Eksport sebagai Word…',
+    exportAsPowerPoint: 'Eksport sebagai PowerPoint…',
+    exportAsExcel: 'Eksport sebagai Excel…',
     cannotPrint: 'PDF ini tidak boleh dicetak',
     cannotPrintDetail:
       'Hanya pemiliknya boleh mencetak. Jika anda tahu kata laluan pemilik, masukkannya daripada menu Fail.',
@@ -535,6 +598,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobodyDetail:
       'הן חלות על הקוראים רק כאשר סיסמת הבעלים שונה מהסיסמה שפותחת את הקובץ. יש להזין סיסמת בעלים, או לאפשר הכול.',
     hiddenLayers: 'ב-PDF הזה יש שכבות מוסתרות, והפקודה הזאת הייתה מציגה אותן. לא נוצר קובץ חדש.',
+    exportAsWord: 'ייצוא כ-Word…',
+    exportAsPowerPoint: 'ייצוא כ-PowerPoint…',
+    exportAsExcel: 'ייצוא כ-Excel…',
     cannotPrint: 'לא ניתן להדפיס את קובץ ה-PDF הזה',
     cannotPrintDetail:
       'רק הבעלים רשאי להדפיס אותו. אם ידועה לך סיסמת הבעלים, יש להזין אותה מתפריט קובץ.',
@@ -560,6 +626,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
       'पाठकों पर सीमाएँ तभी लागू होती हैं जब मालिक का पासवर्ड फ़ाइल खोलने वाले पासवर्ड से अलग हो। मालिक का पासवर्ड दर्ज करें, या सब कुछ की अनुमति दें।',
     hiddenLayers:
       'इस PDF में छिपी हुई लेयर हैं और यह कमांड उन्हें दिखा देता। कोई नई फ़ाइल नहीं बनाई गई।',
+    exportAsWord: 'Word के रूप में निर्यात करें…',
+    exportAsPowerPoint: 'PowerPoint के रूप में निर्यात करें…',
+    exportAsExcel: 'Excel के रूप में निर्यात करें…',
     cannotPrint: 'इस PDF को प्रिंट नहीं किया जा सकता',
     cannotPrintDetail:
       'केवल इसका स्वामी इसे प्रिंट कर सकता है। अगर आपको स्वामी पासवर्ड पता है, तो उसे फ़ाइल मेनू से दर्ज करें।',
@@ -583,6 +652,9 @@ export const PDF_MENU_LABELS: Record<Lang, PdfMenuLabels> = {
     limitsNobodyDetail:
       '只有當擁有者密碼與開啟檔案的密碼不同時，讀者才會受到限制。請輸入擁有者密碼，或允許所有操作。',
     hiddenLayers: '此 PDF 有隱藏的圖層，而此命令會使它們顯示出來，因此沒有建立新檔案。',
+    exportAsWord: '匯出為 Word…',
+    exportAsPowerPoint: '匯出為 PPT…',
+    exportAsExcel: '匯出為 Excel…',
     cannotPrint: '無法列印此 PDF',
     cannotPrintDetail: '只有擁有者可以列印。如果您知道擁有者密碼，請從「檔案」功能表輸入。',
   },
