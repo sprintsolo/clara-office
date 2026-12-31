@@ -60,7 +60,6 @@ const placesLeft = ({ place, widgets }: PdfField, earlier: readonly Expected[]) 
       ),
   )
 
-/** A value that an edit sets has to be the one in the end, whichever of the edits comes first. */
 function assertValueStays(
   field: PdfField,
   value: PdfField['value'],
@@ -246,7 +245,7 @@ export const FORM_EDITS: Readonly<Record<string, PdfRule>> = {
           checked: flag,
           exportValue: word,
           options: list(word, 1),
-          dateFormat: like('^[^"\\\\]*[ymdHhMst][^"\\\\]*$'),
+          dateFormat: like('^(?=.*[ymdHhMst])[ymdHhMst ./:,-]+$'),
         },
       ),
     },
@@ -319,6 +318,12 @@ export const FORM_EDITS: Readonly<Record<string, PdfRule>> = {
           return removal.effect
         }
         const { rect, required } = input
+        const other = ofKind(earlier, 'widget').find(
+          ({ effect: { field, change } }) =>
+            field === fieldName && change !== 'removal' && change.required === !required,
+        )
+        if (required !== undefined && other)
+          throw new WrongPlace(`Edit ${other.edit} sets "required" of ${name} already.`, other.edit)
         if (rect) {
           const [left, bottom, right, top] = rect
           assertOnPage(pageOf(file, field.widgets[index]!.place.page), [

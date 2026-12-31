@@ -21,6 +21,14 @@ const bookmarks = (levels: number): FieldShape =>
 const allOf = (outline: readonly OutlineEntryInput[]): OutlineEntryInput[] =>
   outline.flatMap((entry) => [entry, ...allOf(entry.children ?? [])])
 
+const notToAPage = (bookmarks: readonly PdfBookmark[]): PdfBookmark | undefined => {
+  for (const bookmark of bookmarks) {
+    const isToAPage = typeof bookmark.target === 'object'
+    const found = isToAPage ? notToAPage(bookmark.children) : bookmark
+    if (found) return found
+  }
+}
+
 const asRead = (
   outline: readonly OutlineEntryInput[],
   way: readonly number[] = [],
@@ -55,12 +63,17 @@ export const OUTSIDE_EDITS: Readonly<Record<string, PdfRule>> = {
     {
       usage: '{outline:[{title,pageIndex,top?,children?:[…]},…]}',
       limits:
-        'These bookmarks take the place of all that the file has, so pass those that stay as well. Each opens a page of the file, at the height "top" when that is given. A bookmark that opens an address can not be passed.',
+        'These bookmarks take the place of all that the file has, so pass those that stay as well. Each opens a page of the file, at the height "top" when that is given. A file with a bookmark that opens an address keeps the ones it has.',
       placesOf: ({ outline }) => allOf(outline).map(({ pageIndex }) => ({ page: pageIndex })),
       effectOf({ outline }, file, earlier) {
         const [other] = ofKind(earlier, 'bookmarks')
         if (other)
           throw new WrongPlace(`Edit ${other.edit} sets all bookmarks already.`, other.edit)
+        const elsewhere = notToAPage(file.bookmarks)
+        if (elsewhere)
+          throw new WrongPlace(
+            `The bookmark ${JSON.stringify(elsewhere.title)} of the file opens no page of it. GenOffice can not write such a bookmark again, so it leaves the bookmarks of this file as they are.`,
+          )
         for (const { pageIndex } of allOf(outline)) pageOf(file, pageIndex)
         return { kind: 'bookmarks', bookmarks: asRead(outline) }
       },

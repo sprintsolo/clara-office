@@ -18,6 +18,7 @@ export type Effect =
       page: number
       annotation: string
       text: string
+      rect?: PdfRect
       name?: string
       answers?: IndexOnPage | NameByItsEdit
     }
@@ -26,9 +27,17 @@ export type Effect =
   | { kind: 'comment'; page: number; annotation: IndexOnPage; text: string }
   | { kind: 'move'; page: number; annotation: IndexOnPage; rect: PdfRect }
   | { kind: 'properties'; values: MetadataInput }
-  | { kind: 'picture'; page: number; before: PdfRect | null; after: PdfRect | null }
+  | {
+      kind: 'picture'
+      page: number
+      before: PdfRect | null
+      after: PdfRect | null
+      layer?: 'belowText' | 'aboveText'
+      /** Of a picture that stays the same one. */
+      quarterTurns?: number
+    }
+  | { kind: 'stamps' }
   | { kind: 'value'; field: string; value: PdfField['value'] }
-  /** As `read` gives it, and a button of a group that is there already with that one place alone. */
   | { kind: 'newField'; field: PdfField }
   | {
       kind: 'widget'

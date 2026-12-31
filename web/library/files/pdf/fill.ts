@@ -12,6 +12,7 @@ import {
   PDFSignature,
   PDFString,
   PDFTextField,
+  pdfDocEncodingDecode,
   type PDFDocument,
   type PDFField,
   type PDFForm,
@@ -24,7 +25,11 @@ import type {
   FormValueInput,
   FormWidgetEditInput,
 } from '../../../../apps/pdf/src/shared/ipc'
-import { drawFieldsWithFonts, isWrittenFromTheRight } from '../../../pdf/draw-fields'
+import {
+  drawAllInsteadOfAsking,
+  drawFieldsWithFonts,
+  isWrittenFromTheRight,
+} from '../../../pdf/draw-fields'
 import { lettersDrawnFor } from '../../../pdf/drawn-letters'
 import { EditFailure } from '../editing'
 import { formOf } from './form'
@@ -72,11 +77,11 @@ function setText(field: PDFTextField, text: string): void {
 
 type Choice = PDFDropdown | PDFOptionList
 
-/** pdf-lib writes the name of the option in the place of its code, and lets the field take any text from then on. */
+/** pdf-lib writes the name of the option in the place of its code. A field without a value shows its default one. */
 function choose(field: Choice, option: string): void {
   const { dict } = field.acroField
   dict.delete(CHOSEN_INDEXES)
-  if (!option) return void dict.delete(VALUE)
+  if (!option) return dict.set(VALUE, PDFHexString.of(''))
   const known = field.getOptions().indexOf(option)
   const takesOther = field instanceof PDFDropdown && field.isEditable()
   if (known < 0 && !takesOther) throw new Error(`${JSON.stringify(option)} is no option.`)
@@ -110,9 +115,17 @@ function statesOf(field: Button): { state: PDFName; option: string }[] {
     const state = widget.getOnValue()
     if (!state) return []
     const named = names && index < names.size() ? names.lookup(index) : undefined
-    return { state, option: isText(named) ? named.decodeText() : state.decodeText() }
+    const option = isText(named) ? named.decodeText() : pdfDocEncodingDecode(state.asBytes())
+    return { state, option }
   })
 }
+
+/** LibreOffice names the look of a box that is not chosen as if it were another choice, so no program knows which is which. */
+const hasTwoLooksForChosen = (field: Button) =>
+  field.acroField.getWidgets().some((widget) => {
+    const looks = widget.getAppearances()?.normal
+    return looks instanceof PDFDict && looks.keys().filter((state) => state !== NONE).length > 1
+  })
 
 function setState(field: Button, state: PDFName): void {
   field.acroField.dict.set(VALUE, state)
@@ -121,7 +134,7 @@ function setState(field: Button, state: PDFName): void {
 }
 
 function press(field: Button, { value, checked }: FormValueInput): void {
-  if (!statesOf(field).length) draw(field)
+  if (!statesOf(field).length || hasTwoLooksForChosen(field)) draw(field)
   const found = statesOf(field).find(({ option }) => checked ?? option === value)
   setState(field, found?.state ?? NONE)
 }
@@ -159,7 +172,6 @@ const ONE_NAME = /^[!-~]+$/
 class FilledForm {
   readonly #form: PDFForm
   #byName: Map<string, PDFField[]> | undefined
-  /** What is left without a place, for the caller to drop. */
   readonly gone = new Set<PDFRef>()
 
   constructor(private readonly document: PDFDocument) {
@@ -231,10 +243,11 @@ class FilledForm {
   }
 
   changePlace({ widgetId, fieldName, rect, required, remove }: FormWidgetEditInput): void {
-    const ref = PDFRef.of(Number.parseInt(widgetId))
+    const isPlace = (ref: PDFRef) => ref.objectNumber === Number.parseInt(widgetId)
     const fields = this.#fieldsNamed(fieldName)
-    const field = fields.find((each) => refsOfPlaces(each).includes(ref))
-    if (!field)
+    const field = fields.find((each) => refsOfPlaces(each).some(isPlace))
+    const ref = field && refsOfPlaces(field).find(isPlace)
+    if (!field || !ref)
       throw new Error(`${widgetId} is no place of the field ${JSON.stringify(fieldName)}.`)
     if (remove) return this.#remove(field, ref)
     if (required) fields.forEach((each) => each.enableRequired())
@@ -282,7 +295,8 @@ export function changeForm(
 ): ReadonlySet<PDFRef> {
   const changesForm = ({ formValues, formFields, formWidgetEdits }: Request) =>
     formValues ?? formFields ?? formWidgetEdits
-  if (!requests.some(changesForm)) return new Set()
+  const firstEdit = requests.findIndex(changesForm)
+  if (firstEdit < 0) return new Set()
   const form = new FilledForm(document)
   for (const [edit, { formValues, formFields, formWidgetEdits }] of requests.entries())
     try {
@@ -292,5 +306,12 @@ export function changeForm(
     } catch (error) {
       throw new EditFailure('apply', edit, messageOf(error))
     }
+  const [notShown] = drawAllInsteadOfAsking(document)
+  if (notShown)
+    throw new EditFailure(
+      'apply',
+      firstEdit,
+      `The file leaves it to each program to draw its fields, and some then show no values. The field ${JSON.stringify(notShown.getName())} can not be drawn here instead.`,
+    )
   return form.gone
 }

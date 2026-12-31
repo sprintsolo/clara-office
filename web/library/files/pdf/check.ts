@@ -14,19 +14,29 @@ import { compareForm } from './check-form'
 import { compareOutside } from './check-outside'
 import { Difference, differ, onlyEditOf, same } from './difference'
 import { PROPERTIES } from './edits'
+import { hasOtherColors, type PageOfPictures } from './edited-pictures'
 import { ofKind, type EffectOf, type Expected } from './effect'
 import { areaOf, hasItsSpaces, isAt, isWithin, lettersOfEach, lettersOfEdits } from './letters'
 import type { CloseLook, LetterOnPage, Look } from './look'
 import { looksOtherwise } from './pictures'
-import { around, rounded } from './rects'
+import { around, distance, rounded } from './rects'
 
+type PagesOfPictures = ReadonlyMap<number, PageOfPictures>
+export type EditedPictures = { before: PagesOfPictures; after: PagesOfPictures }
+type Drawn = { before: PageOfPictures; after: PageOfPictures }
 export type Comparison = { problem?: Problem; changes: Change[]; lost: Loss[] }
 
 const TAGS =
-  'The new text has no accessibility tags, or the text beside it has lost them, so a screen reader does not know what it is.'
+  'The new text or picture has no accessibility tags, or the text beside it has lost them, so a screen reader does not know what it is.'
 
-const cannotChange = (page: number, harm: string) =>
-  `The text of page ${page} can not be changed: ${harm}. Leave this text as it is, and say the change in a comment.`
+type OfPage = Expected<'text' | 'picture'>
+const isOfText = (expected: OfPage): expected is Expected<'text'> => expected.effect.kind === 'text'
+const isOfPicture = (expected: OfPage): expected is Expected<'picture'> => !isOfText(expected)
+
+const cannotChange = (page: number, harm: string, expected: readonly OfPage[]) =>
+  expected.some(isOfText)
+    ? `The text of page ${page} can not be changed: ${harm}. Leave this text as it is, and say the change in a comment.`
+    : `The pictures of page ${page} can not be changed: ${harm}. Leave them as they are, or lay a stamp over the page with "addDrawing".`
 
 const OVERHANG_OF_SLANTED_LETTERS = 0.35
 const withOverhang = ([left, bottom, right, top]: PdfRect): PdfRect => {
@@ -59,10 +69,16 @@ function isCut([left, bottom, right, top]: PdfRect, page: PdfRect): boolean {
   return !isWithin(lowest, page) || !isWithin(highest, page)
 }
 
-function comparePage(before: Look, after: Look, page: number, expected: readonly Expected[]) {
+function comparePage(
+  before: Look,
+  after: Look,
+  page: number,
+  expected: readonly Expected[],
+  drawn: Drawn | undefined,
+) {
   const [was, is] = [before.content.pages[page]!, after.content.pages[page]!]
   const place = { page }
-  const texts = ofKind(expected, 'text', page)
+  const ofPage = [...ofKind(expected, 'text', page), ...ofKind(expected, 'picture', page)]
   const crop = ofKind(expected, 'crop', page)[0]
   if (crop && !isClose(is.box, crop.effect.box))
     differ(`Page ${page} of the new file is not cropped as it should be.`, crop.edit, place)
@@ -71,21 +87,100 @@ function comparePage(before: Look, after: Look, page: number, expected: readonly
     : (['box', 'rotation', 'label'] as const))
     if (!same(was[part], is[part]))
       differ(`The new file has another ${part} of page ${page}.`, null, place)
-  if (before.pictures[page]!.length !== after.pictures[page]!.length)
-    differ(`The new file has other pictures on page ${page}.`, onlyEditOf(texts), place)
-  if (texts.length) return compareTexts(before, after, page, texts)
+  const pictures = comparePictures(before.pictures[page]!, after.pictures[page]!, page, ofPage)
+  if (before.closely.has(page)) {
+    const { changes, hasLostTags } = compareClosely(before, after, page, ofPage, drawn)
+    if (drawn) compareEditedPictures(page, ofPage.filter(isOfPicture), drawn)
+    return { changes: [...pictures, ...changes], hasLostTags }
+  }
   if (!same(was.lines, is.lines))
     differ(`The new file has another text on page ${page}.`, null, place)
-  return { changes: [], hasLostTags: false }
+  return { changes: pictures, hasLostTags: false }
 }
 
-function compareTexts(
+const ROUNDING_OF_A_PICTURE = 0.5
+const isNear = (a: PdfRect, b: PdfRect) => distance(a, b) < ROUNDING_OF_A_PICTURE
+
+function comparePictures(
+  was: readonly PdfRect[],
+  is: readonly PdfRect[],
+  page: number,
+  expected: readonly OfPage[],
+): Change[] {
+  const effects = expected.filter(isOfPicture)
+  const removed = effects.map(({ effect }) => effect.before)
+  const left = [...is]
+  const take = (rect: PdfRect) => {
+    const index = left.findIndex((each) => isNear(each, rect))
+    return index < 0 ? undefined : left.splice(index, 1)[0]
+  }
+  const areKept = was.every((rect) => {
+    const change = removed.findIndex((each) => each && same(each, rect))
+    return change >= 0 ? removed.splice(change, 1) : take(rect)
+  })
+  const changes = effects.map(({ edit, effect }): Change => {
+    const found = effect.after && take(effect.after)
+    if (effect.after && !found)
+      return differ(`Page ${page} of the new file does not have the new picture.`, edit, {
+        page,
+        rect: effect.after,
+      })
+    return {
+      edit,
+      before: effect.before && { page, rect: effect.before },
+      after: found ? { page, rect: found } : null,
+    }
+  })
+  if (!areKept || left.length)
+    differ(`The new file has other pictures on page ${page}.`, onlyEditOf(expected), { page })
+  return changes
+}
+
+function compareEditedPictures(
+  page: number,
+  expected: readonly Expected<'picture'>[],
+  drawn: Drawn,
+): void {
+  for (const { edit, effect } of expected) {
+    const [was, is] = [drawn.before.seen.get(effect), drawn.after.seen.get(effect)]
+    if (!is) continue
+    const place = { page, rect: effect.after! }
+    if (!is.isSeen && was?.isSeen !== false)
+      differ(
+        `The picture would not be seen on page ${page}: something lies over it, or it has no color of its own. Lay it over the page with "layer": "aboveText".`,
+        edit,
+        place,
+      )
+    const coversMore = {
+      aboveText: false,
+      belowText: is.lettersUnderIt > 0,
+      asBefore:
+        !!was && (is.lettersUnderIt > was.lettersUnderIt || is.shapesUnderIt > was.shapesUnderIt),
+    }
+    if (coversMore[effect.layer ?? 'asBefore'])
+      differ(
+        `The picture would cover what is to stay over it on page ${page}. Pass "layer": "aboveText" when it may.`,
+        edit,
+        place,
+      )
+    if (was && hasOtherColors(was.colors, is.colors, effect.quarterTurns ?? 0))
+      differ(
+        `The picture on page ${page} would look otherwise at its new place, because a mask or an effect stays behind.`,
+        edit,
+        place,
+      )
+  }
+}
+
+function compareClosely(
   before: Look,
   after: Look,
   page: number,
-  expected: readonly Expected<'text'>[],
+  ofPage: readonly OfPage[],
+  drawn: Drawn | undefined,
 ): { changes: Change[]; hasLostTags: boolean } {
   const [was, is] = [before.closely.get(page)!, after.closely.get(page)!]
+  const expected = ofPage.filter(isOfText)
   const effects = expected.map(({ effect }) => effect)
   const { lost, replaced, added } = lettersOfEdits(was.letters, is.letters, effects)
   if (lost.length) {
@@ -95,8 +190,8 @@ function compareTexts(
       .slice(0, 40)
       .toWellFormed()
     differ(
-      cannotChange(page, `elsewhere on the page the letters "${letters}" are lost or move`),
-      onlyEditOf(expected),
+      cannotChange(page, `elsewhere on the page the letters "${letters}" are lost or move`, ofPage),
+      onlyEditOf(ofPage),
       {
         page,
         rect: rounded(lost[0]!.rect),
@@ -106,11 +201,11 @@ function compareTexts(
   const lettersOf = lettersOfEach(added, effects)
   if (!lettersOf)
     return differ(
-      `Page ${page} of the new file does not show the new text.`,
-      onlyEditOf(expected),
-      {
-        page,
-      },
+      expected.length
+        ? `Page ${page} of the new file does not show the new text.`
+        : `The new file has another text on page ${page}.`,
+      onlyEditOf(ofPage),
+      { page },
     )
   const box = after.content.pages[page]!.box
   for (const { edit, effect } of expected) {
@@ -124,10 +219,11 @@ function compareTexts(
   }
   for (const { edit, effect } of expected) {
     if (!standsInItsPlace(effect, lettersOf.get(effect)!, replaced.get(effect) ?? []))
-      differ(cannotChange(page, 'the new text does not stand in the place of the old one'), edit, {
-        page,
-        rect: effect.replaces!.rect,
-      })
+      differ(
+        cannotChange(page, 'the new text does not stand in the place of the old one', ofPage),
+        edit,
+        { page, rect: effect.replaces!.rect },
+      )
   }
   for (const { edit, effect } of expected) {
     const letters = lettersOf.get(effect)!
@@ -152,10 +248,18 @@ function compareTexts(
   }
   const allReplaced = [...replaced.values()].flat()
   const areas = [...allReplaced, ...added].map(({ rect }) => withOverhang(rect))
-  if (looksOtherwise(was.picture, is.picture, areas))
+  const [pageBefore, pageAfter] = [
+    drawn?.before.withoutThem ?? was.picture,
+    drawn?.after.withoutThem ?? is.picture,
+  ]
+  if (looksOtherwise(pageBefore, pageAfter, areas))
     differ(
-      cannotChange(page, 'elsewhere on the page a colour, a line or a picture becomes another one'),
-      onlyEditOf(expected),
+      cannotChange(
+        page,
+        'elsewhere on the page a colour, a line or a picture becomes another one',
+        ofPage,
+      ),
+      onlyEditOf(ofPage),
       { page },
     )
   const changes = expected.map(({ edit, effect }): Change => {
@@ -200,6 +304,7 @@ function compareAnnotations(was: PdfPage, is: PdfPage, expected: readonly Expect
   const { page } = was.place
   const deletions = ofKind(expected, 'deletion', page)
   const comments = ofKind(expected, 'comment', page)
+  const moves = ofKind(expected, 'move', page)
   const additions = ofKind(expected, 'annotation', page)
   const editOf = new Map([
     ...deletions.flatMap(({ edit, effect }) =>
@@ -219,19 +324,24 @@ function compareAnnotations(was: PdfPage, is: PdfPage, expected: readonly Expect
     const comment = comments.find(({ effect }) => effect.annotation === index)
     const { annot: __, ...after } = is.annotations[now] ?? ({} as Partial<PdfAnnotation>)
     const parent = before.answerTo === undefined ? undefined : newIndexOf.get(before.answerTo)
+    const move = moves.find(({ effect }) => effect.annotation === index)
+    const isMoved = !!move && !!after.place && isNear(after.place.rect!, move.effect.rect)
     const due = {
       ...before,
+      ...(isMoved && { place: after.place }),
       ...(comment && { text: comment.effect.text || undefined, date: after.date }),
       ...(parent !== undefined && { answerTo: parent }),
     }
+    if (move && !isMoved)
+      differ(`The stamp is not at its new place on page ${page}.`, move.edit, before.place)
     if (!isSameAnnotation(due, after))
       differ(
         `The new file has lost or changed ${shown(before)} on page ${page}.`,
         comment?.edit ?? onlyEditOf(deletions),
         before.place,
       )
-    if (comment)
-      changes.push({ edit: comment.edit, before: before.place, after: after.place as Place })
+    for (const { edit } of [comment, move].filter((each) => each !== undefined))
+      changes.push({ edit, before: before.place, after: after.place as Place })
   }
   const isOnPage = ({ rect }: PagePlace) =>
     rect![0] < is.box[2] && rect![2] > is.box[0] && rect![1] < is.box[3] && rect![3] > is.box[1]
@@ -244,8 +354,11 @@ function compareAnnotations(was: PdfPage, is: PdfPage, expected: readonly Expect
     const parent = typeof answers === 'string' ? named.get(answers) : newIndexOf.get(answers!)
     const [index, found] =
       [...left].find(
-        ([, { kind, text = '', answerTo }]) =>
-          kind === effect.annotation && sameWords(text, effect.text) && answerTo === parent,
+        ([, { kind, text = '', answerTo, place }]) =>
+          kind === effect.annotation &&
+          sameWords(text, effect.text) &&
+          answerTo === parent &&
+          (!effect.rect || isNear(place.rect, effect.rect)),
       ) ?? []
     if (!found)
       return differ(
@@ -341,7 +454,12 @@ function compareRest(before: PdfContent, after: PdfContent): void {
 const isUnlocked = (expected: readonly Expected[]) =>
   ofKind(expected, 'protection').some(({ effect }) => effect.protection === null)
 
-function compared(before: Look, after: Look, expected: readonly Expected[]): Comparison {
+function compared(
+  before: Look,
+  after: Look,
+  expected: readonly Expected[],
+  pictures: EditedPictures | undefined,
+): Comparison {
   const [was, is] = [before.content, after.content]
   const [size] = ofKind(expected, 'size')
   if (size) return compareResized(was, is, size)
@@ -369,7 +487,9 @@ function compared(before: Look, after: Look, expected: readonly Expected[]): Com
   const pagesWithoutTags: PagePlace[] = []
   for (const [page, old] of was.pages.entries()) {
     const now = is.pages[page]!
-    const texts = comparePage(before, after, page, expected)
+    const [drawnBefore, drawnAfter] = [pictures?.before.get(page), pictures?.after.get(page)]
+    const drawn = drawnBefore && drawnAfter && { before: drawnBefore, after: drawnAfter }
+    const texts = comparePage(before, after, page, expected, drawn)
     changes.push(
       ...texts.changes,
       ...compareAnnotations(old, now, expected),
@@ -386,9 +506,14 @@ function compared(before: Look, after: Look, expected: readonly Expected[]): Com
   return { changes: changes.sort((a, b) => a.edit! - b.edit!), lost }
 }
 
-export function compare(before: Look, after: Look, expected: readonly Expected[]): Comparison {
+export function compare(
+  before: Look,
+  after: Look,
+  expected: readonly Expected[],
+  pictures?: EditedPictures,
+): Comparison {
   try {
-    return compared(before, after, expected)
+    return compared(before, after, expected, pictures)
   } catch (error) {
     if (!(error instanceof Difference)) throw error
     return { problem: error.problem, changes: [], lost: [] }

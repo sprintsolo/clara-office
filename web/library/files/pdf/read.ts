@@ -27,7 +27,7 @@ const isLargeEnough = ([left, bottom, right, top]: PdfRect) =>
 
 function readPage(pdfium: Pdfium, pdf: OpenPdf, page: number, index: number) {
   const lines = linesOf(pdfium, page, index)
-  const pictures = picturesOn(pdfium, page)
+  const pictures = picturesOn(pdfium, page).map(({ rect }) => rect)
   const label = utf16(pdfium, (start, bytes) =>
     pdfium.FPDF_GetPageLabel(pdf.document, index, start, bytes),
   )

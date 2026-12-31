@@ -108,16 +108,24 @@ test('a contract is read with its places', async () => {
         place: { bookmark: [0] },
         title: '물품 공급 계약서',
         target: { page: 0 },
+        top: 781.89,
         children: [
           {
             place: { bookmark: [0, 0] },
             title: '제1조 목적',
             target: { page: 0 },
+            top: 741.89,
             children: [],
           },
         ],
       },
-      { place: { bookmark: [1] }, title: 'Signatures', target: { page: 1 }, children: [] },
+      {
+        place: { bookmark: [1] },
+        title: 'Signatures',
+        target: { page: 1 },
+        top: 781.89,
+        children: [],
+      },
     ],
     attachments: [{ place: { attachment: '수량.csv' }, size: 25, description: 'The prices' }],
     properties: {
@@ -135,7 +143,7 @@ test('a contract is read with its places', async () => {
 
 test('a form is read with what was filled in', async () => {
   const { fields } = await contentOf(form)
-  const place = (...rect: number[]) => ({ place: { page: 0, rect } })
+  const place = (widgetId: string, ...rect: number[]) => ({ place: { page: 0, rect }, widgetId })
   const free = { required: false, readOnly: false }
   expect(fields).toEqual([
     {
@@ -144,14 +152,14 @@ test('a form is read with what was filled in', async () => {
       value: '홍길동 Hong',
       required: true,
       readOnly: false,
-      widgets: [place(100, 290, 380, 315)],
+      widgets: [place('5R', 100, 290, 380, 315)],
     },
     {
       place: { field: 'agree' },
       kind: 'checkbox',
       value: true,
       ...free,
-      widgets: [place(100, 255, 120, 275)],
+      widgets: [place('6R', 100, 255, 120, 275)],
     },
     {
       place: { field: 'way' },
@@ -160,8 +168,8 @@ test('a form is read with what was filled in', async () => {
       ...free,
       options: ['mail', 'post'],
       widgets: [
-        { ...place(100, 215, 120, 235), option: 'mail' },
-        { ...place(160, 215, 180, 235), option: 'post' },
+        { ...place('15R', 100, 215, 120, 235), option: 'mail' },
+        { ...place('16R', 160, 215, 180, 235), option: 'post' },
       ],
     },
     {
@@ -170,7 +178,7 @@ test('a form is read with what was filled in', async () => {
       value: 'Busan',
       ...free,
       options: ['Seoul', 'Busan'],
-      widgets: [place(100, 170, 380, 195)],
+      widgets: [place('8R', 100, 170, 380, 195)],
     },
     {
       place: { field: 'colors' },
@@ -179,14 +187,14 @@ test('a form is read with what was filled in', async () => {
       required: false,
       readOnly: true,
       options: ['red', 'green', 'blue'],
-      widgets: [place(100, 100, 380, 160)],
+      widgets: [place('9R', 100, 100, 380, 160)],
     },
     {
       place: { field: 'sign here' },
       kind: 'signature',
       value: null,
       ...free,
-      widgets: [place(100, 40, 380, 80)],
+      widgets: [place('10R', 100, 40, 380, 80)],
     },
   ])
 })
@@ -361,9 +369,17 @@ describe('find', () => {
 describe('a PDF with a password', () => {
   test.each(LOCKED)('%s is read completely with each of its two', async (name, open, owner) => {
     const { allowed: _, ...unlocked } = await contentOf(sample(name.replace('-locked', '')))
+    /** The program that locked the file gave its objects other numbers. */
+    const withAnyId = unlocked.fields.map((field) => ({
+      ...field,
+      widgets: field.widgets.map((widget) => ({
+        ...widget,
+        widgetId: expect.stringMatching(/^\d+R$/),
+      })),
+    }))
     for (const password of [open, owner]) {
       const { allowed: __, ...content } = await contentOf(sample(name), { password })
-      expect(content).toEqual(unlocked)
+      expect(content).toEqual({ ...unlocked, fields: withAnyId })
     }
   })
 

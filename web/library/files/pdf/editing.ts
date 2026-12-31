@@ -1,16 +1,24 @@
 import { isLocked } from '../../../pdf/lock'
 import { refusalOf } from '../../pdf/refusal'
-import type { Edit, EditAnswer, EditRefusal, EditRequest, PdfSignature } from '../contract'
+import type {
+  Edit,
+  EditAnswer,
+  EditRefusal,
+  EditRequest,
+  PdfContent,
+  PdfSignature,
+} from '../contract'
 import { EditFailure, editFile, EditRefused, type EditableFormat, type Editing } from '../editing'
 import { problemWith } from '../fields'
 import { compare, type Comparison } from './check'
+import { pagesOfPictures } from './edited-pictures'
 import { ruleOf, whyNotSupported } from './edits'
 import { ofKind, type Expected } from './effect'
 import { assertNotCroppedAndRewritten } from './file-edits'
 import { locksOnlyAttachments, ONLY_ATTACHMENTS } from './lock-kinds'
 import { lookAt } from './look'
 import { isOwner, permitsExactly, lockedWith } from './protection'
-import type { Request } from './rule'
+import { Unusable, type Request } from './rule'
 import { savedByGenOffice } from './save'
 import { refusedAsSigned, signedFile } from './signed'
 import { unlock } from './unlock'
@@ -47,6 +55,15 @@ const shapeProblem = (edit: Edit) => problemWith(ruleOf(edit)!.shape, edit, '')
 function assertShape(edit: Edit, index: number): void {
   const problem = shapeProblem(edit) ?? ruleOf(edit)!.problem?.(edit)
   if (problem) throw new EditFailure('apply', index, `${edit.op}: ${problem}`)
+}
+
+async function prepared(edit: Edit, index: number, file: PdfContent): Promise<Edit> {
+  try {
+    return (await ruleOf(edit)!.prepare?.(edit, file)) ?? edit
+  } catch (error) {
+    if (!(error instanceof Unusable)) throw error
+    throw new EditFailure('apply', index, `${edit.op}: ${error.message}`)
+  }
 }
 
 const orRefuse = <T extends object>(answer: T | EditRefusal): T => {
@@ -113,7 +130,7 @@ async function open(
   return {
     async apply(edit, index) {
       const rule = ruleOf(edit)!
-      const given = (await rule.prepare?.(edit, before.content)) ?? edit
+      const given = await prepared(edit, index, before.content)
       const effects = [rule.effectOf(given, before.content, expected)].flat()
       for (const effect of effects) assertNotCroppedAndRewritten(effect, expected)
       expected.push(...effects.map((effect) => ({ edit: index, effect })))
@@ -151,7 +168,19 @@ async function open(
         return { edit: null, reason: NOT_LOCKED_AS_DUE, places: [] }
       if (protection && (after.opensWithoutPassword || !(await permitsExactly(saved, protection))))
         return { edit: null, reason: NOT_LOCKED_AS_DUE, places: [] }
-      comparison = compare(before, after, expected)
+      const edited = new Map(
+        [...pages].flatMap((page) => {
+          const effects = ofKind(expected, 'picture', page).map(({ effect }) => effect)
+          return effects.length ? [[page, effects]] : []
+        }),
+      )
+      const pictures = edited.size
+        ? {
+            before: await pagesOfPictures(source, password, edited, 'before'),
+            after: await pagesOfPictures(saved, newPassword, edited, 'after'),
+          }
+        : undefined
+      comparison = compare(before, after, expected, pictures)
       if (comparison.problem) return comparison.problem
       if (signed && !allowChangeAfterSigning)
         throw new EditRefused(refusedAsSigned(signaturesBefore))

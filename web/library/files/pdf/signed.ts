@@ -24,6 +24,7 @@ const PERMITTED_FROM: Readonly<Record<Effect['kind'], 2 | 3 | 'without limit' | 
   text: 'without limit',
   properties: 'without limit',
   picture: 'without limit',
+  stamps: 'without limit',
   newField: 'without limit',
   widget: 'without limit',
   bookmarks: 'without limit',

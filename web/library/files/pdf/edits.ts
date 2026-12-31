@@ -20,6 +20,7 @@ import type {
 } from '../contract'
 import { WrongPlace } from '../editing'
 import {
+  bytes,
   exactly,
   either,
   flag,
@@ -52,6 +53,9 @@ import {
 import { FORM_EDITS } from './form-edits'
 import { FILE_EDITS } from './file-edits'
 import { OUTSIDE_EDITS } from './outside-edits'
+import { isFlat, NO_ROOM, PICTURE_EDITS } from './picture-edits'
+import { pixelsOf, pngOf } from './pixels'
+import { STAMP_EDITS } from './stamp-edits'
 
 const LARGEST_FONT = 1_000
 const THICKEST_LINE = 1_000
@@ -100,7 +104,7 @@ function assertFree(
 ): void {
   const isIn = ({ effect }: Expected) =>
     (effect.kind === 'deletion' && !isDeletion && effect.withAnswers.includes(index)) ||
-    (effect.kind === 'comment' && effect.annotation === index) ||
+    ((effect.kind === 'comment' || effect.kind === 'move') && effect.annotation === index) ||
     (isDeletion && effect.kind === 'annotation' && effect.answers === index)
   const other = earlier.find(
     (each) => 'page' in each.effect && each.effect.page === page && isIn(each),
@@ -129,7 +133,14 @@ type Markup = { markup: MarkupInput }
 type Note = Omit<Extract<DrawingInput, { kind: 'note' }>, 'replyToSaved'> & {
   replyToSaved?: SavedAnnotation
 }
-type Drawing = { drawing: Exclude<DrawingInput, { kind: 'note' | 'image' }> | Note }
+type Stamp = {
+  kind: 'image'
+  pageIndex: number
+  rect: PdfRect
+  image?: Uint8Array | string
+  saved?: SavedAnnotation
+}
+type Drawing = { drawing: Exclude<DrawingInput, { kind: 'note' | 'image' }> | Note | Stamp }
 type Saved = { annot: SavedAnnotation }
 
 const drawn = (kind: string, required: Fields, optional: Fields = {}) =>
@@ -147,6 +158,7 @@ const DRAWINGS = [
     label: like('^[\\s\\S]{1,64}$'),
   }),
   drawn('link', { rect }, { url: word, destPage: place('pageNumber') }),
+  drawn('image', { rect }, { image: bytes, saved: annotation(['stamp']) }),
   drawn(
     'note',
     { color: share, at: point, contents: text },
@@ -198,6 +210,11 @@ function wrongDrawing({ drawing }: Drawing): string | false | undefined {
       return 'pass "url" or "destPage", and not both.'
     if (drawing.url !== undefined && !addressOf(drawing.url))
       return '"url" must be a whole address, such as https://example.com.'
+  }
+  if (drawing.kind === 'image') {
+    if ((drawing.image === undefined) === (drawing.saved === undefined))
+      return 'pass "image" for a new stamp, or "saved" to move one of the file, and not both.'
+    if (isFlat(drawing.rect)) return NO_ROOM
   }
   if (drawing.kind === 'note') return both(drawing, 'replyToSaved', 'replyToLocalId')
 }
@@ -259,7 +276,27 @@ function effectOfNote(note: Note, file: PdfContent, earlier: readonly Expected[]
   }
 }
 
+function effectOfStamp(
+  { pageIndex, rect, saved }: Stamp,
+  file: PdfContent,
+  earlier: readonly Expected[],
+): Effect {
+  if (!saved) return { kind: 'annotation', page: pageIndex, annotation: 'stamp', text: '', rect }
+  if (saved.pageIndex !== pageIndex)
+    throw new WrongPlace('A stamp of the file moves on its own page.')
+  const annotation = indexOf(file, saved)
+  assertFree(pageIndex, annotation, earlier)
+  return { kind: 'move', page: pageIndex, annotation, rect }
+}
+
+const sidesOf = (rect: PdfRect): [number, number, number, number] => [...rect]
+const stampForGenOffice = ({ kind, pageIndex, rect, image, saved }: Stamp): DrawingInput => ({
+  ...{ kind, pageIndex, rect: sidesOf(rect), image: typeof image === 'string' ? image : '' },
+  ...(saved && { saved: { objNum: saved.objNum, rect: sidesOf(saved.rect) } }),
+})
+
 function asGenOfficeTakesIt(drawing: Drawing['drawing']): DrawingInput {
+  if (drawing.kind === 'image') return stampForGenOffice(drawing)
   if (drawing.kind === 'note') {
     const { replyToSaved, ...note } = drawing
     return { ...note, ...(replyToSaved && { replyToSaved: commentOf(replyToSaved) }) }
@@ -395,8 +432,12 @@ const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
     {},
     {
       limits:
-        'The "label" of a measure has Latin letters only. "destPage" of a link counts from 1, as in GenOffice.',
+        'The "label" of a measure has Latin letters only. "destPage" of a link counts from 1, as in GenOffice. An "image" is a stamp, a PNG or a JPEG that lies over the page and fills its "rect". With "saved", the "annot" of a stamp that `read` finds, that stamp moves to "rect" instead.',
       problem: wrongDrawing,
+      prepare({ op, drawing }) {
+        if (drawing.kind !== 'image' || drawing.image === undefined) return { op, drawing }
+        return { op, drawing: { ...drawing, image: pngOf(pixelsOf(drawing.image)) } }
+      },
       annotates: true,
       placesOf: ({ drawing }) => [
         placeOf({
@@ -409,6 +450,7 @@ const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
         assertOnPage(pageOf(file, pageIndex), pointsOf(drawing))
         if (kind === 'link') return { kind, page: pageIndex, target: targetOfLink(drawing, file) }
         if (kind === 'note') return effectOfNote(drawing, file, earlier)
+        if (kind === 'image') return effectOfStamp(drawing, file, earlier)
         return {
           kind: 'annotation',
           page: pageIndex,
@@ -482,6 +524,8 @@ const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
     },
   ),
   ...FORM_EDITS,
+  ...PICTURE_EDITS,
+  ...STAMP_EDITS,
   ...OUTSIDE_EDITS,
   ...FILE_EDITS,
 }
