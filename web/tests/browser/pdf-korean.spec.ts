@@ -43,6 +43,7 @@ function saver(page: Page) {
     const before = downloads.length
     await ask()
     await expect.poll(() => downloads.length).toBe(before + 1)
+    await expect(page.getByText('Saving…')).toHaveCount(0)
     return downloads.at(-1)!.bytes
   }
 }
