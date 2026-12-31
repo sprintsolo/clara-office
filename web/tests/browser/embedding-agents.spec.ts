@@ -2,13 +2,14 @@ import { readFileSync } from 'node:fs'
 import { expect, test, type FrameLocator, type Page } from '@playwright/test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import type { AgentTool } from '../../embed/agent-tools'
-import type { EditorName, EditorSettings } from '../../embed/embed'
+import type { EditorSettings } from '../../embed/embed'
 import {
   accept,
   asksBeforeLeaving,
   EDITORS,
   embed,
   NAMES,
+  type OfficeEditor,
   outcome,
   press,
   received,
@@ -22,7 +23,7 @@ import { changedParts, confirmHiding, HIDE_FROM_AI, sendMenuCommand } from './ed
 const AS_ESM = 'data:text/javascript,'
 const toolsFile = readFileSync(new URL('../../dist/agent-tools.js', import.meta.url), 'utf8')
 const { agentTools } = (await import(AS_ESM + encodeURIComponent(toolsFile))) as {
-  agentTools: Record<EditorName, AgentTool[]>
+  agentTools: Record<OfficeEditor, AgentTool[]>
 }
 
 type Answer = Record<string, never>
@@ -42,7 +43,7 @@ const read = async (page: Page, name: string, input?: object) =>
 async function open(
   page: Page,
   baseURL: string,
-  editor: EditorName,
+  editor: OfficeEditor,
   settings: Partial<EditorSettings> = {},
   bytes?: Buffer,
 ): Promise<FrameLocator> {
@@ -70,7 +71,7 @@ async function save(page: Page, count = 1) {
 }
 
 type Shown = Record<'read' | 'undo' | 'select' | 'goTo' | 'save', string>
-const NAMED: Record<EditorName, Shown> = {
+const NAMED: Record<OfficeEditor, Shown> = {
   word: {
     read: 'read_document',
     undo: 'undo_document',
@@ -94,14 +95,14 @@ const NAMED: Record<EditorName, Shown> = {
   },
 }
 const CELLS = ['A1', 'B2', 'B4', 'B5', 'B6', 'H20', 'H21', 'H22', 'H23', 'H24', 'H25']
-const readAll = (page: Page, editor: EditorName) =>
+const readAll = (page: Page, editor: OfficeEditor) =>
   read(page, NAMED[editor].read, editor === 'excel' ? { addresses: CELLS } : {})
 
 interface Deck {
   slides: { elements: { id: string; type: string; text?: string }[] }[]
 }
 const deckOf = async (page: Page) => (await ask(page, 'read_deck')) as unknown as Deck
-const changes: Record<EditorName, (page: Page, text: string) => Promise<Answer>> = {
+const changes: Record<OfficeEditor, (page: Page, text: string) => Promise<Answer>> = {
   word: (page, text) =>
     ask(page, 'insert_content', { html: `<p>${text}</p>`, afterBlockIndex: 11 }),
   excel: (page, value) =>
@@ -127,7 +128,7 @@ const PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
 const slideOf = (frame: FrameLocator) => frame.locator('.stage-wrap canvas').last()
-const finishTyping = async (page: Page, editor: EditorName) => {
+const finishTyping = async (page: Page, editor: OfficeEditor) => {
   if (editor === 'powerpoint') await page.keyboard.press('Escape')
 }
 

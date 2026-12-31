@@ -37,6 +37,7 @@
     "runtime/stub/docs-template.ts",
     "runtime/stub/docs-unsaved.ts",
     "runtime/stub/odf2ooxml-lazy.ts",
+    "runtime/stub/pdf-ocr-layer.ts",
     "runtime/stub/sheets-cell-fonts.ts",
     "runtime/stub/sheets-edit-journal.ts",
     "runtime/stub/sheets-formula-view.ts",

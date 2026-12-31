@@ -8,6 +8,7 @@ import { chineseFontsOnDemand } from './chinese-fonts-on-demand'
 import { insertMenuButton } from './menu-button'
 import { jszipMessageChannel } from './jszip-message-channel'
 import { ownName } from './own-name'
+import { PDF_BUILT_IN_AI, PDF_REPLACED_MODULES, pdfjsFiles } from './pdf-build'
 import { singleCarlitoFonts } from './single-carlito-fonts'
 import { skipProseMirrorSelection } from './skip-prosemirror-selection'
 import { splitInterfaceText } from './split-interface-text'
@@ -30,6 +31,7 @@ const NODE: Record<string, string> = {
   stream: 'node/stream.ts',
   'stream/promises': 'node/stream-promises.ts',
   timers: 'node/timers.ts',
+  tls: 'node/tls.ts',
 }
 const NODE_MISC = [
   'http',
@@ -391,6 +393,7 @@ const REPLACED_MODULES = [
     importer: 'apps/sheets/src/renderer/save-actions.ts',
     stub: 'stub/sheets-late-edits.ts',
   },
+  ...PDF_REPLACED_MODULES,
 ]
 
 /** Swaps what the desktop provides (Electron, Node) for ../runtime; the app sources stay as they are. */
@@ -492,6 +495,7 @@ const builtInAi = {
     buttonWrappers: ['rb-drop-wrap'],
     separators: ['ribbon-sep'],
   }),
+  pdf: withoutBuiltInAi(PDF_BUILT_IN_AI),
 }
 type Editor = keyof typeof builtInAi
 const AI_OUTSIDE_JSX = ['context-menu-items.ts', 'keyboard-actions.ts'].map(
@@ -518,6 +522,7 @@ const ROW_OF_TABS = [
   `${pageOf('docs')}components/Ribbon.tsx`,
   `${pageOf('sheets')}ExcelShell.tsx`,
   `${pageOf('slides')}components/Ribbon.tsx`,
+  `${pageOf('pdf')}ribbon/PdfRibbon.tsx`,
 ]
 const applicationMenuButton = insertMenuButton(at('menu-button.tsx'))
 const menuButtonIsPlaced = (): Plugin => ({
@@ -628,6 +633,7 @@ export default defineConfig({
       skipProseMirrorSelection(),
       jszipMessageChannel(repo),
     ],
+    app === 'pdf' && pdfjsFiles(require),
     listSources(),
   ],
   worker: {

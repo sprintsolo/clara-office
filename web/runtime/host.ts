@@ -53,6 +53,8 @@ export interface Editor {
   open(path: string | null, untitled: ArrayBuffer | null): Promise<WebContents>
   isOpenDocumentOutsideWork?(webContentsId: number, path: string): boolean
   hasUnsavedEdits?(webContentsId: number): boolean
+  /** What the editor writes as its document. The other files that it writes are exports. */
+  documents?: RegExp
   drawMenu(webContentsId: number): void
   rename(webContentsId: number, path: string | null, to: (path: string) => string): string
   setViewing?(webContentsId: number, viewing: boolean): Promise<void>
@@ -109,8 +111,6 @@ function tellDocumentsFromExports(): void {
         inTurn(channel, () => handler(...args)),
   )
 }
-const kindOf = (path: string): SavedFile['kind'] =>
-  writing !== null && SAVES.test(writing) && DOCUMENT.test(path) ? 'document' : 'export'
 
 const writesNotHandedOver = new Set<string>()
 export const doNotHandOverNextWrite = (path: string): void => void writesNotHandedOver.add(path)
@@ -214,6 +214,10 @@ function untilEditorTakesCommands(channel: string | undefined): () => Promise<vo
     })
 }
 
+let sender: WebContents | null = null
+/** For an editor that shows each document in a view of its own. */
+export const showView = (view: WebContents): void => void (sender = view)
+
 let viewing = false
 export const isViewing = (): boolean => viewing
 
@@ -221,6 +225,7 @@ export function serve({
   open,
   isOpenDocumentOutsideWork,
   hasUnsavedEdits,
+  documents,
   runAgentCommand,
   commandsThatRead,
   saysThatItTakesCommandsOn,
@@ -228,7 +233,10 @@ export function serve({
   rename,
   setViewing,
 }: Editor): void {
-  let sender: WebContents | null = null
+  const kindOf = (path: string): SavedFile['kind'] =>
+    writing !== null && SAVES.test(writing) && (documents ?? DOCUMENT).test(path)
+      ? 'document'
+      : 'export'
   const untilReady = untilEditorTakesCommands(saysThatItTakesCommandsOn)
   ipcMain.handle(SET, async (_event, settings) => {
     const { mode, agents, ...rest } = settings as Partial<EditorSettings>
@@ -241,7 +249,10 @@ export function serve({
     drawMenu(id)
   })
   ipcMain.handle(RENAME, async (_event, name) => {
-    const stem = String(name).trim().replace(/[/\\]/g, '-').replace(EXTENSION, '')
+    const stem = String(name)
+      .trim()
+      .replace(/[/\\]/g, '-')
+      .replace(documents ?? EXTENSION, '')
     if (!stem || stem.startsWith('.')) throw new Error('a document needs a name')
     await untilSavesEnd()
     const renamed = (path: string) => `${dirname(path)}/${stem}${extname(path)}`

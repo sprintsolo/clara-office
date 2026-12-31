@@ -1,0 +1,4 @@
+/* A PDF that cannot be changed offers no more than the built-in AI for a selection. */
+.pdf-sel-popup:empty {
+  display: none;
+}

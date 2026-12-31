@@ -7,7 +7,7 @@
 /** Grows only when an application written for the version before would no longer work. */
 export const CONTRACT_VERSION = 1
 
-export type EditorName = 'word' | 'excel' | 'powerpoint'
+export type EditorName = 'word' | 'excel' | 'powerpoint' | 'pdf'
 
 export interface OfficeFile {
   /** With its extension, which decides how the file is read. */
@@ -211,6 +211,7 @@ const PAGES: Record<EditorName, string> = {
   word: 'docs.html',
   excel: 'sheets.html',
   powerpoint: 'slides.html',
+  pdf: 'pdf.html',
 }
 const FEATURES =
   'autoplay; clipboard-read; clipboard-write; display-capture; fullscreen; local-fonts; microphone; window-management'

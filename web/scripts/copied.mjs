@@ -7,6 +7,7 @@ export const RUST_LIBRARY = 'RUST-STANDARD-LIBRARY.html'
 const FONTS = 'apps/docs/src/renderer/fonts'
 const OFL = { license: 'OFL-1.1', text: `${FONTS}/LICENSE-OFL.txt` }
 const APACHE = 'web/licenses/Apache-2.0.txt'
+const PDFJS = 'node_modules/pdfjs-dist'
 const NOTO_CJK = 'https://github.com/notofonts/noto-cjk'
 const ADOBE_SANS =
   'Copyright 2014-2021 Adobe (http://www.adobe.com/), Google LLC, with Reserved Font Name "Source"'
@@ -104,6 +105,64 @@ export const COPIED = [
     text: 'web/licenses/pdfium-parts.txt',
   },
   {
+    name: "PDFium's JBIG2 decoder, inside pdf.js",
+    license: 'BSD-3-Clause AND Apache-2.0',
+    url: 'https://github.com/mozilla/pdf.js.jbig2',
+    files: [`${PDFJS}/wasm/jbig2.wasm`],
+    text: [`${PDFJS}/wasm/LICENSE_JBIG2`, `${PDFJS}/wasm/LICENSE_PDFJS_JBIG2`],
+  },
+  {
+    name: 'OpenJPEG, inside pdf.js',
+    license: 'BSD-2-Clause',
+    url: 'https://github.com/mozilla/pdf.js.openjpeg',
+    files: [`${PDFJS}/wasm/openjpeg.wasm`],
+    text: [`${PDFJS}/wasm/LICENSE_OPENJPEG`, `${PDFJS}/wasm/LICENSE_PDFJS_OPENJPEG`],
+  },
+  {
+    name: 'qcms, inside pdf.js',
+    license: 'MIT AND BSD-2-Clause',
+    url: 'https://github.com/mozilla/pdf.js.qcms',
+    files: [`${PDFJS}/wasm/qcms_bg.wasm`],
+    text: [`${PDFJS}/wasm/LICENSE_QCMS`, `${PDFJS}/wasm/LICENSE_PDFJS_QCMS`],
+  },
+  {
+    name: 'Foxit fonts, inside pdf.js',
+    license: 'BSD-3-Clause',
+    url: 'https://pdfium.googlesource.com/pdfium/',
+    files: [`${PDFJS}/standard_fonts/Foxit*`],
+    text: `${PDFJS}/standard_fonts/LICENSE_FOXIT`,
+  },
+  {
+    name: 'Liberation Sans, inside pdf.js',
+    license: 'OFL-1.1',
+    url: 'https://github.com/liberationfonts/liberation-fonts',
+    files: [`${PDFJS}/standard_fonts/LiberationSans-*`],
+    text: `${PDFJS}/standard_fonts/LICENSE_LIBERATION`,
+  },
+  {
+    name: 'CMap resources of Adobe, inside pdf.js',
+    license: 'BSD-3-Clause',
+    url: 'https://github.com/adobe-type-tools/cmap-resources',
+    files: [`${PDFJS}/cmaps/*`],
+    text: `${PDFJS}/cmaps/LICENSE`,
+  },
+  {
+    name: 'Unicode Character Database 17.0.0',
+    license: 'Unicode-3.0',
+    url: 'https://www.unicode.org/Public/17.0.0/ucd/EquivalentUnifiedIdeograph.txt',
+    files: ['apps/pdf/src/shared/radicals.ts'],
+    note: 'The characters that stand for the same ideograph as a radical, converted to TypeScript by GenOffice.',
+    text: 'LICENSE-UNICODE.txt',
+  },
+  {
+    name: 'PdfCraft',
+    license: 'MIT OR Apache-2.0',
+    url: 'https://github.com/storytold/pdfcraft',
+    files: ['apps/pdf/src/renderer/redact-patterns.ts'],
+    note: 'Copyright (c) 2026 ArtCraft Team and the PdfCraft contributors. The patterns of Search & Redact, ported to TypeScript by GenOffice. Used under the Apache-2.0.',
+    text: APACHE,
+  },
+  {
     name: 'Fluent UI System Icons',
     license: 'MIT',
     url: 'https://github.com/microsoft/fluentui-system-icons',
@@ -112,6 +171,7 @@ export const COPIED = [
       'apps/docs/src/renderer/components/fluent-ribbon-icons.ts',
       'apps/sheets/src/renderer/fluent-ribbon-icons.ts',
       'apps/slides/src/renderer/components/fluent-ribbon-icons.ts',
+      'apps/pdf/src/renderer/ribbon/fluent-pdf-icons.ts',
       'node_modules/@fluentui/react-icons/**',
     ],
     text: 'web/licenses/fluentui-system-icons.txt',
@@ -375,6 +435,11 @@ const NOT_COPIED = [
     file: 'packages/ui/src/image-dialogs.tsx',
     why: "from GenOffice's own editors",
     onlyLinesWith: 'apps/pdf ImageDialogs',
+  },
+  {
+    file: 'apps/pdf/src/renderer/ImageDialogs.tsx',
+    why: "from GenOffice's own editors",
+    onlyLinesWith: "docs' PictureDialogs",
   },
   {
     file: 'web/embed/embed.ts',
