@@ -1,4 +1,3 @@
-import { atomicCopyFile } from '@genoffice/electron-utils/atomic-write'
 import { getUiLang } from '@genoffice/i18n'
 import { flushPdfSave, pdfIsDirty, setPdfSaveAsInFlight } from '../../apps/pdf/src/main/pdf-main'
 import { savePdfToPath } from '../../apps/pdf/src/main/save-pdf'
@@ -10,6 +9,7 @@ import {
 import { dialog, invoke, ipcMain, wrapHandler } from '../runtime/electron-main'
 import { untilSavesEnd } from '../runtime/host'
 import { rmSync } from '../runtime/node/fs'
+import { atomicCopyFile } from '../runtime/stub/atomic-write'
 import { moveShownPdf, shownPdf } from './pdf-document'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
 
