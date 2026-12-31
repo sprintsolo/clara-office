@@ -316,6 +316,8 @@ const REASONS: Readonly<Record<LostPart, string>> = {
     'The color profile that the added pages were meant to be printed with is left out. Their colors can look slightly different.',
   looksOfFields:
     'Another file asks viewers to draw all fields again, and that holds for the whole new file. The values are there, and can stand slightly differently.',
+  signatures:
+    'The signature holds for the file as it was signed, and is left out. What it looks like on the page is still there.',
   applicationData: 'What a program kept for itself of the pages that it made is left out.',
 }
 

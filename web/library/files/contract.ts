@@ -139,6 +139,7 @@ export type Loss = {
    * `applicationData`: what a program kept for itself of the pages that it made.
    * `colorProfile`: what the added pages were meant to be printed with.
    * `looksOfFields`: viewers draw the fields again, because another file asks for that. The values are there.
+   * `signatures`: digital signatures. What they look like on the page is there.
    */
   what:
     | 'tags'
@@ -151,6 +152,7 @@ export type Loss = {
     | 'applicationData'
     | 'colorProfile'
     | 'looksOfFields'
+    | 'signatures'
   reason: string
   /** The edit whose second file lost it. Absent for the file that was passed in. */
   edit?: number

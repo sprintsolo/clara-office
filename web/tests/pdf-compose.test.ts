@@ -3,9 +3,12 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { describe, expect, test } from 'vitest'
 import { readStaticFormFills } from '../../apps/pdf/src/main/save-pdf'
 import { pdfOf, stream, text, withTags, withXfa } from '../library/files/tests/pdfs'
-import { composePdf, type PagePick } from '../pdf/compose'
+import { composePdf, PagesMadeByXfa, type PagePick } from '../pdf/compose'
+import { readPdfSignatures } from '../pdf/signatures'
+import { AUTHORITY, issue, PERSON } from './certificates'
 import { asksForAppearances } from './pdf-fields'
 import { fileWithParts, partsOf } from './pdf-parts'
+import { contract as unsigned, signedBy } from './signed-pdfs'
 
 const contract = fileWithParts({
   ...{ title: 'Contract', value: 'Kim', attached: 'of the contract', places: [0, 2] },
@@ -692,6 +695,55 @@ test('what the new file can not have is named', async () => {
   )
   expect(ofForm).toContainEqual({ input: 0, what: 'xfa', places: [] })
   expect((await partsOf(bytes)).fields).toEqual(['name = Kim on 0', 'name_2 = Kim on 1'])
+})
+
+describe('a signature', () => {
+  const DOT = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  const RIGHTS = '/Perms << /UR3 << /Type /Sig /ByteRange [0 1 2 3] /Contents <00> >> >>'
+
+  test('does not stay on pages that it does not hold for any more, and is named', async () => {
+    const signer = issue('Alice', issue('Root', null, AUTHORITY), PERSON)
+    const signed = await signedBy(signer, unsigned(), {
+      visible: { pageIndex: 0, position: 'bottom-right', width: 80, height: 30, png: DOT },
+    })
+    expect(await readPdfSignatures(signed)).toHaveLength(1)
+    const { bytes, lost } = await composePdf(
+      [signed, contract],
+      [...of(0, 0), ...CONTRACT.map(({ page }) => ({ input: 1, page }))],
+    )
+    expect(lost).toEqual([{ input: 0, what: 'signatures', places: [] }])
+    expect(await readPdfSignatures(bytes)).toEqual([])
+    const written = await writtenIn(bytes)
+    expect(written).not.toMatch(/ByteRange|SigFlags/)
+    expect(written).toContain('/FT /Sig')
+    const [page] = (await PDFDocument.load(bytes)).getPages()
+    const [widget] = page!.node.Annots()!.asArray()
+    expect(String(page!.doc.context.lookup(widget!, PDFDict))).toContain('/AP')
+  })
+
+  test('for the rights of readers is no signature of the document', async () => {
+    const file = pdfOf([{}], [], RIGHTS)
+    const { bytes, lost } = await composePdf([file], of(0, 0))
+    expect(lost).toEqual([])
+    expect(await writtenIn(bytes)).not.toContain('UR3')
+  })
+})
+
+test('a file whose pages are made by an XFA form is refused, wherever it is', async () => {
+  const made = withXfa({ makesPages: true })
+  await expect(composePdf([made], of(0, 0))).rejects.toThrow(PagesMadeByXfa)
+  await expect(composePdf([contract, made], CONTRACT)).rejects.toThrow(PagesMadeByXfa)
+})
+
+test('pages can be chosen by how many there are', async () => {
+  const { bytes } = await composePdf([contract, annex], ([first, second]) => [
+    ...of(0, first! - 1),
+    ...of(1, second! - 1),
+  ])
+  expect((await partsOf(bytes)).texts).toEqual(['Contract 3', 'Annex 3'])
 })
 
 test('a file has at least one page, and each page once', async () => {
