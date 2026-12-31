@@ -221,6 +221,8 @@ jobs:
               npm run test -w @genoffice/cli
           - name: slides
             run: npm run test -w @genoffice/slides
+          - name: pdf
+            run: npm run test -w @genoffice/pdf
     name: genoffice (${{ matrix.name }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
