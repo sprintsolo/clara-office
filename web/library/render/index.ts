@@ -153,14 +153,14 @@ function isPdf(source: Uint8Array): boolean {
  */
 export async function render(
   request: RenderRequest,
-  options: RenderOptions = {},
+  options?: RenderOptions,
 ): Promise<RenderAnswer> {
   assertRequest(request)
   const {
     chromium,
     timeMs = LIMITS_OF_RENDER.timeMs,
     memoryMb = LIMITS_OF_RENDER.memoryMb,
-  } = options
+  } = options ?? {}
   assertLimits({ timeMs, memoryMb })
   if (isPdf(request.source)) {
     const { source, password, as } = request
