@@ -1,17 +1,6 @@
-import {
-  decodePDFRawStream,
-  PDFArray,
-  PDFDict,
-  PDFDocument,
-  PDFHexString,
-  PDFName,
-  PDFRawStream,
-  PDFRef,
-  PDFStream,
-  type PDFObject,
-} from 'pdf-lib'
-import type { MetadataInput } from '../../../../apps/pdf/src/shared/ipc'
-import { withProperties } from './xmp'
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef, type PDFObject } from 'pdf-lib'
+import { setKeywordsAsGiven } from '../../../pdf/properties-in-xmp'
+import { dropWhatNothingRefersTo } from '../../../pdf/unreferenced'
 
 const name = (text: string) => PDFName.of(text)
 const [ANNOTATIONS, SUBTYPE, RECT] = [name('Annots'), name('Subtype'), name('Rect')]
@@ -38,54 +27,26 @@ function dropWindowsWithoutComment(document: PDFDocument, listed: ReadonlySet<PD
     }
 }
 
-function dropUnreachable(document: PDFDocument): void {
+function dropWhatIsGone(document: PDFDocument): void {
   const { context } = document
   const { trailerInfo } = context
   if (trailerInfo.Info instanceof PDFDict) trailerInfo.Info = context.register(trailerInfo.Info)
   const listed = new Set(listsOfAnnotations(document).flatMap((list) => list.asArray()))
   dropWindowsWithoutComment(document, listed)
-  const { Root, Info, ID } = trailerInfo
-  const reached = new Set<PDFObject>()
-  const next: (PDFObject | undefined)[] = [Root, Info, ID]
-  while (next.length) {
-    const object = next.pop()
-    if (object instanceof PDFRef) {
-      if (reached.has(object)) continue
-      const target = context.lookup(object)
-      if (isAnnotation(target) && !listed.has(object)) continue
-      reached.add(object)
-      next.push(target)
-    } else if (object instanceof PDFDict) next.push(...object.values())
-    else if (object instanceof PDFStream) next.push(...object.dict.values())
-    else if (object instanceof PDFArray) next.push(...object.asArray())
-  }
-  for (const [ref] of context.enumerateIndirectObjects()) if (!reached.has(ref)) context.delete(ref)
-}
-
-function writeProperties(document: PDFDocument, metadata: MetadataInput): void {
-  const { context, catalog } = document
-  const { keywords } = metadata
-  const info = context.lookup(context.trailerInfo.Info, PDFDict)
-  if (keywords !== undefined) info.set(name('Keywords'), PDFHexString.fromText(keywords))
-  const at = catalog.get(name('Metadata'))
-  const packet = context.lookup(at)
-  if (!(at instanceof PDFRef) || !(packet instanceof PDFRawStream)) return
-  const text = Buffer.from(decodePDFRawStream(packet).decode()).toString()
-  const written = Buffer.from(withProperties(text, metadata, new Date()))
-  context.assign(at, context.stream(written, { Type: 'Metadata', Subtype: 'XML' }))
+  dropWhatNothingRefersTo(document, (ref, object) => isAnnotation(object) && !listed.has(ref))
 }
 
 /** The new file does not hold what an edit replaced or deleted. */
 export async function writtenWhole(
   appended: Uint8Array,
-  metadata: MetadataInput | undefined,
+  keywords: string | undefined,
 ): Promise<Uint8Array> {
   const document = await PDFDocument.load(appended, {
     updateMetadata: false,
     parseSpeed: WITHOUT_LIMIT,
   })
-  if (metadata) writeProperties(document, metadata)
-  dropUnreachable(document)
+  if (keywords !== undefined) setKeywordsAsGiven(document, keywords)
+  dropWhatIsGone(document)
   return document.save({
     useObjectStreams: true,
     updateFieldAppearances: false,

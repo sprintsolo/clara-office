@@ -1,6 +1,7 @@
 import { savePdfToPath, type SavePdfSkips } from '../../../../apps/pdf/src/main/save-pdf'
 import { validateTextEdits } from '../../../../apps/pdf/src/main/text-edit'
 import type { SavePdfRequest, TextEditInput } from '../../../../apps/pdf/src/shared/ipc'
+import { changePropertiesInXmpToo } from '../../../pdf/properties-in-xmp'
 import { readFileSync, rmSync, writeFileSync } from '../../../runtime/node/fs'
 import { EditFailure } from '../editing'
 import type { Request } from './edits'
@@ -9,6 +10,7 @@ const AUTHOR = 'Clara Office'
 /** As GenOffice's editor takes it for its notice. */
 const NOT_FOUND_AFTER = /^save-verify-failed pages=([\d,]+): (.*); the file was not written$/
 
+changePropertiesInXmpToo()
 let saves = 0
 
 type TextOf = { edit: number; input: TextEditInput }

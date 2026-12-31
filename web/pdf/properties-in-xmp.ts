@@ -1,4 +1,12 @@
-import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream, PDFRef } from 'pdf-lib'
+import {
+  decodePDFRawStream,
+  PDFDict,
+  PDFDocument,
+  PDFHexString,
+  PDFName,
+  PDFRawStream,
+  PDFRef,
+} from 'pdf-lib'
 
 const METADATA = PDFName.of('Metadata')
 const FILTER = PDFName.of('Filter')
@@ -46,6 +54,22 @@ function changeXmp(document: PDFDocument, change: (xmp: string) => string): void
   document.context.assign(place, PDFRawStream.of(dict, new TextEncoder().encode(changed)))
 }
 
+const withKeywords = (xmp: string, keywords: string, each: readonly string[]) => {
+  const words = each.map((word) => `<rdf:li>${escaped(word)}</rdf:li>`).join('')
+  const changed = withProperty(xmp, 'pdf:Keywords', keywords, asItIs)
+  return withProperty(changed, 'dc:subject', keywords, () => `<rdf:Bag>${words}</rdf:Bag>`)
+}
+
+/** pdf-lib takes the keywords one by one and writes them without what stood between them. */
+export function setKeywordsAsGiven(document: PDFDocument, keywords: string): void {
+  const { context } = document
+  context
+    .lookup(context.trailerInfo.Info, PDFDict)
+    .set(PDFName.of('Keywords'), PDFHexString.fromText(keywords))
+  const each = keywords.split(/[,;]/).flatMap((word) => word.trim() || [])
+  changeXmp(document, (xmp) => withKeywords(xmp, keywords, each))
+}
+
 /**
  * A PDF names its title, author, subject and keywords twice, and Firefox and Acrobat show the ones in the XMP metadata.
  * pdf-lib changes the other ones alone.
@@ -68,7 +92,7 @@ export function changePropertiesInXmpToo(): void {
     },
     setKeywords(this: PDFDocument, keywords: string[]) {
       setKeywords.call(this, keywords)
-      changeXmp(this, (xmp) => withProperty(xmp, 'pdf:Keywords', keywords.join(' '), asItIs))
+      changeXmp(this, (xmp) => withKeywords(xmp, keywords.join(' '), keywords))
     },
     setModificationDate(this: PDFDocument, date: Date) {
       setModificationDate.call(this, date)

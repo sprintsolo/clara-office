@@ -66,13 +66,9 @@ async function open(
       requests.push(rule.requestOf(edit, before.content))
     },
     async save() {
-      const metadata = requests.flatMap((request) => request.metadata ?? [])
       const appended = await savedByGenOffice(bytes, requests)
-      const whole = await writtenWhole(
-        appended,
-        metadata.length ? Object.assign({}, ...metadata) : undefined,
-      )
-      return lockAsBefore(whole)
+      const keywords = requests.flatMap(({ metadata }) => metadata?.keywords ?? []).at(-1)
+      return lockAsBefore(await writtenWhole(appended, keywords))
     },
     async problemIn(saved) {
       const after = await lookAt(saved, password, pages).catch((error: unknown) => {

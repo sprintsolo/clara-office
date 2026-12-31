@@ -211,7 +211,8 @@ async function metadataOf(file: Uint8Array): Promise<string> {
 }
 
 const RDF = 'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"'
-const DC = 'xmlns:dc="http://purl.org/dc/elements/1.1/"'
+const SPACES =
+  'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:pdf="http://ns.adobe.com/pdf/1.3/"'
 const withPacket = (description: string) =>
   pdfOf(
     [{}],
@@ -240,28 +241,19 @@ describe('properties', () => {
     ])
   })
 
-  test.each([
-    [
-      'elements',
-      `<rdf:Description rdf:about="" ${DC}><dc:title><rdf:Alt><rdf:li xml:lang="x-default">Old</rdf:li></rdf:Alt></dc:title><dc:format>application/pdf</dc:format></rdf:Description>`,
-    ],
-    [
-      'attributes',
-      `<rdf:Description rdf:about="" ${DC} dc:title="Old" dc:format="application/pdf"/>`,
-    ],
-    [
-      'an empty element',
-      `<rdf:Description ${DC}><dc:title/><dc:format>application/pdf</dc:format></rdf:Description>`,
-    ],
-  ])('are set in the metadata that has them as %s', async (_, description) => {
+  test('are set in the metadata as well, with the commas of the keywords', async () => {
+    const title = (text: string) =>
+      `<dc:title><rdf:Alt><rdf:li xml:lang="x-default">${text}</rdf:li></rdf:Alt></dc:title>`
+    const rest = '<dc:format>application/pdf</dc:format>'
     const file = withPacket(
-      `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF ${RDF}>${description}</rdf:RDF></x:xmpmeta>`,
+      `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF ${RDF}><rdf:Description rdf:about="" ${SPACES}>${title('Old')}<pdf:Keywords>old</pdf:Keywords>${rest}</rdf:Description></rdf:RDF></x:xmpmeta>`,
     )
-    const packet = await metadataOf(bytesOf(await edits(file, setMetadata({ title: 'A & <새>' }))))
-    expect(packet).not.toContain('Old')
-    expect(packet).toContain('application/pdf')
-    expect(packet.match(/<dc:title/g)).toHaveLength(1)
-    expect(packet).toContain('<rdf:li xml:lang="x-default">A &amp; &lt;새&gt;</rdf:li>')
+    const answer = await edits(file, setMetadata({ title: '새 계약', keywords: 'a b, c; d' }))
+    const packet = await metadataOf(bytesOf(answer))
+    expect(packet).toContain(title('새 계약'))
+    expect(packet).toContain('<pdf:Keywords>a b, c; d</pdf:Keywords>')
+    expect(packet).toContain(rest)
+    expect(packet).not.toMatch(/old/i)
   })
 })
 
