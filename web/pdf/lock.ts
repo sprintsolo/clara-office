@@ -58,8 +58,8 @@ function dictAt(at: number, file: Buffer, context: PDFContext): PDFDict | undefi
   }
 }
 
-/** Newest first. Places in a PDF count from `%PDF-`, before which a file may have other bytes. */
-function trailersOf(bytes: Uint8Array, context: PDFContext): PDFDict[] {
+/** Places in a PDF count from `%PDF-`, before which a file may have other bytes. */
+function trailersFromNewest(bytes: Uint8Array, context: PDFContext): PDFDict[] {
   const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const last = file.lastIndexOf('startxref')
   const before = Math.max(0, file.subarray(0, WHERE_A_PDF_MAY_BEGIN).indexOf('%PDF-'))
@@ -82,23 +82,22 @@ const hexOf = (value: PDFObject): string => {
   return value instanceof PDFString ? Buffer.from(value.asBytes()).toString('hex') : ''
 }
 
-/** A lock may name objects of the document, which a small file with that lock does not have. */
-function inOnePiece(value: PDFObject, document: PDFContext): PDFObject {
+function withoutReferences(value: PDFObject, document: PDFContext): PDFObject {
   if (value instanceof PDFRef) {
     const named = document.lookup(value)
-    return named ? inOnePiece(named, document) : PDFNull
+    return named ? withoutReferences(named, document) : PDFNull
   }
   if (value instanceof PDFString) return PDFHexString.of(hexOf(value))
   if (!(value instanceof PDFDict)) return value
   const whole = PDFDict.withContext(document)
-  for (const [key, part] of value.entries()) whole.set(key, inOnePiece(part, document))
+  for (const [key, part] of value.entries()) whole.set(key, withoutReferences(part, document))
   return whole
 }
 
 /** pdf-lib keeps the last trailer in the file, which is not the newest one in a file for fast web view. */
 async function lockOf(bytes: Uint8Array): Promise<Lock | 'none' | 'not found'> {
   const { context: document } = await loaded(bytes)
-  const trailers = trailersOf(bytes, document)
+  const trailers = trailersFromNewest(bytes, document)
   const { Encrypt, ID } = document.trailerInfo
   const namedIn = (key: 'Encrypt' | 'ID') =>
     trailers.find((trailer) => trailer.has(name(key)))?.get(name(key))
@@ -106,7 +105,7 @@ async function lockOf(bytes: Uint8Array): Promise<Lock | 'none' | 'not found'> {
   const encrypt = document.lookup(namedIn('Encrypt') ?? (areAllRead ? undefined : Encrypt))
   const fileId = document.lookup(namedIn('ID') ?? ID)
   if (!(encrypt instanceof PDFDict)) return areAllRead && !encrypt ? 'none' : 'not found'
-  const whole = inOnePiece(encrypt, document) as PDFDict
+  const whole = withoutReferences(encrypt, document) as PDFDict
   return { document, encrypt: whole, fileId: fileId instanceof PDFArray ? fileId : undefined }
 }
 
