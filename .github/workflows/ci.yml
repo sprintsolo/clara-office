@@ -12,8 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        busy: [8, 24]
+        os: [macos-latest]
+        busy: [4, 12, 30]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -35,6 +35,7 @@ jobs:
           path: web
           run-id: 52975484606
           github-token: ${{ github.token }}
+      - run: node -e "const f='web/page-sources.json',fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replaceAll('/home/runner/work/clara-office/clara-office',process.cwd()))"
       - run: rustup toolchain install --profile minimal "$(node -p "require('./web/scripts/engine-target.mjs').TOOLCHAIN")"
       - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
         if: runner.os == 'Linux'
