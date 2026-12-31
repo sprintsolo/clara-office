@@ -41,14 +41,16 @@ async function locked(
   return Buffer.from(await document.save({ useObjectStreams: false }))
 }
 
-/** The newest list of objects does not name the lock, and the end of the file does not name the list. */
+/** The newest list of objects does not name the lock, and the end of the file does not name a list. */
 function withLostLock(file: Buffer) {
-  const root = /\/Root (\d+ \d+ R)/.exec(file.toString('latin1'))![1]
-  const list = `9999 0 obj\n<</Type/XRef/Size 1/Root ${root}/W[1 1 1]/Length 3>>\nstream\n\0\0\0\nendstream\nendobj`
-  return Buffer.concat([
-    file,
-    Buffer.from(`\n${list}\nstartxref\n${10 * file.length}\n%%EOF\n`, 'latin1'),
-  ])
+  const text = file.toString('latin1')
+  const [, trailer] = /trailer\s*<<([^]*)>>\s*startxref/.exec(text)!
+  const [root] = /\/Root \d+ \d+ R/.exec(trailer!)!
+  const list = (number: number, entries: string) =>
+    `\n${number} 0 obj\n<<${entries}/Type/XRef/W[1 1 1]/Index[0 1]/Length 3>>\nstream\n\0\0\0\nendstream\nendobj`
+  const lists = list(9998, trailer!) + list(9999, `/Size 1${root}`)
+  const objects = text.slice(0, text.lastIndexOf('xref\n0 '))
+  return Buffer.from(`${objects}${lists}\nstartxref\n0\n%%EOF\n`, 'latin1')
 }
 const withLockUnknownToPdfium = (file: Buffer) =>
   Buffer.from(
@@ -307,17 +309,22 @@ test('the person agrees to pictures of a locked PDF before they are made', async
   expect(Object.keys(unzipSync((await result()).bytes))).toHaveLength(5)
 })
 
-test('no pictures are made without a question when the lock of a PDF is hard to find', async ({
-  page,
-}) => {
-  const file = await locked(await PDFDocument.load(GUIDE.bytes), { copying: false })
-  const { downloads } = await start(page, withLostLock(file), 'open')
-  await exportPictures(page)
-  await expect(page.locator('.pdf-toast-notice')).toContainText(
-    'the lock of this PDF cannot be taken off',
-  )
-  expect(downloads).toHaveLength(0)
-})
+for (const [opens, userPassword] of [
+  ['with a password', 'open'],
+  ['without one', ''],
+] as const)
+  test(`no pictures are made of a PDF that opens ${opens} when its lock is hard to find`, async ({
+    page,
+  }) => {
+    const document = await PDFDocument.load(GUIDE.bytes)
+    const file = await locked(document, { copying: false }, { ...PASSWORDS, userPassword })
+    const { downloads } = await start(page, withLostLock(file), userPassword)
+    await exportPictures(page)
+    await expect(page.locator('.pdf-toast-notice')).toContainText(
+      'the lock of this PDF cannot be taken off',
+    )
+    expect(downloads).toHaveLength(0)
+  })
 
 test('readers make no pictures of a PDF whose owner forbids copying', async ({ page }) => {
   const file = await locked(await PDFDocument.load(GUIDE.bytes), { copying: false })
