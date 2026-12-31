@@ -4,7 +4,7 @@ Reads and edits Office files and PDFs from a Node.js program, with no screen and
 
 This is a port of [GenOffice](https://github.com/genspark-ai/genoffice), the open-source office suite by Genspark (Mainfunc, Inc.). It changes files with the same code as the clara-office editors. It is an independent project and is not affiliated with or endorsed by Genspark.
 
-It reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind: a deck to a deck, a document to a document, and a workbook to a workbook. In a PDF it replaces and adds text, adds, changes and deletes comments, adds links, shapes and drawings, and sets the properties. It does not fill in forms, and does not change pictures or pages yet.
+It reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind: a deck to a deck, a document to a document, and a workbook to a workbook. In a PDF it replaces and adds text, fills in and changes forms, changes comments, drawings, pictures, stamps, bookmarks, attached files and properties, and adds headers, footers, page numbers and watermarks. It does not add, turn, sort or delete pages yet.
 
 It needs Node.js 26 or later, on macOS or Linux, and refuses to load on an earlier version. Node.js 26 is the first long-term version that can keep a process off the network. Nobody has tried it on Windows, where memory would have to be measured in another way.
 
@@ -124,9 +124,9 @@ for (const { text, places } of matches) console.log(text, places[0].page, places
 
 `read` gives:
 
-- **`pages`**, each with its `lines` of text, its `annotations`, its `links`, its `box`, how far it is turned, and the `label` that a viewer shows for it. A line has its text, font, size and color.
+- **`pages`**, each with its `lines` of text, its `annotations`, its `links`, its `pictures`, its `box`, how far it is turned, and the `label` that a viewer shows for it. A line has its text, font, size and color. Of a picture it gives the place.
 - **`hasText`** of a page is `false` when no text is on it, as on a scan or an empty page. Nothing reads the words of a picture. A scan that a program has put its words behind has text.
-- **`fields`** of a form: text, checkboxes, radio buttons, choices and signatures, with the value, the options and where each stands. Checkboxes that share a name and stand for different things are read like radio buttons. A field that stands on no page is not listed. The value of a signature is always `null`, and nothing says whether it is valid.
+- **`fields`** of a form: text, checkboxes, radio buttons, choices and signatures, with the value, the options and where each stands. Checkboxes that share a name and stand for different things are read like radio buttons. A field that stands on no page is not listed. The value of a signature is always `null`, and nothing says whether it is valid. `dateFormat`, `takesOtherText` and `readOnly` say what a field takes, and `isCalculated` that a script works its value out.
 - **`bookmarks`**, **`properties`** and **`attachments`**. Of an attached file it gives the name and the size, and not the content. A file that is attached to a place on a page is with the `annotations`, as `file`.
 - **`allowed`**: what the file permits with the password that you passed. The package only tells you. Your program decides whether it keeps to that.
 - **`hasTags`** and **`hasXfa`**: whether the file says what its text is, for a screen reader, and whether it has a form of the older kind XFA. `fields` can lack a part of such a form.
@@ -191,8 +191,16 @@ else console.error(answer.status, answer.reason)
 | `editSavedNote`    | Changes the text of a comment. `annot` is what `read` gives with it                                                                                                                 |
 | `deleteSavedAnnot` | Deletes a comment or a drawing, and the answers to it                                                                                                                               |
 | `setMetadata`      | Sets `title`, `author`, `subject` and `keywords`. An empty text clears one                                                                                                          |
+| `setFormValue`     | [Fills in](#fill-in-a-form) a text, a checkbox, radio buttons or a choice                                                                                                           |
+| `addFormField`     | Adds a field, or a radio button to a group                                                                                                                                          |
+| `editFormWidget`   | Moves, resizes or removes a place of a field, or makes the field required. `widgetId` is what `read` gives for the place                                                            |
+| `addImageEdit`     | Adds a [picture](#pictures-headers-and-watermarks), replaces, moves, turns or deletes one                                                                                           |
+| `setStamps`        | Puts a watermark, a header, a footer and page numbers on every page                                                                                                                 |
+| `addSeal`          | Puts a scanned seal on a page, or a part of it at the edge of each of several pages                                                                                                 |
+| `setOutline`       | Sets all [bookmarks](#bookmarks-and-attached-files) of the file                                                                                                                     |
+| `addAttachment`    | Attaches a file. `removeAttachment` takes one away                                                                                                                                  |
 
-`capabilities().pdf` has all their fields. It also lists the edits of GenOffice's PDF editor that are not supported here, such as those of forms, pictures and pages.
+`capabilities().pdf` has all their fields. It also lists the edits of GenOffice's PDF editor that are not supported here, such as those of pages.
 
 - **Nothing on the page moves.** A PDF has letters at places and no paragraphs. A longer text runs on to the right, over what stands there, and is `failed` when it runs over the edge of the page. Write `\n` in it where a new line starts, and look at the page with `clara-office-render`.
 - **A corrected line keeps its font** when that font has all the letters. Otherwise it gets another one from the package, so that a server needs none. For Korean letters that is Clara Sans KR. It has all 11,172 modern syllables and the Chinese characters of the Korean standard KS X 1001, in one weight. For Latin letters it is one as wide as Arial, Times New Roman, Courier New, Calibri or Cambria, whichever is closest. `newFont` and `font` choose `arial`, `times` or `courier`. A letter that no font here has, such as an emoji, is `failed`.
@@ -203,7 +211,91 @@ else console.error(answer.status, answer.reason)
 - **A signed PDF is `signed`** and is not changed. An edit would break the signature.
 - **The new file holds nothing that an edit replaced or deleted.** It is written as a whole and does not carry its former version with it. One thing can stay: words that the tags of the file give to a screen reader in the place of a text (`/ActualText`). `lost` names the page then.
 
-`lost` is a list. Its entry with `what: 'tags'` says that a screen reader is no longer told what the text on the pages in `places` is, such as a heading. The text itself is there. The field is only in the answer when something is lost. Everything else is still there, or the answer is not `done`.
+`lost` is a list. Its entry with `what: 'tags'` says that a screen reader is no longer told what the text on the pages in `places` is, such as a heading. The text itself is there. One with `what: 'calculation'` names the fields of a form that a script works out from others, and that still show what they did before. The field is only in the answer when something is lost. Everything else is still there, or the answer is not `done`.
+
+### Fill in a form
+
+```js
+const source = await readFile('application.pdf')
+const form = await read({ source })
+if (form.status !== 'done') throw new Error(form.reason)
+for (const { place, kind, value, options } of form.content.fields)
+  console.log(place.field, kind, value, options)
+
+const answer = await edit({
+  source,
+  edits: [
+    { op: 'setFormValue', value: { name: 'name', kind: 'text', value: '김하늘' } },
+    { op: 'setFormValue', value: { name: 'agree', kind: 'checkbox', checked: true } },
+    { op: 'setFormValue', value: { name: 'city', kind: 'choice', value: 'Seoul' } },
+    {
+      op: 'addFormField',
+      field: {
+        name: 'phone',
+        kind: 'text',
+        pageIndex: 0,
+        rect: [100, 60, 300, 80],
+        value: '02-123',
+      },
+    },
+  ],
+})
+```
+
+- **A value that the field does not take is `failed`**, and `reason` says what it takes: a name that the form does not have, another kind, a choice that is none of the `options`, more letters than the field permits, a date in another form than `dateFormat`, a second line in a field of one, or a field that is read-only. A choice with `takesOtherText` takes a text of its own.
+- **`name` is `place.field` and `kind` is the one that `read` gives.** A choice and radio buttons take the option by its name. An empty `value` clears a field. A choice from which a person can take several gets one.
+- **Each place of a field shows the value**, also when the form has several fields of one name.
+- **The letters are in the file.** A text is drawn with a font of the package when the one of the form has not all of its letters, so a Korean value looks the same in each program. A letter that no font here has is `failed`, and so is one of a script that is written from the right.
+- **A text that is wider than its field is cut off** where the form gives the size of the letters, as in other programs. Look at the page with `clara-office-render`.
+- **Some forms leave it to each program to draw the fields.** Some programs then leave Korean letters out. After an edit of the form, the file has a drawing of all of its fields. When one of them can not be drawn here, the answer is `failed` and names it.
+- **No script of the form runs.** A sum that a script works out from the values is not worked out again. `lost` names it with `what: 'calculation'`. You can fill it in yourself, although it is read-only.
+- **A form of the older kind XFA is `unsupported`** for the three edits of forms, because a program that knows XFA shows other values than the ones filled in.
+- **New fields** are texts, checkboxes, radio buttons, choices and empty places for a signature. Radio buttons with one `name` are a group. `editFormWidget` removes a field with the last of its places.
+- **A file whose owner permits only filling in is `locked`** without the password of the owner, also for `setFormValue`.
+
+### Pictures, headers and watermarks
+
+```js
+const answer = await edit({
+  source,
+  edits: [
+    {
+      op: 'addImageEdit',
+      input: {
+        kind: 'insertImage',
+        pageIndex: 0,
+        image: await readFile('logo.png'),
+        rect: [60, 740, 140, 780],
+        layer: 'aboveText',
+      },
+    },
+    {
+      op: 'setStamps',
+      cfg: {
+        wm: { text: '대외비', angle: 45, opacity: 0.15 },
+        hf: { headerLeft: 'Supply contract', footerRight: '{page} / {total}' },
+      },
+    },
+    {
+      op: 'addSeal',
+      seal: { image: await readFile('seal.jpg'), pageIndex: 0, center: [480, 120] },
+    },
+  ],
+})
+```
+
+- **A picture is a PNG or a JPEG**, as bytes or as base64. It fills its `rect`, so give it the proportions of the picture. A photo is turned as the camera says.
+- **`oldRect` says which picture is meant**, with the numbers that `read` gives in `pictures`. When several are at this place, the answer is `failed`. A picture that several pages share can not be changed.
+- **A picture is a part of the page, and a stamp lies over it.** `addDrawing` with the kind `image` adds a stamp, and moves one of the file with `saved`. `deleteSavedAnnot` deletes it. A seal is a stamp too: `addSeal` takes away the white of the paper around it.
+- **A watermark, a header and a footer go on every page.** GenOffice has none for some pages alone. They are pictures, as in GenOffice's editor, so nobody can search their words. No edit takes a watermark away again, because all pages share one picture of it. Keep the file without it.
+- **`{page}` and `{total}`** in a header or footer are the number of the page and of all pages. `pageNumber: true` writes both in the middle of the footer.
+- **A text that does not fit is `failed`**: a watermark that the edge of the page would cut off, or texts of a header that would lie over each other. On a page that is turned, header and footer turn with it.
+- **They have Liberation Sans, as wide as Arial, for Latin letters, and Clara Sans KR for a text with Korean ones.** That has one weight, so a Korean watermark is not bold.
+
+### Bookmarks and attached files
+
+- **`setOutline` replaces all bookmarks**, in up to six levels. Pass those that stay as well. Each opens a page. One that opens an address can not be passed, and goes with the others.
+- **`addAttachment` takes a name that is not in the file yet**, and `removeAttachment` one that is there once. The content of a removed file is not in the new file. Some files keep their attached files in a list with several levels. GenOffice does not change those, and the answer is `failed`.
 
 ## Open a file that has a password
 
@@ -293,7 +385,7 @@ In a deck, three things count what is there when the edit runs, not what was in 
 
 `rect` is `[left, bottom, right, top]` in points, 72 to an inch, with x to the right and y **up**. It means the page as the file has it, before the page is turned. `box` of the page is the part that is shown, in the same numbers. Its left and bottom are not always 0.
 
-The edits of GenOffice take the page as `pageIndex` and the area as `rect`. `destPage` of a new link is the one number that counts from 1, as in GenOffice.
+The edits of GenOffice take the page as `pageIndex` and the area as `rect`, a field as `name` or `fieldName`, and one of its places as the `widgetId` that `read` gives. All of them mean the file as you passed it in, so an edit of a picture or a field that an earlier edit of the list added is `failed`. `destPage` of a new link is the one number that counts from 1, as in GenOffice.
 
 For a picture of `clara-office-render`, which has 192 dots to an inch, a place on a page that is not turned begins at the pixel `(left - box[0]) * 192 / 72` from the left and `(box[3] - top) * 192 / 72` from the top.
 
@@ -583,9 +675,10 @@ For a PDF:
 
 - The new file is locked when yours was, opens with the same password, and not without it when yours did not.
 - Every page has its size, its text, letter by letter at its place, its links, its comments and drawings, and as many pictures, except for what the edits name. Only the comments that an edit names are changed, new or gone.
-- A page whose text an edit changes is drawn before and after, and both pictures are the same outside of the old and the new text.
-- The new text is on the page, inside its edges, in the place of the old one, and with its spaces. A new comment or drawing is on the page as well.
-- The fields with their values, the bookmarks, the attached files, the properties, what the file permits with your password, and whether it has accessibility tags and a form of the older kind XFA are the same. Tags that a page has lost are in `lost`.
+- A page whose text or pictures an edit changes is drawn before and after, and both drawings are the same outside of the old and the new text or picture.
+- The new text is on the page, inside its edges, in the place of the old one, and with its spaces. A new comment, drawing, picture or stamp is on the page as well, at its place.
+- Each field that an edit fills in, adds, moves or removes is as the edit says, in what `read` gives for the new file. So are the bookmarks and the attached files that an edit names.
+- All other fields with their values, the bookmarks, the attached files, the properties, what the file permits with your password, and whether it has accessibility tags and a form of the older kind XFA are the same. Tags that a page has lost are in `lost`.
 
 If any of this is not so, the answer is `failed` with the step `check`, and no file comes back.
 
@@ -599,7 +692,8 @@ The check does not see:
 - **In a PDF, a text that the new one covers.** Both are there, and nobody can read them.
 - **In a PDF, small things of a page whose text changes**: a line or a dot of a few pixels in a picture of the page that is 1,000 pixels long, and what a layer shows that is switched off.
 - **In a PDF, parts that `read` does not give**, such as scripts, layers and the settings of a viewer. They are written as they were and not compared.
-- **In a PDF, how comments, drawings and fields look**, such as their color, comments that are hidden, and the content of an attached file. Of that file, the name, the size and the description are compared.
+- **In a PDF, how comments, drawings, stamps and fields look**, such as their color, comments that are hidden, and the content of an attached file. Of that file, the name, the size and the description are compared.
+- **In a PDF, a watermark, a header or a footer over the text of the page.** The letters under it are compared, and whether a person can still read them is not. On such a page, small things besides the letters are not seen when another edit changes its text.
 - **In a workbook, the values that a chart stores for a name, for a range that goes on to the end of the sheet, or for cells of another file.** Programs read them again when they open the file. The reference itself is compared.
 - **In a workbook, what a sort, `find_replace` or `convert_to_values` makes of a formula.** It is taken as GenOffice wrote it. The result is calculated again.
 - **In a workbook, a look, a size or a setting that GenOffice reads wrong in both files.** Only GenOffice reads those.
@@ -687,7 +781,7 @@ A scan has no line to correct, so its number is that of a new text. An edit of s
 
 In a Linux container with two processors, the same edits took up to half as long again and 30 to 120 MB less. `web/scripts/measure-library.mjs` in the repository makes these files and measures them on your own server.
 
-**The package has 16.3 MB, and 52.4 MB when it is installed.** 6.4 MB and 11.9 MB of that came with the edits of PDFs: the fonts for new text, and GenOffice's code for PDFs with what it needs. It asks for no other package.
+**The package has 16.7 MB, and 53.6 MB when it is installed.** 6.8 MB and 13.1 MB of that came with the edits of PDFs: the fonts for new text, GenOffice's code for PDFs with what it needs, and the module that reads and writes pictures. It asks for no other package.
 
 The call needs the package as installed. A bundler that puts it into one file with your program breaks it.
 
