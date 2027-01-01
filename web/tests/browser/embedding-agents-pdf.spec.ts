@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test, type FrameLocator, type Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
 import { PDFDocument } from 'pdf-lib'
+import type { PdfApi } from '../../../apps/pdf/src/shared/ipc'
 import type { AgentTool } from '../../embed/agent-tools'
 import { innerFrame, press, received, refuseWith } from './application'
 import { sample } from './editor'
@@ -48,6 +49,16 @@ async function guideWithPicture() {
   const picture = await pdf.embedPng(sample('stamp.png'))
   pdf.getPage(4).drawImage(picture, { x: 100, y: 200, width: 100, height: 100 })
   return { name: 'guide.pdf', bytes: Buffer.from(await pdf.save({ useObjectStreams: false })) }
+}
+async function holdCheckOfLetters(frame: FrameLocator) {
+  const editor = frame.locator('body')
+  await editor.evaluate(() => {
+    const { pdfApi } = window as unknown as { pdfApi: Pick<PdfApi, 'canDrawText'> }
+    const { canDrawText } = pdfApi
+    const mayGoOn = new Promise((resolve) => window.addEventListener('go-on', resolve))
+    pdfApi.canDrawText = (text) => mayGoOn.then(() => canDrawText(text))
+  })
+  return () => editor.evaluate(() => void window.dispatchEvent(new Event('go-on')))
 }
 const idIn = (answer: string) => /\b[PT]d\w+/.exec(answer)![0]
 
@@ -246,9 +257,16 @@ test('an agent waits for no lost words: it is refused while the person writes a 
   await showsInsertion(frame).dblclick()
   const text = frame.locator('.pdf-static-text-dialog')
   await text.locator('textarea').fill('written by the person')
-  for (const command of ['undo_pdf', 'save_pdf'])
-    expect(await refusal(page, command)).toContain('the user is typing')
+  const expectRefused = async () => {
+    for (const command of ['undo_pdf', 'save_pdf'])
+      expect(await refusal(page, command)).toContain('the user is typing')
+  }
+  await expectRefused()
+  const goOn = await holdCheckOfLetters(frame)
   await text.getByRole('button', { name: 'OK' }).click()
+  await expectRefused()
+  await goOn()
+  await expect(text).toBeHidden()
   expect(await told(page, 'list_inserted_text')).toContain('written by the person')
 })
 
