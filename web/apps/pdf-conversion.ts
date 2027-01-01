@@ -1,12 +1,18 @@
 import type { PdfConvertFormat } from '../../apps/pdf/src/shared/ipc'
 import type { ConvertResult } from '../../packages/pdf2docx/src'
+import type { OcrRecognition } from '../../packages/pdf2docx/src/ocr'
 
 export type OfficeFormat = Exclude<PdfConvertFormat, 'md' | 'html'>
 export type TextFormat = Exclude<PdfConvertFormat, OfficeFormat>
 export const isTextFormat = (format: PdfConvertFormat): format is TextFormat =>
   format === 'md' || format === 'html'
 
-export type ConversionState = 'idle' | 'working' | { done: number }
+export type ConversionState = 'idle' | 'working' | { done: number } | ScansRead
+
+export interface ScansRead {
+  read: number
+  scans: number
+}
 
 export type FailureReason = 'damaged' | 'unsupported-lock' | 'not-loaded' | 'too-long' | 'other'
 export interface Failure {
@@ -30,9 +36,11 @@ export const LONGEST_WAIT_MS = 300_000
 export interface ConverterJob {
   pdf: Uint8Array
   format: OfficeFormat
+  recognized?: (OcrRecognition | null)[]
 }
 export interface Converted extends Pick<ConvertResult, 'pageResults' | 'scannedDocument'> {
   file: Uint8Array
+  scans: Blob[]
 }
 export type FromConverter =
   | { type: 'ready' }

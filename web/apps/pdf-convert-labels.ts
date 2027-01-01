@@ -20,6 +20,8 @@ interface ConvertLabels {
   missingInMarkdown: string
   nothingInMarkdown: string
   missingPagesInMarkdown: string
+  recognized: string
+  recognizedDetail: string
   convert: string
   tookTooLong: string
   notLoaded: string
@@ -45,6 +47,8 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
     missingInMarkdown: 'Markdown 中缺少部分内容',
     nothingInMarkdown: '未能识别出可编辑的文本，Markdown 文件没有可用内容。',
     missingPagesInMarkdown: '第 {pages} 页无法可靠重建，Markdown 不含图片，该页内容已缺失。',
+    recognized: '扫描页已转换为可编辑文本',
+    recognizedDetail: '第 {pages} 页为扫描件，已通过本地 OCR 识别为可编辑文字，建议校对识别结果。',
     convert: '转换',
     tookTooLong: '转换耗时过长，已停止。PDF 未受影响。',
     notLoaded: '无法加载转换所需的程序文件。请检查网络连接后重试。',
@@ -76,6 +80,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'No editable text could be recognized, so the Markdown file has no usable content.',
     missingPagesInMarkdown:
       'Page(s) {pages} could not be reliably reconstructed; Markdown cannot carry images, so their content is missing.',
+    recognized: 'Scanned pages converted to editable text',
+    recognizedDetail:
+      'Page(s) {pages} were scans; their text was recovered with on-device OCR. Please proofread the result.',
     convert: 'Convert',
     tookTooLong: 'The conversion took too long and was stopped. The PDF is unchanged.',
     notLoaded: 'A part of the converter could not be loaded. Check the connection and try again.',
@@ -107,6 +114,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'Không nhận dạng được văn bản có thể chỉnh sửa, tệp Markdown không có nội dung sử dụng được.',
     missingPagesInMarkdown:
       'Trang {pages} không thể tái dựng đáng tin cậy; Markdown không chứa được hình ảnh nên nội dung các trang này bị thiếu.',
+    recognized: 'Các trang quét đã được chuyển đổi thành văn bản có thể chỉnh sửa',
+    recognizedDetail:
+      '(Các) trang {pages} là bản quét; văn bản của chúng đã được phục hồi bằng OCR trên thiết bị. Vui lòng kiểm tra lại kết quả.',
     convert: 'Chuyển đổi',
     tookTooLong: 'Quá trình chuyển đổi mất quá nhiều thời gian và đã bị dừng. PDF không thay đổi.',
     notLoaded: 'Không thể tải một phần của trình chuyển đổi. Hãy kiểm tra kết nối rồi thử lại.',
@@ -138,6 +148,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'Düzenlenebilir metin tanınamadığından Markdown dosyasında kullanılabilir içerik yok.',
     missingPagesInMarkdown:
       '{pages} numaralı sayfa(lar) güvenilir biçimde yeniden oluşturulamadı; Markdown görüntü taşıyamadığından içerikleri eksik.',
+    recognized: 'Taranmış sayfalar düzenlenebilir metne dönüştürüldü',
+    recognizedDetail:
+      '{pages} numaralı sayfa(lar) taramaydı; metinleri cihaz üzerinde OCR ile kurtarıldı. Lütfen sonucu gözden geçirin.',
     convert: 'Dönüştür',
     tookTooLong: 'Dönüştürme çok uzun sürdü ve durduruldu. PDF değişmedi.',
     notLoaded: 'Dönüştürücünün bir parçası yüklenemedi. Bağlantıyı denetleyip yeniden deneyin.',
@@ -169,6 +182,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'Nem volt felismerhető szerkeszthető szöveg, ezért a Markdown-fájl nem tartalmaz használható tartalmat.',
     missingPagesInMarkdown:
       'Ezeket az oldalakat nem sikerült megbízhatóan rekonstruálni: {pages}; a Markdown nem tud képeket tárolni, így a tartalmuk hiányzik.',
+    recognized: 'Beolvasott oldalak szerkeszthető szöveggé alakítva',
+    recognizedDetail:
+      'Ezek az oldalak beolvasottak voltak: {pages}; a szövegüket az eszközön végzett OCR-rel sikerült helyreállítani. Ellenőrizd az eredményt.',
     convert: 'Konvertálás',
     tookTooLong: 'A konvertálás túl sokáig tartott, ezért leállt. A PDF nem változott.',
     notLoaded:
@@ -201,6 +217,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       '編集可能なテキストを認識できなかったため、Markdown ファイルに利用できる内容がありません。',
     missingPagesInMarkdown:
       'ページ {pages} はレイアウトを確実に再構築できませんでした。Markdown は画像を保持できないため、これらのページの内容は含まれていません。',
+    recognized: 'スキャンページを編集可能なテキストに変換しました',
+    recognizedDetail:
+      'ページ {pages} はスキャン画像のため、ローカル OCR でテキストを復元しました。内容の確認をおすすめします。',
     convert: '変換',
     tookTooLong: '変換に時間がかかりすぎたため、中止しました。PDF は変わっていません。',
     notLoaded:
@@ -232,6 +251,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       '편집 가능한 텍스트를 인식하지 못해 Markdown 파일에 사용할 수 있는 내용이 없습니다.',
     missingPagesInMarkdown:
       '{pages} 페이지는 레이아웃을 안정적으로 재구성할 수 없었습니다. Markdown은 이미지를 담을 수 없어 해당 페이지의 내용이 빠져 있습니다.',
+    recognized: '스캔 페이지를 편집 가능한 텍스트로 변환했습니다',
+    recognizedDetail:
+      '{pages}페이지는 스캔 이미지로, 로컬 OCR로 텍스트를 복원했습니다. 결과를 검토해 주세요.',
     convert: '변환',
     tookTooLong: '변환이 너무 오래 걸려 중단했습니다. PDF는 그대로입니다.',
     notLoaded: '변환에 필요한 파일을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.',
@@ -263,6 +285,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       "Aucun texte modifiable n'a pu être reconnu ; le fichier Markdown ne contient aucun contenu exploitable.",
     missingPagesInMarkdown:
       "La ou les pages {pages} n'ont pas pu être reconstruites de façon fiable ; le Markdown ne peut pas contenir d'images, leur contenu est donc absent.",
+    recognized: 'Pages numérisées converties en texte modifiable',
+    recognizedDetail:
+      'Les pages {pages} étaient des numérisations ; leur texte a été restitué par OCR local. Veuillez relire le résultat.',
     convert: 'Convertir',
     tookTooLong: 'La conversion a pris trop de temps et a été arrêtée. Le PDF est inchangé.',
     notLoaded:
@@ -295,6 +320,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'Es konnte kein bearbeitbarer Text erkannt werden, die Markdown-Datei enthält keinen verwertbaren Inhalt.',
     missingPagesInMarkdown:
       'Seite(n) {pages} konnten nicht zuverlässig rekonstruiert werden; Markdown kann keine Bilder enthalten, daher fehlt ihr Inhalt.',
+    recognized: 'Gescannte Seiten in bearbeitbaren Text umgewandelt',
+    recognizedDetail:
+      'Seite(n) {pages} waren Scans; der Text wurde per lokaler OCR wiederhergestellt. Bitte prüfen Sie das Ergebnis.',
     convert: 'Konvertieren',
     tookTooLong:
       'Die Konvertierung hat zu lange gedauert und wurde beendet. Die PDF-Datei ist unverändert.',
@@ -328,6 +356,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'No se pudo reconocer texto editable, por lo que el archivo Markdown no tiene contenido utilizable.',
     missingPagesInMarkdown:
       'La(s) página(s) {pages} no se pudieron reconstruir de forma fiable; Markdown no admite imágenes, así que su contenido falta.',
+    recognized: 'Páginas escaneadas convertidas en texto editable',
+    recognizedDetail:
+      'Las páginas {pages} eran escaneos; su texto se recuperó con OCR local. Revise el resultado.',
     convert: 'Convertir',
     tookTooLong: 'La conversión tardó demasiado y se detuvo. El PDF no ha cambiado.',
     notLoaded:
@@ -357,6 +388,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
     nothingInMarkdown: 'ไม่สามารถรู้จำข้อความที่แก้ไขได้ ไฟล์ Markdown จึงไม่มีเนื้อหาที่ใช้งานได้',
     missingPagesInMarkdown:
       'หน้า {pages} ไม่สามารถสร้างเค้าโครงใหม่ได้อย่างน่าเชื่อถือ Markdown ไม่รองรับรูปภาพ เนื้อหาของหน้าเหล่านี้จึงหายไป',
+    recognized: 'แปลงหน้าสแกนเป็นข้อความที่แก้ไขได้แล้ว',
+    recognizedDetail:
+      'หน้า {pages} เป็นภาพสแกน ระบบกู้คืนข้อความด้วย OCR ในเครื่องแล้ว โปรดตรวจทานผลลัพธ์',
     convert: 'แปลง',
     tookTooLong: 'การแปลงใช้เวลานานเกินไปจึงถูกหยุด PDF ไม่มีการเปลี่ยนแปลง',
     notLoaded: 'โหลดส่วนหนึ่งของตัวแปลงไม่ได้ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง',
@@ -388,6 +422,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'Tidak ada teks yang dapat diedit yang dikenali, sehingga file Markdown tidak memiliki konten yang dapat digunakan.',
     missingPagesInMarkdown:
       'Halaman {pages} tidak dapat direkonstruksi dengan andal; Markdown tidak dapat memuat gambar, sehingga kontennya hilang.',
+    recognized: 'Halaman pindaian diubah menjadi teks yang dapat diedit',
+    recognizedDetail:
+      'Halaman {pages} adalah hasil pindaian; teksnya dipulihkan dengan OCR lokal. Harap periksa hasilnya.',
     convert: 'Konversi',
     tookTooLong: 'Konversi terlalu lama dan dihentikan. PDF tidak berubah.',
     notLoaded: 'Sebagian pengonversi tidak dapat dimuat. Periksa koneksi lalu coba lagi.',
@@ -419,6 +456,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'Редактируемый текст распознать не удалось, поэтому файл Markdown не содержит полезного содержимого.',
     missingPagesInMarkdown:
       'Страницы {pages} не удалось надёжно восстановить; Markdown не может содержать изображения, поэтому их содержимое отсутствует.',
+    recognized: 'Отсканированные страницы преобразованы в редактируемый текст',
+    recognizedDetail:
+      'Страницы {pages} были сканами; текст восстановлен локальным OCR. Проверьте результат.',
     convert: 'Преобразовать',
     tookTooLong: 'Преобразование заняло слишком много времени и было остановлено. PDF не изменён.',
     notLoaded: 'Не удалось загрузить часть конвертера. Проверьте подключение и повторите попытку.',
@@ -448,6 +488,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'تعذر التعرف على نص قابل للتحرير، لذا لا يحتوي ملف Markdown على محتوى قابل للاستخدام.',
     missingPagesInMarkdown:
       'تعذر إعادة بناء الصفحة (الصفحات) {pages} بشكل موثوق؛ لا يمكن لـ Markdown حمل الصور، لذا محتواها مفقود.',
+    recognized: 'تم تحويل الصفحات الممسوحة ضوئيًا إلى نص قابل للتحرير',
+    recognizedDetail:
+      'الصفحات {pages} كانت صورًا ممسوحة؛ تم استرداد النص عبر OCR المحلي. يُرجى مراجعة النتيجة.',
     convert: 'تحويل',
     tookTooLong: 'استغرق التحويل وقتًا طويلاً جدًا فأُوقف. لم يتغير ملف PDF.',
     notLoaded: 'تعذّر تحميل جزء من المحوِّل. تحقق من الاتصال وحاول مرة أخرى.',
@@ -479,6 +522,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'Nenhum texto editável pôde ser reconhecido, por isso o arquivo Markdown não tem conteúdo utilizável.',
     missingPagesInMarkdown:
       'A(s) página(s) {pages} não puderam ser reconstruídas com confiança; o Markdown não comporta imagens, então o conteúdo delas está ausente.',
+    recognized: 'Páginas digitalizadas convertidas em texto editável',
+    recognizedDetail:
+      'As páginas {pages} eram digitalizações; o texto foi recuperado com OCR local. Revise o resultado.',
     convert: 'Converter',
     tookTooLong: 'A conversão demorou demais e foi interrompida. O PDF não foi alterado.',
     notLoaded:
@@ -511,6 +557,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'Non è stato riconosciuto testo modificabile, quindi il file Markdown non ha contenuto utilizzabile.',
     missingPagesInMarkdown:
       'Le pagine {pages} non sono state ricostruite in modo affidabile; il Markdown non può contenere immagini, quindi il loro contenuto manca.',
+    recognized: 'Pagine scansionate convertite in testo modificabile',
+    recognizedDetail:
+      'Le pagine {pages} erano scansioni; il testo è stato recuperato con OCR locale. Si consiglia di rileggere il risultato.',
     convert: 'Converti',
     tookTooLong:
       'La conversione ha richiesto troppo tempo ed è stata interrotta. Il PDF è invariato.',
@@ -545,6 +594,8 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'Nie rozpoznano edytowalnego tekstu, więc plik Markdown nie zawiera użytecznej treści.',
     missingPagesInMarkdown:
       'Stron {pages} nie udało się wiarygodnie odtworzyć; Markdown nie może zawierać obrazów, więc ich treści brakuje.',
+    recognized: 'Zeskanowane strony przekonwertowano na edytowalny tekst',
+    recognizedDetail: 'Strony {pages} były skanami; tekst odzyskano lokalnym OCR. Sprawdź wynik.',
     convert: 'Konwertuj',
     tookTooLong: 'Konwersja trwała zbyt długo i została zatrzymana. Plik PDF jest bez zmian.',
     notLoaded: 'Nie udało się wczytać części konwertera. Sprawdź połączenie i spróbuj ponownie.',
@@ -576,6 +627,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'Nepodařilo se rozpoznat upravitelný text, soubor Markdown proto neobsahuje použitelný obsah.',
     missingPagesInMarkdown:
       'Stránky {pages} se nepodařilo spolehlivě rekonstruovat; Markdown nemůže obsahovat obrázky, takže jejich obsah chybí.',
+    recognized: 'Naskenované stránky převedeny na upravitelný text',
+    recognizedDetail:
+      'Stránky {pages} byly skeny; jejich text byl obnoven pomocí OCR v zařízení. Výsledek si prosím zkontrolujte.',
     convert: 'Převést',
     tookTooLong: 'Převod trval příliš dlouho a byl zastaven. PDF zůstal beze změny.',
     notLoaded: 'Část převodníku se nepodařilo načíst. Zkontrolujte připojení a zkuste to znovu.',
@@ -607,6 +661,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'Er is geen bewerkbare tekst herkend, dus het Markdown-bestand bevat geen bruikbare inhoud.',
     missingPagesInMarkdown:
       "Pagina('s) {pages} konden niet betrouwbaar worden gereconstrueerd; Markdown kan geen afbeeldingen bevatten, dus hun inhoud ontbreekt.",
+    recognized: 'Gescande pagina’s omgezet naar bewerkbare tekst',
+    recognizedDetail:
+      'Pagina(’s) {pages} waren scans; de tekst is hersteld met lokale OCR. Controleer het resultaat.',
     convert: 'Converteren',
     tookTooLong: 'De conversie duurde te lang en is gestopt. De pdf is ongewijzigd.',
     notLoaded:
@@ -639,6 +696,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'Tiada teks boleh edit yang dapat dikenal pasti, jadi fail Markdown tidak mempunyai kandungan yang boleh digunakan.',
     missingPagesInMarkdown:
       'Halaman {pages} tidak dapat dibina semula dengan boleh dipercayai; Markdown tidak boleh memuatkan imej, jadi kandungannya tiada.',
+    recognized: 'Halaman imbasan ditukar kepada teks boleh edit',
+    recognizedDetail:
+      'Halaman {pages} ialah imbasan; teksnya dipulihkan dengan OCR setempat. Sila semak hasilnya.',
     convert: 'Tukar',
     tookTooLong: 'Penukaran mengambil masa terlalu lama dan telah dihentikan. PDF tidak berubah.',
     notLoaded: 'Sebahagian penukar tidak dapat dimuatkan. Semak sambungan dan cuba lagi.',
@@ -666,6 +726,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
     nothingInMarkdown: 'לא זוהה טקסט הניתן לעריכה, ולכן בקובץ ה-Markdown אין תוכן שימושי.',
     missingPagesInMarkdown:
       'לא ניתן היה לשחזר באופן אמין את עמוד(ים) {pages}; Markdown אינו יכול להכיל תמונות, ולכן תוכנם חסר.',
+    recognized: 'עמודים סרוקים הומרו לטקסט הניתן לעריכה',
+    recognizedDetail:
+      'עמודים {pages} היו סריקות; הטקסט שוחזר באמצעות OCR מקומי. מומלץ להגיה את התוצאה.',
     convert: 'המרה',
     tookTooLong: 'ההמרה נמשכה זמן רב מדי והופסקה. קובץ ה-PDF לא השתנה.',
     notLoaded: 'לא ניתן לטעון חלק מהממיר. יש לבדוק את החיבור ולנסות שוב.',
@@ -697,6 +760,9 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
       'कोई संपादन योग्य पाठ पहचाना नहीं जा सका, इसलिए Markdown फ़ाइल में उपयोगी सामग्री नहीं है।',
     missingPagesInMarkdown:
       'पृष्ठ {pages} को विश्वसनीय रूप से पुनर्निर्मित नहीं किया जा सका; Markdown में छवियाँ नहीं रखी जा सकतीं, इसलिए उनकी सामग्री गायब है।',
+    recognized: 'स्कैन किए गए पृष्ठ संपादन योग्य टेक्स्ट में बदले गए',
+    recognizedDetail:
+      'पृष्ठ {pages} स्कैन थे; स्थानीय OCR से टेक्स्ट पुनर्प्राप्त किया गया। कृपया परिणाम जाँचें।',
     convert: 'बदलें',
     tookTooLong:
       'बदलने में बहुत अधिक समय लगा, इसलिए इसे रोक दिया गया। PDF में कोई बदलाव नहीं हुआ है।',
@@ -721,6 +787,8 @@ export const CONVERT_LABELS: Record<Lang, ConvertLabels> = {
     missingInMarkdown: 'Markdown 中缺少部分內容',
     nothingInMarkdown: '未能辨識出可編輯的文字，Markdown 檔案沒有可用內容。',
     missingPagesInMarkdown: '第 {pages} 頁無法可靠重建，Markdown 不含圖片，該頁內容已缺失。',
+    recognized: '掃描頁已轉換為可編輯文字',
+    recognizedDetail: '第 {pages} 頁為掃描件，已透過本機 OCR 辨識為可編輯文字，建議校對辨識結果。',
     convert: '轉換',
     tookTooLong: '轉換時間過長，已停止。PDF 未受影響。',
     notLoaded: '無法載入轉換所需的程式檔案。請檢查網路連線後再試一次。',
