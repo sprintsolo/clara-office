@@ -33,7 +33,7 @@ export function takePartsLeftOut(edit: PageEdit): LostPart[] {
 export const notePartLeftOut = (edit: PageEdit, part: LostPart): void =>
   void leftOutBy.get(edit)!.add(part)
 
-/** A signature of a program, by which a viewer permits more. No person signed with it. */
+/** `Perms` can name a signature of a program that lets a viewer permit more (UR3). No field has that one. */
 const hasUsageRights = ({ catalog }: PDFDocument) => catalog.has(PDFName.of('Perms'))
 
 /** A signature holds for the bytes of the file that was signed, and shows as broken in one that is written anew. */

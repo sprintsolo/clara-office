@@ -294,6 +294,7 @@ test('a signature stays when the password is taken back before the save, and nob
   const saved = await save()
   expect(saved.subarray(0, signed.length).equals(signed)).toBe(true)
   await expect(signatures(page)).toBeVisible()
+  await expect(notice(page)).toHaveCount(0)
 })
 
 test('a signature in a PDF with a password goes with the first save, and the person is told before', async ({

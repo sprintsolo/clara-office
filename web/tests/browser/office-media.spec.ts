@@ -596,7 +596,11 @@ test('PowerPoint: a video is inserted also when the code for its cover picture c
   page,
 }) => {
   await openSlidesDeck(page, sample('plan.pptx'), 'en')
-  await page.route('**/video-poster-*.js', (route) => route.abort())
+  let refused = 0
+  await page.route('**/video-poster-*.js', (route) => {
+    refused += 1
+    return route.abort()
+  })
   const added = await page.evaluate(
     (base64) =>
       (
@@ -610,6 +614,7 @@ test('PowerPoint: a video is inserted also when the code for its cover picture c
     sample('clip.webm').toString('base64'),
   )
   expect(added?.sourceId).toBeTruthy()
+  expect(refused).toBe(1)
 })
 
 test('Excel: Screenshot inserts what the person picks in the browser dialog', async ({ page }) => {
