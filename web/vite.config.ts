@@ -18,6 +18,7 @@ import {
   pdfjsFiles,
   countLoadsOfPdf,
   readOnlyWhileViewing,
+  textOfAgentsAsSaved,
 } from './pdf-build'
 import { singleCarlitoFonts } from './single-carlito-fonts'
 import { skipProseMirrorSelection } from './skip-prosemirror-selection'
@@ -630,6 +631,7 @@ export default defineConfig({
     brandName.page(),
     app === 'pdf' && readOnlyWhileViewing(repo),
     app === 'pdf' && countLoadsOfPdf(repo),
+    app === 'pdf' && textOfAgentsAsSaved(repo),
     react({
       babel: (id: string) => ({
         plugins: [
