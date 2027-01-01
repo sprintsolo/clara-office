@@ -11,9 +11,9 @@ import { isText, name, type Text } from '../compose/objects'
 import { dropActionsWith } from './actions'
 import { LeftoverError, type RedactedPlace } from './area'
 import { contentOf, fill, replaced, unpacked, withContent, type Change } from './content'
-import { knownPlacesIn, placeFinderOf, propertiesOf } from './file-places'
+import { knownPlacesIn, ownersIn, placeFinderOf, propertiesOf } from './file-places'
 import type { Finder } from './finder'
-import { isKept, type Kept } from './kept'
+import type { Kept } from './kept'
 import { maskedMarkup } from './markup'
 import { withoutWordsInMetadata } from './metadata'
 import { isIdentifier, NewNames, readingWith, sortTrees, written } from './new-names'
@@ -62,10 +62,7 @@ class Scrubber {
       if (place.at instanceof PDFName) this.#names.take(place.at)
       if (isUsedAsName) this.#names.take(place.value as PDFName | Text)
     }
-    for (const place of places) {
-      if (isKept(this.kept, place)) continue
-      this.clean(place)
-    }
+    for (const place of places) this.clean(place)
     for (const place of places)
       if (place.at instanceof PDFName && place.within !== 'CharProcs')
         this.renameKey(place, place.container as PDFDict, place.at)
@@ -90,24 +87,25 @@ class Scrubber {
     }
   }
 
-  private touch({ top, dict, at }: Place): void {
+  private touch({ dict, at }: Place): void {
     if (dict === propertiesOf(this.document) && at instanceof PDFName)
       this.properties.set(at.decodeText(), at.decodeText())
-    this.touched.add(top)
+    this.touched.add(dict)
   }
 
   private cleanText(place: Place, value: Text): void {
+    const finder = this.kept.finderAt(place)
     const said = isMarkup(place)
-      ? readingsOf(value.asBytes()).find((text) => maskedMarkup(text, this.finder) !== text)
-      : readingWith(this.finder, value)
+      ? readingsOf(value.asBytes()).find((text) => maskedMarkup(text, finder) !== text)
+      : readingWith(finder, value.asBytes())
     if (said === undefined) return
     this.touch(place)
     const { container, at } = place
     const masked = isMarkup(place)
-      ? maskedMarkup(said, this.finder)
+      ? maskedMarkup(said, finder)
       : isIdentifier(place, this.isField(place.dict))
         ? this.#names.for(said)
-        : this.finder.masked(said)
+        : finder.masked(said)
     if (masked !== undefined) put(container, at, written(masked))
     else place.dict.delete(name(place.under))
   }
@@ -123,7 +121,8 @@ class Scrubber {
       else if (container instanceof PDFDict) container.delete(at as PDFName)
       return
     }
-    if (!saidByStream(place, stream).some((text) => this.finder.isIn(text))) return
+    const finder = this.kept.finderAt(place)
+    if (!saidByStream(place, stream).some((text) => finder.isIn(text))) return
     if (under === 'XFA' || !MAY_BE_MASKED.has(under))
       throw new LeftoverError(
         under === 'XFA'
@@ -132,19 +131,19 @@ class Scrubber {
         placeFinderOf(this.document)(place),
       )
     this.touch(place)
-    const said = readingsOf(unpacked(stream)).find(
-      (text) => maskedMarkup(text, this.finder) !== text,
-    )
-    const masked = said && maskedMarkup(said, this.finder)
+    const maskedIn = (text: string) =>
+      isMarkup(place) ? maskedMarkup(text, finder) : finder.masked(text)
+    const said = readingsOf(unpacked(stream)).find((text) => maskedIn(text) !== text)
+    const masked = said && maskedIn(said)
     if (masked) fill(stream, written(masked).asBytes())
     else place.dict.delete(name(under))
   }
 
   private cleanLook({ container, at }: Place, look: Text): void {
     const content = look.asBytes()
-    const left = replaced(content, this.newNamesIn(content))
-    if (left.length !== content.length)
-      put(container, at, PDFHexString.of(Buffer.from(left).toString('hex')))
+    const names = this.newNamesIn(content)
+    if (names.length)
+      put(container, at, PDFHexString.of(Buffer.from(replaced(content, names)).toString('hex')))
   }
 
   private newNamesIn(content: Uint8Array): Change[] {
@@ -159,10 +158,10 @@ class Scrubber {
     this.#done.add(owner)
     const content = contentOf(this.document, owner)
     const changes = this.newNamesIn(content)
-    for (const { bytes, start, end } of textsBeside(content)) {
-      const said = readingsOf(bytes).find((text) => this.finder.isIn(text))
-      if (said !== undefined)
-        changes.push({ start, end, by: String(written(this.finder.masked(said))) })
+    for (const { bytes, start, end, isComment, isSpoken } of textsBeside(content)) {
+      const said = readingWith(this.finder, bytes)
+      if (said === undefined || (isSpoken && this.kept.isShownBy(owner, said))) continue
+      changes.push({ start, end, by: isComment ? '' : String(written(this.finder.masked(said))) })
     }
     if (!changes.length) return
     const left = replaced(content, changes)
@@ -185,6 +184,7 @@ class Scrubber {
 
 export function scrub(document: PDFDocument, finder: Finder, kept: Kept): Changed[] {
   const known = knownPlacesIn(document)
+  const owners = ownersIn(document, known)
   const isField = (dict: PDFDict) => 'field' in (known.get(dict) ?? {})
   const scrubber = new Scrubber(document, finder, kept, isField)
   for (const dict of dropActionsWith(document, finder)) {
@@ -194,10 +194,9 @@ export function scrub(document: PDFDocument, finder: Finder, kept: Kept): Change
   scrubber.run()
 
   const after = knownPlacesIn(document)
-  const changed = Array.from(scrubber.touched, (dict) => ({
-    before: known.get(dict),
-    after: after.get(dict) ?? null,
-  })).filter((each): each is Changed => each.before !== undefined)
+  const changed = Array.from(scrubber.touched, (dict) => owners.get(dict) ?? [])
+    .flat()
+    .map((dict): Changed => ({ before: known.get(dict)!, after: after.get(dict) ?? null }))
   for (const [before, property] of scrubber.properties)
     changed.push({ before: { property: before }, after: property ? { property } : null })
   return [...new Map(changed.map((each) => [JSON.stringify(each), each])).values()]

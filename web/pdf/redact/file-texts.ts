@@ -1,10 +1,12 @@
 import { unzipSync } from 'fflate'
 import { PDFStream, type PDFDocument } from 'pdf-lib'
 import { at, name } from '../compose/objects'
-import { unpacked } from './content'
+import { partsThatNothingRefersTo } from '../unreferenced'
+import { contentOf, operationsIn, unpacked } from './content'
 import { saidByMarkup } from './markup'
+import { textsOfSignatures } from './notes'
 import { open, versionsOf } from './open'
-import { kindOfStream, placesIn, saidIn } from './said'
+import { contentAt, kindOfStream, placesIn, saidIn } from './said'
 import { readPages } from './shown-pages'
 import { decoded, markedCodeOf, OLD_CODES, readingsOf } from './text-bytes'
 import { hidesText, readUnseen } from './unseen'
@@ -19,7 +21,7 @@ const MOST_FILES_INSIDE = 4
 const CONTROLS = /[^\P{Cc}\t-\r]|[\ufffe\uffff]/u
 const [UTF_8, UTF_16] = ['utf-8', ['utf-16le', 'utf-16be']]
 const PACKED_INSIDE =
-  /(?!([+/])\1{9})[\da-z+/]{76}|content-transfer-encoding:|quoted-printable|=\?[\w-]+\?[bq]\?|^\s*\{\\rtf|^%!PS|^%FDF/i
+  /(?!([+/])\1{9})[\da-z+/]{76}|content-transfer-encoding:|quoted-printable|^-----begin |;base64,|encoding=b(?:ase64)?\b|=\?[\w-]+\?[bq]\?|^\s*\{\\rtf|^%!PS|^%FDF/im
 
 const startsWith = (bytes: Uint8Array, start: string) =>
   Array.from(start).every((sign, index) => bytes[index] === sign.charCodeAt(0))
@@ -51,6 +53,14 @@ async function textsOfAll(
   return { texts, isWhole }
 }
 
+const [END_OF_LIST, PLACE_OF_LIST] = [Buffer.from('PK\x05\x06', 'latin1'), 16]
+/** At the end of a zip file stands the list of its files, with what somebody wrote about each. */
+function listOf(zip: Uint8Array): string {
+  const bytes = Buffer.from(zip.buffer, zip.byteOffset, zip.length)
+  const end = bytes.lastIndexOf(END_OF_LIST)
+  return end < 0 ? '' : bytes.toString('utf8', bytes.readUInt32LE(end + PLACE_OF_LIST))
+}
+
 async function textsOfZip(bytes: Uint8Array, room: Room, depth: number): Promise<TextsOfFile> {
   let [count, isTooLarge] = [0, false]
   let files: Record<string, Uint8Array>
@@ -72,6 +82,7 @@ async function textsOfZip(bytes: Uint8Array, room: Room, depth: number): Promise
   )
   return {
     texts: [
+      listOf(bytes),
       ...names.flatMap((each) => [each, ...readingsOf(Buffer.from(each, 'latin1'))]),
       ...inside.texts,
     ],
@@ -85,7 +96,11 @@ function filesIn(document: PDFDocument): { files: Uint8Array[]; hasPictures: boo
   for (const place of placesIn(document)) {
     const { value } = place
     if (!(value instanceof PDFStream)) continue
-    hasPictures ||= at(value.dict, 'Subtype') === name('Image')
+    const owner = contentAt(place)
+    hasPictures ||=
+      at(value.dict, 'Subtype') === name('Image') ||
+      (!!owner &&
+        operationsIn(contentOf(document, owner)).some(({ operator }) => operator === 'BI'))
     if (kindOfStream(place, value) === 'attached') streams.add(value)
   }
   return { files: Array.from(streams, unpacked), hasPictures }
@@ -94,6 +109,8 @@ function filesIn(document: PDFDocument): { files: Uint8Array[]; hasPictures: boo
 async function textsOfPdf(bytes: Uint8Array, room: Room, depth: number): Promise<TextsOfFile> {
   try {
     const document = await open(bytes)
+    const lost = partsThatNothingRefersTo(document)
+    document.catalog.set(name('Lost'), document.context.obj(lost))
     const pages = await readPages(bytes, document)
     const unseen = await readUnseen(document)
     const drawn = [...pages, ...unseen.map(({ text }) => text)].flatMap(({ readings }) =>
@@ -106,7 +123,7 @@ async function textsOfPdf(bytes: Uint8Array, room: Room, depth: number): Promise
       pages.every(({ letters }) => letters.every(({ isReadable }) => isReadable)) &&
       !unseen.some(hidesText)
     return {
-      texts: [...drawn, ...said, ...inside.texts],
+      texts: [...drawn, ...said, ...textsOfSignatures(document), ...inside.texts],
       isWhole: inside.isWhole && isRead && !hasPictures,
     }
   } catch {

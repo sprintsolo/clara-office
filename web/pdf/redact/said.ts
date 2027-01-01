@@ -3,7 +3,6 @@ import {
   PDFDict,
   PDFInvalidObject,
   PDFName,
-  PDFRef,
   PDFStream,
   type PDFDocument,
   type PDFObject,
@@ -16,9 +15,11 @@ import {
   isContent,
   isContentText,
   operationsIn,
+  partsIn,
   unpacked,
   type ContentText,
   type Operand,
+  type Operation,
 } from './content'
 import { saidByMarkup } from './markup'
 import { readingsOf } from './text-bytes'
@@ -30,19 +31,18 @@ export type Place = {
   dict: PDFDict
   under: string
   within: string
-  top: PDFDict
 }
 
 export function* placesIn({ context, catalog }: PDFDocument): Generator<Place> {
   const seen = new Set<PDFObject>()
-  const left: { object: PDFObject; dict: PDFDict; under: string; top?: PDFDict }[] = []
+  type Left = Pick<Place, 'dict' | 'under' | 'within'> & { object: PDFObject }
+  const left: Left[] = []
   const info = context.lookup(context.trailerInfo.Info)
-  if (info instanceof PDFDict) left.push({ object: info, dict: info, under: 'Info' })
-  left.push({ object: catalog, dict: catalog, under: 'Root' })
+  if (info instanceof PDFDict) left.push({ object: info, dict: info, under: 'Info', within: '' })
+  left.push({ object: catalog, dict: catalog, under: 'Root', within: '' })
   while (left.length > 0) {
-    const { object, dict, under, ...above } = left.pop()!
+    const { object, dict, under, within } = left.pop()!
     const own = dictOf(object)
-    const top = above.top ?? own ?? dict
     const container = own ?? (object instanceof PDFArray ? object : undefined)
     if (!container || seen.has(container)) continue
     seen.add(container)
@@ -55,9 +55,11 @@ export function* placesIn({ context, catalog }: PDFDocument): Generator<Place> {
       if (!value) continue
       if (value instanceof PDFInvalidObject)
         throw new LeftoverError('Part of the file is damaged and cannot be read', [])
-      const next = own ? { dict: own, under: (key as PDFName).decodeText() } : { dict, under }
-      yield { container, at: key, value, ...next, within: own ? under : '', top }
-      left.push({ object: value, ...next, top: item instanceof PDFRef ? undefined : top })
+      const next = own
+        ? { dict: own, under: (key as PDFName).decodeText(), within: under }
+        : { dict, under, within }
+      yield { container, at: key, value, ...next }
+      left.push({ object: value, ...next })
     }
   }
 }
@@ -102,6 +104,7 @@ const NOT_TEXT = new Set(
   ),
 )
 const NOT_TEXT_WITH = ['FunctionType', 'HalftoneType', 'ShadingType'].map(name)
+export const HOLD_FILES = ['EF', 'RF']
 const ATTACHED = new Set(['EmbeddedFile', 'Sound', '3D'].map(name))
 const PICTURES = ['DCTDecode', 'JPXDecode', 'JBIG2Decode', 'CCITTFaxDecode'].map(name)
 export function isPicture({ dict }: PDFStream): boolean {
@@ -119,7 +122,8 @@ const isAnnotation = (dict: PDFDict) =>
 export function kindOfStream(place: Place, stream: PDFStream): StreamKind {
   const { container, under, within } = place
   const type = at(stream.dict, 'Type')
-  if (within === 'EF' || (type instanceof PDFName && ATTACHED.has(type))) return 'attached'
+  if (HOLD_FILES.includes(within) || (type instanceof PDFName && ATTACHED.has(type)))
+    return 'attached'
   if (under === 'Metadata' || type === name('Metadata')) return 'metadata'
   const isColor = container instanceof PDFArray && container.get(0) === name('ICCBased')
   if (
@@ -139,10 +143,35 @@ function* textsOf(operand: Operand | undefined): Generator<ContentText> {
   else if (Array.isArray(operand)) for (const item of operand) yield* textsOf(item)
   else if (operand instanceof Map) for (const item of operand.values()) yield* textsOf(item)
 }
-export const textsBeside = (content: Uint8Array): ContentText[] =>
-  operationsIn(content).flatMap(({ operator, operands }) =>
-    operator === 'BDC' || operator === 'DP' ? [...textsOf(operands[1])] : [],
+const SHOWS_TEXT = new Set(['Tj', 'TJ', "'", '"'])
+const SHOWS = new Set([...SHOWS_TEXT, 'BI'])
+
+/** PDFium reads the innermost of these texts in place of the letters that stand between its marks. */
+function textsSpokenIn(operations: readonly Operation[]): Set<Operand> {
+  const spoken = new Set<Operand>()
+  const open: (Operand | undefined)[] = []
+  for (const { operator, operands } of operations) {
+    const about = operands.at(-1)
+    if (operator === 'BMC') open.push(undefined)
+    if (operator === 'BDC') open.push(about instanceof Map ? about.get('ActualText') : undefined)
+    if (operator === 'EMC') open.pop()
+    const innermost = open.findLast(Boolean)
+    if (SHOWS_TEXT.has(operator) && innermost) spoken.add(innermost)
+  }
+  return spoken
+}
+
+export function textsBeside(content: Uint8Array): ContentText[] {
+  const { operations, comments } = partsIn(content)
+  const spoken = textsSpokenIn(operations)
+  const beside = operations.flatMap(({ operator, operands }) =>
+    SHOWS.has(operator) ? [] : [...textsOf([...operands])],
   )
+  return [
+    ...beside.map((text) => (spoken.has(text) ? { ...text, isSpoken: true as const } : text)),
+    ...comments,
+  ]
+}
 
 const NAME = /\/([^\s()<>[\]{}/%\0]+)/g
 const hasName = (operand: Operand): boolean =>
@@ -186,7 +215,7 @@ export function saidByStream(place: Place, stream: PDFStream): readonly string[]
     : readingsOf(unpacked(stream)).flatMap(saidByMarkup)
 }
 
-type Said = { place: Place; texts: readonly string[] }
+type Said = { place: Place; texts: readonly string[]; spokenIn?: PDFDict | PDFStream }
 
 export function* saidIn(document: PDFDocument): Generator<Said> {
   const read = new Set<PDFObject>()
@@ -203,8 +232,9 @@ export function* saidIn(document: PDFDocument): Generator<Said> {
     if (owner && !read.has(owner)) {
       read.add(owner)
       const content = contentOf(document, owner)
-      const beside = textsBeside(content).flatMap(({ bytes }) => readingsOf(bytes))
-      yield { place, texts: [...beside, ...saidByNamesIn(content)] }
+      for (const { bytes, isSpoken } of textsBeside(content))
+        yield { place, texts: readingsOf(bytes), ...(isSpoken && { spokenIn: owner }) }
+      yield { place, texts: saidByNamesIn(content) }
     }
     if (!owner && value instanceof PDFStream && !read.has(value)) {
       if (kindOfStream(place, value) === 'data') continue

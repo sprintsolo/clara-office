@@ -2,7 +2,8 @@ import type { Finder } from './finder'
 import { maskedMarkup } from './markup'
 import { decoded, readingsOf } from './text-bytes'
 
-const SMALL_PICTURES = /<([\w-]+:Thumbnails)\b[^>]*?(?:\/>|>[^]*?<\/\1\s*>)/g
+const SMALL_PICTURES =
+  /<([\w-]+:Thumbnails|[\w-]+GImg:image)\b[^>]*?(?:\/>|>[^]*?<\/\1\s*>)|\s[\w-]+GImg:image\s*=\s*(?:"[^"]*"|'[^']*')/g
 const PROPERTIES = new Map([
   ['title', 'Title'],
   ['creator', 'Author'],

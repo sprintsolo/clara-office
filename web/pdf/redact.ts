@@ -7,7 +7,6 @@ import { cleanFiles } from './redact/attached'
 import { readyForPdfium } from './redact/before-pdfium'
 import { checkFinished } from './redact/check'
 import { cutDrawings } from './redact/drawings'
-import { drawnCodesOf } from './redact/drawn-codes'
 import {
   dropLeftComments,
   dropPrivateData,
@@ -15,19 +14,19 @@ import {
   dropTagsOfGoneForms,
 } from './redact/drop'
 import { pagesThatUse, placeFinderOf } from './redact/file-places'
-import { drawTheSame, emptyFonts } from './redact/fonts'
-import { isShownAt, keptIn, type ShownPlace } from './redact/kept'
+import { drawnFontsOf, drawTheSame, emptyFonts } from './redact/fonts'
+import { keptIn, type ShownPlace } from './redact/kept'
 import { dropNotes } from './redact/notes'
 import { open } from './redact/open'
 import { dropPagesOutside } from './redact/outside-pages'
-import { compare, hasInk, type PageText } from './redact/reading'
+import { compare, hasInk, withoutNextLines, type PageText } from './redact/reading'
 import { around, hasMiddleOf, meet, type Rect } from './redact/rects'
 import { scrub, type Changed } from './redact/scrub'
 import { readPages } from './redact/shown-pages'
 import { wordsShownIn, type ShownWords, type StillShown } from './redact/shown-words'
 import { dropTitlesOfRemoved } from './redact/tag-titles'
 import { unreadOn } from './redact/unread-letters'
-import { hidesText, isUnreadOnPages, readUnseen, wordsIn } from './redact/unseen'
+import { hidesText, isUnreadOnPages, readUnseen, wordsIn, type Unseen } from './redact/unseen'
 import { wordsToFind, type Words } from './redact/words'
 import { dropWhatNothingRefersTo } from './unreferenced'
 import { versionOf, writeLike } from './write'
@@ -40,6 +39,8 @@ export type RedactOptions = {
 }
 export type Redacted = {
   bytes: Uint8Array
+  /** What was made black. An area stops at the letters of the next line, when it only touches them. */
+  areas: Area[]
   stillShown: StillShown[]
   unread: ShownPlace[]
   changed: Changed[]
@@ -147,21 +148,22 @@ function dropUnused(document: PDFDocument): void {
   dropWhatNothingRefersTo(document)
 }
 
-async function dropUnseen(
+function dropUnseen(
   document: PDFDocument,
+  unseen: readonly Unseen[],
   words: Words,
   shown: ShownWords,
-): Promise<ShownPlace[]> {
+): ShownPlace[] {
   const placesOf = placeFinderOf(document)
   const unread: ShownPlace[] = []
-  for (const unseen of await readUnseen(document)) {
-    const { pages, look, place } = unseen
-    const said = wordsIn(unseen, words)
-    if (isUnreadOnPages(unseen, words)) unread.push(...Array.from(pages, (page) => ({ page })))
-    if (look && hidesText(unseen)) look.remove()
+  for (const each of unseen) {
+    const { pages, look, place } = each
+    const said = wordsIn(each, words)
+    if (isUnreadOnPages(each, words)) unread.push(...Array.from(pages, (page) => ({ page })))
+    if (look && hidesText(each)) look.remove()
     if (!said.length) continue
     if (look) {
-      if (!isShownAt(shown.places, look.at)) look.remove()
+      if (!look.isShown || !look.at || !shown.areOnPage(said, look.at.page)) look.remove()
       continue
     }
     if (place)
@@ -169,22 +171,26 @@ async function dropUnseen(
         `What is removed is also in a drawing or a page that is kept aside (${place.under})`,
         placesOf(place),
       )
-    for (const page of pages) for (const each of said) shown.add(each, { page })
+    for (const page of pages) for (const word of said) shown.add(word, { page })
   }
   return unread
 }
 
 export async function redactForGood(
   bytes: Uint8Array,
-  areas: readonly Area[],
+  given: readonly Area[],
   { elsewhere, unreadableFiles }: RedactOptions,
 ): Promise<Redacted> {
   const source = await open(bytes)
-  const covered = new Set(areas.map(({ page }) => page))
+  const covered = new Set(given.map(({ page }) => page))
   const before = await readPages(bytes, source, covered)
-  if (areas.some(({ page }) => !before[page]))
+  if (given.some(({ page }) => !before[page]))
     throw new RangeError('An area is on a page that the file does not have')
-  const codes = drawnCodesOf(source)
+  const areas = given.map(({ page, rect }) => ({
+    page,
+    rect: withoutNextLines(rect, before[page]!.letters),
+  }))
+  const fontsBefore = drawnFontsOf(source)
   const whole = areas.map((area) => withWholeLetters(area, before[area.page]!))
   const { ready, pictures } = await readyForPdfium(bytes, areas)
   const cut = await withoutAreas(ready, whole)
@@ -203,7 +209,8 @@ export async function redactForGood(
   dropLeftComments(document)
   dropUnused(document)
   dropTagsOfGoneForms(document)
-  unread.push(...(await dropUnseen(document, words, shown)))
+  const unseen = await readUnseen(document)
+  unread.push(...dropUnseen(document, unseen, words, shown))
   if (elsewhere === 'refuse') {
     refuseShown(shown)
     refuseUnread(unread)
@@ -211,9 +218,9 @@ export async function redactForGood(
   dropWhatNothingRefersTo(document)
   const files = await cleanFiles(document, words.hidden, unreadableFiles)
   const { changed: signatures } = dropNotes(document, words.hidden)
-  const texts = scrub(document, words.hidden, keptIn(document, shown.places))
+  const texts = scrub(document, words.hidden, keptIn(document, words, shown, unseen))
   dropWhatNothingRefersTo(document)
-  const fonts = await emptyFonts(document, codes)
+  const fonts = await emptyFonts(document, fontsBefore)
   dropWhatNothingRefersTo(document)
 
   const finished = await writeLike(bytes, document, versionOf(source))
@@ -227,6 +234,7 @@ export async function redactForGood(
     )
   return {
     bytes: finished,
+    areas,
     stillShown: left.all,
     unread,
     changed: [...ways, ...files, ...signatures, ...texts],

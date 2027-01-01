@@ -11,7 +11,7 @@ import {
 } from 'pdf-lib'
 import { at, bytesIn, dictAt, dictOf, name } from '../compose/objects'
 import { LeftoverError } from './area'
-import { LINE_FEED, Reader, type Operand } from './tokens'
+import { LINE_FEED, Reader, type ContentText, type Operand } from './tokens'
 
 export { isContentText, type ContentText, type Operand } from './tokens'
 
@@ -22,7 +22,12 @@ export type Operation = {
   end: number
 }
 
-export function operationsIn(content: Uint8Array): Operation[] {
+export const operationsIn = (content: Uint8Array): Operation[] => partsIn(content).operations
+
+export function partsIn(content: Uint8Array): {
+  operations: Operation[]
+  comments: readonly ContentText[]
+} {
   const reader = new Reader(content)
   const operations: Operation[] = []
   let operands: Operand[] = []
@@ -39,7 +44,7 @@ export function operationsIn(content: Uint8Array): Operation[] {
     operands = []
     start = undefined
   }
-  return operations
+  return { operations, comments: reader.comments }
 }
 
 export type Change = { start: number; end: number; by: string | Uint8Array }

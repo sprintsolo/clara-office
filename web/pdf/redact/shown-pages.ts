@@ -21,7 +21,9 @@ function asOver(look: PageText): PageText {
   return look
 }
 
-const isWrittenAnew = (look: PageText | undefined, { text, rect, isAlwaysDrawn }: Written) => {
+const isWrittenAnew = (look: PageText | undefined, written: Written) => {
+  const { text, rect, hasLook, isAlwaysDrawn } = written
+  if (!hasLook) return true
   const letters = look?.letters.filter((letter) => hasMiddleOf(rect, letter.rect)) ?? []
   if (!letters.some(({ said }) => said.trim())) return true
   const said = fold(letters.map((letter) => letter.said).join(''))

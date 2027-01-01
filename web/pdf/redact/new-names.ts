@@ -1,20 +1,15 @@
-import { PDFArray, PDFHexString, PDFName, type PDFDocument, type PDFObject } from 'pdf-lib'
-import {
-  at,
-  dictAt,
-  entriesOf,
-  freeName,
-  isText,
-  name,
-  setNames,
-  type Text,
-} from '../compose/objects'
+import { PDFArray, PDFHexString, PDFName, type PDFDocument } from 'pdf-lib'
+import { beforeEnding } from '../compose/attachments'
+import { at, dictAt, entriesOf, freeName, name, setNames, type Text } from '../compose/objects'
 import { MASK, type Finder } from './finder'
 import { isTagId, saidByName, type Place } from './said'
 import { readingsOf } from './text-bytes'
 
 const isKeyInTree = ({ container, under, at: index }: Place) =>
   container instanceof PDFArray && under === 'Names' && Number(index) % 2 === 0
+const isNameOfFile = ({ dict, under }: Place) =>
+  (under === 'F' || under === 'UF') && dict.has(name('EF'))
+const HAS_ENDING = /\.\w{1,5}$/
 const LEADS_THERE = new Set(['Dest', 'D', 'Fields', 'Headers', 'Limits'])
 const HIDES = name('Hide')
 
@@ -22,6 +17,7 @@ export const isIdentifier = (place: Place, isField: boolean): boolean =>
   LEADS_THERE.has(place.under) ||
   isTagId(place) ||
   isKeyInTree(place) ||
+  isNameOfFile(place) ||
   (place.under === 'T' && (isField || at(place.dict, 'S') === HIDES))
 
 export class NewNames {
@@ -37,8 +33,12 @@ export class NewNames {
   for(text: string): string {
     const given = this.#given.get(text)
     if (given !== undefined) return given
-    const after = freeName(this.finder.masked(text), (wanted) =>
-      [wanted, inName(wanted)].some((each) => this.#taken.has(each)),
+    const isTaken = (wanted: string) =>
+      [wanted, inName(wanted)].some((each) => this.#taken.has(each))
+    const after = freeName(
+      this.finder.masked(text),
+      isTaken,
+      HAS_ENDING.test(text) ? beforeEnding : undefined,
     )
     this.#taken.add(after)
     this.#given.set(text, after)
@@ -71,5 +71,11 @@ export function sortTrees({ catalog }: PDFDocument): void {
   if (byId.length) setNames(tags!, 'IDTree', byId)
 }
 
-export const readingWith = (finder: Finder, object: PDFObject): string | undefined =>
-  isText(object) ? readingsOf(object.asBytes()).find((text) => finder.isIn(text)) : undefined
+export function readingWith(finder: Finder, bytes: Uint8Array): string | undefined {
+  let [best, most]: [string | undefined, number] = [undefined, 0]
+  for (const text of readingsOf(bytes)) {
+    const found = finder.find(text).reduce((sum, { start, end }) => sum + end - start, 0)
+    if (found > most) [best, most] = [text, found]
+  }
+  return best
+}

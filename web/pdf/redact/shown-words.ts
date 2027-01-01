@@ -11,13 +11,15 @@ const isSame = (one: ShownPlace, other: ShownPlace): boolean =>
   !one.rect === !other.rect &&
   !one.rect?.some((side, index) => Math.abs(side - other.rect![index]!) > SAME_PLACE)
 
+export const lettersOf = (text: string) => fold(text).letters
+
 export class ShownWords {
   readonly #byLetters = new Map<string, StillShown>()
-  readonly #onPage = new Map<number, ShownPlace[]>()
+  readonly #onPage = new Map<number, { letters: string; place: ShownPlace }[]>()
   readonly #seen = new Set<string>()
 
   add(text: string, place: ShownPlace): void {
-    const letters = fold(text).letters
+    const letters = lettersOf(text)
     const key = JSON.stringify([letters, place])
     if (this.#seen.has(key)) return
     this.#seen.add(key)
@@ -26,7 +28,7 @@ export class ShownWords {
     shown.places.push(place)
     const onPage = this.#onPage.get(place.page) ?? []
     this.#onPage.set(place.page, onPage)
-    onPage.push(place)
+    onPage.push({ letters, place })
   }
 
   addAllIn({ readings }: PageText, page: number, finder: Finder): void {
@@ -44,8 +46,18 @@ export class ShownWords {
     return this.all.flatMap(({ places }) => places)
   }
 
-  isAt(place: ShownPlace): boolean {
-    return this.#onPage.get(place.page)?.some((each) => isSame(each, place)) ?? false
+  lettersAt(place: ShownPlace): string[] {
+    const onPage = this.#onPage.get(place.page) ?? []
+    return onPage.filter((each) => isSame(each.place, place)).map(({ letters }) => letters)
+  }
+
+  isAt(text: string, place: ShownPlace): boolean {
+    return this.lettersAt(place).includes(lettersOf(text))
+  }
+
+  areOnPage(texts: readonly string[], page: number): boolean {
+    const onPage = new Set(this.#onPage.get(page)?.map(({ letters }) => letters))
+    return texts.every((text) => onPage.has(lettersOf(text)))
   }
 
   has(text: string): boolean {

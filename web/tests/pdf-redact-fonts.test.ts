@@ -11,7 +11,7 @@ import { chainPdfium, loadPdfium, withDocument } from '../../apps/pdf/src/main/t
 import { pdfOf, stream } from '../library/files/tests/pdfs'
 import { LeftoverError } from '../pdf/redact/area'
 import { drawnCodesOf } from '../pdf/redact/drawn-codes'
-import { drawTheSame, emptyFonts } from '../pdf/redact/fonts'
+import { drawnFontsOf, drawTheSame, emptyFonts } from '../pdf/redact/fonts'
 import { pixelsOf } from '../pdf/redact/pixels'
 import { cffByNumberOf, cffOf, decodedType1, trueTypeOf, type1Of, type Letter } from './small-fonts'
 
@@ -111,7 +111,7 @@ const fileOf = ({ objects, codeOf }: Kind, codes: readonly number[]) =>
 const load = (file: Uint8Array) => PDFDocument.load(file, { updateMetadata: false })
 async function emptied(file: Uint8Array, all: Uint8Array) {
   const document = await load(file)
-  const fonts = await emptyFonts(document, drawnCodesOf(await load(all)))
+  const fonts = await emptyFonts(document, drawnFontsOf(await load(all)))
   return { document, fonts, bytes: await document.save() }
 }
 

@@ -21,7 +21,7 @@ import { isPicture } from './said'
 import { readingsOf } from './text-bytes'
 
 const [INVISIBLE, HIDDEN] = [1, 2]
-const [PASSWORD, DROPDOWN] = [1 << 13, 1 << 17]
+const [PASSWORD, PUSH_BUTTON, DROPDOWN] = [1 << 13, 1 << 16, 1 << 17]
 
 const inherited = (field: PDFDict, key: string): PDFObject | undefined =>
   withParents(field)
@@ -31,7 +31,7 @@ const inherited = (field: PDFDict, key: string): PDFObject | undefined =>
 const flagsAt = (value: PDFObject | undefined) =>
   value instanceof PDFNumber ? value.asNumber() : 0
 
-const isSeen = ({ dict, rect: [left, bottom, right, top] }: Annotation): boolean =>
+export const isSeen = ({ dict, rect: [left, bottom, right, top] }: Annotation): boolean =>
   !isKind(dict, 'Popup') &&
   !(flagsAt(at(dict, 'F')) & (INVISIBLE | HIDDEN)) &&
   left < right &&
@@ -76,7 +76,7 @@ const drawingOf =
     const contents = looks.map(({ rect, look }, index) => {
       const dict = look.dict.clone(file)
       dict.set(name('Subtype'), name('Form'))
-      if (ofPage && !dictAt(dict, 'Resources')) dict.set(name('Resources'), ofPage)
+      if (ofPage && !dictAt(look.dict, 'Resources')) dict.set(name('Resources'), ofPage)
       const key = name(`Look${index}`)
       forms.set(key, file.register(PDFRawStream.of(dict, look.contents)))
       return `q ${placeOf(look, rect)} cm ${key} Do Q\n`
@@ -84,7 +84,7 @@ const drawingOf =
     return { contents: file.stream(contents.join('')), resources: file.obj({ XObject: forms }) }
   }
 
-const textsOf = (value: PDFObject | undefined): string[] => {
+export const textsOf = (value: PDFObject | undefined): string[] => {
   if (isText(value)) return [value.decodeText()]
   if (value instanceof PDFStream) return readingsOf(unpacked(value)).slice(0, 1)
   return value instanceof PDFArray
@@ -97,7 +97,12 @@ function valueShownBy(field: PDFDict): string {
   const kind = inherited(field, 'FT')
   const flags = flagsAt(inherited(field, 'Ff'))
   const values = textsOf(inherited(field, 'V'))
-  if (kind === name('Tx')) return flags & PASSWORD ? '' : values.join('\n')
+  if (kind === name('Btn'))
+    return flags & PUSH_BUTTON ? textsOf(at(dictAt(field, 'MK'), 'CA')).join('\n') : ''
+  if (kind === name('Tx')) {
+    const said = values.length ? values : textsOf(inherited(field, 'RV')).flatMap(saidByMarkup)
+    return flags & PASSWORD ? '' : said.join('\n')
+  }
   if (kind !== name('Ch')) return ''
   const choices = inherited(field, 'Opt')
   const names = new Map(
@@ -116,7 +121,13 @@ function textDrawnByViewer({ dict }: Annotation): string {
   return textAt(dict, 'Contents') ?? textsOf(at(dict, 'RC')).flatMap(saidByMarkup).at(-1) ?? ''
 }
 
-export type Written = { page: number; rect: Rect; text: string; isAlwaysDrawn: boolean }
+export type Written = {
+  page: number
+  rect: Rect
+  text: string
+  hasLook: boolean
+  isAlwaysDrawn: boolean
+}
 
 export function shownOverPages(document: PDFDocument, isWanted: (page: number) => boolean) {
   const form = formOf(document)
@@ -130,7 +141,10 @@ export function shownOverPages(document: PDFDocument, isWanted: (page: number) =
     if (look) looks.set(page, [...(looks.get(page) ?? []), { rect, look }])
     const text = textDrawnByViewer(annotation)
     if (text.trim())
-      texts.push({ page, rect, text, isAlwaysDrawn: drawsFields && isKind(dict, 'Widget') })
+      texts.push({
+        ...{ page, rect, text, hasLook: !!look },
+        isAlwaysDrawn: drawsFields && isKind(dict, 'Widget'),
+      })
   }
   const pages = document.getPages()
   const drawings = Array.from(looks, ([page, each]) => ({

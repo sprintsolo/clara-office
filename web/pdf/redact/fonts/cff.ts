@@ -78,24 +78,32 @@ function dictIn(cff: Buffer, start: number, end: number): Dict {
   return dict
 }
 
-function charsetIn(cff: Buffer, offset: number, glyphs: number, isCidKeyed: boolean): number[] {
+type Table<T> = { entries: T; start: number; end: number }
+
+function charsetIn(
+  cff: Buffer,
+  offset: number,
+  glyphs: number,
+  isCidKeyed: boolean,
+): Table<number[]> {
   if (offset < 3) {
     if (offset > 0 && !isCidKeyed)
       throw new LeftoverError(
         'A font has the glyph names of an expert font, which cannot be told',
         [],
       )
-    return Array.from({ length: glyphs }, (_, glyph) => glyph)
+    return { entries: Array.from({ length: glyphs }, (_, glyph) => glyph), start: 0, end: 0 }
   }
   const charset = [0]
   const format = cff[offset]!
   const size = format === 0 ? 2 : format === 1 ? 3 : 4
-  for (let at = offset + 1; charset.length < glyphs && at < cff.length; at += size) {
+  let at = offset + 1
+  for (; charset.length < glyphs && at < cff.length; at += size) {
     const more = format === 0 ? 0 : format === 1 ? cff[at + 2]! : u16(cff, at + 2)
     for (let index = 0; index <= more && charset.length < glyphs; index++)
       charset.push(u16(cff, at) + index)
   }
-  return charset
+  return { entries: charset, start: offset, end: at }
 }
 
 export type Cff = {
@@ -106,9 +114,19 @@ export type Cff = {
   encoding?: ReadonlyMap<number, number>
   nameOfCode?: NameOfCode
 }
-type Parts = Cff & { top: Dict; strings: Index; stringsAt: number; outlines: Index }
+type Parts = Cff & {
+  top: Dict
+  strings: Index
+  stringsAt: number
+  outlines: Index
+  tables: readonly Table<unknown>[]
+}
 
-function encodingIn(cff: Buffer, offset: number, charset: readonly number[]): Map<number, number> {
+function encodingIn(
+  cff: Buffer,
+  offset: number,
+  charset: readonly number[],
+): Table<Map<number, number>> {
   const codes = new Map<number, number>()
   const [format, count] = [cff[offset]! & 0x7f, cff[offset + 1]!]
   let at = offset + 2
@@ -116,10 +134,12 @@ function encodingIn(cff: Buffer, offset: number, charset: readonly number[]): Ma
   for (let index = 0; index < count; index++, at += format ? 2 : 1)
     for (let more = 0; more <= (format ? cff[at + 1]! : 0); more++)
       codes.set(cff[at]! + more, glyph++)
-  if (cff[offset]! & 0x80)
-    for (let index = 0; index < cff[at]!; index++)
-      codes.set(cff[at + 1 + 3 * index]!, charset.indexOf(u16(cff, at + 2 + 3 * index)))
-  return codes
+  if (cff[offset]! & 0x80) {
+    const more = cff[at++]!
+    for (let index = 0; index < more; index++, at += 3)
+      codes.set(cff[at]!, charset.indexOf(u16(cff, at + 1)))
+  }
+  return { entries: codes, start: offset, end: at }
 }
 
 function partsOf(cff: Buffer): Parts {
@@ -131,7 +151,8 @@ function partsOf(cff: Buffer): Parts {
   const isCidKeyed = top.has(OP.ROS)
   const outlines = indexAt(cff, first(OP.CharStrings))
   const glyphs = outlines.items.length
-  const charset = charsetIn(cff, first(OP.charset), glyphs, isCidKeyed)
+  const listed = charsetIn(cff, first(OP.charset), glyphs, isCidKeyed)
+  const charset = listed.entries
   const names = isCidKeyed
     ? []
     : charset.map(
@@ -139,7 +160,8 @@ function partsOf(cff: Buffer): Parts {
           STANDARD_STRINGS[sid] ?? strings.items[sid - OWN_STRINGS]?.toString('latin1') ?? '',
       )
   const kind = first(OP.Encoding)
-  const encoding = !isCidKeyed && kind > 1 ? encodingIn(cff, kind, charset) : undefined
+  const encoded = !isCidKeyed && kind > 1 ? encodingIn(cff, kind, charset) : undefined
+  const encoding = encoded?.entries
   const nameOfCode: NameOfCode | undefined = encoding
     ? (code) => names[encoding.get(code) ?? -1]
     : kind === 0 && !isCidKeyed
@@ -156,6 +178,7 @@ function partsOf(cff: Buffer): Parts {
     strings,
     stringsAt: tops.end,
     outlines,
+    tables: [listed, ...(encoded ? [encoded] : [])],
   }
 }
 
@@ -193,7 +216,7 @@ export function withGlyphForUnknown(cff: Buffer): Buffer {
 
 /** A letter with an accent finds its two parts by their names, so what is not empty keeps its name too. */
 export function withoutNamesOfEmpty(cff: Buffer, drawn: ReadonlySet<number>): Buffer {
-  const { outlines, top, strings, stringsAt, charset, encoding, isCidKeyed } = partsOf(cff)
+  const { outlines, top, strings, stringsAt, charset, encoding, isCidKeyed, tables } = partsOf(cff)
   const kept = new Set(
     outlines.items.flatMap((outline, glyph) =>
       glyph && (drawn.has(glyph) || outline.length > 1) ? [glyph] : [],
@@ -212,6 +235,7 @@ export function withoutNamesOfEmpty(cff: Buffer, drawn: ReadonlySet<number>): Bu
 
   const moved = left.length - (strings.end - stringsAt)
   const font = Buffer.from(cff)
+  for (const { start, end } of tables) font.fill(0, start, end)
   const set = (operand: { at: number } | undefined, value: number) => {
     if (!operand) return
     if (font[operand.at] !== LONG)

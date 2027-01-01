@@ -4,7 +4,7 @@ import { dropWhatNothingRefersTo } from '../unreferenced'
 import { writeLike } from '../write'
 import type { Area } from './area'
 import { unpacked } from './content'
-import type { Picture } from './copies'
+import { refuseSharedPictures, type Picture } from './copies'
 import { cutBehindShapes } from './drawings'
 import { drop } from './drop'
 import { annotationsOf, isKind } from './file-places'
@@ -53,6 +53,7 @@ export async function readyForPdfium(
 ): Promise<{ ready: Uint8Array; pictures: Picture[] }> {
   const document = await open(bytes)
   const behind = await cutBehindShapes(document, areas)
+  refuseSharedPictures(behind.pictures, document, areas)
   const pictures = behind.pictures.map((picture) => picture.getContents())
   dropMissingComments(document)
   dropCoveredFields(document, areas)

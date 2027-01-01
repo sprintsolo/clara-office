@@ -23,10 +23,12 @@ const MOST_IN_ONE = 3
 function canBe(letters: readonly Said[], word: string): boolean {
   const isInside = isWithoutAlphabet(word)
   const most = isInside ? 1 : MOST_IN_ONE
+  const tried = new Set<string>()
   const goesOn = (at: number, done: number): boolean => {
     if (done === word.length) return isInside || at === letters.length
     const letter = letters[at]
-    if (letter === undefined || done > word.length) return false
+    if (letter === undefined || done > word.length || tried.has(`${at} ${done}`)) return false
+    tried.add(`${at} ${done}`)
     if (letter !== UNREAD)
       return word.startsWith(letter, done) && goesOn(at + 1, done + letter.length)
     return Array.from({ length: most }, (_, index) => done + index + 1).some((next) =>
