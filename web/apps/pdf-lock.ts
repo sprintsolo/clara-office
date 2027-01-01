@@ -95,3 +95,12 @@ export function readUnlockedCopies(): void {
       )
     })
 }
+
+export async function readShownPdf(): Promise<Uint8Array> {
+  const { path } = shownPdf()
+  const password = passwordOfShownPdf()
+  if (password === null) return readFileSync(path) as Uint8Array
+  const unlocked = unlockedCopy(path, password)
+  await unlocked.reader
+  return readFileSync(unlocked.path) as Uint8Array
+}

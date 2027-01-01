@@ -58,6 +58,16 @@ export const PDF_REPLACED_MODULES = [
     importer: 'apps/pdf/src/renderer/main.tsx',
     stub: 'stub/pdf-app.tsx',
   },
+  {
+    id: './search',
+    importer: 'apps/pdf/src/renderer/App.tsx',
+    stub: 'stub/pdf-search.ts',
+  },
+  {
+    id: '../search',
+    importer: 'apps/pdf/src/renderer/ai/tools.ts',
+    stub: 'stub/pdf-search.ts',
+  },
   ...RECOGNITION_MODULES,
   {
     id: './useAutosave',

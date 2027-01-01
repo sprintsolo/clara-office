@@ -48,9 +48,9 @@ export async function scanOf(...pictures: (string | Buffer)[]): Promise<Buffer<A
 }
 
 /** Many scanners store an upright page like this, and say in the file how to turn it. */
-export async function scanStoredOnItsSide(name: string): Promise<Buffer<ArrayBuffer>> {
+export async function scanStoredOnItsSide(picture: string | Buffer): Promise<Buffer<ArrayBuffer>> {
   const document = await PDFDocument.create()
-  const image = await document.embedPng(pictureOf(name))
+  const image = await document.embedPng(typeof picture === 'string' ? pictureOf(picture) : picture)
   const { width, height } = image.scale(WIDTH / image.width)
   const page = document.addPage([height, width])
   page.drawImage(image, { x: height, y: 0, width, height, rotate: degrees(90) })

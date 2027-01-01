@@ -4,6 +4,7 @@ import { runAutoOcr as recognizeScans } from '../../apps/pdf/src/renderer/ocr-la
 import { drawPageOnce } from '../../apps/pdf/src/renderer/render-turns'
 import { ipcRenderer } from '../runtime/electron-renderer'
 import { MAY_RECOGNIZE } from '../runtime/pdf-channels'
+import type { SearchIndexCache } from '../runtime/stub/pdf-search'
 import { goOn, isSaveUnderWay, passBegins, wasSavedDuringPass } from './interrupted-pass'
 import { noteUnsavedWords } from './recognized-words'
 
@@ -74,6 +75,7 @@ export const runAutoOcr: typeof original.runAutoOcr = async (pass) => {
   try {
     const result = await recognizeScans({
       ...pass,
+      cache: (pass.cache as SearchIndexCache).withoutLetters,
       limit: Infinity,
       candidates: async () => (readBefore > 0 ? unread : null),
       async render(...page) {

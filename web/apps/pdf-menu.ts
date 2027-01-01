@@ -1,10 +1,10 @@
 import { aboutMenuItem, appMenuLabels, editMenuTemplate } from '@genoffice/electron-utils'
 import { getUiLang } from '@genoffice/i18n'
-import { flushPdfSave, sendPdfPrintRequest } from '../../apps/pdf/src/main/pdf-main'
+import { sendPdfPrintRequest } from '../../apps/pdf/src/main/pdf-main'
 import '../runtime/application-menu'
 import { Menu, post } from '../runtime/electron-main'
 import { isEmbedded, isViewing } from '../runtime/host'
-import { FINISH_SAVE, OPEN_EMPTY_PDF } from '../runtime/pdf-channels'
+import { OPEN_EMPTY_PDF, SAVE_SHOWN_PDF } from '../runtime/pdf-channels'
 import { convertPdf } from './pdf-convert'
 import { shownPdf } from './pdf-document'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
@@ -16,9 +16,7 @@ type Template = Parameters<typeof Menu.buildFromTemplate>[0]
 
 const openEmptyPdfInNewTab = () => post({ type: 'event', channel: OPEN_EMPTY_PDF, args: [] })
 
-async function savePdf(): Promise<void> {
-  if (await flushPdfSave(shownPdf().view)) post({ type: 'event', channel: FINISH_SAVE, args: [] })
-}
+const savePdf = () => post({ type: 'event', channel: SAVE_SHOWN_PDF, args: [] })
 
 export function drawPdfMenu(): void {
   const labels = PDF_MENU_LABELS[getUiLang()]
@@ -41,7 +39,7 @@ export function drawPdfMenu(): void {
           {
             label: labels.save,
             accelerator: 'CmdOrCtrl+S',
-            click: () => void savePdf(),
+            click: savePdf,
           },
           {
             label: labels.saveAs,

@@ -9,7 +9,6 @@ import {
   runAutoOcr as recognizeScans,
   type OcrWord,
 } from '../../apps/pdf/src/renderer/ocr-layer'
-import { createSearchIndexCache } from '../../apps/pdf/src/renderer/search'
 import type { TextInsertInput } from '../../apps/pdf/src/shared/ipc'
 import { convertPdfToDocx } from '../../packages/pdf2docx/src'
 import { ocrLinesToChars, type OcrLine } from '../../packages/pdf2docx/src/ocr'
@@ -17,6 +16,8 @@ import { buildOcrBakeInserts } from '../ocr/ocr-bake'
 import { goOnWith } from '../ocr/interrupted-pass'
 import { renderPageForOcr, runAutoOcr } from '../ocr/ocr-layer'
 import { ipcRenderer } from '../runtime/electron-renderer'
+import { MAY_RECOGNIZE } from '../runtime/pdf-channels'
+import { createSearchIndexCache } from '../runtime/stub/pdf-search'
 import { linesOn, scanOf, tablesIn, type DrawnWord } from './scans'
 
 vi.mock('../../apps/pdf/src/main/font-locate', () => import('../runtime/stub/pdf-font-locate'))
@@ -103,6 +104,12 @@ const broken = () => Promise.reject(new Error('the engine broke'))
 test('an engine that breaks at every page is no page without text', async () => {
   vi.spyOn(ipcRenderer, 'invoke').mockResolvedValue(true)
   expect(await runAutoOcr(await passOver(broken))).toMatchObject({ stop: 'noEngine', done: 0 })
+})
+
+test('the places of letters are not asked for, which would download PDFium', async () => {
+  const asked = vi.spyOn(ipcRenderer, 'invoke').mockReset().mockResolvedValue(true)
+  await runAutoOcr(await passOver(async () => []))
+  expect(asked.mock.calls).toEqual([[MAY_RECOGNIZE]])
 })
 
 test('pages that were read are not read again, and still count as recognized', async () => {
