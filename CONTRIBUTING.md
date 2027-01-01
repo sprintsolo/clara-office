@@ -64,7 +64,7 @@ If you patch a GenOffice source file, also run that package's own tests, for exa
 
 ### GenOffice's screen tests
 
-GenOffice's screen tests for Word (644), Excel (109), PowerPoint (275) and PDF (39) run against the built page with their files unchanged. Only the helper that starts the desktop application is replaced, by `web/tests/upstream/helpers.ts`. Use a Mac for the Word suite: some of its tests compare with values that Word gave there.
+GenOffice's screen tests for Word (644), Excel (109), PowerPoint (275) and PDF (39) run against the built page with their files unchanged. Only the helper that starts the desktop application is replaced, by `web/tests/upstream/helpers.ts`. GenOffice writes some page edits of a PDF, such as `Page size`, to the file at once. The page keeps them until a save, so the helper writes them to the file for these tests. Use a Mac for the Word suite: some of its tests compare with values that Word gave there.
 
 ```bash
 cd web
