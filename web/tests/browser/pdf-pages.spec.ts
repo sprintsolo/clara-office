@@ -332,10 +332,11 @@ const signedWithAssociatedFile = () =>
   signedBy(
     issue('Alice', issue('Root', null, AUTHORITY), PERSON),
     pdfOf(
-      [{}, {}],
+      [{ entries: '/Annots [102 0 R]' }, {}],
       [
         '<< /Type /Filespec /F (quote.txt) /UF (quote.txt) /AFRelationship /Data /EF << /F 101 0 R >> >>',
         stream(ATTACHED, '/Type /EmbeddedFile'),
+        '<< /Type /Annot /Subtype /Square /Rect [20 20 40 40] /C [1 0 0] /AF [100 0 R] >>',
       ],
       '/Names << /EmbeddedFiles << /Names [(quote.txt) 100 0 R] >> >> /AF [100 0 R]',
     ),
@@ -354,6 +355,23 @@ test('a removed attachment leaves a signed PDF when a page goes with it', async 
   await goTo(page, 2)
   await tool(page, 'Delete page')
   await removeAttachment(page)
+  expect(await streamsIn(await save())).not.toContain(ATTACHED)
+})
+
+test('a removed attachment leaves a signed PDF also when the signature goes with a later save', async ({
+  page,
+}) => {
+  const signed = await signedWithAssociatedFile()
+  await start(page, signed)
+  const save = saver(page)
+  await removeAttachment(page)
+  const stillSigned = await save()
+  expect(stillSigned.subarray(0, signed.length).equals(signed)).toBe(true)
+  expect(await streamsIn(stillSigned)).toContain(ATTACHED)
+  await tool(page, 'Thumbnails')
+  await goTo(page, 2)
+  await tab(page, 'Pages')
+  await tool(page, 'Delete page')
   expect(await streamsIn(await save())).not.toContain(ATTACHED)
 })
 

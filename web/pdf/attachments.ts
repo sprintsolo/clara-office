@@ -25,11 +25,15 @@ const attached = ({ catalog }: PDFDocument): PDFObject[] =>
     ?.lookupMaybe(PDFName.of('Names'), PDFArray)
     ?.asArray() ?? []
 
+function readEveryObject({ context }: PDFDocument): void {
+  for (let number = 1; number <= context.largestObjectNumber; number++)
+    context.lookup(PDFRef.of(number))
+}
+
 /** ISO 32000-2, 14.13: the document, a page, a picture and others may name files as belonging to them. */
 function dropFromAssociatedFiles(document: PDFDocument, removed: PDFObject[]): void {
-  const { context } = document
-  if (willBeAppended(document)) document.getPages()
-  for (const [, object] of context.enumerateIndirectObjects()) {
+  if (willBeAppended(document)) readEveryObject(document)
+  for (const [, object] of document.context.enumerateIndirectObjects()) {
     const dict = object instanceof PDFStream ? object.dict : object
     const files = dict instanceof PDFDict && dict.lookup(PDFName.of('AF'))
     if (!(files instanceof PDFArray)) continue

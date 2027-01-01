@@ -1,7 +1,15 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFInvalidObject, PDFName } from 'pdf-lib'
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFHexString,
+  PDFInvalidObject,
+  PDFName,
+  PDFStream,
+} from 'pdf-lib'
 import { expect, test } from 'vitest'
 import {
   openFileBackedDocument,
@@ -43,9 +51,19 @@ test('a removed file leaves the PDF, and everything else stays', async () => {
   expect(left.filter((each) => !old.includes(each))).toEqual([holding('/Names [')])
 })
 
+function pictureOn(pdf: PDFDocument): PDFDict {
+  const pictures = pdf.getPage(0).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict)
+  const seal = PDFName.of('Seal')
+  if (!pictures.has(seal)) {
+    const empty = pdf.context.stream('', { Subtype: 'Form', BBox: [0, 0, 1, 1] })
+    pictures.set(seal, pdf.context.register(empty))
+  }
+  return pictures.lookup(seal, PDFStream).dict
+}
 const OWNERS = [
   ['the document names it', (pdf: PDFDocument) => pdf.catalog],
   ['a page names it', (pdf: PDFDocument) => pdf.getPage(0).node],
+  ['a picture names it', pictureOn],
 ] as const
 type Owner = (typeof OWNERS)[number][1]
 const invoice = (ownerIn: Owner) =>
