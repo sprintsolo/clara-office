@@ -151,7 +151,12 @@ export type Loss = {
    * `signatures`: digital signatures. What they look like on the page is there.
    *
    * The rest: what a file of sheets or of parts does not have any more. Fields and most
-   * comments are still seen on it, as a part of the page.
+   * comments are still seen on it, as a part of the page. So is what the layers show.
+   * `viewerSettings`: how a viewer opens the file, such as the page or the zoom that it begins with.
+   * `language`: the language of the text, for a screen reader.
+   *
+   * `tags`, `scripts`, `articles`, `templates`, `applicationData` and `colorProfile` are also of
+   * such a file, which then has none at all.
    */
   what:
     | 'tags'
@@ -171,6 +176,9 @@ export type Loss = {
     | 'fields'
     | 'comments'
     | 'labels'
+    | 'layers'
+    | 'viewerSettings'
+    | 'language'
   reason: string
   /** The edit whose second file lost it. Absent for the file that was passed in. */
   edit?: number

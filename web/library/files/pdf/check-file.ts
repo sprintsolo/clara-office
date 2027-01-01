@@ -1,4 +1,4 @@
-import type { Change, Loss, PdfBookmark, PdfContent, PdfPage, PdfRect, Place } from '../contract'
+import type { Change, Loss, PdfContent, PdfPage, PdfRect } from '../contract'
 import { differ, same } from './difference'
 import type { EffectOf } from './effect'
 
@@ -42,56 +42,6 @@ export function compareResized(
   return { changes: is.map(({ place }) => ({ edit, before: place, after: place })), lost: [] }
 }
 
-const LOST = {
-  bookmarks: 'The new file has no bookmarks, because its pages are others.',
-  links: 'These links lead nowhere in the new file.',
-  attachments: 'The new file does not have these attached files.',
-  properties: 'The new file does not have these properties. Set them with an edit of its own.',
-  fields:
-    'The new file has no form. Its fields are seen with their values, and are no longer filled in. One that is not meant for printing, or that the file can not show, is not seen.',
-  comments:
-    'The comments and markings are drawn on the page and are a part of it. A note is seen as its sign, without its text. One that is not meant for printing, or of which the file holds no picture, is not seen.',
-  labels: 'The new file numbers its pages from 1.',
-} satisfies Partial<Record<Loss['what'], string>>
-const withChildren = (bookmarks: readonly PdfBookmark[]): PdfBookmark[] =>
-  bookmarks.flatMap((bookmark) => [bookmark, ...withChildren(bookmark.children)])
-const NO_TAGS = 'The new file does not say what its text is, for a screen reader.'
-
-function lossesOf(before: PdfContent, after: PdfContent): Loss[] {
-  const keepsAny = (of: (page: PdfPage) => readonly unknown[]) =>
-    after.pages.some((page) => of(page).length)
-  const links = before.pages.flatMap(({ links }) => links)
-  const keepsAddresses = keepsAny(({ links }) => links)
-  const comments = before.pages.flatMap(({ annotations }) => annotations)
-  const keepsComments = keepsAny(({ annotations }) => annotations)
-  const places: Record<keyof typeof LOST, Place[]> = {
-    bookmarks: withChildren(before.bookmarks).map(({ place }) => place),
-    links: links
-      .filter(({ target }) => !keepsAddresses || typeof target !== 'string')
-      .map(({ place }) => place),
-    attachments: [
-      ...before.attachments,
-      ...(keepsComments ? [] : comments.filter(({ file }) => file)),
-    ].map(({ place }) => place),
-    properties: (['title', 'author', 'subject', 'keywords'] as const)
-      .filter((name) => before.properties[name] && !after.properties[name])
-      .map((property) => ({ property })),
-    fields: before.fields.map(({ place }) => place),
-    comments: keepsComments ? [] : comments.filter(({ file }) => !file).map(({ place }) => place),
-    labels: before.pages.filter(({ label }) => label).map(({ place }) => place),
-  }
-  const lost = Object.entries(places).map(([what, places]) => ({
-    what: what as keyof typeof LOST,
-    reason: LOST[what as keyof typeof LOST],
-    places,
-  }))
-  const tags: Loss[] =
-    before.hasTags && !after.hasTags
-      ? [{ what: 'tags', reason: NO_TAGS, places: before.pages.map(({ place }) => place) }]
-      : []
-  return [...lost.filter(({ places }) => places.length), ...tags]
-}
-
 function firstMissing(letters: string, needed: string): string | undefined {
   const left = Map.groupBy(letters, (letter) => letter)
   for (const letter of needed) if (!left.get(letter)?.pop()) return letter
@@ -119,7 +69,7 @@ export function compareSheets(
       before: place,
       after: { page: sheetOf(place.page) },
     })),
-    lost: lossesOf(before, after),
+    lost: [],
   }
 }
 
@@ -148,6 +98,6 @@ export function compareParts(
       before: { page: Math.floor(place.page / perPage) },
       after: place,
     })),
-    lost: lossesOf(before, after),
+    lost: [],
   }
 }

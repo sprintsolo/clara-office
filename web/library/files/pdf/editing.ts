@@ -36,6 +36,7 @@ import { ofKind, type Expected } from './effect'
 import { assertNotCroppedAndRewritten } from './file-edits'
 import { locksOnlyAttachments, ONLY_ATTACHMENTS } from './lock-kinds'
 import { lookAt, type Look } from './look'
+import { lossesOfNewFile } from './losses-of-new-file'
 import { assertGoesWith, planOf } from './page-plan'
 import { isOwner, lockedWith, permitsExactly } from './protection'
 import type { Turns } from './read'
@@ -263,6 +264,11 @@ async function open(
         throw new EditRefused(refusedAsSigned(signaturesBefore, WOULD_BREAK))
       comparison = compare(before, content, expected, await picturesOfEdits(turns))
       if (comparison.problem) return comparison.problem
+      if (ofKind(expected, 'sheets').length || ofKind(expected, 'parts').length)
+        comparison.lost = await lossesOfNewFile(
+          { content: before.content, bytes },
+          { content: content.content, bytes: edited },
+        )
       if (signed && !allowChangeAfterSigning)
         throw new EditRefused(refusedAsSigned(signaturesBefore))
       signatures = content.content.signatures
