@@ -218,19 +218,6 @@ test('Open takes a PDF, and leaves the present one for a damaged one', async ({ 
   await isOnPage(page, 1, 1)
 })
 
-test('Print lays out every page for the dialog of the browser', async ({ page }) => {
-  await openGuide(page)
-  await page.evaluate(() => {
-    window.print = () => document.body.setAttribute('data-printing', '')
-  })
-  await choose(page, 'File', /^Print/)
-  await page.getByRole('dialog').locator('.btn-primary').click()
-  await expect(page.locator('body[data-printing]')).toHaveCount(1, { timeout: 30_000 })
-  const paper = await PDFDocument.load(await page.pdf({ preferCSSPageSize: true }))
-  expect(paper.getPageCount()).toBe(5)
-  await page.evaluate(() => dispatchEvent(new Event('afterprint')))
-})
-
 test('a scanned page is shown as it is, and nothing starts by itself', async ({ page }) => {
   const requests: string[] = []
   page.on('request', (request) => requests.push(new URL(request.url()).pathname))

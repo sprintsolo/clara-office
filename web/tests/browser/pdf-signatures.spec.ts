@@ -14,7 +14,7 @@ const NAME = 'contract.pdf'
 
 const [aRootOfTheList] = TRUSTED_ROOTS.keys()
 const putTestRootInPlaceOfOneOnTheList = (page: Page) =>
-  page.context().route(/\/assets\/pdf\.worker-.*\.js$/, async (route) => {
+  page.context().route(/\/assets\/pdf-worker-main-.*\.js$/, async (route) => {
     const response = await route.fetch()
     const code = await response.text()
     expect(code).toContain(aRootOfTheList)

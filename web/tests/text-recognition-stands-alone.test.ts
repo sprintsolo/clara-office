@@ -18,7 +18,7 @@ test('only these files know of text recognition, so that it can be taken out', (
   )
   expect(known.sort()).toEqual([
     'apps/pdf-convert.ts',
-    'apps/pdf.worker.ts',
+    'apps/pdf-worker-main.ts',
     'pdf-build.ts',
     'runtime/stub/pdf-ribbon.tsx',
     'scripts/copied.mjs',

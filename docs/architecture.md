@@ -177,6 +177,8 @@ The dialog of the browser asks for the printer, the copies and the sides, so Gen
 
 The Excel and PowerPoint editors write their pages as a separate HTML document, which GenOffice prints from a hidden window. `web/runtime/print.ts` prints the same document from a hidden frame. The document is GenOffice's in each case and holds the paper size of every page. Export PDF prints straight away. For PowerPoint it uses the document that GenOffice makes for a PDF file, in which text can be selected and links work. The Print dialog of PowerPoint prints the slides as pictures, as on the desktop. The browser suggests the title of the page as the name of the PDF, so the page carries the name of the document while its dialog is open.
 
+The PDF editor prints a picture of each page, or of each sheet that GenOffice has laid out. `web/runtime/stub/pdf-print.ts` gives all of them the paper of the first page, as GenOffice does when it prints pictures of the pages. Without that a browser takes its own default paper, shrinks the pages onto it and adds its header and footer. A landscape page is turned onto portrait paper, as on the desktop.
+
 GenOffice reads the addresses of its fonts out of a style sheet, to put the fonts into that document, and fetches them from the page. The build therefore puts style sheets next to the pages, where an address means the same to both.
 
 GenOffice writes the pictures of slides to a folder, one file for each. Chrome lets a page start one download and holds the others back until the user agrees, so `web/apps/slides-export.ts` puts several pictures into one zip file.
