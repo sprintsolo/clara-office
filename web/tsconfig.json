@@ -99,6 +99,7 @@
     "tests/pdf-pictures.test.ts",
     "tests/pdf-properties.test.ts",
     "tests/pdf-signatures.test.ts",
+    "tests/pdf-tell-left-out.test.ts",
     "tests/pdf-signing.test.ts",
     "tests/signed-pdfs.ts",
     "tests/sheets-calculated-tables.test.ts",

@@ -28,6 +28,13 @@ export * from '../../../apps/pdf/src/main/save-pdf'
 
 const read = async (path: string) => (await readFile(path)) as Uint8Array
 
+let lastLanding: Promise<unknown> = Promise.resolve()
+function landOneByOne(land: () => Promise<void>): Promise<void> {
+  const landing = lastLanding.then(land)
+  lastLanding = landing.catch(() => {})
+  return landing
+}
+
 async function writeUnlessChanged<T>(
   source: string,
   target: string,
@@ -37,9 +44,11 @@ async function writeUnlessChanged<T>(
   const beside = `${target}.${crypto.randomUUID()}.tmp`
   try {
     const result = await write(file, beside)
-    if (Buffer.compare(file, await read(source)) !== 0)
-      throw new Error('The file was changed while it was being saved.')
-    await rename(beside, target)
+    await landOneByOne(async () => {
+      if (Buffer.compare(file, await read(source)) !== 0)
+        throw new Error('The file was changed while it was being saved.')
+      await rename(beside, target)
+    })
     return result
   } finally {
     await rm(beside, { force: true })
@@ -62,7 +71,9 @@ export const savePdfToPath: typeof original.savePdfToPath = async (source, targe
     const skips = await original.savePdfToPath(source, beside, others)
     if (isMadeAnew) {
       const make = (unlocked: Uint8Array) =>
-        redactions ? redacted(unlocked, redactions) : withPagesOf(unlocked, request)
+        redactions
+          ? redacted(unlocked, redactions, request.staticFormFills)
+          : withPagesOf(unlocked, request)
       await writeFile(beside, await lockedAsBefore(await read(beside), make, password))
     }
     if (encryption) await assertOpensWith(password, await read(beside), loadPdfium)

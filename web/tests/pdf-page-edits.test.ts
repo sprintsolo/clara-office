@@ -28,7 +28,8 @@ const {
   splitPdfBytes,
 } = await import('../runtime/stub/pdf-save-pdf')
 const { checkedLock, forgetLock } = await import('../apps/pdf-password')
-const { takePartsLeftOut } = await import('../apps/pdf-pages')
+const { PAGE_EDITS, takePartsLeftOut } = await import('../apps/pdf-pages')
+const takeAllLeftOut = () => PAGE_EDITS.flatMap(takePartsLeftOut)
 
 setUiLang('en')
 const PASSWORDS = { userPassword: 'open', ownerPassword: 'owner' }
@@ -63,7 +64,7 @@ function show(file: Uint8Array, password?: string): void {
 }
 beforeEach(() => {
   writeFileSync(other, annex)
-  takePartsLeftOut()
+  takeAllLeftOut()
 })
 
 const insert = async (after: number) => {
@@ -130,7 +131,7 @@ describe.each([
     const file = await extractPagesBytes(inOpen(), [0, 0, 7])
     expect(await partsIn(file)).toMatchObject(OF_THE_FIRST)
     expect(await wordsIn(file)).not.toMatch(/Contract [23]/)
-    expect(takePartsLeftOut()).toEqual(['links'])
+    expect(takeAllLeftOut()).toEqual(['links'])
   })
 
   test('are split into files that each have what belongs to them', async () => {
@@ -143,7 +144,7 @@ describe.each([
     ])
     expect(await splitPdfBytes(inOpen(), 2)).toHaveLength(2)
     expect(await splitPdfBytes(inOpen(), 9)).toHaveLength(1)
-    expect(takePartsLeftOut()).toEqual(['links'])
+    expect(takeAllLeftOut()).toEqual(['links'])
   })
 
   test('are joined with all pages of other files', async () => {
@@ -156,7 +157,7 @@ describe.each([
     expect(fields.map((field) => field.split(' ')[0])).toEqual([
       ...['name', 'name', 'name_2', 'name_2', 'name_3', 'name_3'],
     ])
-    expect(takePartsLeftOut()).toEqual([])
+    expect(takeAllLeftOut()).toEqual([])
   })
 
   test('get those of another file between them', async () => {
@@ -207,7 +208,7 @@ describe.each([
     const [first, second] = (await PDFDocument.load(bytes)).getPages()
     expect(first!.getCropBox()).toMatchObject({ width: 100, height: 150 })
     expect(second!.getCropBox()).toMatchObject({ width: 200, height: 150 })
-    expect(takePartsLeftOut()).toEqual([])
+    expect(takeAllLeftOut()).toEqual([])
   })
 })
 
@@ -239,6 +240,13 @@ test('pages are not put into a file that was saved in the meantime', async () =>
   const [first] = (await PDFDocument.load(inOpen())).getPages()
   expect(first!.getRotation().angle).toBe(90)
   expect(await readdir(folder)).toEqual(['open.pdf', 'other.pdf'])
+})
+
+test('only one of two edits is made when both are ready at the same time', async () => {
+  show(contract)
+  const [first, second] = await Promise.allSettled([insert(0), insert(2)])
+  expect([first.status, second.status].sort()).toEqual(['fulfilled', 'rejected'])
+  expect((await partsOf(inOpen())).texts).toHaveLength(6)
 })
 
 test.each([undefined, 'open'])(
@@ -344,12 +352,12 @@ test('an XFA form that comes with fields is named when it goes, and stays when o
   const { bytes } = await decryptDocument(inOpen(), 'open')
   const { catalog } = await PDFDocument.load(bytes)
   expect(String(catalog.lookup(PDFName.of('AcroForm')))).toContain('/XFA')
-  expect(takePartsLeftOut()).toEqual([])
+  expect(takeAllLeftOut()).toEqual([])
   await insert(0)
-  expect(takePartsLeftOut()).toEqual(['xfa'])
+  expect(takeAllLeftOut()).toEqual(['xfa'])
   show(withXfa())
   await save({ blankPages: [{ pageIndex: 1, width: 200, height: 100 }] })
-  expect(takePartsLeftOut()).toEqual(['xfa'])
+  expect(takeAllLeftOut()).toEqual(['xfa'])
 })
 
 test('a signature goes with the first change of the pages, and is named', async () => {
@@ -361,7 +369,7 @@ test('a signature goes with the first change of the pages, and is named', async 
   expect(await readPdfSignatures(signed)).toHaveLength(1)
   await save({ deletedPages: [1] })
   expect(await readPdfSignatures(inOpen())).toEqual([])
-  expect(takePartsLeftOut()).toEqual(['signatures'])
+  expect(takeAllLeftOut()).toEqual(['signatures'])
 })
 
 test('a signature stays when all pages are back at their place', async () => {
@@ -370,7 +378,7 @@ test('a signature stays when all pages are back at their place', async () => {
   show(signed)
   await save({ pageOrder: [0, 1, 2], rotations: [{ pageIndex: 0, delta: 90 }] })
   expect(Buffer.from(inOpen()).subarray(0, signed.length).equals(signed)).toBe(true)
-  expect(takePartsLeftOut()).toEqual([])
+  expect(takeAllLeftOut()).toEqual([])
 })
 
 test('a file of many pages is split in the order of its pages', async () => {

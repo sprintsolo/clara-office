@@ -18,7 +18,8 @@ import { signedBy } from './signed-pdfs'
 vi.mock('../runtime/node/fs-promises', () => import('node:fs/promises'))
 vi.mock('../runtime/pdf-wasm', () => ({ fetchWasm: async () => {} }))
 const { readStaticFormFills, savePdfToPath } = await import('../runtime/stub/pdf-save-pdf')
-const { takePartsLeftOut } = await import('../apps/pdf-pages')
+const { PAGE_EDITS, takePartsLeftOut } = await import('../apps/pdf-pages')
+const takeAllLeftOut = () => PAGE_EDITS.flatMap(takePartsLeftOut)
 const { takeRedactionReport } = await import('../apps/pdf-redaction')
 const { pagesThatLookOtherwise } = await import('../apps/pdf-redaction-look')
 
@@ -30,7 +31,7 @@ const copy = join(folder, 'contract-redacted.pdf')
 beforeEach(() => {
   setUiLang('en')
   rmSync(copy, { force: true })
-  takePartsLeftOut()
+  takeAllLeftOut()
   takeRedactionReport()
 })
 
@@ -169,12 +170,12 @@ test('a signature that no longer holds is taken out, and the person is told', as
   const signer = issue('Alice', issue('Root', null, AUTHORITY), PERSON)
   const redacted = await redact(await signedBy(signer, pdfOf([withName])))
   expect(await readPdfSignatures(redacted)).toEqual([])
-  expect(takePartsLeftOut()).toEqual(['signatures'])
+  expect(takeAllLeftOut()).toEqual(['signatures'])
 })
 
 test('the person is told that the XFA form is left out', async () => {
   await redact(withXfa(), [{ pageIndex: 0, rect: [18, 196, 70, 212] }])
-  expect(takePartsLeftOut()).toEqual(['xfa'])
+  expect(takeAllLeftOut()).toEqual(['xfa'])
 })
 
 test('what GenOffice remembers of a filled line goes with the line', async () => {
@@ -185,6 +186,18 @@ test('what GenOffice remembers of a filled line goes with the line', async () =>
   const fills = [fill('covered', 198), fill('beside', 100)] as SavePdfRequest['staticFormFills']
   const redacted = await redact(pdfOf([withName]), [nameOn(0)], { staticFormFills: fills })
   expect((await readStaticFormFills(redacted)).map(({ id }) => id)).toEqual(['beside'])
+})
+
+test.each([
+  ['a line of the page', { ...withName }, []],
+  ['another filled line', {}, [0]],
+])('a filled line that shows the words of %s is told', async (_, first, filled) => {
+  const fills = [...filled, 1].map((pageIndex) => ({
+    ...{ id: `on ${pageIndex}`, kind: 'text' as const, pageIndex, text: NAME, fontSize: 12 },
+    rect: [100, 198, 200, 210] as [number, number, number, number],
+  }))
+  await redact(pdfOf([first, {}, {}]), [nameOn(0)], { staticFormFills: fills })
+  expect(takeRedactionReport()).toEqual({ ...NOTHING_TO_TELL, seen: [1] })
 })
 
 test('a page that is drawn in another way outside of the areas is found', async () => {

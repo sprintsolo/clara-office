@@ -1,6 +1,7 @@
 import { getUiLang } from '@genoffice/i18n'
 import { PDFDocument } from 'pdf-lib'
 import type { SavePdfRequest } from '../../apps/pdf/src/shared/ipc'
+import { readFillRecords } from '../pdf/compose/fill-records'
 import { dropSignatures } from '../pdf/compose/form'
 import type { RedactedPlace } from '../pdf/redact'
 import { meet } from '../pdf/redact/rects'
@@ -41,20 +42,42 @@ function refusal(reason: string, places: readonly RedactedPlace[]): string {
   return `${told} (${reason})`
 }
 
+const isCoveredBy =
+  (regions: Regions) =>
+  ({ pageIndex, rect }: NonNullable<Fills>[number]): boolean =>
+    regions.some((region) => region.pageIndex === pageIndex && meet(region.rect, rect))
+
 export const fillsBeside = (fills: Fills, regions: Regions): Fills =>
-  fills?.filter(
-    ({ pageIndex, rect }) =>
-      !regions.some((region) => region.pageIndex === pageIndex && meet(region.rect, rect)),
-  )
+  fills?.filter((fill) => !isCoveredBy(regions)(fill))
+
+async function pagesOfFillsThatShow(
+  file: Uint8Array,
+  regions: Regions,
+  fills: NonNullable<Fills>,
+): Promise<number[]> {
+  const isCovered = isCoveredBy(regions)
+  const removed = fills.filter(isCovered).flatMap(({ text }) => text?.trim() || [])
+  const left = fills.filter((fill) => fill.text && !isCovered(fill))
+  if (!left.length) return []
+  const records = readFillRecords(await PDFDocument.load(file, { updateMetadata: false }))
+  const textIn = new Map(records.map(({ id, text }) => [id, text]))
+  return left
+    .filter(({ id, text }) => textIn.get(id) !== text || removed.some((it) => text!.includes(it)))
+    .map(({ pageIndex }) => pageIndex)
+}
 
 async function withoutSignatures(file: Uint8Array): Promise<Uint8Array> {
   const document = await PDFDocument.load(file, { updateMetadata: false })
   if (!dropSignatures(document)) return file
-  notePartLeftOut('signatures')
+  notePartLeftOut('save', 'signatures')
   return document.save({ useObjectStreams: false, updateFieldAppearances: false })
 }
 
-export async function redacted(file: Uint8Array, regions: Regions): Promise<Uint8Array> {
+export async function redacted(
+  file: Uint8Array,
+  regions: Regions,
+  fills: Fills = [],
+): Promise<Uint8Array> {
   const { LeftoverError, redactForGood } = await import('../pdf/redact')
   const areas = regions.map(({ pageIndex, rect }) => ({ page: pageIndex, rect }))
   try {
@@ -64,7 +87,10 @@ export async function redacted(file: Uint8Array, regions: Regions): Promise<Uint
       unreadableFiles: 'refuse',
     })
     const places = stillShown.flatMap(({ places }) => places)
-    const seen = await pagesWithLettersSeen(bytes, places)
+    const seen = new Set([
+      ...(await pagesWithLettersSeen(bytes, places)),
+      ...(await pagesOfFillsThatShow(bytes, regions, fills)),
+    ])
     latest = {
       seen: inOrder(seen),
       unseen: inOrder(places.map(({ page }) => page).filter((page) => !seen.has(page))),
