@@ -17,7 +17,6 @@ import { NOT_CHANGEABLE, TOLD_FOR_A_DESKTOP } from './pdf-agent-answers'
 import { noteChange, undoLatestChange, type Done } from './pdf-agent-changes'
 import {
   commentsAreCounted,
-  isLockedOnceSaved,
   present,
   untilDrawn,
   untilFileRests,
@@ -35,8 +34,6 @@ const USER_IS_TYPING =
 const PICTURE_NOT_READ =
   'the picture could not be read; pass a png, jpg or gif picture as a base64 data:image/ address. ' +
   'The page loads no picture from another site.'
-const NOT_WHILE_LOCKED =
-  'the editor cannot do this yet with a PDF that is protected with a password. Nothing was changed'
 const MARKED_FOR_REDACTION =
   'the PDF has marks for redaction, and its pages can be changed as a whole only without them. ' +
   'The user applies or removes the marks, and undo_pdf takes back yours. Nothing was changed.'
@@ -64,8 +61,6 @@ const texts = inChosenLanguage({
 })
 const MAKES_A_NEW_FILE = ['extract_pages', 'split_pdf', 'split_pages', 'merge_pages']
 const ASKS_THE_USER = [...MAKES_A_NEW_FILE, 'set_page_size', 'crop_pages', 'replace_pages']
-/** GenOffice reads the file without its password for these. */
-const TAKES_NO_LOCKED_PDFS = ['set_page_size', 'crop_pages', 'replace_pages', 'split_pdf']
 
 async function askUser(name: string, { summary }: FileOpConfirm): Promise<boolean> {
   const detail = [
@@ -177,11 +172,9 @@ function assertNoFieldIsSetUp(): void {
   if (isSettingUpField()) throw new Error(USER_ADDS_A_FIELD)
 }
 
-async function assertCanBeDone(name: string): Promise<void> {
+function assertCanBeDone(): void {
   assertNoFieldIsSetUp()
   if (present().ribbon.redactions.length > 0) throw new Error(MARKED_FOR_REDACTION)
-  if (TAKES_NO_LOCKED_PDFS.includes(name) && (await isLockedOnceSaved()))
-    throw new Error(NOT_WHILE_LOCKED)
 }
 
 async function bringLettersToDraw(input: Input): Promise<void> {
@@ -198,7 +191,7 @@ async function runToolOfGenOffice(name: string, input: Input): Promise<unknown> 
   const isReading = PDF_COMMANDS_THAT_READ.includes(name) && input.mark !== true
   if (!isReading || name === 'goto_page') assertNothingIsTyped()
   const asksTheUser = ASKS_THE_USER.includes(name)
-  if (asksTheUser) await assertCanBeDone(name)
+  if (asksTheUser) assertCanBeDone()
   const run = async (): Promise<Done> => {
     const { deps, markups, marked } = depsFor(name, input)
     const given = 'url' in input ? { ...input, url: ADDRESS_THAT_TOOLS_TAKE } : input
@@ -246,12 +239,13 @@ async function undo(): Promise<unknown> {
 async function save(): Promise<unknown> {
   assertNothingIsTyped()
   assertNoFieldIsSetUp()
-  const { value: isSaved, error, leftOut } = await hearingOfSave(savePdf)
+  const { value: isSaved, error, leftOut, notKept } = await hearingOfSave(savePdf)
   await untilDrawn()
   if (error) throw new Error(error)
-  if (!isSaved) throw new Error(presentSaving().error || NOT_SAVED)
+  if (!isSaved)
+    throw new Error([presentSaving().error || NOT_SAVED, notKept].filter(Boolean).join(' '))
   const { api, ribbon } = present()
-  const note = ribbon.redactions.length > 0 ? MARKS_ARE_LEFT : ''
+  const note = [ribbon.redactions.length > 0 && MARKS_ARE_LEFT, notKept].filter(Boolean).join(' ')
   if (leftOut)
     throw new Error(`the PDF was saved, but without these changes: ${leftOut}. ${note}`.trimEnd())
   return { ok: true, path: api.fileName(), ...(note && { note }) }

@@ -1,12 +1,15 @@
 import {
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ComponentProps,
+  type PropsWithChildren,
 } from 'react'
 import type { AutoSaveDefault, AutoSaveDefaultApi } from '@genoffice/ui'
 import * as original from '../../../apps/pdf/src/renderer/ribbon/PdfRibbon'
+import { useI18n } from '../../../apps/pdf/src/renderer/i18n/locale'
 import { useAutosave } from '../../../apps/pdf/src/renderer/useAutosave'
 import {
   isSavingAs,
@@ -16,10 +19,24 @@ import {
   writePendingWith,
 } from '../../apps/pdf-hand-over'
 import { ConversionProgress } from '../../apps/pdf-conversion-progress'
-import { showRibbon } from '../../apps/pdf-editor-for-agent'
+import { hasPagesNotSaved, onPanelShown, showRibbon } from '../../apps/pdf-editor-for-agent'
+import {
+  forgetPartsLeftOut,
+  onPartsLeftOut,
+  partsLeftOut,
+  sentenceOf,
+} from '../../apps/pdf-left-out'
+import { PAGE_EDIT_LABELS } from '../../apps/pdf-page-edit-labels'
 import type { MayExportPictures } from '../../apps/pdf-pictures'
+import {
+  forgetRedactionReport,
+  onRedactionReport,
+  redactionReport,
+  sentencesOf,
+} from '../../apps/pdf-redaction-report'
 import { finishTyping, isTextUnfinished } from '../../apps/pdf-typing'
 import { goOnWith } from '../../ocr/interrupted-pass'
+import { hasUnsavedWords } from '../../ocr/recognized-words'
 import { ipcRenderer } from '../electron-renderer'
 import { MAY_EXPORT_PICTURES } from '../pdf-channels'
 import { useAutoSavePref } from './auto-save'
@@ -54,10 +71,50 @@ function Notice({ t, text, onRead }: { t: Host['t']; text: string; onRead(): voi
   )
 }
 
+function NoticesBelowThoseOfGenOffice({ children }: PropsWithChildren) {
+  const notices = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const { style } = document.documentElement
+    const observer = new ResizeObserver(([entry]) =>
+      style.setProperty('--pdf-notices-height', `${entry!.contentRect.height}px`),
+    )
+    observer.observe(notices.current!)
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <div className="pdf-notices" ref={notices}>
+      {children}
+    </div>
+  )
+}
+
 function SaveFailure({ t, reason }: { t: Host['t']; reason: string }) {
   const [isRead, setRead] = useState(false)
   if (isRead) return null
   return <Notice t={t} text={`${t('saveFailed')}: ${reason}`} onRead={() => setRead(true)} />
+}
+
+function PartsLeftOut({ t }: { t: Host['t'] }) {
+  const { lang } = useI18n()
+  const parts = useSyncExternalStore(onPartsLeftOut, partsLeftOut)
+  if (!parts.length) return null
+  return <Notice t={t} text={sentenceOf(parts, lang)} onRead={forgetPartsLeftOut} />
+}
+
+function StillThere({ t }: { t: Host['t'] }) {
+  const { lang } = useI18n()
+  const report = useSyncExternalStore(onRedactionReport, redactionReport)
+  const sentences = report ? sentencesOf(report, lang) : []
+  if (!sentences.length) return null
+  return <Notice t={t} text={sentences.join('\n')} onRead={forgetRedactionReport} />
+}
+
+function SignatureWillGo({ t }: { t: Host['t'] }) {
+  const { lang } = useI18n()
+  const [isRead, setRead] = useState(false)
+  if (isRead) return null
+  const text = PAGE_EDIT_LABELS[lang].signatureWillGo
+  return <Notice t={t} text={text} onRead={() => setRead(true)} />
 }
 
 interface NewFile {
@@ -112,6 +169,7 @@ export function PdfRibbon({ h }: { h: Host }) {
   const saveState = latest === 'saved' && dirty ? 'idle' : latest
   const isRefused = latest === 'error' && !isOfEditor
   useAutoSave(dirty, saveState === 'saving')
+  const hasNewPages = useSyncExternalStore(onPanelShown, hasPagesNotSaved)
   const [refusal, setRefusal] = useState<string | null>(null)
   const makeFileWithEdits = useFileWithEdits(h, setRefusal)
   return (
@@ -127,6 +185,11 @@ export function PdfRibbon({ h }: { h: Host }) {
             await savePdf()
             return true
           },
+          requestRedactionSaveAs() {
+            const mustSaveFirst = hasUnsavedWords(h.doc)
+            setRefusal(mustSaveFirst ? h.t('redactSaveFirst') : null)
+            if (!mustSaveFirst) h.requestRedactionSaveAs()
+          },
           exportImages: (allPages, format) =>
             makeFileWithEdits(async (written) => {
               const goOn = h.t(format === 'jpg' ? 'exportImagesJpg' : 'exportImages')
@@ -140,8 +203,13 @@ export function PdfRibbon({ h }: { h: Host }) {
           setSplitPagesDlg: (isOpen) => void finishTyping().then(() => h.setSplitPagesDlg(isOpen)),
         }}
       />
-      {isRefused && <SaveFailure t={h.t} reason={error} />}
-      {refusal && <Notice t={h.t} text={refusal} onRead={() => setRefusal(null)} />}
+      <NoticesBelowThoseOfGenOffice>
+        <StillThere t={h.t} />
+        <PartsLeftOut t={h.t} />
+        {hasNewPages && h.digitalSignatures.length > 0 && <SignatureWillGo t={h.t} />}
+        {isRefused && <SaveFailure t={h.t} reason={error} />}
+        {refusal && <Notice t={h.t} text={refusal} onRead={() => setRefusal(null)} />}
+      </NoticesBelowThoseOfGenOffice>
       <ConversionProgress t={h.t} />
     </>
   )

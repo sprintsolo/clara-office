@@ -11,6 +11,7 @@ import './pdf-print'
 import { finishTyping, isTextUnfinished } from './pdf-typing'
 import { refusalsIn } from './refusals'
 import './pdf-form-layer.css'
+import './pdf-notices.css'
 import './pdf-without-ai.css'
 
 const refusals = refusalsIn('PDF')

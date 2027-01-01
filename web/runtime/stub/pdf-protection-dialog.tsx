@@ -1,7 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ComponentProps } from 'react'
 import * as original from '../../../apps/pdf/src/renderer/ProtectionDialog'
 import { isFileChanging, onFileChanging } from '../../apps/pdf-file-changes'
-import { noteProtection } from '../../apps/pdf-editor-for-agent'
 import { problemWithProtection } from '../../pdf/protection-problem'
 import { ipcRenderer } from '../electron-renderer'
 import { PROTECTION_IS_REFUSED } from '../pdf-channels'
@@ -31,18 +30,9 @@ export function ProtectionDialog(props: Props) {
       onApply={(protection) => {
         const problem = problemWithProtection(protection)
         if (problem) ipcRenderer.send(PROTECTION_IS_REFUSED, problem.kind)
-        else
-          changeOnceFileRests(({ onApply }) => {
-            onApply(protection)
-            noteProtection(true)
-          })
+        else changeOnceFileRests(({ onApply }) => onApply(protection))
       }}
-      onRemove={() =>
-        changeOnceFileRests(({ onRemove }) => {
-          onRemove()
-          noteProtection(false)
-        })
-      }
+      onRemove={() => changeOnceFileRests(({ onRemove }) => onRemove())}
     />
   )
 }

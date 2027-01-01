@@ -1,7 +1,7 @@
 import { PDFHexString, type PDFDocument } from 'pdf-lib'
 import { at, name } from './objects'
 
-type FillRecord = { id: string; pageIndex: number }
+type FillRecord = { id: string; pageIndex: number; text?: string }
 const RECORDS = 'GenOfficeStaticFormFills'
 
 const isRecord = (value: Partial<FillRecord> | null): value is FillRecord =>

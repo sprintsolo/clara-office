@@ -148,6 +148,7 @@ export type Loss = {
    * `applicationData`: what a program kept for itself of the pages that it made.
    * `colorProfile`: what the added pages were meant to be printed with.
    * `looksOfFields`: viewers draw the fields again, because another file asks for that. The values are there.
+   * `signatures`: digital signatures. What they look like on the page is there.
    *
    * The rest: what a file of sheets or of parts does not have any more. Fields and most
    * comments are still seen on it, as a part of the page.
@@ -163,6 +164,7 @@ export type Loss = {
     | 'applicationData'
     | 'colorProfile'
     | 'looksOfFields'
+    | 'signatures'
     | 'bookmarks'
     | 'attachments'
     | 'properties'
