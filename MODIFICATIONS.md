@@ -24,6 +24,9 @@ that section 4(b) of the license asks for.
   - `web/own-name.ts` (Word, Excel, PowerPoint, PDF, pages and workers): replaces GenOffice's application
     name with `Clara Office` in user-visible string literals (window titles, dialogs, menus,
     document metadata, the author of PDF comments, and split interface texts) so the port uses its own name.
+  - `web/ocr/build.ts` (PDF, workers): names a font with Korean letters for the recognized text of a
+    converted scan, lets a scan whose words were recognized and saved here be read again for the
+    conversion so that a tilted table stays one, and takes the runtime of the recognition compressed.
   - `web/single-carlito-fonts.ts` (Excel, PowerPoint): extracts the Carlito `@font-face` rules from
     the stylesheets and exposes those rules and the four font files as a virtual module so
     `web/runtime/carlito-fonts.ts` installs them from `blob:` URLs, downloading each font file once

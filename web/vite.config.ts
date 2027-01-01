@@ -7,6 +7,7 @@ import { defineConfig, type Plugin } from 'vite'
 import { chineseFontsOnDemand } from './chinese-fonts-on-demand'
 import { insertMenuButton } from './menu-button'
 import { jszipMessageChannel } from './jszip-message-channel'
+import { textRecognition } from './ocr/build'
 import { ownName } from './own-name'
 import {
   certificatesFromFilesOnly,
@@ -656,6 +657,7 @@ export default defineConfig({
     plugins: () => [
       desktop('main'),
       app === 'docs' && wordText.worker(),
+      app === 'pdf' && textRecognition(repo),
       brandName.worker(),
       listSources(),
     ],

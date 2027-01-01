@@ -21,7 +21,7 @@ import {
   type OfficeFormat,
 } from './pdf-conversion'
 
-type Convert = (pdf: Uint8Array, options: ConvertOptions) => Promise<Converted>
+type Convert = (pdf: Uint8Array, options: ConvertOptions) => Promise<Omit<Converted, 'scans'>>
 const CONVERTERS: Record<OfficeFormat, Convert> = {
   docx: async (...args) => {
     const { docx: file, ...pages } = await convertPdfToDocx(...args)
@@ -74,11 +74,17 @@ addEventListener('message', async ({ data }: MessageEvent<ConverterJob>) => {
   try {
     const pdfium = await loading
     assertUnlocked(data.pdf, pdfium)
+    const scans: Blob[] = []
     const result = await CONVERTERS[data.format](data.pdf, {
       pdfium,
       onProgress: (page, total) => tell({ type: 'progress', done: page / total }),
+      ocr(png) {
+        if (data.recognized) return data.recognized.shift() ?? null
+        scans.push(new Blob([png as Uint8Array<ArrayBuffer>]))
+        return null
+      },
     })
-    tell({ type: 'converted', result })
+    tell({ type: 'converted', result: { ...result, scans } })
   } catch (error) {
     tell({ type: 'failed', failure: asFailure(error, reasonOf(error)) })
   }

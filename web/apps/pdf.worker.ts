@@ -3,8 +3,9 @@ import '../runtime/globals'
 import { configuredDefaultSaveDir } from '@genoffice/electron-utils'
 import { configurePdfRuntime, pdfIsDirty } from '../../apps/pdf/src/main/pdf-main'
 import { changePropertiesInXmpToo } from '../pdf/properties-in-xmp'
-import { app, shell } from '../runtime/electron-main'
+import { app, ipcMain, shell } from '../runtime/electron-main'
 import { serve } from '../runtime/host'
+import { MAY_RECOGNIZE } from '../runtime/pdf-channels'
 import { commandsThatRead, runAgentCommand } from './pdf-agent'
 import { compareWithLockedPdfs } from './pdf-compare'
 import { fetchPdfiumWhenContentIsEdited } from './pdf-content-edits'
@@ -29,6 +30,9 @@ import { tellWhatPageEditsLeaveOut } from './pdf-tell-left-out'
 
 const folderOfNewFiles = configuredDefaultSaveDir(app)
 shell.showItemInFolder = () => {}
+ipcMain.handle(MAY_RECOGNIZE, async () =>
+  (await import('../ocr/may-recognize')).mayRecognize('cancel'),
+)
 configurePdfRuntime({ preloadPath: '', openGeneratedPath: () => true })
 drawFieldsWithOwnFonts()
 changePropertiesInXmpToo()
