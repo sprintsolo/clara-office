@@ -19,6 +19,8 @@ export function takePartsLeftOut(): LostPart[] {
   return parts
 }
 
+export const notePartLeftOut = (part: LostPart): void => void leftOut.add(part)
+
 const between = (from: number, to: number): number[] =>
   Array.from({ length: to - from }, (_, index) => from + index)
 const pagesOf = (input: number, pages: readonly number[]): PagePick[] =>
@@ -31,13 +33,13 @@ function inWordsOfThePerson(error: unknown): never {
 
 async function compose(inputs: readonly Uint8Array[], choose: ChoosePages): Promise<Uint8Array> {
   const { bytes, lost } = await composePdf(inputs, choose).catch(inWordsOfThePerson)
-  for (const { what } of lost) leftOut.add(what)
+  for (const { what } of lost) notePartLeftOut(what)
   return bytes
 }
 
 /** GenOffice leaves the XFA form out of every file that it saves with its fields. */
 export async function noteXfaFormOf(file: Uint8Array): Promise<void> {
-  if (await hasXfaForm(file).catch(inWordsOfThePerson)) leftOut.add('xfa')
+  if (await hasXfaForm(file).catch(inWordsOfThePerson)) notePartLeftOut('xfa')
 }
 
 async function assertHasNoPassword(added: Uint8Array): Promise<void> {

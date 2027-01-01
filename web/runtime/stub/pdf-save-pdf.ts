@@ -17,6 +17,7 @@ import {
   withPagesOf,
 } from '../../apps/pdf-pages'
 import { loadPdfium } from '../../apps/pdf-pdfium'
+import { fillsBeside, redacted } from '../../apps/pdf-redaction'
 import { withDrawnAnnotations } from '../../pdf/drawn-annotations'
 import { hasHiddenLayers } from '../../pdf/layers'
 import { assertOpensWith } from '../../pdf/lock'
@@ -47,20 +48,22 @@ async function writeUnlessChanged<T>(
 
 export const savePdfToPath: typeof original.savePdfToPath = async (source, target, request) => {
   const { encryption, decryption, protectionDirty } = request
-  const hasNewPages = changesPages(request)
-  const { deletedPages: _, pageOrder: __, ...withoutPages } = request
-  if (!encryption && !hasNewPages) return original.savePdfToPath(source, target, withoutPages)
+  const { deletedPages: _, pageOrder: __, redactions, ...others } = request
+  if (redactions) others.staticFormFills = fillsBeside(others.staticFormFills, redactions)
+  const isMadeAnew = redactions || changesPages(request)
+  if (!encryption && !isMadeAnew) return original.savePdfToPath(source, target, others)
   const keepsItsLock = protectionDirty === false && decryption
   const password = (keepsItsLock ? decryption : encryption)?.userPassword ?? ''
   return writeUnlessChanged(source, target, async (file, beside) => {
-    if (hasNewPages) {
+    if (isMadeAnew) {
       const passwordOfSource = (decryption ?? encryption)?.userPassword ?? ''
       await noteXfaFormOf((await decryptDocument(file, passwordOfSource)).bytes)
     }
-    const skips = await original.savePdfToPath(source, beside, withoutPages)
-    if (hasNewPages) {
-      const withPages = (unlocked: Uint8Array) => withPagesOf(unlocked, request)
-      await writeFile(beside, await lockedAsBefore(await read(beside), withPages, password))
+    const skips = await original.savePdfToPath(source, beside, others)
+    if (isMadeAnew) {
+      const make = (unlocked: Uint8Array) =>
+        redactions ? redacted(unlocked, redactions) : withPagesOf(unlocked, request)
+      await writeFile(beside, await lockedAsBefore(await read(beside), make, password))
     }
     if (encryption) await assertOpensWith(password, await read(beside), loadPdfium)
     return skips

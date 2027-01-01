@@ -73,6 +73,7 @@
     "tests/browser/pdf-convert-lost-lock.spec.ts",
     "tests/browser/pdf-pages.spec.ts",
     "tests/browser/pdf-passwords.spec.ts",
+    "tests/browser/pdf-redact.spec.ts",
     "tests/browser/pdf-results.spec.ts",
     "tests/docs-content-controls.test.ts",
     "tests/docs-enter.test.ts",

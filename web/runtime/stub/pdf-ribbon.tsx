@@ -26,6 +26,12 @@ import {
 } from '../../apps/pdf-left-out'
 import { PAGE_EDIT_LABELS } from '../../apps/pdf-page-edit-labels'
 import type { MayExportPictures } from '../../apps/pdf-pictures'
+import {
+  forgetRedactionReport,
+  onRedactionReport,
+  redactionReport,
+  sentencesOf,
+} from '../../apps/pdf-redaction-report'
 import { finishTyping, isTextUnfinished } from '../../apps/pdf-typing'
 import { ipcRenderer } from '../electron-renderer'
 import { MAY_EXPORT_PICTURES } from '../pdf-channels'
@@ -72,6 +78,14 @@ function PartsLeftOut({ t }: { t: Host['t'] }) {
   const parts = useSyncExternalStore(onPartsLeftOut, partsLeftOut)
   if (!parts.length) return null
   return <Notice t={t} text={sentenceOf(parts, lang)} onRead={forgetPartsLeftOut} />
+}
+
+function StillThere({ t }: { t: Host['t'] }) {
+  const { lang } = useI18n()
+  const report = useSyncExternalStore(onRedactionReport, redactionReport)
+  const sentences = report ? sentencesOf(report, lang) : []
+  if (!sentences.length) return null
+  return <Notice t={t} text={sentences.join('\n')} onRead={forgetRedactionReport} />
 }
 
 function SignatureWillGo({ t }: { t: Host['t'] }) {
@@ -159,10 +173,13 @@ export function PdfRibbon({ h }: { h: Host }) {
           setSplitPagesDlg: (isOpen) => void finishTyping().then(() => h.setSplitPagesDlg(isOpen)),
         }}
       />
-      <PartsLeftOut t={h.t} />
-      {hasNewPages && h.digitalSignatures.length > 0 && <SignatureWillGo t={h.t} />}
-      {isRefused && <SaveFailure t={h.t} reason={error} />}
-      {refusal && <Notice t={h.t} text={refusal} onRead={() => setRefusal(null)} />}
+      <div className="pdf-notices">
+        <StillThere t={h.t} />
+        <PartsLeftOut t={h.t} />
+        {hasNewPages && h.digitalSignatures.length > 0 && <SignatureWillGo t={h.t} />}
+        {isRefused && <SaveFailure t={h.t} reason={error} />}
+        {refusal && <Notice t={h.t} text={refusal} onRead={() => setRefusal(null)} />}
+      </div>
       <ConversionProgress text={h.t('exporting')} />
     </>
   )

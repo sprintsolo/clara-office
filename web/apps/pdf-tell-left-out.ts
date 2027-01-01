@@ -1,8 +1,9 @@
 import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
 import type { LostPart } from '../pdf/compose'
 import { post, wrapHandler, wrapHandlers } from '../runtime/electron-main'
-import { PARTS_LEFT_OUT } from '../runtime/pdf-channels'
+import { PARTS_LEFT_OUT, REDACTION_REPORT } from '../runtime/pdf-channels'
 import { takePartsLeftOut } from './pdf-pages'
+import { takeRedactionReport } from './pdf-redaction'
 
 const COMPOSE_PAGES: string[] = [
   PDF_CHANNELS.save,
@@ -24,7 +25,9 @@ export function tellWhatPageEditsLeaveOut(): void {
       async (...args) => {
         const result = (await handler(...args)) as { ok: boolean }
         const parts = takePartsLeftOut()
+        const report = takeRedactionReport()
         if (result.ok && parts.length) tell(parts)
+        if (result.ok && report) post({ type: 'event', channel: REDACTION_REPORT, args: [report] })
         return result
       },
   )

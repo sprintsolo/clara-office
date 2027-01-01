@@ -65,6 +65,7 @@ async function writeRedacted(target: string, write: () => unknown): Promise<unkn
   try {
     const result = (await write()) as SavePdfResult
     if (result.ok) applicationHasShownPdf()
+    else dialog.showErrorBox(PDF_MENU_LABELS[getUiLang()].saveAsFailed, result.error)
     return result
   } finally {
     redacted = null
