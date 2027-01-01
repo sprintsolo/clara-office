@@ -151,15 +151,15 @@ npm test -w @genoffice/pdf2docx
 npm test -w @genoffice/pipelines
 ```
 
-Next, check `git diff <old-base>..origin/upstream -- e2e/helpers.ts` and re-export or mirror any new helpers or launch options in `web/tests/upstream/helpers.ts`, then run GenOffice's screen tests for Word, Excel and PowerPoint:
+Next, check `git diff <old-base>..origin/upstream -- e2e/helpers.ts` and re-export or mirror any new helpers or launch options in `web/tests/upstream/helpers.ts`, then run GenOffice's screen tests for Word, Excel, PowerPoint and PDF:
 
 ```bash
-cd web && npm run test:upstream        # GenOffice's screen tests for Word, Excel and PowerPoint
+cd web && npm run test:upstream        # GenOffice's screen tests for Word, Excel, PowerPoint and PDF
 ```
 
-When `test:upstream` fails because a previously listed test now passes, remove it from `web/tests/upstream/exceptions.ts` (or `sheets-exceptions.ts` / `slides-exceptions.ts`); only add an exception for a reason documented in [CONTRIBUTING.md](../CONTRIBUTING.md), after confirming desktop-side failures in the desktop build.
+When `test:upstream` fails because a previously listed test now passes, remove it from `web/tests/upstream/exceptions.ts` (or `sheets-exceptions.ts` / `slides-exceptions.ts` / `pdf-exceptions.ts`); only add an exception for a reason documented in [CONTRIBUTING.md](../CONTRIBUTING.md), after confirming desktop-side failures in the desktop build.
 
-Finally, build the GenOffice desktop checkout at the new `base` commit (`RUSTUP_TOOLCHAIN=1.90.0 NODE_OPTIONS=--max-old-space-size=4096`, building `@genoffice/docs`, `@genoffice/sheets`, and `@genoffice/slides` as in [CONTRIBUTING.md](../CONTRIBUTING.md)) and run the desktop comparison and speed/memory checks:
+Finally, build the GenOffice desktop checkout at the new `base` commit (`RUSTUP_TOOLCHAIN=1.90.0 NODE_OPTIONS=--max-old-space-size=4096`, building `@genoffice/docs`, `@genoffice/sheets`, `@genoffice/slides`, and `@genoffice/pdf` as in [CONTRIBUTING.md](../CONTRIBUTING.md)) and run the desktop comparison and speed/memory checks:
 
 ```bash
 export GENOFFICE_DESKTOP=/path/to/genoffice-at-base

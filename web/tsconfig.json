@@ -52,6 +52,7 @@
     "runtime/stub/pdf-image-edit.ts",
     "runtime/stub/pdf-open-document.ts",
     "runtime/stub/pdf-print-job.ts",
+    "runtime/stub/pdf-print.ts",
     "runtime/stub/pdf-save-pdf.ts",
     "runtime/stub/pdf-text-edit.ts",
     "runtime/stub/sheets-cell-fonts.ts",
