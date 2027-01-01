@@ -45,6 +45,6 @@ To see the files without a release, run the workflow by hand, or run `npm run pa
 
 `clara-office-files` and `clara-office-render` belong to the same release as the editors and have the version of `web/package.json`. They are not on npm: their manifests are `private`, so that `npm publish` refuses them. People download the two files from the release and install them from there, as [the guide](library.md#install-a-fixed-version) says.
 
-Before you publish the draft, install its two files in an empty project outside of this repository, on Node.js 26, and run the three examples of the guide there.
+Before you publish the draft, install its two files in an empty project outside of this repository, on Node.js 26, and run the examples of the guide there. Read, edit and draw a PDF with a password as well.
 
 To let people try the packages before the version is finished, release a version such as `0.2.0-preview.1` in the same way, with a section of that name in `CHANGELOG.md`. Mark the draft as a pre-release before you publish it, and leave out steps 6 and 7.
