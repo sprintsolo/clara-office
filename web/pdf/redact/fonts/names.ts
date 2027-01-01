@@ -108,11 +108,11 @@ export const ENCODINGS: ReadonlyMap<string, NameOfCode> = new Map([
 
 const macintosh = new TextDecoder('macintosh')
 const LETTERS = new Map<string, number>([
-  ...Array.from({ length: 224 }, (_, index): [string, number] => [
-    macintoshName(index + 32) ?? '',
-    macintosh.decode(Uint8Array.of(index + 32)).codePointAt(0)!,
-  ]),
-  ...Object.values(Encodings)
+  ...Array.from({ length: 224 }, (_, index) => index + 32).flatMap((code): [string, number][] => {
+    const called = macintoshName(code)
+    return called ? [[called, macintosh.decode(Uint8Array.of(code)).codePointAt(0)!]] : []
+  }),
+  ...[Encodings.WinAnsi, Encodings.Symbol]
     .flatMap(lettersIn)
     .map(({ name, letter }): [string, number] => [name, letter]),
   ['space', 0x20],

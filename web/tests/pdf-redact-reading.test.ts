@@ -212,6 +212,23 @@ describe('letters are read that PDFium does not know', () => {
     expect(await textOf(bytes)).toBe('')
   })
 
+  test('but not by names that only repeat the codes, as those of bitmaps do', async () => {
+    const name = 'Alice Goodwill'
+    const letters = [...new Set(name.replace(' ', ''))].map((letter) => letter.charCodeAt(0))
+    const differences = letters.map((code) => `${code} /a${code}`).join(' ')
+    const drawings = letters.map((code) => `/a${code} 102 0 R`).join(' ')
+    const file = pdfOf(
+      [{ drawing: `BT /N 12 Tf 100 200 Td (${name}) Tj ET`, fonts: '/N 100 0 R' }],
+      [
+        `<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] /FirstChar 32 /LastChar 122 /Widths [${'500 '.repeat(91)}] /Resources << >> /Encoding << /Differences [32 /space ${differences}] >> /CharProcs << /space 101 0 R ${drawings} >> >>`,
+        stream('500 0 d0'),
+        glyph,
+      ],
+    )
+    const { message } = await refusalOf(await titled(file, name), [ON_FIRST_PAGE])
+    expect(message).toContain('does not say which letters stand in the areas')
+  })
+
   test('but not by codes that can be numbers of glyphs', async () => {
     const { message } = await refusalOf(withCodes(below), [ON_FIRST_PAGE])
     expect(message).toContain('does not say which letters stand in the areas')

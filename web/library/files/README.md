@@ -377,7 +377,7 @@ Some files are `failed`, and nothing is written:
 - The file does not say which letters the text in an area is, or a font can not be written without the removed letters or without the order in which the text used them.
 - GenOffice writes a page again when something of it is removed, and with some pages it changes a color, a pattern or a transparent part.
 
-Of 76 public test files for PDF programs, many of them made to be difficult, 71 lost the one word that was named, and 5 were refused. Both options were `'keep'` for that. A removed word such as `Page` or `Link` is still in the bytes where the format itself has this name.
+Of 76 public test files for PDF programs, many of them made to be difficult, 70 lost the one word that was named, and 6 were refused. Both options were `'keep'` for that. A removed word such as `Page` or `Link` is still in the bytes where the format itself has this name.
 
 ## Change the pages of a PDF
 
