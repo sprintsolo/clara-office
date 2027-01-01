@@ -4,6 +4,8 @@ export type Letter = {
   unicode: number
   width: number
   box: readonly [left: number, bottom: number, width: number, height: number]
+  /** The glyphs that a TrueType font puts together instead of drawing the box. */
+  parts?: readonly number[]
 }
 
 const u8 = (...values: number[]) => Buffer.from(values)
@@ -167,16 +169,22 @@ export function cffByNumberOf(letters: readonly Letter[]): Buffer {
   return Buffer.concat([head, top, names, u16(0), ...rest])
 }
 
+const [ARE_PLACES, MORE_FOLLOW] = [2, 0x20]
+const partOf = (glyph: number, index: number, all: readonly number[]) =>
+  u16(ARE_PLACES | (index < all.length - 1 ? MORE_FOLLOW : 0), glyph, 0)
+
 export function trueTypeOf(letters: readonly Letter[]): Buffer {
   const count = letters.length + 1
   const outlines = [
     Buffer.alloc(0),
-    ...letters.map(({ box: [x, y, w, h] }) =>
-      Buffer.concat([
-        u16(1, x, y, x + w, y + h, 3, 0),
-        u8(1, 1, 1, 1),
-        ...[u16(x, 0, w, 0), u16(y, h, 0, -h)],
-      ]),
+    ...letters.map(({ box: [x, y, w, h], parts }) =>
+      parts
+        ? Buffer.concat([u16(-1, x, y, x + w, y + h), ...parts.map(partOf)])
+        : Buffer.concat([
+            u16(1, x, y, x + w, y + h, 3, 0),
+            u8(1, 1, 1, 1),
+            ...[u16(x, 0, w, 0), u16(y, h, 0, -h)],
+          ]),
     ),
   ]
   const first = Math.min(...letters.map(({ unicode }) => unicode))

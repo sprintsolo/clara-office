@@ -2,8 +2,7 @@ import { PDFArray, PDFDict, PDFName, PDFNumber, PDFStream, type PDFObject } from
 import { at, dictAt, itemsAt, name } from '../../compose/objects'
 import { characterMapIn, codesOfFont, textIn, writtenMap, type Codes } from './character-map'
 import { differencesIn } from './names-of-codes'
-
-type Kept = ReadonlySet<number>
+import { byNewNumber, type Numbers } from './numbers'
 
 const numbersAt = (font: PDFDict, key: string): number[] =>
   itemsAt(font, key).map((item) => {
@@ -11,20 +10,25 @@ const numbersAt = (font: PDFDict, key: string): number[] =>
     return width instanceof PDFNumber ? width.asNumber() : 0
   })
 
-export function keepWidths(font: PDFDict, codes: Kept, isEmbedded: boolean): void {
+export function keepWidths(font: PDFDict, codes: Numbers, isEmbedded: boolean): void {
   const first = at(font, 'FirstChar')
   if (!(at(font, 'Widths') instanceof PDFArray) || !(first instanceof PDFNumber)) return
   const before = numbersAt(font, 'Widths')
   if (!before.length) return
   const start = first.asNumber()
   const isListed = (code: number) => code >= start && code < start + before.length
-  const widths = new Map([...codes].filter(isListed).map((code) => [code, before[code - start]!]))
+  const widths = new Map(
+    byNewNumber(codes).flatMap(([old, code]) =>
+      isListed(old) ? [[code, before[old - start]!]] : [],
+    ),
+  )
 
   /** A viewer that has to find another font takes one of a typewriter when all the widths are the same. */
   const [one, ...others] = new Set([...widths.values()].filter(Boolean))
   const wereSame = new Set(before.filter(Boolean)).size < 2
   const looksTyped = one !== undefined && !others.length && !wereSame && !isEmbedded
-  const free = Array.from({ length: 256 }, (_, code) => code).findLast((code) => !codes.has(code))
+  const isUsed = new Set(codes.values())
+  const free = Array.from({ length: 256 }, (_, code) => code).findLast((code) => !isUsed.has(code))
   if (free !== undefined && (looksTyped || !widths.size)) widths.set(free, one ? one + 1 : 0)
 
   const low = Math.min(...widths.keys())
@@ -59,20 +63,18 @@ function listedIn(font: PDFDict, key: 'W' | 'W2'): Listed[] {
   return listed
 }
 
-function keepListed(font: PDFDict, key: 'W' | 'W2', cids: Kept): void {
+function keepListed(font: PDFDict, key: 'W' | 'W2', cids: Numbers): void {
   const listed = listedIn(font, key)
   if (!listed.length) return
   const { context } = font
-  const kept = [...cids]
-    .sort((a, b) => a - b)
-    .flatMap((cid) => {
-      const range = listed.findLast(({ first, last }) => cid >= first && cid <= last)
-      return range ? [PDFNumber.of(cid), context.obj(range.valuesOf(cid))] : []
-    })
+  const kept = byNewNumber(cids).flatMap(([old, cid]) => {
+    const range = listed.findLast(({ first, last }) => old >= first && old <= last)
+    return range ? [PDFNumber.of(cid), context.obj(range.valuesOf(old))] : []
+  })
   font.set(name(key), context.obj(kept))
 }
 
-export function keepWidthsOfCids(font: PDFDict, cids: Kept): void {
+export function keepWidthsOfCids(font: PDFDict, cids: Numbers): void {
   keepListed(font, 'W', cids)
   keepListed(font, 'W2', cids)
 }
@@ -83,22 +85,24 @@ export const areOfWholeAlphabets = (font: PDFDict): boolean =>
     ({ first, last }) => last - first >= LETTERS_OF_AN_ALPHABET,
   )
 
-export function keepGlyphsOfCids(font: PDFDict, listed: Uint8Array, cids: Kept): void {
-  const glyphs = Buffer.alloc(2 * (Math.max(0, ...cids) + 1))
-  for (const cid of cids) glyphs.set(listed.subarray(2 * cid, 2 * cid + 2), 2 * cid)
+export function keepGlyphsOfCids(
+  font: PDFDict,
+  glyphOf: (cid: number) => number,
+  cids: Numbers,
+): void {
+  const glyphs = Buffer.alloc(2 * (Math.max(0, ...cids.values()) + 1))
+  for (const [old, cid] of cids) glyphs.writeUInt16BE(glyphOf(old), 2 * cid)
   font.set(name('CIDToGIDMap'), font.context.register(font.context.flateStream(glyphs)))
 }
 
-export function keepTexts(font: PDFDict, codes: Kept): void {
+export function keepTexts(font: PDFDict, codes: Numbers): void {
   const stream = at(font, 'ToUnicode')
   if (!(stream instanceof PDFStream)) return
   const map = characterMapIn(stream)
-  const found = [...codes]
-    .sort((a, b) => a - b)
-    .flatMap((code) => {
-      const text = textIn(map, code)
-      return text ? [{ code, ...text }] : []
-    })
+  const found = byNewNumber(codes).flatMap(([old, code]) => {
+    const text = textIn(map, old)
+    return text ? [{ code, ...text }] : []
+  })
   const lengths = [...new Set(found.map(({ length }) => length))]
   const spaces: Codes[] = lengths.map((length) => ({ low: 0, high: 256 ** length - 1, length }))
   const texts = found.map(({ code, length, text }) => ({ code, length, text }))
@@ -106,29 +110,42 @@ export function keepTexts(font: PDFDict, codes: Kept): void {
   font.set(name('ToUnicode'), font.context.register(font.context.flateStream(written)))
 }
 
-export function keepCodes(font: PDFDict, codes: Kept): void {
+export function keepCodes(font: PDFDict, codes: Numbers, cidsNow: Numbers): void {
   const stream = at(font, 'Encoding')
   const { map, cidOf, bytesOf } = codesOfFont(font)
   if (!(stream instanceof PDFStream) || !map || !cidOf) return
   const isVertical = String(at(stream.dict, 'WMode')) === '1' || !!map.base?.endsWith('-V')
-  const cids = [...codes]
-    .sort((a, b) => a - b)
-    .map((code) => ({ code, length: bytesOf(code).length, cid: cidOf(code) ?? 0 }))
+  const cids = byNewNumber(codes).map(([old, code]) => ({
+    code,
+    length: bytesOf(old).length,
+    cid: cidsNow.get(cidOf(old) ?? 0) ?? 0,
+  }))
   const written = writtenMap({ name: 'Letters', isVertical, spaces: map.spaces, cids })
   const entries = { Type: 'CMap', CMapName: 'Letters', WMode: isVertical ? 1 : 0 }
   font.set(name('Encoding'), font.context.register(font.context.flateStream(written, entries)))
 }
 
-export function keepNames(font: PDFDict, codes: Kept): void {
+export function keepNames(font: PDFDict, codes: Numbers): void {
   const encoding = dictAt(font, 'Encoding')
   if (!encoding?.has(PDFName.of('Differences'))) return
-  const kept = [...differencesIn(font)]
-    .filter(([code]) => codes.has(code))
-    .sort(([a], [b]) => a - b)
-  const own = encoding.clone(font.context)
-  own.set(
-    name('Differences'),
-    font.context.obj(kept.flatMap(([code, glyph]) => [PDFNumber.of(code), glyph])),
-  )
+  const differences = differencesIn(font)
+  setNames(font, codes, (code) => differences.get(code))
+}
+
+export function setNames(
+  font: PDFDict,
+  codes: Numbers,
+  nameOf: (old: number) => PDFName | undefined,
+): void {
+  const given = at(font, 'Encoding')
+  const own =
+    given instanceof PDFDict
+      ? given.clone(font.context)
+      : font.context.obj({ Type: 'Encoding', ...(given && { BaseEncoding: given }) })
+  const named = byNewNumber(codes).flatMap(([old, code]) => {
+    const glyph = nameOf(old)
+    return glyph ? [PDFNumber.of(code), glyph] : []
+  })
+  own.set(name('Differences'), font.context.obj(named))
   font.set(name('Encoding'), own)
 }

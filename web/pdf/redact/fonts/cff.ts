@@ -1,6 +1,7 @@
 import { LeftoverError } from '../area'
 import { STANDARD_STRINGS, standardName, type NameOfCode } from './names'
 import type { Range } from '../text-ranges'
+import { byNewNumber, type Numbers } from './numbers'
 import { u16, u16s } from './sfnt'
 
 type Index = { items: Buffer[]; starts: number[]; end: number }
@@ -116,9 +117,11 @@ export type Cff = {
 }
 type Parts = Cff & {
   top: Dict
+  topsAt: number
+  topBytes: Range
   strings: Index
-  stringsAt: number
   outlines: Index
+  privateOf?: Table<number[]>
   tables: readonly Table<unknown>[]
 }
 
@@ -142,8 +145,24 @@ function encodingIn(
   return { entries: codes, start: offset, end: at }
 }
 
+/** Adobe Technical Note 5176, chapter 19. */
+function privateOfGlyphsIn(cff: Buffer, offset: number, glyphs: number): Table<number[]> {
+  const first = offset + 1
+  if (cff[offset] === 0) {
+    const end = first + glyphs
+    return { entries: [...cff.subarray(first, end)], start: offset, end }
+  }
+  const ranges = u16(cff, first)
+  const entries = Array.from({ length: ranges }, (_, range) => {
+    const at = first + 2 + 3 * range
+    return Array<number>(u16(cff, at + 3) - u16(cff, at)).fill(cff[at + 2]!)
+  }).flat()
+  return { entries, start: offset, end: first + 4 + 3 * ranges }
+}
+
 function partsOf(cff: Buffer): Parts {
-  const tops = indexAt(cff, indexAt(cff, cff[2]!).end)
+  const topsAt = indexAt(cff, cff[2]!).end
+  const tops = indexAt(cff, topsAt)
   if (tops.items.length !== 1) throw new LeftoverError('A font program cannot be read', [])
   const top = dictIn(cff, tops.starts[0]!, tops.starts[0]! + tops.items[0]!.length)
   const strings = indexAt(cff, tops.end)
@@ -162,6 +181,10 @@ function partsOf(cff: Buffer): Parts {
   const kind = first(OP.Encoding)
   const encoded = !isCidKeyed && kind > 1 ? encodingIn(cff, kind, charset) : undefined
   const encoding = encoded?.entries
+  const selected = top.has(OP.FDSelect)
+    ? privateOfGlyphsIn(cff, first(OP.FDSelect), glyphs)
+    : undefined
+  const outlined = { entries: outlines.items, start: first(OP.CharStrings), end: outlines.end }
   const nameOfCode: NameOfCode | undefined = encoding
     ? (code) => names[encoding.get(code) ?? -1]
     : kind === 0 && !isCidKeyed
@@ -175,10 +198,12 @@ function partsOf(cff: Buffer): Parts {
     encoding,
     nameOfCode,
     top,
+    topsAt,
+    topBytes: { start: tops.starts[0]!, end: tops.starts[0]! + tops.items[0]!.length },
     strings,
-    stringsAt: tops.end,
     outlines,
-    tables: [listed, ...(encoded ? [encoded] : [])],
+    privateOf: selected,
+    tables: [listed, encoded, selected, outlined].filter((table) => table !== undefined),
   }
 }
 
@@ -214,28 +239,98 @@ export function withGlyphForUnknown(cff: Buffer): Buffer {
   return font
 }
 
-/** A letter with an accent finds its two parts by their names, so what is not empty keeps its name too. */
-export function withoutNamesOfEmpty(cff: Buffer, drawn: ReadonlySet<number>): Buffer {
-  const { outlines, top, strings, stringsAt, charset, encoding, isCidKeyed, tables } = partsOf(cff)
-  const kept = new Set(
-    outlines.items.flatMap((outline, glyph) =>
-      glyph && (drawn.has(glyph) || outline.length > 1) ? [glyph] : [],
+export const outlinesIn = (cff: Buffer): readonly Buffer[] => partsOf(cff).outlines.items
+
+export type KeptInCff = {
+  glyphs: Numbers
+  count: number
+  nameOf: (old: number) => string
+  /** Whether the numbers that stand in the place of names are now those of the glyphs. */
+  haveNewCids: boolean
+  /** The old glyph of each new code, when the codes are others now. */
+  glyphOfCode?: Numbers
+}
+
+const NOTHING = Buffer.of(END)
+
+function without(tables: readonly Range[], from: number, to: number): Range[] {
+  const starts = [from, ...tables.map(({ end }) => end)].sort((a, b) => a - b)
+  const ends = [...tables.map(({ start }) => start), to].sort((a, b) => a - b)
+  return starts
+    .map((start, index) => ({ start: Math.max(start, from), end: ends[index]! }))
+    .filter(({ start, end }) => end > start)
+}
+
+export function withOnly(cff: Buffer, kept: KeptInCff): Buffer {
+  const { outlines, top, topsAt, topBytes, strings, ...about } = partsOf(cff)
+  const { charset, encoding, isCidKeyed, privateOf, tables } = about
+  const dicts = [top, ...dictsUnder(cff, top)]
+  const glyphs = byNewNumber(kept.glyphs)
+  const listOf = <T>(nothing: T, valueOf: (old: number) => T): T[] => {
+    const list = Array<T>(kept.count).fill(nothing)
+    for (const [old, now] of glyphs) list[now] = valueOf(old)
+    return list
+  }
+
+  const saidByDicts = new Set(
+    dicts.flatMap((dict) =>
+      NAMES_STRINGS.flatMap((operator) => (dict.get(operator) ?? []).map(({ value }) => value)),
     ),
   )
-  const dicts = [top, ...dictsUnder(cff, top)]
-
-  const glyphNames = charset.map((name, glyph) => (kept.has(glyph) ? name : 0))
-  const used = new Set(isCidKeyed ? [] : glyphNames)
-  for (const dict of dicts)
-    for (const operator of NAMES_STRINGS)
-      for (const { value } of dict.get(operator) ?? []) used.add(value)
-  const left = writtenIndex(
-    strings.items.map((item, index) => (used.has(index + OWN_STRINGS) ? item : Buffer.alloc(0))),
+  const said = strings.items.map((item, index) =>
+    saidByDicts.has(index + OWN_STRINGS) ? item : undefined,
   )
+  const numberOf = (text: string): number => {
+    const known = STANDARD_STRINGS.indexOf(text)
+    if (known >= 0) return known
+    const written = Buffer.from(text, 'latin1')
+    const same = said.findIndex((item) => item?.equals(written))
+    const free = same < 0 ? said.indexOf(undefined) : same
+    const place = free < 0 ? said.length : free
+    said[place] = written
+    return place + OWN_STRINGS
+  }
+  const listed = listOf(0, (old) => {
+    if (isCidKeyed) return kept.haveNewCids ? kept.glyphs.get(old)! : charset[old]!
+    return old && numberOf(kept.nameOf(old))
+  })
+  while (said.length && said.at(-1) === undefined) said.pop()
+  const stringsNow = writtenIndex(said.map((item) => item ?? Buffer.alloc(0)))
 
-  const moved = left.length - (strings.end - stringsAt)
+  const codes = [...(kept.glyphOfCode ?? encoding ?? [])]
+    .flatMap(([code, glyph]) => {
+      const now = kept.glyphs.get(glyph)
+      return now ? [{ code, sid: listed[now]! }] : []
+    })
+    .sort((a, b) => a.code - b.code)
+  const tablesNow: [operator: number, table: Buffer][] = [
+    [OP.CharStrings, writtenIndex(listOf(NOTHING, (old) => outlines.items[old]!))],
+    [OP.charset, Buffer.concat([Buffer.of(0), u16s(...listed.slice(1))])],
+  ]
+  if (privateOf)
+    tablesNow.push([OP.FDSelect, Buffer.from([0, ...listOf(0, (old) => privateOf.entries[old]!)])])
+  if (encoding)
+    tablesNow.push([
+      OP.Encoding,
+      Buffer.concat([
+        Buffer.of(0x80, 0, codes.length),
+        ...codes.map(({ code, sid }) => Buffer.concat([Buffer.of(code), u16s(sid)])),
+      ]),
+    ])
+
   const font = Buffer.from(cff)
-  for (const { start, end } of tables) font.fill(0, start, end)
+  const placeOfCharset = top.has(OP.charset)
+    ? Buffer.alloc(0)
+    : Buffer.of(LONG, 0, 0, 0, 0, OP.charset)
+  const topsLength = writtenIndex([
+    Buffer.alloc(topBytes.end - topBytes.start + placeOfCharset.length),
+  ]).length
+  const rest = without(tables, strings.end, cff.length)
+  const startOfRest = topsAt + topsLength + stringsNow.length
+  const placeNow = (place: number) => {
+    const lengths = rest.map(({ start, end }) => Math.min(end, place) - start)
+    return startOfRest + lengths.reduce((sum, length) => sum + Math.max(0, length), 0)
+  }
   const set = (operand: { at: number } | undefined, value: number) => {
     if (!operand) return
     if (font[operand.at] !== LONG)
@@ -243,26 +338,20 @@ export function withoutNamesOfEmpty(cff: Buffer, drawn: ReadonlySet<number>): Bu
     font.writeInt32BE(value, operand.at + 1)
   }
   for (const dict of dicts) {
-    for (const operator of [OP.CharStrings, OP.FDArray, OP.FDSelect]) {
-      const operand = dict.get(operator)?.[0]
-      set(operand, (operand?.value ?? 0) + moved)
-    }
-    const place = dict.get(OP.Private)?.[1]
-    set(place, (place?.value ?? 0) + moved)
+    for (const place of [dict.get(OP.FDArray)?.[0], dict.get(OP.Private)?.[1]])
+      if (place?.value) set(place, placeNow(place.value))
   }
-
-  const charsetAt = cff.length + moved
-  const newCharset = Buffer.concat([Buffer.of(0), u16s(...glyphNames.slice(1))])
-  const codes = [...(encoding ?? [])].filter(([, glyph]) => kept.has(glyph))
-  const named = top.get(OP.charset)?.[0]
-  if (named && named.value > 2) set(named, charsetAt)
-  if (encoding) set(top.get(OP.Encoding)![0], charsetAt + newCharset.length)
+  let end = placeNow(cff.length)
+  for (const [operator, table] of tablesNow) {
+    if (operator === OP.charset && placeOfCharset.length) placeOfCharset.writeInt32BE(end, 1)
+    else set(top.get(operator)?.[0], end)
+    end += table.length
+  }
   return Buffer.concat([
-    font.subarray(0, stringsAt),
-    left,
-    font.subarray(strings.end),
-    newCharset,
-    Buffer.of(0x80, 0, codes.length),
-    ...codes.map(([code, glyph]) => Buffer.concat([Buffer.of(code), u16s(charset[glyph]!)])),
+    font.subarray(0, topsAt),
+    writtenIndex([Buffer.concat([font.subarray(topBytes.start, topBytes.end), placeOfCharset])]),
+    stringsNow,
+    ...rest.map(({ start, end }) => font.subarray(start, end)),
+    ...tablesNow.map(([, table]) => table),
   ])
 }
