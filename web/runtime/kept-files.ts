@@ -30,7 +30,7 @@ const KEYBOARD_FILE = `${USER_DATA}/docs-keyboard.json`
 const SET_KEYBOARD = 'docs:set-key-overrides'
 
 /** The rest of the file comes from the embedding application or from this port. */
-const CHOSEN_IN_THE_EDITORS = ['measurementUnit', 'legacyImportSkipConfirm']
+const CHOSEN_IN_THE_EDITORS = ['measurementUnit', 'legacyImportSkipConfirm', 'knowsTextRecognition']
 
 function objectIn(text: string | null): Record<string, unknown> {
   try {

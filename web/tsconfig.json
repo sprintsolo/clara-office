@@ -12,12 +12,15 @@
     "apps/sheets-undo-keeps-formulas.ts",
     "cli/ws.d.ts",
     "embed/embed.ts",
+    "ocr/**/*.ts",
     "pdf/**/*.ts",
     "runtime/**/*.ts",
     "vite.config.ts",
     "tests/**/*.ts"
   ],
   "exclude": [
+    "ocr/ocr-layer.ts",
+    "ocr/ocr-bake.ts",
     "pdf/lock.ts",
     "pdf/draw-fields.ts",
     "pdf/drawn-annotations.ts",
@@ -45,7 +48,6 @@
     "runtime/stub/odf2ooxml-lazy.ts",
     "runtime/stub/pdf-crypt.ts",
     "runtime/stub/pdf-image-edit.ts",
-    "runtime/stub/pdf-ocr-layer.ts",
     "runtime/stub/pdf-open-document.ts",
     "runtime/stub/pdf-print-job.ts",
     "runtime/stub/pdf-save-pdf.ts",
@@ -104,6 +106,7 @@
     "tests/slides-hidden-text.test.ts",
     "tests/slides-saved-text.test.ts",
     "tests/slides-open.test.ts",
+    "tests/text-recognition.test.ts",
     "tests/without-ai-text.test.ts"
   ]
 }

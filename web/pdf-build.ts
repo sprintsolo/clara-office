@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import type { Plugin } from 'vite'
+import { RECOGNITION_MODULES } from './ocr/build'
 import type { BuiltInAi } from './without-built-in-ai'
 
 /** What only the PDF editor asks of Node stays out of the other editors, whose packages load these modules whole. */
@@ -52,11 +53,7 @@ export const PDF_REPLACED_MODULES = [
     importer: 'apps/pdf/src/renderer/main.tsx',
     stub: 'stub/pdf-app.tsx',
   },
-  {
-    id: './ocr-layer',
-    importer: 'apps/pdf/src/renderer/App.tsx',
-    stub: 'stub/pdf-ocr-layer.ts',
-  },
+  ...RECOGNITION_MODULES,
   {
     id: './useAutosave',
     importer: 'apps/pdf/src/renderer/App.tsx',
@@ -118,7 +115,7 @@ export const PDF_BUILT_IN_AI: BuiltInAi = {
   marks: {
     classes: ['ai-entry', 'pdf-sel-ask', 'pdf-sel-popup-sep'],
     components: ['RibbonAiButton', 'AiCard', 'AiAskPopover', 'AiRegionLayer'],
-    messages: ['aiRegionToolTip', 'aiRegionTool', 'ocrRecognizeTip'],
+    messages: ['aiRegionToolTip', 'aiRegionTool'],
   },
   separators: ['ribbon-sep'],
 }
