@@ -109,6 +109,7 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - Words in columns and tables that are saved beside their places: `web/ocr/ocr-bake.ts` and its entry in `web/ocr/build.ts`.
   - A page that is not drawn while the tab is behind another one: `renderPageForOcr` in `web/ocr/ocr-layer.ts`.
   - An engine that breaks at every page and counts as pages without text: `failures` in `web/ocr/ocr-layer.ts`.
+  - Recognized words that a redaction leaves out when they are not saved yet: `web/ocr/recognized-words.ts` and `requestRedactionSaveAs` in `web/runtime/stub/pdf-ribbon.tsx`.
   - Recognized Korean text in a font without Korean letters: the changes to `packages/pdf2docx/src/ocr.ts` in `web/ocr/build.ts`.
   - A tilted table that falls apart when it is converted, also after its words were saved: `'levelled'` in `web/ocr/`, and the change to `packages/pdf2docx/src/extract/index.ts` in `web/ocr/build.ts`.
 

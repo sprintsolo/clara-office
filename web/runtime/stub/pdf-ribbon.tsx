@@ -36,6 +36,7 @@ import {
 } from '../../apps/pdf-redaction-report'
 import { finishTyping, isTextUnfinished } from '../../apps/pdf-typing'
 import { goOnWith } from '../../ocr/interrupted-pass'
+import { hasUnsavedWords } from '../../ocr/recognized-words'
 import { ipcRenderer } from '../electron-renderer'
 import { MAY_EXPORT_PICTURES } from '../pdf-channels'
 import { useAutoSavePref } from './auto-save'
@@ -183,6 +184,11 @@ export function PdfRibbon({ h }: { h: Host }) {
           async save() {
             await savePdf()
             return true
+          },
+          requestRedactionSaveAs() {
+            const mustSaveFirst = hasUnsavedWords(h.doc)
+            setRefusal(mustSaveFirst ? h.t('redactSaveFirst') : null)
+            if (!mustSaveFirst) h.requestRedactionSaveAs()
           },
           exportImages: (allPages, format) =>
             makeFileWithEdits(async (written) => {

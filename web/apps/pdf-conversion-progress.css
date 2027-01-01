@@ -1,5 +1,5 @@
 .pdf-toast.co-conversion {
-  bottom: 100px;
+  bottom: calc(100px + var(--pdf-notices-height, 0px));
   white-space: nowrap;
 }
 .co-conversion progress {

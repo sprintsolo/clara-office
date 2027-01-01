@@ -4,8 +4,9 @@ import { pdfOf, stream, text } from '../../library/files/tests/pdfs'
 import { encryptDocument, isPasswordOfOwner } from '../../pdf/lock'
 import { partsOf } from '../pdf-parts'
 import { accept, embed, outcome, received, refuseWith, visit } from './application'
+import { linesOn, scanOf, WIDTH as SCAN_WIDTH } from '../scans'
 import { collectDownloads, open } from './editor'
-import { isReady, tab, tool } from './pdf'
+import { isReady, saver, tab, tool } from './pdf'
 
 type Place = Page | FrameLocator
 
@@ -22,7 +23,8 @@ const attached = (name: string, content: string | Buffer) =>
     `/Names << /EmbeddedFiles << /Names [(${name}) 100 0 R] >> >>`,
   ] as const
 
-const notice = (place: Place) => place.locator('.pdf-toast-notice')
+const notice = (place: Place) =>
+  place.locator('.pdf-toast-notice').filter({ hasNotText: 'Recognizing scanned pages' })
 const marks = (place: Place) => place.locator('.pdf-redaction-mark')
 const question = (place: Place) => place.locator('.co-dialog')
 
@@ -30,20 +32,22 @@ async function takeTool(place: Place) {
   await tab(place, 'Annotate')
   await tool(place, 'Redact area')
 }
-async function markName(page: Page, place: Place, number: number) {
+type Box = { left: number; top: number; right: number; bottom: number }
+async function mark(page: Page, place: Place, number: number, box: Box, widthOfPage: number) {
   const sheet = place.locator('.pdf-page').nth(number - 1)
-  const areas = sheet.locator('.pdf-redaction-layer')
   await sheet.scrollIntoViewIfNeeded()
-  const { x, y, width, height } = (await areas.boundingBox())!
-  const at = (right: number, up: number) =>
-    [x + (right / WIDTH) * width, y + (1 - up / HEIGHT) * height] as const
+  const { x, y, width } = (await sheet.locator('.pdf-redaction-layer').boundingBox())!
+  const scale = width / widthOfPage
   const count = await marks(place).count()
-  await page.mouse.move(...at(96, 214))
+  await page.mouse.move(x + box.left * scale, y + box.top * scale)
   await page.mouse.down()
-  await page.mouse.move(...at(204, 194), { steps: 5 })
+  await page.mouse.move(x + box.right * scale, y + box.bottom * scale, { steps: 5 })
   await page.mouse.up()
   await expect(marks(place)).toHaveCount(count + 1)
 }
+const AROUND_NAME = { left: 96, top: HEIGHT - 214, right: 204, bottom: HEIGHT - 194 }
+const markName = (page: Page, place: Place, number: number) =>
+  mark(page, place, number, AROUND_NAME, WIDTH)
 async function start(page: Page, file: Uint8Array, password?: string) {
   page.on('dialog', (dialog) => void dialog.accept())
   await open(page, 'pdf', 'contract.pdf', Buffer.from(file), '', 'en')
@@ -133,6 +137,69 @@ test('the notices of a redaction and of GenOffice cover nothing of each other in
     await expect(one.getByRole('button')).toBeInViewport({ ratio: 1 })
   }
 })
+
+async function recognize(page: Page) {
+  await tab(page, 'View')
+  await tool(page, 'Recognize text')
+  await page.getByRole('button', { name: 'Download and recognize' }).click()
+}
+const scanWith = async (...pictures: string[]) => new Uint8Array(await scanOf(...pictures))
+
+test('a word is redacted on a scan whose words were recognized, and the other scan that shows it is named', async ({
+  page,
+}) => {
+  const downloads = await start(page, await scanWith('table', 'table-turned-right'))
+  await recognize(page)
+  await expect(page.getByText('Recognized 2 of 2 scanned pages')).toBeVisible({ timeout: 90_000 })
+  await tab(page, 'Annotate')
+  const [word] = linesOn('table')
+    .flat()
+    .filter(({ text }) => text === '사무용')
+  await mark(page, page, 1, word!, SCAN_WIDTH)
+  await apply(page)
+  await expect(page.getByText('Save other pending changes before applying')).toBeVisible()
+  await expect(question(page)).toHaveCount(0)
+
+  await saver(page)()
+  await expect(marks(page)).toHaveCount(1)
+  await applyAsCopy(page, 'contract-redacted')
+  await expect(
+    page.getByText('The redacted text is still visible in other places. Pages: 2.'),
+  ).toBeVisible()
+  await expect(page.getByText('Save other pending changes before applying')).toHaveCount(0)
+  const { texts } = await partsOf(await downloads.at(-1)!.bytes)
+  expect(texts.map((words) => words.includes('사무용'))).toEqual([false, true])
+  expect(texts[0]).toContain('의자')
+})
+
+for (const work of ['text recognition', 'conversion'] as const)
+  test(`the progress of a ${work} covers nothing of the notice of a redaction in a narrow window`, async ({
+    page,
+  }) => {
+    const document = await PDFDocument.load(pdfOf([withName, withName]))
+    const scans = await PDFDocument.load(
+      await scanWith('small-print', 'small-print', 'small-print'),
+    )
+    const copies = await document.copyPages(scans, scans.getPageIndices())
+    copies.forEach((copy) => document.addPage(copy))
+    await start(page, await document.save())
+    await markName(page, page, 1)
+    await applyAsCopy(page, 'contract-redacted')
+    await expect(notice(page)).toHaveCount(1)
+    await page.setViewportSize({ width: 420, height: 900 })
+    if (work === 'text recognition') await recognize(page)
+    else {
+      await tab(page, 'Home')
+      await tool(page, 'PDF Converter')
+      await page.getByRole('menuitem', { name: 'PDF to Word' }).click()
+      await question(page).getByRole('button', { name: 'Save', exact: true }).click()
+      await page.getByRole('button', { name: 'Download and recognize' }).click()
+    }
+    const progress = page.locator('.pdf-toast', { hasText: 'Recognizing scanned pages' })
+    await expect(progress).toBeVisible({ timeout: 30_000 })
+    const [above, below] = [await progress.boundingBox(), await notice(page).boundingBox()]
+    expect(above!.y + above!.height).toBeLessThan(below!.y)
+  })
 
 test('a file that cannot be cleaned is not saved, and stays open with its marks', async ({
   page,

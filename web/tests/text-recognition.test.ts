@@ -204,6 +204,18 @@ describe('GenOffice alone (docs/upstream.md says what to remove when it fails)',
     })
   })
 
+  test('a redaction leaves out the recognized words that are not saved yet, and asks for no save', () => {
+    const app = readFileSync(
+      new URL('../../apps/pdf/src/renderer/App.tsx', import.meta.url),
+      'utf8',
+    )
+    const [, guard] = app.match(/const requestRedactionSaveAs = (.*?)redactSaveFirst/s)!
+    const [, request] = app.match(/const edits = applyingRedactions\s*\?(.*?)redactions:/s)!
+    expect(guard).toContain('textInserts.length > 0')
+    expect(guard).not.toMatch(/ocr/i)
+    expect(request).toContain('textInserts: []')
+  })
+
   test('recognized Korean text has a font without Korean letters', () => {
     const line: OcrLine = {
       text: '합계 금액',

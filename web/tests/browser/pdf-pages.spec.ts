@@ -38,7 +38,8 @@ async function widthsOf(file: Uint8Array): Promise<number[]> {
   return widths
 }
 
-const notice = (page: Page) => page.locator('.pdf-toast-notice')
+const notice = (page: Page) =>
+  page.locator('.pdf-toast-notice').filter({ hasNotText: 'Recognizing scanned pages' })
 const thumbs = (page: Page) => page.locator('.pdf-thumb')
 const undo = (page: Page) => page.getByRole('button', { name: /^Undo/ }).first()
 
