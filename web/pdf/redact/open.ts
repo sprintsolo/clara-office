@@ -1,4 +1,5 @@
-import { EncryptedPDFError, PDFDocument } from 'pdf-lib'
+import { EncryptedPDFError, PDFDict, PDFDocument } from 'pdf-lib'
+import { dictAt, dictsIn } from '../compose/objects'
 import { LeftoverError } from './area'
 
 async function parsed(bytes: Uint8Array): Promise<PDFDocument> {
@@ -17,9 +18,19 @@ async function parsed(bytes: Uint8Array): Promise<PDFDocument> {
   }
 }
 
+/** PDFium writes a font without a number again under a new one. */
+function numberFonts(document: PDFDocument): void {
+  for (const dict of dictsIn(document)) {
+    const fonts = dictAt(dict, 'Font')
+    for (const [key, font] of fonts?.entries() ?? [])
+      if (font instanceof PDFDict) fonts!.set(key, document.context.register(font))
+  }
+}
+
 export async function open(bytes: Uint8Array): Promise<PDFDocument> {
   const document = await parsed(bytes)
   if (document.isEncrypted) throw new EncryptedPDFError()
+  numberFonts(document)
   return document
 }
 

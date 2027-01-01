@@ -1,7 +1,8 @@
-import { PDFName, type PDFDict } from 'pdf-lib'
+import { PDFName } from 'pdf-lib'
 import { LeftoverError } from '../area'
 import { standardName, type NameOfCode } from './names'
 import { nameOfCodes } from './names-of-codes'
+import type { DrawnFont, Glyphs, NewOrder } from './order'
 
 /** Adobe Type 1 Font Format, chapter 7. */
 const [KEY_OF_PROGRAM, KEY_OF_GLYPH] = [55665, 4330]
@@ -61,6 +62,7 @@ function routinesFrom(text: string, from: number, form: RegExp): Routine[] {
 }
 
 type Program = {
+  plain: Buffer
   text: string
   glyphs: Map<string, Routine>
   subroutines: Map<number, Routine>
@@ -83,6 +85,7 @@ function read(plain: Buffer): Program {
       : routinesFrom(text, listed, /dup\s+(\d+)\s+(\d+)\s+\S+ /g)
   if (!glyphs.length) throw refusal()
   return {
+    plain,
     text,
     glyphs: new Map(glyphs.map((each) => [each.name, each])),
     subroutines: new Map(subroutines.map((each) => [Number(each.name), each])),
@@ -103,8 +106,8 @@ const OP = {
   pop: 1217,
 }
 
-function usedBy(names: Iterable<string>, plain: Buffer, program: Program) {
-  const { glyphs, subroutines, lead } = program
+function usedBy(names: Iterable<string>, program: Program) {
+  const { plain, glyphs, subroutines, lead } = program
   const usedGlyphs = new Set<string>()
   const usedSubroutines = new Set(OF_INTERPRETER)
   const codeOf = ({ data, end }: Routine) =>
@@ -154,26 +157,42 @@ function usedBy(names: Iterable<string>, plain: Buffer, program: Program) {
 
 const ENCODED = /dup\s+(\d+#)?(\w+)\s*\/(\S+)\s+put\b[ \t]*[\r\n]*/g
 
+const encodedIn = (clear: string) =>
+  Array.from(clear.matchAll(ENCODED), ([line, base, code, name]) => ({
+    line,
+    code: parseInt(code!, base ? parseInt(base) : 10),
+    name: name!,
+  }))
+
 function builtInEncoding(clear: string): NameOfCode {
   if (/\/Encoding\s+StandardEncoding\b/.test(clear)) return standardName
-  const names = new Map<number, string>()
-  for (const [, base, code, name] of clear.matchAll(ENCODED))
-    names.set(parseInt(code!, base ? parseInt(base) : 10), name!)
+  const names = new Map(encodedIn(clear).map(({ code, name }) => [code, name]))
   return (code) => names.get(code)
+}
+
+function withCodes(clear: string, nameNow: (name: string) => string | undefined): string {
+  const lines = encodedIn(clear)
+    .sort((a, b) => a.code - b.code)
+    .flatMap(({ line, name }) => {
+      const now = nameNow(name)
+      return now === undefined ? [] : [line.replace(`/${name}`, () => `/${now}`)]
+    })
+  return clear.replace(ENCODED, () => lines.splice(0).join(''))
 }
 
 const ZEROS = `\n${`${'0'.repeat(64)}\n`.repeat(8)}cleartomark\n`
 
-export type Type1 = { program: Buffer; lengths: readonly [number, number, number] }
+export type Type1 = Glyphs & {
+  emptied(
+    drawn: readonly DrawnFont[],
+    order?: NewOrder,
+  ): { program: Buffer; lengths: readonly [number, number, number] }
+}
 
-export function emptiedType1(
-  program: Buffer,
-  drawn: readonly { font: PDFDict; codes: ReadonlySet<number> }[],
-): Type1 | undefined {
+export function type1In(program: Buffer): Type1 | undefined {
   const whole = withoutMarks(program)
   const written = whole.toString('latin1')
   if (!written.startsWith('%!')) return undefined
-  if (drawn.some(({ font }) => font.has(PDFName.of('DescendantFonts')))) throw refusal()
   const start = /\beexec(?:\r\n|\s)\s*/.exec(written)
   if (!start) throw refusal()
   const clear = written.slice(0, start.index + start[0].length)
@@ -186,13 +205,58 @@ export function emptiedType1(
     close < 0 ? all : Buffer.concat([all.subarray(0, close), Buffer.from('closefile\n')])
 
   const about = read(plain)
-  const { text, glyphs, subroutines, lead } = about
   const builtIn = builtInEncoding(clear)
-  const names = drawn.flatMap(({ font, codes }) =>
-    Array.from(codes, nameOfCodes(font, builtIn)).filter((each) => each !== undefined),
-  )
-  const { usedGlyphs, usedSubroutines } = usedBy(['.notdef', ...names], plain, about)
+  const names = [undefined, ...about.glyphs.keys()]
+  const glyphOf = new Map(names.map((name, glyph) => [name, glyph]))
+  const end = written.includes('cleartomark') ? ZEROS : ''
+  return {
+    count: names.length,
+    isCidKeyed: false,
+    glyphsOf: (font) => {
+      const nameOf = nameOfCodes(font, builtIn)
+      return (code) => [glyphOf.get(nameOf(code)) ?? 0]
+    },
+    outlineOf: (glyph) => {
+      const { data, end } = about.glyphs.get(names[glyph] ?? '') ?? { data: 0, end: 0 }
+      return plain.subarray(data, end)
+    },
+    nameOf: (glyph) => names[glyph],
+    emptied: (drawn, order) => {
+      if (drawn.some(({ font }) => font.has(PDFName.of('DescendantFonts')))) throw refusal()
+      const used = drawn.flatMap(({ font, codes }) =>
+        Array.from(codes, nameOfCodes(font, builtIn)).filter((each) => each !== undefined),
+      )
+      const { usedGlyphs, usedSubroutines } = usedBy(['.notdef', ...used], about)
+      const nameNow = order?.nameNow ?? ((name: string) => name)
+      const inOrder = order?.glyphs.map((glyph) => names[glyph]!)
+      const left = withCodes(clear, (name) =>
+        usedGlyphs.has(name) && !order?.haveNewCodes ? nameNow(name) : undefined,
+      )
+      const kept = inOrder
+        ? inNewOrder(usedGlyphs, inOrder)
+        : [...about.glyphs.keys()].filter((name) => usedGlyphs.has(name))
+      const outlines = withOutlines(about, kept, usedSubroutines, nameNow)
+      const coded = encoded(outlines, KEY_OF_PROGRAM, LEAD_OF_PROGRAM)
+      return {
+        program: Buffer.concat([Buffer.from(left, 'latin1'), coded, Buffer.from(end)]),
+        lengths: [left.length, coded.length, end.length],
+      }
+    },
+  }
+}
 
+const inNewOrder = (used: ReadonlySet<string>, first: readonly string[]): string[] => {
+  const ordered = new Set(['.notdef', ...first].filter((name) => used.has(name)))
+  return [...ordered, ...[...used].filter((name) => !ordered.has(name)).sort()]
+}
+
+const END_OF_OUTLINE = /^\s*(?:ND|\|-|noaccess def|\S+)\s*/
+function withOutlines(
+  { plain, text, glyphs, subroutines, lead }: Program,
+  names: readonly string[],
+  usedSubroutines: ReadonlySet<number>,
+  nameNow: (old: string) => string,
+): Buffer {
   const nothing =
     lead < 0 ? Buffer.of(OP.return) : encoded(Buffer.of(OP.return), KEY_OF_GLYPH, lead)
   const parts: Buffer[] = []
@@ -209,26 +273,22 @@ export function emptiedType1(
   const count = /\/CharStrings\s+\d+/.exec(text)
   if (!count) throw refusal()
   copyTo(count.index)
-  parts.push(Buffer.from(`/CharStrings ${usedGlyphs.size}`))
+  parts.push(Buffer.from(`/CharStrings ${names.length}`))
   done += count[0].length
-  const listed = [...glyphs.values()]
-  listed.forEach(({ name, start }, index) => {
-    if (usedGlyphs.has(name)) return
-    copyTo(start)
-    const { end } = listed[index]!
-    done =
-      listed[index + 1]?.start ??
-      end + /^\s*(?:ND|\|-|noaccess def|\S+)\s*/.exec(text.slice(end, end + 40))![0].length
-  })
-  copyTo(plain.length)
 
-  const left = clear.replace(ENCODED, (line, _base, _code, name: string) =>
-    usedGlyphs.has(name) ? line : '',
+  const listed = [...glyphs.values()]
+  const last = listed.at(-1)!
+  const endOfAll = last.end + END_OF_OUTLINE.exec(text.slice(last.end, last.end + 40))![0].length
+  const endOf = new Map(
+    listed.map(({ name }, index) => [name, listed[index + 1]?.start ?? endOfAll]),
   )
-  const outlines = encoded(Buffer.concat(parts), KEY_OF_PROGRAM, LEAD_OF_PROGRAM)
-  const end = written.includes('cleartomark') ? ZEROS : ''
-  return {
-    program: Buffer.concat([Buffer.from(left, 'latin1'), outlines, Buffer.from(end)]),
-    lengths: [left.length, outlines.length, end.length],
+  copyTo(listed[0]!.start)
+  for (const name of names) {
+    const { start } = glyphs.get(name)!
+    const written = plain.subarray(start + 1 + name.length, endOf.get(name))
+    parts.push(Buffer.from(`/${nameNow(name)}`, 'latin1'), written)
   }
+  done = endOfAll
+  copyTo(plain.length)
+  return Buffer.concat(parts)
 }

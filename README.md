@@ -299,9 +299,13 @@ Two more packages work on files in a program of your own, without a browser wind
 
 ## Supported browsers
 
-Chrome and Edge on a computer. The tests run in Chrome on macOS and in Chromium on Linux. Edge has the same engine but has not been tested by itself.
+Chrome and Edge on a computer. The tests run in Chrome on macOS and in Chromium on Linux. Edge has the same engine. The commands of the PDF editor were also tried in Edge 159, and it did and saved the same as Chrome. The other editors have not been tested in Edge by themselves.
 
-Firefox and Safari are not supported. In one check on Linux, the Word editor opened, changed and saved a document in Firefox 153 and in WebKit 26.5, the engine of Safari, but a new document did not open in WebKit. Excel and PowerPoint have not been tried there.
+Firefox and Safari are not supported. What happened in Firefox 153 and in WebKit 26.5, the engine of Safari:
+
+- Word, in one check on Linux: both opened, changed and saved a document. A new document did not open in WebKit there. It did in the WebKit of macOS.
+- PDF, in one check on macOS: in Firefox, the comments, drawings, forms, text, pictures, changes of pages, redaction, search and saving worked as in Chrome, and so did printing as far as the browser's print dialog. In WebKit the same worked. The list of attachments shows their size there, but not always their name. Text recognition worked in both, and a page took about 5 seconds in WebKit, as in Chrome, and more than a minute in Firefox.
+- Excel and PowerPoint have not been tried there.
 
 ## Speed and memory
 
@@ -314,8 +318,10 @@ Each cell has the browser first and GenOffice's desktop application second:
 | Excel, 10 MB, 1,480,000 cells            | 2.2 / 0.8 s | 3.1 / 2.8 s   | 1,143 / 992 MB |
 | PowerPoint, 100 slides                   | 1.0 / 1.2 s | 0.09 / 0.08 s | 386 / 467 MB   |
 | PowerPoint, 60 photos, 42 MB             | 0.9 / 1.0 s | 0.36 / 0.59 s | 537 / 622 MB   |
+| PDF, 1,000 pages of text, 10 MB          | 0.7 / 0.6 s | 0.66 / 0.13 s | 570 / 580 MB   |
+| PDF, 100 photos, 113 MB                  | 1.6 / 0.4 s | 2.0 / 0.10 s  | 1,091 / 534 MB |
 
-These are medians of two or three runs in Chrome 159 on a Mac with an M4 processor and 16 GB of memory, in windows of the same size, with GenOffice v0.15.893. Memory is that of the tab, and of the window and the main process on the desktop. The first visit downloads 4.5 MB for Word, 9.5 MB for Excel and 5.8 MB for PowerPoint. [CONTRIBUTING.md](CONTRIBUTING.md#the-page-beside-the-desktop-application) says how to measure again.
+These are medians of two or three runs in Chrome 159 on a Mac with an M4 processor and 16 GB of memory, in windows of the same size, with GenOffice v0.15.893. Memory is that of the tab, and of the window and the main process on the desktop. For PDF it is the memory after saving. The first visit downloads 4.5 MB for Word, 9.5 MB for Excel, 5.8 MB for PowerPoint and 1.9 MB for PDF. [CONTRIBUTING.md](CONTRIBUTING.md#the-page-beside-the-desktop-application) says how to measure Word, Excel and PowerPoint again.
 
 ## Not working yet
 
@@ -349,6 +355,7 @@ These are medians of two or three runs in Chrome 159 on a Mac with an M4 process
 - Some signatures of a PDF are listed as ones that cannot be checked: time stamps, RSA-PSS, Ed25519, and the older kinds `adbe.x509.rsa_sha1` and `adbe.pkcs7.sha1`. Whether a certificate was revoked is not checked, as in GenOffice. SHA-1 and RSA keys of 1024 bits count as valid. A signer is trusted by the list of root certificates that Mozilla trusts for e-mail, and only when the PDF holds the root certificate, too. The signers of many countries and companies are not below one of these roots. The editor then says that the content is intact and the signer not trusted.
 - Converting a PDF as exactly as the desktop application does when the document uses a font that a page cannot measure, such as Georgia or Verdana. For Word, HTML and Markdown, GenOffice makes a line smaller when it would not fit in its font. The page knows the widths of Arial, Helvetica, Times New Roman, Courier New, Calibri and Cambria, and leaves Latin lines in other fonts at their size.
 - On a scanned page, `Recognize text` reads Korean, English and digits. Chinese characters, Japanese and signs such as ㎡, ㈜ and ₩ are left out or misread without a warning. Handwriting is not read reliably. Converting a PDF reads its scanned pages in the same way. A page stays a picture, and in Excel becomes a row that says so, when it is a photograph, when you do not want it read, or when it cannot be read. So does a page on colored paper that is not almost white. A page that was read becomes text and tables only, and a photograph on it is not in the new file. These two and the missing pictures of an Excel file are as in GenOffice.
+- In a PDF: choosing the printer, the copies, collation or two sides in the Print dialog of the editor. The dialog of the browser asks for them. A printer that prints on one side only can still do both: a booklet has `Two-sided by hand`, and for other pages print the odd pages and then the even ones. Pages of different sizes go onto the paper of the first page, and a landscape page is turned onto portrait paper, as GenOffice does when it prints through the dialog of the system.
 - In a PDF, `Split pages` hides the rest of a page and does not remove it. Each part still holds the text and the pictures of the whole page, and other programs can show them. Do not use it to take something out of a page. `Redact area` does that.
 - In a PDF, `Merge pages` draws the comments and form fields onto the sheets, as GenOffice does for printing. They are then part of the page: a comment no longer opens, and a field cannot be filled in. A comment or field that is not meant for printing is left out. The new files of `Merge pages` and `Split pages` have no bookmarks. In some programs the fields on cut pages cannot be filled in. Both are as in GenOffice. Pages with a hidden layer are not put on sheets or split.
 - In a PDF, limits for its readers, such as no printing, without an owner password of its own. Whoever opens the file could lift them otherwise, so the editor asks for one. It also refuses a password with letters that nobody could type again, such as invisible ones.

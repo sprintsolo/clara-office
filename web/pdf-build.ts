@@ -90,6 +90,21 @@ export const PDF_REPLACED_MODULES = [
     stub: 'stub/pdf-print-job.ts',
   },
   {
+    id: './print',
+    importer: 'apps/pdf/src/renderer/usePrintJob.ts',
+    stub: 'stub/pdf-print.ts',
+  },
+  {
+    id: './PrintDialog',
+    importer: 'apps/pdf/src/renderer/App.tsx',
+    stub: 'stub/pdf-print-dialog.tsx',
+  },
+  {
+    id: './PageSetupDialog',
+    importer: 'apps/pdf/src/renderer/PrintDialog.tsx',
+    stub: 'stub/pdf-page-setup-dialog.tsx',
+  },
+  {
     id: './PasswordDialog',
     importer: 'apps/pdf/src/renderer/App.tsx',
     stub: 'stub/pdf-password-dialog.tsx',
