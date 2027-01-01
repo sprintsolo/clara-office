@@ -80,8 +80,6 @@
     "tests/docs-modal-open.test.ts",
     "tests/docs-questions.test.ts",
     "tests/pdf-attachments.test.ts",
-    "tests/pdf-compose-genoffice.test.ts",
-    "tests/pdf-compose.test.ts",
     "tests/locked-pdfs.ts",
     "tests/pdf-compose-genoffice.test.ts",
     "tests/pdf-compose.test.ts",

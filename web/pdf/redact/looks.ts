@@ -11,10 +11,10 @@ import {
   type PDFObject,
 } from 'pdf-lib'
 import { formOf } from '../compose/form'
-import { at, dictAt, isText, name, textAt } from '../compose/objects'
+import { at, dictAt, isText, name, textAt, withParents } from '../compose/objects'
 import type { Drawing } from './as-pages'
 import { unpacked } from './content'
-import { annotationsOf, fieldsAbove, isKind, numbersAt, type Annotation } from './file-places'
+import { annotationsOf, isKind, numbersAt, type Annotation } from './file-places'
 import { saidByMarkup } from './markup'
 import type { Rect } from './rects'
 import { isPicture } from './said'
@@ -24,7 +24,7 @@ const [INVISIBLE, HIDDEN] = [1, 2]
 const [PASSWORD, DROPDOWN] = [1 << 13, 1 << 17]
 
 const inherited = (field: PDFDict, key: string): PDFObject | undefined =>
-  fieldsAbove(field)
+  withParents(field)
     .map((each) => at(each, key))
     .find(Boolean)
 
@@ -42,7 +42,7 @@ function lookOf(annotation: PDFDict): PDFRawStream | undefined {
   const ofState = (states: PDFDict) => {
     const state = at(annotation, 'AS')
     if (state instanceof PDFName) return states.lookup(state)
-    const values = fieldsAbove(annotation).map((each) => at(each, 'V'))
+    const values = withParents(annotation).map((each) => at(each, 'V'))
     const chosen = values.find((value) => value instanceof PDFName && states.has(value))
     return states.lookup((chosen as PDFName | undefined) ?? name('Off'))
   }

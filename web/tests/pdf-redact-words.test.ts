@@ -187,6 +187,17 @@ describe('a name of two words is found by each of them', () => {
   )
 })
 
+describe('a short text without a name is found by each of its words', () => {
+  test.each([
+    ['an illness', '[severe diabetes] since May', 'The diabetes ward', ['diabetes']],
+    ['an illness with a capital', '[severe diabetes] since May', 'DIABETES', ['DIABETES']],
+    ['a reason', '[terminated for theft] today', 'theft, and not for a loss', ['theft']],
+    ['a short word of capitals', '[HIV positive] today', 'The HIV ward', ['HIV']],
+    ['a short number', '[Room 412] today', 'Meet in 412', ['412']],
+    ['but not by its small words', '[theft by the van] today', 'the end by the van der Meer', []],
+  ])('%s', (_, marked, text, found) => expect(foundIn(marked, text)).toEqual(found))
+})
+
 describe('words that any text has are left alone', () => {
   test('when only one of them has a capital', () => {
     const marked = '[The company pays Harriet Blackwood on time.] Then the end.'

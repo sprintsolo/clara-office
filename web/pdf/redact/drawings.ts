@@ -36,6 +36,7 @@ import { readAsPages } from './as-pages'
 import { draw, OPERANDS_OF, written, type Draft } from './paths'
 import type { Letter } from './reading'
 import { dotsThatGo, onlySeenIn, pictureWithout, type Goes } from './pictures-behind'
+import { meet } from './rects'
 
 const AS_IT_IS: Matrix = [1, 0, 0, 1, 0, 0]
 /** The thinnest line is one dot of the screen or the paper, whatever width it is given. */
@@ -89,7 +90,6 @@ const matrixOf = ({ dict }: PDFStream): Matrix => {
 }
 const isDash = (lengths: readonly unknown[]) => lengths.some((length) => Number(length) > 0)
 
-const meet = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]
 const common = (a: Box, b: Box): Box => [
   Math.max(a[0], b[0]),
   Math.max(a[1], b[1]),

@@ -4,7 +4,7 @@ import type { PdfBookmark, PdfContent } from '../contract'
 import { attachedFile } from './attached-file'
 import { targetOf } from './targets'
 
-const PROPERTIES = {
+export const NAMES_OF_PROPERTIES = {
   title: 'Title',
   author: 'Author',
   subject: 'Subject',
@@ -88,7 +88,7 @@ export function readAttachments(pdfium: Pdfium, { document }: OpenPdf): PdfConte
 }
 
 export function readProperties(pdfium: Pdfium, { document }: OpenPdf): PdfContent['properties'] {
-  const read = Object.entries(PROPERTIES).map(([name, tag]) => [
+  const read = Object.entries(NAMES_OF_PROPERTIES).map(([name, tag]) => [
     name,
     utf16(pdfium, (start, bytes) => pdfium.FPDF_GetMetaText(document, tag, start, bytes)),
   ])

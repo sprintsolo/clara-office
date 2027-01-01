@@ -1,5 +1,4 @@
 import {
-  decodePDFRawStream,
   PDFArray,
   PDFContentStream,
   PDFDict,
@@ -10,7 +9,7 @@ import {
   type PDFDocument,
   type PDFObject,
 } from 'pdf-lib'
-import { at, dictAt, dictOf, name } from '../compose/objects'
+import { at, bytesIn, dictAt, dictOf, name } from '../compose/objects'
 import { LeftoverError } from './area'
 import { LINE_FEED, Reader, type Operand } from './tokens'
 
@@ -73,7 +72,7 @@ export function unpacked(stream: PDFObject | undefined): Uint8Array {
   if (!(stream instanceof PDFRawStream) || usesPredictor(stream.dict))
     throw new LeftoverError('Part of the file is packed in a way that cannot be read', [])
   try {
-    return decodePDFRawStream(stream).decode()
+    return bytesIn(stream)
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error)
     throw new LeftoverError(`Part of the file cannot be unpacked: ${why}`, [])

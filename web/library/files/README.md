@@ -318,6 +318,7 @@ let answer = await redact(areas)
 if (
   answer.status === 'failed' &&
   answer.step === 'apply' &&
+  answer.places.length > 0 &&
   answer.places.every(({ rect }) => rect)
 ) {
   console.log('The pages show parts of the name here as well:', answer.places)
@@ -332,7 +333,7 @@ for (const { before, after } of answer.changes) console.log(before, after)
 The second call is for places that `find` did not name, such as a line with only `Mr. Blackwood`. Look at these places before you add them, because all that stands in them goes.
 
 - **`redact` stands alone in its list.** With another edit beside it, the answer is `failed`. Call `edit` once for `redact` and once for the others.
-- **`areas` are places on pages**, as `find` gives them. A letter that reaches into an area goes as a whole, and so does everything under the area: comments with their answers, links and form fields. When a letter that you want to keep stands so close that it goes as well, make the area smaller by a point. An area with nothing in it is `failed`, because a wrong place would otherwise look like a redaction.
+- **`areas` are places on pages**, as `find` gives them. A letter that reaches into an area goes as a whole, and so does everything under the area: comments with their answers wherever these stand, links, and form fields as a whole. `changes` does not name them. When a letter that you want to keep stands so close that it goes as well, make the area smaller by a point. An area with nothing in it is `failed`, because a wrong place would otherwise look like a redaction.
 - **`elsewhere: 'refuse'`** is the default. When a page still shows removed words outside of the areas, also as the value of a form field or as a comment that is written on the page, the answer is `failed` and `places` has these places. With `elsewhere: 'keep'` they stay, and `stillShown` of the answer has each text with its places. Some files do not say which letters a text is. When the words can be such a text outside of the areas, its place is given in the same way, and its `text` in `stillShown` is `null`.
 - **`unreadableFiles: 'refuse'`** is the default as well. When the words can be in an attached file that the library can not look into, such as a picture, the answer is `failed`, and `places` has its name. `'drop'` takes such files out, and `'keep'` leaves them in the new file.
 - **A signed file is `signed`**, also when you allow changes after signing, because what was signed has to stay in the file.
@@ -340,26 +341,27 @@ The second call is for places that `find` did not name, such as a line with only
 
 These parts of the file are cleaned:
 
-| Part                                                                  | What becomes of it                                                                                                                                                                                                |
-| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Properties, bookmarks, comments, form values, names of fields         | `■■■` takes the place of the words, and `***` in the value of a check box or a radio button. A property that holds the words in a form that can not be kept goes: its `property` is then `Metadata`. In `changes` |
-| Attached files                                                        | A file with the words in its content goes, with the comment that holds it and the answers to that. One with the words in its name gets another name. In `changes`                                                 |
-| Links whose address has the words                                     | They go. In `changes`                                                                                                                                                                                             |
-| Scripts with the words                                                | They go, and are not in `changes`. A field that was calculated by one keeps its value                                                                                                                             |
-| Accessibility texts, page labels, names of layers and of destinations | `■■■` takes the place of the words. They are not in `changes`                                                                                                                                                     |
-| Notes inside the pictures that stay, such as who took a photo         | Those with the words go, and the picture stays as it is. They are not in `changes`                                                                                                                                |
-| Small pictures of the pages                                           | Those of the pages with an area go. They are not in `changes`                                                                                                                                                     |
-| Fonts                                                                 | The shapes of letters that no page shows any more go. A font in the file whose name has the words gets another name. When the file only names such a font, the answer is `failed`                                 |
-| Earlier versions of the file                                          | They are not in the new file                                                                                                                                                                                      |
+| Part                                                                  | What becomes of it                                                                                                                                                                                                             |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Properties, bookmarks, comments, form values, names of fields         | `■■■` takes the place of the words, and `***` in names and in the value of a check box or a radio button. A property that holds the words in a form that can not be kept goes: its `property` is then `Metadata`. In `changes` |
+| Attached files                                                        | A file with the words in its content goes, with the comment that holds it and the answers to that. One with the words in its name gets another name. `changes` has the file                                                    |
+| Links whose address has the words                                     | They go. In `changes`                                                                                                                                                                                                          |
+| Scripts with the words                                                | They go, and are not in `changes`. A field that was calculated by one keeps its value                                                                                                                                          |
+| Accessibility texts, page labels, names of layers and of destinations | `■■■` takes the place of the words, and `***` in the name of a destination. Of these, `changes` has only the links to such a destination                                                                                       |
+| Notes inside the pictures that stay, such as who took a photo         | Those with the words go, and the picture stays as it is. They are not in `changes`                                                                                                                                             |
+| Small pictures of the pages                                           | Those of the pages with an area go. They are not in `changes`                                                                                                                                                                  |
+| Fonts                                                                 | The shapes of letters that no page shows any more go. A font in the file whose name has the words gets another name. When the file only names such a font, the answer is `failed`                                              |
+| What a program kept in the file for itself (`PieceInfo`)              | It goes, also without the words. It is not in `changes`                                                                                                                                                                        |
+| Earlier versions of the file                                          | They are not in the new file                                                                                                                                                                                                   |
 
 **How words are looked for.** Upper and lower case are the same. These are looked for:
 
 - The whole text that was removed, and each line of it that has three words or more.
-- Of a text of up to four words, each word that tells something. A removed `Harriet Blackwood` also finds `Mr. Blackwood`, and `hblackwood` in a mail address, a web address or a login.
+- Of a text of up to four words, each word and number with three letters or digits or more, and each Korean, Chinese or Japanese word of two. A removed `Harriet Blackwood` also finds `Mr. Blackwood`, and `hblackwood` in a mail address, a web address or a login. A removed `severe diabetes` also finds `diabetes`. Small words, such as `the`, `with` and `Ltd`, are not looked for alone. A word that was removed with a capital letter, and that the file also shows without one, such as `Brown`, is found only with its capital letter.
 - Of a longer text, the words that are likely to tell who or what is meant: names, which are words that begin with a capital letter, Korean names with a usual family name, numbers with four digits or more, mail addresses and logins. A word that the file also shows without its capital letter is no name.
 - In the parts that no page shows, also every other removed word that the pages no longer show anywhere.
 
-Other Korean, Chinese and Japanese words of a longer text are not looked for one by one in what the pages show. When a name is part of a long passage, look for the name with `find` and pass its places too.
+The other words of a longer text are not looked for one by one in what the pages show, because nearly every page has some of them. When a long passage has a name or a word that must not stand anywhere, such as an illness, look for it with `find` and pass its places too.
 
 What it does not find or hide:
 

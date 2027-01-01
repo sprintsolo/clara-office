@@ -14,7 +14,7 @@ import {
   dropSmallPictures,
   dropTagsOfGoneForms,
 } from './redact/drop'
-import { placeFinderOf } from './redact/file-places'
+import { pagesThatUse, placeFinderOf } from './redact/file-places'
 import { drawTheSame, emptyFonts } from './redact/fonts'
 import { isShownAt, keptIn, type ShownPlace } from './redact/kept'
 import { dropNotes } from './redact/notes'
@@ -223,7 +223,7 @@ export async function redactForGood(
   if (!(await drawTheSame(cut, finished, fonts)))
     throw new LeftoverError(
       'A font cannot be cleaned of the removed letters without changing the others',
-      [],
+      pagesThatUse(document, new Set(fonts.map((font) => document.context.lookup(font)!))),
     )
   return {
     bytes: finished,

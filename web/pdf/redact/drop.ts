@@ -1,4 +1,4 @@
-import { PDFArray, PDFDict, PDFRef, type PDFDocument, type PDFObject } from 'pdf-lib'
+import { PDFDict, PDFRef, type PDFDocument, type PDFObject } from 'pdf-lib'
 import {
   arrayAt,
   at,
@@ -13,14 +13,9 @@ import {
   setNames,
 } from '../compose/objects'
 import { dropFields } from '../compose/form'
+import { partsOf } from '../compose/tags'
 import { dropWhatNothingRefersTo } from '../unreferenced'
 import { annotationsOf, isKind } from './file-places'
-
-const partsOf = (element: PDFDict): PDFObject[] => {
-  const parts = element.get(name('K'))
-  const list = element.context.lookup(parts)
-  return list instanceof PDFArray ? list.asArray() : parts ? [parts] : []
-}
 
 export function drop(document: PDFDocument, wanted: Iterable<PDFObject>): void {
   const { context, catalog } = document

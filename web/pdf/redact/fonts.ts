@@ -11,6 +11,7 @@ import { at, dictAt, name } from '../compose/objects'
 import { LeftoverError } from './area'
 import { unpacked } from './content'
 import { drawnCodesOf, type DrawnCodes } from './drawn-codes'
+import { pagesThatUse } from './file-places'
 import { codesOfFont } from './fonts/character-map'
 import {
   areOfWholeAlphabets,
@@ -27,9 +28,8 @@ import { emptyType3 } from './fonts/type3'
 
 export { drawTheSame } from './fonts/draw-the-same'
 
-const PROGRAMS = ['FontFile', 'FontFile2', 'FontFile3'].map(name)
-/** What lists the letters of the font again, and no viewer needs. */
-const LISTS = ['CharSet', 'CIDSet'].map(name)
+export const PROGRAMS = ['FontFile', 'FontFile2', 'FontFile3'].map(name)
+const LISTS_THAT_NO_VIEWER_NEEDS = ['CharSet', 'CIDSet'].map(name)
 const TAG_OF_SUBSET = /^[A-Z]{6}\+/
 
 const describedIn = (font: PDFDict) => dictAt(descendantOf(font) ?? font, 'FontDescriptor')
@@ -95,6 +95,19 @@ async function emptiedProgram(
   )
 }
 
+async function namingPages<T>(
+  document: PDFDocument,
+  fonts: readonly PDFDict[],
+  work: () => T | Promise<T>,
+): Promise<T> {
+  try {
+    return await work()
+  } catch (error) {
+    if (!(error instanceof LeftoverError)) throw error
+    throw new LeftoverError(error.message, pagesThatUse(document, new Set(fonts)))
+  }
+}
+
 /** PDFium writes each object under the number that it had, so the fonts of `before` are found in `document`. */
 export async function emptyFonts(document: PDFDocument, before: DrawnCodes): Promise<PDFRef[]> {
   const { context } = document
@@ -116,14 +129,15 @@ export async function emptyFonts(document: PDFDocument, before: DrawnCodes): Pro
   for (const program of lost) {
     if (isTypedWith.has(program)) continue
     const drawn = toEmpty.filter((each) => each.program === program)
-    const left = await emptiedProgram(document, program, drawn)
-    for (const descriptor of new Set(drawn.map(({ font }) => describedIn(font)!)))
+    const fonts = drawn.map(({ font }) => font)
+    const left = await namingPages(document, fonts, () => emptiedProgram(document, program, drawn))
+    for (const descriptor of new Set(fonts.map((font) => describedIn(font)!)))
       for (const key of PROGRAMS) if (descriptor.get(key) === program) descriptor.set(key, left)
   }
   for (const { font, codes } of toEmpty) {
     const descriptor = describedIn(font)
-    for (const list of LISTS) descriptor?.delete(list)
-    emptyDict(document, font, codes)
+    for (const list of LISTS_THAT_NO_VIEWER_NEEDS) descriptor?.delete(list)
+    await namingPages(document, [font], () => emptyDict(document, font, codes))
   }
   return toEmpty.flatMap(({ key }) => (key instanceof PDFRef ? [key] : []))
 }

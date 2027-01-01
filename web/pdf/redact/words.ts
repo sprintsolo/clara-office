@@ -1,6 +1,7 @@
 import { Finder, phraseOf, wordOf, type Pattern } from './finder'
-import { fold, isHangul, isIdeographic, isNumber } from './folded'
+import { fold, isHangul, isNumber, isWithoutAlphabet } from './folded'
 import { isKoreanName, namesIn } from './names'
+import { isSmallWord } from './small-words'
 import type { Gone, Range } from './text-ranges'
 
 export type Words = {
@@ -25,7 +26,6 @@ const lettersOf = (text: string) => fold(text).letters
 const withWholeWords = (text: string) => text.replace(/[-\u2010\u00ad]+\r?\n(?=\p{Ll})/gu, '')
 const wordsOf = (text: string) => text.split(/\s+/).filter((word) => lettersOf(word))
 const partsOf = (text: string) => text.normalize('NFC').match(PARTS) ?? []
-const isWithoutAlphabet = (letters: string) => isHangul(letters) || isIdeographic(letters)
 const digitsIn = (letters: string) => letters.match(/\p{Nd}/gu)?.length ?? 0
 
 const withoutParticle = (letters: string): string[] => {
@@ -82,10 +82,11 @@ function tells(word: string, isInLongRun: boolean, { isInLowerCase }: Vocabulary
     return isInLongRun
       ? withoutParticle(letters).some(isKoreanName)
       : letters.length >= FEWEST_WITHOUT_ALPHABET
-  if (isNumber(letters) || isInLowerCase(letters)) return false
-  const hasCase = word.toUpperCase() !== word.toLowerCase()
-  if (!hasCase) return !isInLongRun && letters.length >= FEWEST_LETTERS
-  if (!/^\p{Lu}/u.test(word)) return false
+  if (!isInLongRun) {
+    if (letters.length < FEWEST_LETTERS || isSmallWord(letters)) return false
+    return LOWER_CASE_WORD.test(word) || !isInLowerCase(letters)
+  }
+  if (isNumber(letters) || isInLowerCase(letters) || !/^\p{Lu}/u.test(word)) return false
   return letters.length >= (word === word.toUpperCase() ? FEWEST_CAPITALS : FEWEST_LETTERS)
 }
 

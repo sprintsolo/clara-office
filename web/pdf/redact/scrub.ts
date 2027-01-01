@@ -11,7 +11,7 @@ import { isText, name, type Text } from '../compose/objects'
 import { dropActionsWith } from './actions'
 import { LeftoverError, type RedactedPlace } from './area'
 import { contentOf, fill, replaced, unpacked, withContent, type Change } from './content'
-import { knownPlacesIn, propertiesOf } from './file-places'
+import { knownPlacesIn, placeFinderOf, propertiesOf } from './file-places'
 import type { Finder } from './finder'
 import { isKept, type Kept } from './kept'
 import { maskedMarkup } from './markup'
@@ -59,8 +59,8 @@ class Scrubber {
       const isUsedAsName =
         place.value instanceof PDFName ||
         (isText(place.value) && isIdentifier(place, this.isField(place.dict)))
-      if (place.at instanceof PDFName) this.#names.isTaken(place.at)
-      if (isUsedAsName) this.#names.isTaken(place.value as PDFName | Text)
+      if (place.at instanceof PDFName) this.#names.take(place.at)
+      if (isUsedAsName) this.#names.take(place.value as PDFName | Text)
     }
     for (const place of places) {
       if (isKept(this.kept, place)) continue
@@ -129,7 +129,7 @@ class Scrubber {
         under === 'XFA'
           ? 'The file holds its form a second time, in the form of XFA, and what was removed is still written there'
           : `What was removed is still written in a part of the file that cannot be changed (${under})`,
-        [],
+        placeFinderOf(this.document)(place),
       )
     this.touch(place)
     const said = readingsOf(unpacked(stream)).find(

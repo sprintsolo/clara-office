@@ -30,7 +30,7 @@ export class NewNames {
 
   constructor(readonly finder: Finder) {}
 
-  isTaken(name: PDFName | Text): void {
+  take(name: PDFName | Text): void {
     for (const text of readingsOf(name.asBytes())) this.#taken.add(text)
   }
 

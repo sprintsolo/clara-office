@@ -1,5 +1,5 @@
 import type { Finder } from './finder'
-import { fold, isHangul, isIdeographic } from './folded'
+import { fold, isWithoutAlphabet } from './folded'
 import type { ShownPlace } from './kept'
 import type { Letter, PageText, Reading } from './reading'
 import { around, type Rect } from './rects'
@@ -21,7 +21,7 @@ type Said = string | typeof UNREAD
 const MOST_IN_ONE = 3
 
 function canBe(letters: readonly Said[], word: string): boolean {
-  const isInside = isHangul(word) || isIdeographic(word)
+  const isInside = isWithoutAlphabet(word)
   const most = isInside ? 1 : MOST_IN_ONE
   const goesOn = (at: number, done: number): boolean => {
     if (done === word.length) return isInside || at === letters.length
