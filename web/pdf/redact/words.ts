@@ -1,6 +1,7 @@
 import { Finder, phraseOf, wordOf, type Pattern } from './finder'
 import { fold, isHangul, isNumber, isWithoutAlphabet } from './folded'
 import { isKoreanName, namesIn } from './names'
+import { isSmallWord } from './small-words'
 import type { Gone, Range } from './text-ranges'
 
 export type Words = {
@@ -81,10 +82,11 @@ function tells(word: string, isInLongRun: boolean, { isInLowerCase }: Vocabulary
     return isInLongRun
       ? withoutParticle(letters).some(isKoreanName)
       : letters.length >= FEWEST_WITHOUT_ALPHABET
-  if (isNumber(letters) || isInLowerCase(letters)) return false
-  const hasCase = word.toUpperCase() !== word.toLowerCase()
-  if (!hasCase) return !isInLongRun && letters.length >= FEWEST_LETTERS
-  if (!/^\p{Lu}/u.test(word)) return false
+  if (!isInLongRun) {
+    if (letters.length < FEWEST_LETTERS || isSmallWord(letters)) return false
+    return LOWER_CASE_WORD.test(word) || !isInLowerCase(letters)
+  }
+  if (isNumber(letters) || isInLowerCase(letters) || !/^\p{Lu}/u.test(word)) return false
   return letters.length >= (word === word.toUpperCase() ? FEWEST_CAPITALS : FEWEST_LETTERS)
 }
 
