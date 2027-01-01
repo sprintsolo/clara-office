@@ -27,9 +27,8 @@ import { emptyType3 } from './fonts/type3'
 
 export { drawTheSame } from './fonts/draw-the-same'
 
-const PROGRAMS = ['FontFile', 'FontFile2', 'FontFile3'].map(name)
-/** What lists the letters of the font again, and no viewer needs. */
-const LISTS = ['CharSet', 'CIDSet'].map(name)
+export const PROGRAMS = ['FontFile', 'FontFile2', 'FontFile3'].map(name)
+const LISTS_THAT_NO_VIEWER_NEEDS = ['CharSet', 'CIDSet'].map(name)
 const TAG_OF_SUBSET = /^[A-Z]{6}\+/
 
 const describedIn = (font: PDFDict) => dictAt(descendantOf(font) ?? font, 'FontDescriptor')
@@ -122,7 +121,7 @@ export async function emptyFonts(document: PDFDocument, before: DrawnCodes): Pro
   }
   for (const { font, codes } of toEmpty) {
     const descriptor = describedIn(font)
-    for (const list of LISTS) descriptor?.delete(list)
+    for (const list of LISTS_THAT_NO_VIEWER_NEEDS) descriptor?.delete(list)
     emptyDict(document, font, codes)
   }
   return toEmpty.flatMap(({ key }) => (key instanceof PDFRef ? [key] : []))

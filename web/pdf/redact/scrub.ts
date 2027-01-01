@@ -59,8 +59,8 @@ class Scrubber {
       const isUsedAsName =
         place.value instanceof PDFName ||
         (isText(place.value) && isIdentifier(place, this.isField(place.dict)))
-      if (place.at instanceof PDFName) this.#names.isTaken(place.at)
-      if (isUsedAsName) this.#names.isTaken(place.value as PDFName | Text)
+      if (place.at instanceof PDFName) this.#names.take(place.at)
+      if (isUsedAsName) this.#names.take(place.value as PDFName | Text)
     }
     for (const place of places) {
       if (isKept(this.kept, place)) continue

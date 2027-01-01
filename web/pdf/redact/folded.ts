@@ -17,8 +17,9 @@ const GAPS = /[\p{P}\p{S}\p{Z}\p{Cc}\p{Cf}]/gu
 const NUMBERS = /\d{1,3}(?:,\d{3})+(?:\.\d+)?(?!\d)|\d+\.\d+(?![.\d])/g
 
 export const isHangul = (text: string) => /^\p{Script=Hangul}+$/u.test(text)
-export const isIdeographic = (text: string) =>
+const isIdeographic = (text: string) =>
   /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u.test(text)
+export const isWithoutAlphabet = (text: string) => isHangul(text) || isIdeographic(text)
 export const isNumber = (text: string) => /^\p{Nd}+$/u.test(text)
 
 function kindOf(said: string): Kind {

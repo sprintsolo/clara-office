@@ -1,5 +1,5 @@
 import { Finder, phraseOf, wordOf, type Pattern } from './finder'
-import { fold, isHangul, isIdeographic, isNumber } from './folded'
+import { fold, isHangul, isNumber, isWithoutAlphabet } from './folded'
 import { isKoreanName, namesIn } from './names'
 import type { Gone, Range } from './text-ranges'
 
@@ -25,7 +25,6 @@ const lettersOf = (text: string) => fold(text).letters
 const withWholeWords = (text: string) => text.replace(/[-\u2010\u00ad]+\r?\n(?=\p{Ll})/gu, '')
 const wordsOf = (text: string) => text.split(/\s+/).filter((word) => lettersOf(word))
 const partsOf = (text: string) => text.normalize('NFC').match(PARTS) ?? []
-const isWithoutAlphabet = (letters: string) => isHangul(letters) || isIdeographic(letters)
 const digitsIn = (letters: string) => letters.match(/\p{Nd}/gu)?.length ?? 0
 
 const withoutParticle = (letters: string): string[] => {

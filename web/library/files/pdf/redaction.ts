@@ -1,9 +1,15 @@
-import { LeftoverError, redactForGood, type RedactedPlace } from '../../../pdf/redact'
+import {
+  LeftoverError,
+  redactForGood,
+  type RedactedPlace,
+  type RedactOptions,
+} from '../../../pdf/redact'
 import type { Change, Done, PagePlace, PdfContent, PdfPartPlace, PdfRect } from '../contract'
 import { EditFailure, WrongPlace } from '../editing'
 import { list, object, oneOf } from '../fields'
 import type { Expected } from './effect'
 import type { Look } from './look'
+import { NAMES_OF_PROPERTIES } from './outside-pages'
 import { isOfOneColor } from './pictures'
 import { meet, rounded } from './rects'
 import {
@@ -18,11 +24,7 @@ import {
 } from './rule'
 
 type Area = Required<PagePlace>
-type Given = {
-  areas: readonly Area[]
-  elsewhere?: 'refuse' | 'keep'
-  unreadableFiles?: 'refuse' | 'drop' | 'keep'
-}
+type Given = { areas: readonly Area[] } & Partial<RedactOptions>
 export type Redacted = {
   bytes: Uint8Array
   areas: readonly Area[]
@@ -91,12 +93,11 @@ export function assertHoldSomething(
   }
 }
 
-const PROPERTIES = ['title', 'author', 'subject', 'keywords', 'creator', 'producer']
-
 function placeOf(place: RedactedPlace): PagePlace | PdfPartPlace {
   if ('page' in place) return { ...place, ...(place.rect && { rect: rounded(place.rect) }) }
   if (!('property' in place)) return place
-  const known = PROPERTIES.find((name) => name === place.property.toLowerCase())
+  const [known] =
+    Object.entries(NAMES_OF_PROPERTIES).find(([, name]) => name === place.property) ?? []
   return known ? { property: known } : place
 }
 

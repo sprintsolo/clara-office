@@ -1,6 +1,7 @@
 import type { PDFDict, PDFDocument } from 'pdf-lib'
+import { withParents } from '../compose/objects'
 import type { Area } from './area'
-import { annotationsOf, fieldsAbove, isKind } from './file-places'
+import { annotationsOf, isKind } from './file-places'
 import { meet } from './rects'
 import type { Place } from './said'
 
@@ -21,7 +22,7 @@ export function keptIn(document: PDFDocument, shown: readonly ShownPlace[]): Kep
   for (const { dict, page, rect } of annotationsOf(document)) {
     if (!isShownAt(shown, { page, rect })) continue
     if (isKind(dict, 'FreeText')) kept.set(dict, OF_TEXT_BOX)
-    if (isKind(dict, 'Widget')) for (const field of fieldsAbove(dict)) kept.set(field, OF_FIELD)
+    if (isKind(dict, 'Widget')) for (const field of withParents(dict)) kept.set(field, OF_FIELD)
   }
   return kept
 }

@@ -5,6 +5,7 @@ import { fill, unpacked } from './content'
 import { drop } from './drop'
 import { knownPlacesIn } from './file-places'
 import type { Finder } from './finder'
+import { PROGRAMS } from './fonts'
 import { withoutWordsInNames } from './fonts/names-in-program'
 import { descendantOf } from './fonts/open-type'
 import { pictureWithoutNotes } from './picture-notes'
@@ -12,7 +13,6 @@ import { saidByName } from './said'
 import type { Changed } from './scrub'
 import { readingsAmid } from './text-bytes'
 
-const PROGRAMS = ['FontFile', 'FontFile2', 'FontFile3'].map(name)
 const NAMES = ['BaseFont', 'FontName'].map(name)
 
 function refuseFontsThatAreOnlyNamed(document: PDFDocument, finder: Finder): void {

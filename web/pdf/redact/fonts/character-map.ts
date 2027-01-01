@@ -12,7 +12,7 @@ export type CharacterMap = {
 
 export const numberIn = (bytes: Uint8Array): number =>
   bytes.reduce((number, byte) => number * 256 + byte, 0)
-export const bytesOf = (number: number, length: number): Uint8Array =>
+const bytesOf = (number: number, length: number): Uint8Array =>
   Uint8Array.from({ length }, (_, index) => Math.floor(number / 256 ** (length - 1 - index)) % 256)
 
 const codesFrom = (low: Operand | undefined, high: Operand | undefined): Codes | undefined =>

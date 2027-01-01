@@ -1,5 +1,5 @@
 import { withoutEscapes } from './escapes'
-import { fold, isHangul, isIdeographic, isNumber } from './folded'
+import { fold, isHangul, isNumber, isWithoutAlphabet } from './folded'
 import type { Range } from './text-ranges'
 
 export type Pattern = {
@@ -11,8 +11,6 @@ export type Pattern = {
 
 export const MASK = '■■■'
 const TELLS_BY_ITSELF = 8
-
-const isWithoutAlphabet = (letters: string) => isHangul(letters) || isIdeographic(letters)
 
 export function wordOf(letters: string): Pattern {
   if (isHangul(letters) && letters.length === 2) return { letters, edges: 'either' }

@@ -1,5 +1,14 @@
 import { PDFDict, PDFName, PDFNumber, type PDFDocument, type PDFObject } from 'pdf-lib'
-import { at, dictAt, dictOf, entriesOf, itemsAt, name, textAt } from '../compose/objects'
+import {
+  at,
+  dictAt,
+  dictOf,
+  entriesOf,
+  itemsAt,
+  name,
+  textAt,
+  withParents,
+} from '../compose/objects'
 import { formOf } from '../compose/form'
 import type { Area, RedactedPlace } from './area'
 import type { Place } from './said'
@@ -23,23 +32,11 @@ export const annotationsOf = (document: PDFDocument): Annotation[] =>
     }),
   )
 
-export const isKind = (annotation: PDFDict, ...kinds: string[]) =>
-  kinds.some((kind) => at(annotation, 'Subtype') === name(kind))
+export const isKind = (annotation: PDFDict, kind: string) =>
+  at(annotation, 'Subtype') === name(kind)
 
-function* above(field: PDFDict): Generator<PDFDict> {
-  const seen = new Set<PDFDict>()
-  for (
-    let each: PDFDict | undefined = field;
-    each && !seen.has(each);
-    each = dictAt(each, 'Parent')
-  ) {
-    seen.add(each)
-    yield each
-  }
-}
-export const fieldsAbove = (widget: PDFDict): PDFDict[] => [...above(widget)]
 const fieldNameOf = (field: PDFDict): string =>
-  fieldsAbove(field)
+  withParents(field)
     .flatMap((each) => textAt(each, 'T') ?? [])
     .reverse()
     .join('.')
