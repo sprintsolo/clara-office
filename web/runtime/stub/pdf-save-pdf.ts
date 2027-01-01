@@ -74,15 +74,25 @@ export const savePdfToPath: typeof original.savePdfToPath = async (source, targe
       const passwordOfSource = (decryption ?? encryption)?.userPassword ?? ''
       await noteXfaFormThatSavingDrops((await decryptDocument(file, passwordOfSource)).bytes)
     }
-    const skips = await original.savePdfToPath(source, beside, others)
-    const written = await read(beside)
-    const isAppended = Buffer.compare(written.subarray(0, file.length), file) === 0
-    if (isMadeAnew || (!isAppended && mayCarrySignature(written))) {
-      const make = (unlocked: Uint8Array) => {
-        if (redactions) return redacted(unlocked, redactions, request.staticFormFills)
-        return isMadeAnew ? withPagesOf(unlocked, request) : withoutSignatures('save', unlocked)
-      }
-      await writeFile(beside, await lockedAsBefore(written, make, password))
+    const write = (from: string) => original.savePdfToPath(from, beside, others)
+    const writeUnsigned = async () => {
+      const unsign = (unlocked: Uint8Array) => withoutSignatures('save', unlocked)
+      await writeFile(beside, await lockedAsBefore(file, unsign, decryption?.userPassword))
+      return write(beside)
+    }
+    const isSigned = mayCarrySignature(file)
+    let skips = await (isSigned && !mayBeAppended ? writeUnsigned() : write(source))
+    if (isSigned && mayBeAppended) {
+      const written = await read(beside)
+      const isAppended = Buffer.compare(written.subarray(0, file.length), file) === 0
+      if (!isAppended) skips = await writeUnsigned()
+    }
+    if (isMadeAnew) {
+      const make = (unlocked: Uint8Array) =>
+        redactions
+          ? redacted(unlocked, redactions, request.staticFormFills)
+          : withPagesOf(unlocked, request)
+      await writeFile(beside, await lockedAsBefore(await read(beside), make, password))
     }
     if (encryption) await assertOpensWith(password, await read(beside), loadPdfium)
     return skips

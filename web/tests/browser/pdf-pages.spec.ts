@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
-import { PDFDocument } from 'pdf-lib'
+import { decodePDFRawStream, PDFDocument, PDFRawStream } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import { pdfOf, withXfa } from '../../library/files/tests/pdfs'
+import { pdfOf, stream, withXfa } from '../../library/files/tests/pdfs'
 import { encryptDocument, isPasswordOfOwner } from '../../pdf/lock'
 import { AUTHORITY, issue, PERSON } from '../certificates'
 import { fileWithParts, partsOf } from '../pdf-parts'
@@ -313,6 +313,62 @@ test('a signature in a PDF with a password goes with the first save, and the per
   await partsBehindLock(saved)
   await expect(notice(page)).toContainText('Could not be kept: digital signatures.')
   await expect(signatures(page)).toHaveCount(0)
+})
+
+async function streamsIn(file: Uint8Array): Promise<string> {
+  const { context } = await PDFDocument.load(file, { updateMetadata: false })
+  return context
+    .enumerateIndirectObjects()
+    .map(([, object]) =>
+      object instanceof PDFRawStream
+        ? Buffer.from(decodePDFRawStream(object).decode()).toString('latin1')
+        : '',
+    )
+    .join('\n')
+}
+const ATTACHED = 'three million won'
+const signedWithAssociatedFile = () =>
+  signedBy(
+    issue('Alice', issue('Root', null, AUTHORITY), PERSON),
+    pdfOf(
+      [{}, {}],
+      [
+        '<< /Type /Filespec /F (quote.txt) /UF (quote.txt) /AFRelationship /Data /EF << /F 101 0 R >> >>',
+        stream(ATTACHED, '/Type /EmbeddedFile'),
+      ],
+      '/Names << /EmbeddedFiles << /Names [(quote.txt) 100 0 R] >> >> /AF [100 0 R]',
+    ),
+  )
+async function removeAttachment(page: Page) {
+  await tab(page, 'View')
+  await tool(page, 'Attachments')
+  await page.locator('.pdf-attachment').getByRole('button', { name: 'Remove' }).click()
+}
+
+test('a removed attachment leaves a signed PDF when a page goes with it', async ({ page }) => {
+  const signed = await signedWithAssociatedFile()
+  expect(await streamsIn(signed)).toContain(ATTACHED)
+  await start(page, signed)
+  const save = saver(page)
+  await goTo(page, 2)
+  await tool(page, 'Delete page')
+  await removeAttachment(page)
+  expect(await streamsIn(await save())).not.toContain(ATTACHED)
+})
+
+test('a removed attachment leaves a signed PDF when its password goes with it', async ({
+  page,
+}) => {
+  await start(page, await locked(await signedWithAssociatedFile()), 'owner')
+  const save = saver(page)
+  await tab(page, 'Annotate')
+  await tool(page, 'Protect')
+  await page
+    .locator('.pdf-protect-dialog')
+    .getByRole('button', { name: /Remove/ })
+    .click()
+  await removeAttachment(page)
+  expect(await streamsIn(await save())).not.toContain(ATTACHED)
 })
 
 test('a smaller copy of a signed PDF has no signature, and the open PDF keeps its own', async ({
