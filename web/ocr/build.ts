@@ -36,8 +36,25 @@ const IGNORE_SAVED_WORDS = `{
   if (saved > 0 && (saved === body.length || isMostlySaved)) chars = []
 }`
 
+const PLACE_OF_LINE = 'const offset = input.lineXOffsets?.[lineIndex] ?? 0'
+const AXES_OF_LINE = `a,
+                      b,
+                      c,
+                      d,
+                      input.origin[0]`
+
 type Changes = readonly (readonly [original: string, replacement: string])[]
-const CHANGES_OF_CONVERTER: Record<string, Changes> = {
+const CHANGES: Record<string, Changes> = {
+  'apps/pdf/src/main/text-edit.ts': [
+    [
+      PLACE_OF_LINE,
+      `m._FPDFPageObj_GetBounds(obj, matrixPtr, matrixPtr + 4, matrixPtr + 8, matrixPtr + 12)
+                  const widthInFont = m.HEAPF32[(matrixPtr + 8) >> 2]
+                  const stretch = input.widthOnScan && widthInFont > 0 ? input.widthOnScan / widthInFont : 1
+                  ${PLACE_OF_LINE}`,
+    ],
+    [AXES_OF_LINE, AXES_OF_LINE.replace('a,', 'a * stretch,').replace('b,', 'b * stretch,')],
+  ],
   // GenOffice names a Chinese font, which has no Korean letters.
   'packages/pdf2docx/src/ocr.ts': [
     ["const OCR_FONT_CJK = 'SimSun'", "const OCR_FONT_CJK = 'Malgun Gothic'"],
@@ -80,12 +97,12 @@ export function textRecognition(repo: string): Plugin {
         if (!code.includes(ADDRESS_OF_RUNTIME)) this.error('the runtime names its file differently')
         return { code: code.replaceAll(ADDRESS_OF_RUNTIME, 'new URL(location.href)'), map: null }
       }
-      const changes = CHANGES_OF_CONVERTER[relative(repo, id)]
+      const changes = CHANGES[relative(repo, id)]
       if (!changes) return null
       let changed = code
       for (const [original, replacement] of changes) {
         if (changed.split(original).length !== 2)
-          this.error(`the converter treats recognized text differently: ${original}`)
+          this.error(`GenOffice treats recognized text differently: ${original}`)
         changed = changed.replace(original, replacement)
       }
       return { code: changed, map: null }

@@ -166,6 +166,46 @@ test('the words of a scan are read when the person asks, and lie on their places
   expect(problems).toEqual([])
 })
 
+async function scanInWideLetters(page: Page, words: readonly string[]) {
+  const { picture, places } = await page.evaluate((words) => {
+    const canvas = document.createElement('canvas')
+    ;[canvas.width, canvas.height] = [1190, 400]
+    const context = canvas.getContext('2d')!
+    context.fillStyle = 'white'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.fillStyle = 'black'
+    context.font = '36px monospace'
+    context.letterSpacing = '4px'
+    const places = words.map((word, index) => {
+      const left = 100 + 450 * index
+      context.fillText(word, left, 200)
+      return { left, right: left + context.measureText(word).width }
+    })
+    return { picture: canvas.toDataURL('image/png').split(',')[1]!, places }
+  }, words)
+  const scale = WIDTH / 1190
+  return {
+    scan: await scanOf(Buffer.from(picture, 'base64')),
+    places: places.map(({ left, right }) => ({ left: left * scale, right: right * scale })),
+  }
+}
+
+test('a word in wide letters is as wide in the file as on the scan', async ({ page }) => {
+  const words = ['010-3333-4444', 'Telephone']
+  const { scan, places } = await scanInWideLetters(page, words)
+  const save = saver(page)
+  await openScan(page, scan)
+  await recognize(page)
+  await press(page, 'Download and recognize')
+  await said(page, 'Recognized 1 of 1 scanned pages')
+  const saved = await placesInFile(await save())
+  expect(saved.map(({ text }) => text)).toEqual(words)
+  saved.forEach(({ left, right }, index) => {
+    expect(Math.abs(left - places[index]!.left)).toBeLessThan(4)
+    expect(Math.abs(right - places[index]!.right)).toBeLessThan(5)
+  })
+})
+
 test('the person stops, keeps the pages that are done, and goes on with the others', async ({
   page,
 }) => {

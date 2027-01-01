@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest'
+import { LETTERS_OF_PAGES } from '../runtime/pdf-channels'
 
 vi.stubGlobal('self', { postMessage() {} })
 const state = vi.hoisted(() => ({ isViewing: false, isClosed: false, isDirty: false }))
@@ -15,7 +16,7 @@ const { noteEditsBeforeReadOnly, refuseChangesWhileReadOnly } =
 const view = new WebContents()
 const REASON = expect.stringContaining('viewing only')
 const REFUSED = { ok: false, error: REASON, reason: REASON }
-for (const channel of ['pdf:save', 'pdf:read-file', 'pdf:of-the-next-version'])
+for (const channel of ['pdf:save', 'pdf:read-file', LETTERS_OF_PAGES, 'pdf:of-the-next-version'])
   ipcMain.handle(channel, () => 'done')
 refuseChangesWhileReadOnly()
 
@@ -31,6 +32,7 @@ test('while a PDF is viewed, a request that nobody named is refused', async () =
   setViewing(true)
   expect(await invoke(view, 'pdf:of-the-next-version', [])).toEqual(REFUSED)
   expect(await invoke(view, 'pdf:read-file', [])).toBe('done')
+  expect(await invoke(view, LETTERS_OF_PAGES, [])).toBe('done')
 })
 
 test('a save passes only until the edits from before viewing are saved', async () => {

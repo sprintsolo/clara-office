@@ -1,9 +1,9 @@
 import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
 import { ipcRenderer } from '../runtime/electron-renderer'
 import {
-  FINISH_SAVE,
-  SAVE_TO_APPLICATION,
   IS_AHEAD_OF_APPLICATION,
+  SAVE_SHOWN_PDF,
+  SAVE_TO_APPLICATION,
   SHOW_ANOTHER_PDF,
 } from '../runtime/pdf-channels'
 import { noteSave } from './pdf-file-changes'
@@ -57,7 +57,6 @@ async function store(): Promise<void> {
     if (saving.state === 'saved') change({ state: 'idle' })
   }, SHOWN_AS_SAVED_MS)
 }
-ipcRenderer.on(FINISH_SAVE, handOver)
 
 type WritePending = (autosave?: boolean) => Promise<boolean>
 let writePending: WritePending = async () => true
@@ -72,3 +71,4 @@ export async function savePdf(autosave = false): Promise<boolean> {
   await handOver()
   return presentSaving().state !== 'error'
 }
+ipcRenderer.on(SAVE_SHOWN_PDF, () => void savePdf())
