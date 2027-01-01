@@ -59,6 +59,12 @@ async function start(page: Page, file: Uint8Array, password?: string) {
   await takeTool(page)
   return collectDownloads(page)
 }
+async function locked(file: Uint8Array): Promise<Uint8Array> {
+  const document = await PDFDocument.load(file)
+  const permissions = { printing: true, modifying: true, copying: true, annotating: true }
+  encryptDocument(document, { userPassword: 'open', ownerPassword: 'owner', permissions })
+  return document.save({ useObjectStreams: false })
+}
 const apply = (place: Place) => tool(place, 'Apply redactions')
 async function applyAsCopy(place: Place, name: string) {
   await apply(place)
@@ -116,6 +122,33 @@ test('the search for numbers of identity cards marks them, and they are redacted
   expect(texts.map((words) => words.trim())).toEqual(['ID', 'Order 536-228-145', 'ID'])
 })
 
+test('found numbers are marked where a search shows them, and all their letters are redacted in a locked PDF', async ({
+  page,
+}) => {
+  const lines = ['Illinois billing office: 010-1234-5678', 'Call 010-1234-5678 WORKING HOURS']
+  const file = pdfOf(lines.map((words) => ({ drawing: text(words, 20, 200) })))
+  const downloads = await start(page, await locked(file), 'open')
+  await tool(page, 'Find sensitive info')
+  await page.locator('.rb-drop button', { hasText: 'Phone numbers' }).click()
+  await expect(page.getByText('Marked 2 item(s) for redaction.')).toBeVisible()
+  const marked = (await marks(page).first().boundingBox())!
+
+  await page.keyboard.press('ControlOrMeta+f')
+  await page.locator('.pdf-search-input').fill('010-1234-5678')
+  const shown = (await page.locator('.pdf-search-hit').first().boundingBox())!
+  for (const side of ['x', 'width'] as const)
+    expect(Math.abs(shown[side] - marked[side])).toBeLessThan(2)
+  await page.keyboard.press('Escape')
+
+  await applyAsCopy(page, 'contract-redacted')
+  await expect.poll(() => downloads.length).toBe(1)
+  const { texts } = await partsOf(await downloads[0]!.bytes, 'open')
+  expect(texts.map((words) => words.replace(/[\s|]+/g, ' ').trim())).toEqual([
+    'Illinois billing office:',
+    'Call WORKING HOURS',
+  ])
+})
+
 test('the notices of a redaction and of GenOffice cover nothing of each other in a narrow window', async ({
   page,
 }) => {
@@ -160,7 +193,11 @@ test('a word is redacted on a scan whose words were recognized, and the other sc
   await expect(page.getByText('Save other pending changes before applying')).toBeVisible()
   await expect(question(page)).toHaveCount(0)
 
-  await saver(page)()
+  await saver(page)(async () => {
+    await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'File', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Save', exact: true }).click()
+  })
   await expect(marks(page)).toHaveCount(1)
   await applyAsCopy(page, 'contract-redacted')
   await expect(
@@ -217,10 +254,7 @@ test('a file that cannot be cleaned is not saved, and stays open with its marks'
 })
 
 test('a locked PDF gives a copy with the same lock', async ({ page }) => {
-  const document = await PDFDocument.load(pdfOf([withName]))
-  const permissions = { printing: true, modifying: true, copying: true, annotating: true }
-  encryptDocument(document, { userPassword: 'open', ownerPassword: 'owner', permissions })
-  const downloads = await start(page, await document.save({ useObjectStreams: false }), 'open')
+  const downloads = await start(page, await locked(pdfOf([withName])), 'open')
   await markName(page, page, 1)
   await applyAsCopy(page, 'contract-redacted')
   await expect.poll(() => downloads.length).toBe(1)

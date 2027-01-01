@@ -64,7 +64,7 @@ function without(reading: Reading, says: (part: Part) => boolean): Reading {
 
 /** PDFium makes a letter of which it does not know the shape as high as a thousandth of its font. */
 const FLAT = 0.005
-export function hasInk({ ink, rect }: Letter): boolean {
+export function hasInk({ ink, rect }: Pick<Letter, 'ink' | 'rect'>): boolean {
   const flat = FLAT * Math.max(rect[2] - rect[0], rect[3] - rect[1])
   return ink[2] - ink[0] > flat && ink[3] - ink[1] > flat
 }

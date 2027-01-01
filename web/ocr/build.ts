@@ -37,7 +37,16 @@ const IGNORE_SAVED_WORDS = `{
 }`
 
 type Changes = readonly (readonly [original: string, replacement: string])[]
-const CHANGES_OF_CONVERTER: Record<string, Changes> = {
+const CHANGES: Record<string, Changes> = {
+  // A recognized word is as wide as on the scan, whatever letters it is printed in.
+  'apps/pdf/src/main/text-edit.ts': [
+    [
+      'const [a, b, c, d] = textInsertAxes(input.rotate)',
+      `const [a, b, c, d] = textInsertAxes(input.rotate).map(
+        (side, index) => (index < 2 ? side * (input.stretch ?? 1) : side),
+      )`,
+    ],
+  ],
   // GenOffice names a Chinese font, which has no Korean letters.
   'packages/pdf2docx/src/ocr.ts': [
     ["const OCR_FONT_CJK = 'SimSun'", "const OCR_FONT_CJK = 'Malgun Gothic'"],
@@ -80,12 +89,12 @@ export function textRecognition(repo: string): Plugin {
         if (!code.includes(ADDRESS_OF_RUNTIME)) this.error('the runtime names its file differently')
         return { code: code.replaceAll(ADDRESS_OF_RUNTIME, 'new URL(location.href)'), map: null }
       }
-      const changes = CHANGES_OF_CONVERTER[relative(repo, id)]
+      const changes = CHANGES[relative(repo, id)]
       if (!changes) return null
       let changed = code
       for (const [original, replacement] of changes) {
         if (changed.split(original).length !== 2)
-          this.error(`the converter treats recognized text differently: ${original}`)
+          this.error(`GenOffice treats recognized text differently: ${original}`)
         changed = changed.replace(original, replacement)
       }
       return { code: changed, map: null }
