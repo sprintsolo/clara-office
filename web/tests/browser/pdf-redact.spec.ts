@@ -270,6 +270,57 @@ for (const [how, scan, isSavedFirst] of [
     expect(after.join('')).not.toMatch(/\d/)
   })
 
+for (const [letters, share] of [
+  ['narrow', 0.6],
+  ['wide', 1.5],
+] as const)
+  test(`nothing of a number printed in ${letters} letters stays in the picture of a scan`, async ({
+    page,
+  }) => {
+    const { picture, ink } = await page.evaluate((share) => {
+      const canvas = document.createElement('canvas')
+      ;[canvas.width, canvas.height] = [1190, 400]
+      const context = canvas.getContext('2d')!
+      context.fillStyle = 'white'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      context.fillStyle = 'black'
+      context.font = '48px Arial, sans-serif'
+      context.setTransform(share, 0, 0, 1, 200, 200)
+      const { width, actualBoundingBoxAscent: height } = context.measureText('010-1234-5678')
+      context.fillText('010-1234-5678', 0, 0)
+      const ink = { left: 200, top: 200 - height, right: 200 + width * share, bottom: 200 }
+      return { picture: canvas.toDataURL('image/png').split(',')[1]!, ink }
+    }, share)
+    const downloads = await start(
+      page,
+      new Uint8Array(await scanOf(Buffer.from(picture, 'base64'))),
+    )
+    await recognize(page)
+    await expect(page.getByText('Recognized 1 of 1 scanned pages')).toBeVisible({ timeout: 90_000 })
+    await saver(page)()
+    await tab(page, 'Annotate')
+    await tool(page, 'Find sensitive info')
+    await page.locator('.rb-drop button', { hasText: 'Phone numbers' }).click()
+    await expect(page.getByText('Marked 1 item(s) for redaction.')).toBeVisible()
+    await applyAsCopy(page, 'contract-redacted')
+    await expect.poll(() => downloads.at(-1)!.name).toBe('contract-redacted.pdf')
+    await expect(marks(page)).toHaveCount(0)
+    const shareInBlack = () =>
+      page
+        .locator('.pdf-page canvas')
+        .first()
+        .evaluate((canvas: HTMLCanvasElement, { left, top, right, bottom }) => {
+          const scale = canvas.width / 1190
+          const [width, height] = [(right - left) * scale, (bottom - top) * scale]
+          const { data } = canvas
+            .getContext('2d')!
+            .getImageData(left * scale, top * scale, width, height)
+          const isBlack = (_: number, index: number) => index % 4 === 0 && data[index]! < 40
+          return (4 * data.filter(isBlack).length) / data.length
+        }, ink)
+    await expect.poll(shareInBlack).toBe(1)
+  })
+
 for (const work of ['text recognition', 'conversion'] as const)
   test(`the progress of a ${work} covers nothing of the notice of a redaction in a narrow window`, async ({
     page,

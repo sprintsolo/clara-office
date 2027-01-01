@@ -36,15 +36,24 @@ const IGNORE_SAVED_WORDS = `{
   if (saved > 0 && (saved === body.length || isMostlySaved)) chars = []
 }`
 
+const PLACE_OF_LINE = 'const offset = input.lineXOffsets?.[lineIndex] ?? 0'
+const AXES_OF_LINE = `a,
+                      b,
+                      c,
+                      d,
+                      input.origin[0]`
+
 type Changes = readonly (readonly [original: string, replacement: string])[]
 const CHANGES: Record<string, Changes> = {
   'apps/pdf/src/main/text-edit.ts': [
     [
-      'const [a, b, c, d] = textInsertAxes(input.rotate)',
-      `const [a, b, c, d] = textInsertAxes(input.rotate).map(
-        (side, index) => (index < 2 ? side * (input.stretchToScan ?? 1) : side),
-      )`,
+      PLACE_OF_LINE,
+      `m._FPDFPageObj_GetBounds(obj, matrixPtr, matrixPtr + 4, matrixPtr + 8, matrixPtr + 12)
+                  const widthInFont = m.HEAPF32[(matrixPtr + 8) >> 2]
+                  const stretch = input.widthOnScan && widthInFont > 0 ? input.widthOnScan / widthInFont : 1
+                  ${PLACE_OF_LINE}`,
     ],
+    [AXES_OF_LINE, AXES_OF_LINE.replace('a,', 'a * stretch,').replace('b,', 'b * stretch,')],
   ],
   // GenOffice names a Chinese font, which has no Korean letters.
   'packages/pdf2docx/src/ocr.ts': [

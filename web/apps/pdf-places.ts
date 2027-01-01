@@ -207,7 +207,8 @@ const longerUpright = ([left, bottom, right, top]: Rect): Rect => {
 }
 
 export function placesOfUnsavedWords({ items }: PageEntry, range: TextRange): Rect[] {
-  const areLinesUpright = items.reduce((sum, { w, h }) => sum + h - w, 0) > 0
+  const words = items.filter(({ start, end }) => end - start > 1)
+  const areLinesUpright = words.reduce((sum, { w, h }) => sum + h - w, 0) > 0
   return items
     .filter((item) => isIn(item, range))
     .map(({ x, y, w, h }): Rect => [x, y, x + w, y + h])

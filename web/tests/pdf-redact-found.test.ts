@@ -322,6 +322,7 @@ describe('on a scan, where nothing tells the places of letters', () => {
     expect(marksOf('Call', long, [20, 200, 30, 10])).toEqual([[59, 200, 161, 210]])
     expect(marksOf('5 May 2024', long, [20, 180, 6, 10])[0]).toEqual([59, 200, 161, 210])
     expect(marksOf('5 May 2024', long, [20, 180, 6, 10])[1]).toEqual([19, 180, 27, 190])
+    expect(marksOf('I', long, [20, 20, 40, 140])).toEqual([[59, 200, 161, 210]])
     const upright: Rect = [200, 60, 10, 100]
     expect(marksOf('Call', upright, [200, 20, 10, 30])).toEqual([[200, 59, 210, 161]])
   })
