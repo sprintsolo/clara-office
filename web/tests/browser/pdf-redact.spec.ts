@@ -97,6 +97,43 @@ test('a name is redacted on two pages in one go, and the pages where it is left 
   expect((await partsOf(await downloads[1]!.bytes)).texts).toEqual(['', '', '', ''])
 })
 
+test('the search for numbers of identity cards marks them, and they are redacted', async ({
+  page,
+}) => {
+  const numbers = ['ID 536-22-8145', 'Order 536-228-145', 'ID 219-09-9999']
+  const file = pdfOf(numbers.map((number) => ({ drawing: text(number, 100, 200) })))
+  const downloads = await start(page, file)
+  await tool(page, 'Find sensitive info')
+  await page.locator('.rb-drop button', { hasText: 'US Social Security numbers' }).click()
+  await expect(page.getByText('Marked 2 item(s) for redaction.')).toBeVisible()
+  await applyAsCopy(page, 'contract-redacted')
+  await expect.poll(() => downloads.length).toBe(1)
+  const { texts } = await partsOf(await downloads[0]!.bytes)
+  expect(texts.map((words) => words.trim())).toEqual(['ID', 'Order 536-228-145', 'ID'])
+})
+
+test('the notices of a redaction and of GenOffice cover nothing of each other in a narrow window', async ({
+  page,
+}) => {
+  const form = ['<< /Fields [] /XFA 101 0 R >>', stream('<xdp:xdp/>')]
+  const downloads = await start(page, pdfOf([withName, withName], form, '/AcroForm 100 0 R'))
+  await markName(page, page, 1)
+  await applyAsCopy(page, 'contract-redacted')
+  await expect.poll(() => downloads.length).toBe(1)
+  await page.setViewportSize({ width: 420, height: 900 })
+  await expect(notice(page)).toHaveCount(3)
+  const gaps = async () => {
+    const boxes = await Promise.all((await notice(page).all()).map((one) => one.boundingBox()))
+    const inOrder = boxes.map((box) => box!).sort((one, other) => one.y - other.y)
+    return inOrder.slice(1).map((box, index) => box.y - inOrder[index]!.y - inOrder[index]!.height)
+  }
+  await expect.poll(async () => Math.min(...(await gaps()))).toBeGreaterThan(0)
+  for (const one of await notice(page).all()) {
+    await expect(one).toBeInViewport({ ratio: 1 })
+    await expect(one.getByRole('button')).toBeInViewport({ ratio: 1 })
+  }
+})
+
 test('a file that cannot be cleaned is not saved, and stays open with its marks', async ({
   page,
 }) => {

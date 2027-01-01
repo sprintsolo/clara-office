@@ -21,6 +21,19 @@ function differIn(rect: Rect, one: Picture, other: Picture): boolean {
   return false
 }
 
+function hasSomethingDrawn([left, bottom, right, top]: Rect, picture: Picture): boolean {
+  const { width, height, pixelsInBgrx, pixelsOf } = picture
+  const quarter = (top - bottom) / 4
+  const middle = pixelsOf([left, bottom + quarter, right, top - quarter]).map(Math.round)
+  const [from, first, to, last] = middle as [number, number, number, number]
+  const colours = new Set<number>()
+  const view = new DataView(pixelsInBgrx.buffer, pixelsInBgrx.byteOffset)
+  for (let row = Math.max(0, first); row < Math.min(height, last); row++)
+    for (let column = Math.max(0, from); column < Math.min(width, to); column++)
+      colours.add(view.getUint32((row * width + column) * 4))
+  return colours.size > 1
+}
+
 function areLettersSeen(page: DrawnPage, rects: readonly Rect[]): boolean {
   const letters = page.letters()
   const found = rects.map((rect) => letters.filter((letter) => hasMiddleOf(rect, letter.rect)))
@@ -28,7 +41,7 @@ function areLettersSeen(page: DrawnPage, rects: readonly Rect[]): boolean {
   const before = page.picture({ withAnnotations: true })
   page.hide(new Set(found.flat().map(({ object }) => object)))
   const after = page.picture({ withAnnotations: true })
-  return rects.some((rect) => differIn(rect, before, after))
+  return rects.some((rect) => differIn(rect, before, after) || hasSomethingDrawn(rect, after))
 }
 
 export async function pagesWithLettersSeen(

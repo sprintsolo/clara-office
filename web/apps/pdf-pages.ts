@@ -37,8 +37,7 @@ async function compose(inputs: readonly Uint8Array[], choose: ChoosePages): Prom
   return bytes
 }
 
-/** GenOffice leaves the XFA form out of every file that it saves with its fields. */
-export async function noteXfaFormOf(file: Uint8Array): Promise<void> {
+export async function noteXfaFormThatSavingDrops(file: Uint8Array): Promise<void> {
   if (await hasXfaForm(file).catch(inWordsOfThePerson)) notePartLeftOut('xfa')
 }
 
@@ -80,14 +79,13 @@ export async function joined(
   return { merged, appended }
 }
 
-/** What GenOffice hands to its page edits as a document. The pages are in the file. */
-const files = new WeakMap<PDFDocument, Uint8Array>()
+const fileBehindStandIn = new WeakMap<PDFDocument, Uint8Array>()
 export async function standInFor(file: Uint8Array): Promise<PDFDocument> {
   const document = await PDFDocument.create({ updateMetadata: false })
-  files.set(document, file)
+  fileBehindStandIn.set(document, file)
   return document
 }
-export const fileOf = (standIn: PDFDocument): Uint8Array => files.get(standIn)!
+export const fileOf = (standIn: PDFDocument): Uint8Array => fileBehindStandIn.get(standIn)!
 export async function addedFile(bytes: Uint8Array): Promise<PDFDocument> {
   await assertHasNoPassword(bytes)
   return standInFor(bytes)
@@ -108,7 +106,7 @@ export async function insertInto(
       ...pagesOf(0, between(at, own)),
     ]
   })
-  files.set(target, composed)
+  fileBehindStandIn.set(target, composed)
   return inserted
 }
 
@@ -130,7 +128,7 @@ export async function replaceIn(
       ...pagesOf(0, between(at, own).filter(stays)),
     ]
   })
-  files.set(target, composed)
+  fileBehindStandIn.set(target, composed)
   return counts
 }
 

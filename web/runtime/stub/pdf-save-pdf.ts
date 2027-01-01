@@ -10,7 +10,7 @@ import {
   fileOf,
   insertInto,
   joined,
-  noteXfaFormOf,
+  noteXfaFormThatSavingDrops,
   replaceIn,
   splitInto,
   standInFor,
@@ -57,7 +57,7 @@ export const savePdfToPath: typeof original.savePdfToPath = async (source, targe
   return writeUnlessChanged(source, target, async (file, beside) => {
     if (isMadeAnew) {
       const passwordOfSource = (decryption ?? encryption)?.userPassword ?? ''
-      await noteXfaFormOf((await decryptDocument(file, passwordOfSource)).bytes)
+      await noteXfaFormThatSavingDrops((await decryptDocument(file, passwordOfSource)).bytes)
     }
     const skips = await original.savePdfToPath(source, beside, others)
     if (isMadeAnew) {

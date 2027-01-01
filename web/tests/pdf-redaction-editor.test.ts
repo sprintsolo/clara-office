@@ -76,6 +76,11 @@ describe('the same words on another page', () => {
     ['are seen', pdfOf([withName, withName]), { seen: [1] }],
     ['are white on white', pdfOf([withName, { drawing: white }]), { unseen: [1] }],
     ['are written as invisible', pdfOf([withName, { drawing: invisible }]), { unseen: [1] }],
+    [
+      'are invisible over a picture that shows them',
+      pdfOf([withName, { drawing: `${invisible} 100 200 m 180 208 l 1 w S` }]),
+      { seen: [1] },
+    ],
     ['are behind a shape', pdfOf([withName, { drawing: behind }]), { unseen: [1] }],
     ['are behind a comment', covered, { unseen: [1] }],
     [

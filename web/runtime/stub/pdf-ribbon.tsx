@@ -1,9 +1,11 @@
 import {
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ComponentProps,
+  type PropsWithChildren,
 } from 'react'
 import type { AutoSaveDefault, AutoSaveDefaultApi } from '@genoffice/ui'
 import * as original from '../../../apps/pdf/src/renderer/ribbon/PdfRibbon'
@@ -63,6 +65,23 @@ function Notice({ t, text, onRead }: { t: Host['t']; text: string; onRead(): voi
       <button type="button" onClick={onRead}>
         {t('ok')}
       </button>
+    </div>
+  )
+}
+
+function NoticesBelowThoseOfGenOffice({ children }: PropsWithChildren) {
+  const notices = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const { style } = document.documentElement
+    const observer = new ResizeObserver(([entry]) =>
+      style.setProperty('--pdf-notices-height', `${entry!.contentRect.height}px`),
+    )
+    observer.observe(notices.current!)
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <div className="pdf-notices" ref={notices}>
+      {children}
     </div>
   )
 }
@@ -173,13 +192,13 @@ export function PdfRibbon({ h }: { h: Host }) {
           setSplitPagesDlg: (isOpen) => void finishTyping().then(() => h.setSplitPagesDlg(isOpen)),
         }}
       />
-      <div className="pdf-notices">
+      <NoticesBelowThoseOfGenOffice>
         <StillThere t={h.t} />
         <PartsLeftOut t={h.t} />
         {hasNewPages && h.digitalSignatures.length > 0 && <SignatureWillGo t={h.t} />}
         {isRefused && <SaveFailure t={h.t} reason={error} />}
         {refusal && <Notice t={h.t} text={refusal} onRead={() => setRefusal(null)} />}
-      </div>
+      </NoticesBelowThoseOfGenOffice>
       <ConversionProgress text={h.t('exporting')} />
     </>
   )

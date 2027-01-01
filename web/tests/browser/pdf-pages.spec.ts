@@ -68,6 +68,14 @@ async function answerWith(page: Page, value: string) {
   await page.getByRole('dialog').locator('input').first().fill(value)
   await page.getByRole('dialog').locator('.btn-primary').click()
 }
+async function saveAs(page: Page, name: string): Promise<Uint8Array> {
+  const downloads = collectDownloads(page)
+  await page.keyboard.press('ControlOrMeta+Shift+s')
+  await page.locator('.co-dialog input').fill(name)
+  await page.locator('.co-dialog').getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => downloads.map((file) => file.name)).toEqual([`${name}.pdf`])
+  return downloads[0]!.bytes
+}
 const importAfter = async (page: Page, number: number, file: Uint8Array) => {
   await goTo(page, number)
   await choose(page, () => tool(page, 'Import pages'), file)
@@ -117,6 +125,57 @@ test('the pages of another file come with what belongs to them, and Undo takes t
   await page.keyboard.press('ControlOrMeta+z')
   await expect(thumbs(page)).toHaveCount(3)
   expect(Buffer.compare(await save(), contract)).toBe(0)
+})
+
+test('Undo brings back the pages that were replaced, also after a save', async ({ page }) => {
+  await start(page, contract)
+  const save = saver(page)
+  await tool(page, 'Replace pages')
+  await choose(page, () => answerWith(page, '1-2'), annex)
+  await expect(thumbs(page)).toHaveCount(4)
+  expect((await partsOf(await save())).texts).toHaveLength(4)
+  await expect(undo(page)).toBeEnabled()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(thumbs(page)).toHaveCount(3)
+  expect(Buffer.compare(await save(), contract)).toBe(0)
+})
+
+test('Undo brings back a page that was deleted and the order of the pages', async ({ page }) => {
+  await start(page, contract)
+  await goTo(page, 2)
+  await tool(page, 'Delete page')
+  await expect(thumbs(page)).toHaveCount(2)
+  await tool(page, 'Reverse order')
+  await expect(undo(page)).toBeEnabled()
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(thumbs(page)).toHaveCount(3)
+  await expect(undo(page)).toBeDisabled()
+  expect(await partsOf(await saveAs(page, 'copy'))).toEqual(await partsOf(contract))
+})
+
+test('the notice of what an edit lost goes and comes with Undo and Redo', async ({ page }) => {
+  await start(page, withXfa())
+  const lost = notice(page).filter({ hasText: 'Could not be kept: XFA form data.' })
+  await importAfter(page, 1, annex)
+  await expect(thumbs(page)).toHaveCount(4)
+  await expect(lost).toHaveCount(1)
+  await expect(undo(page)).toBeEnabled()
+  await importAfter(page, 1, annex)
+  await expect(thumbs(page)).toHaveCount(7)
+  await expect(undo(page)).toBeEnabled()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(thumbs(page)).toHaveCount(4)
+  await expect(lost).toHaveCount(1)
+  await expect(undo(page)).toBeEnabled()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(thumbs(page)).toHaveCount(1)
+  await expect(lost).toHaveCount(0)
+  const redo = page.getByRole('button', { name: /^Redo/ }).first()
+  await expect(redo).toBeEnabled()
+  await redo.click()
+  await expect(thumbs(page)).toHaveCount(4)
+  await expect(lost).toHaveCount(1)
 })
 
 test('each page edit of a locked PDF keeps the lock with both passwords', async ({ page }) => {
@@ -203,15 +262,10 @@ test('a file that can not be added is refused in words, and the open one stays a
 
 test('Save As leaves out a deleted page and keeps the lock', async ({ page }) => {
   await start(page, await locked(contract), PASSWORDS.userPassword)
-  const downloads = collectDownloads(page)
   await goTo(page, 1)
   await tool(page, 'Delete page')
   await expect(thumbs(page)).toHaveCount(2)
-  await page.keyboard.press('ControlOrMeta+Shift+s')
-  await page.locator('.co-dialog input').fill('copy')
-  await page.locator('.co-dialog').getByRole('button', { name: 'Save', exact: true }).click()
-  await expect.poll(() => downloads.map(({ name }) => name)).toEqual(['copy.pdf'])
-  expect(await partsBehindLock(await downloads[0]!.bytes)).toMatchObject({
+  expect(await partsBehindLock(await saveAs(page, 'copy'))).toMatchObject({
     texts: ['Contract 2 | Contract draft', 'Contract 3'],
     bookmarks: ['Contract 2 → 0', 'Contract 3 → 1'],
     fields: ['name = Kim on 1'],

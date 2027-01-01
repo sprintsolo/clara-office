@@ -19,9 +19,10 @@ export function onPartsLeftOut(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-ipcRenderer.on(PARTS_LEFT_OUT, (_event: unknown, parts: readonly LostPart[]) => {
-  latest = [...new Set([...latest, ...parts])]
-  change(parts.length ? [...new Set([...unread, ...parts])] : [])
+type Parts = readonly LostPart[]
+ipcRenderer.on(PARTS_LEFT_OUT, (_event: unknown, gone: Parts, back: Parts) => {
+  latest = [...new Set([...latest, ...gone])]
+  change([...new Set([...unread.filter((part) => !back.includes(part)), ...gone])])
 })
 ipcRenderer.on(SHOW_ANOTHER_PDF, forgetPartsLeftOut)
 
