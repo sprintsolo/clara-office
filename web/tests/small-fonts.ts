@@ -8,6 +8,8 @@ export type Letter = {
   parts?: readonly number[]
 }
 
+export const TAGGED = 'AAAAAA+Letters'
+
 const u8 = (...values: number[]) => Buffer.from(values)
 const u16 = (...values: number[]) => {
   const bytes = Buffer.alloc(2 * values.length)
@@ -63,9 +65,9 @@ export function type1Of(letters: readonly Letter[]): Buffer {
     const bytes = coded(Buffer.concat(code), KEY_OF_GLYPH)
     return Buffer.concat([Buffer.from(`/${name} ${bytes.length} RD `), bytes, Buffer.from(' ND\n')])
   })
-  const clear = `%!PS-AdobeFont-1.0: Letters
+  const clear = `%!PS-AdobeFont-1.0: ${TAGGED}
 11 dict begin
-/FontName /Letters def
+/FontName /${TAGGED} def
 /PaintType 0 def
 /FontType 1 def
 /FontMatrix [0.001 0 0 0.001 0 0] readonly def
@@ -116,7 +118,7 @@ export function cffOf(letters: readonly Letter[]): Buffer {
   const charset = Buffer.concat([u8(0), u16(...letters.map((_, at) => FIRST_OWN_STRING + at))])
   const encoding = u8(0, letters.length, ...letters.map(({ code }) => code))
   const names = index(letters.map(({ name }) => Buffer.from(name)))
-  const head = Buffer.concat([u8(1, 0, 4, 4), index([Buffer.from('Letters')])])
+  const head = Buffer.concat([u8(1, 0, 4, 4), index([Buffer.from(TAGGED)])])
   const top = (start: number) => {
     const [charsetAt, encodingAt, outlinesAt, privateAt] = endsOf(
       [charset, encoding, outlines],
@@ -151,7 +153,7 @@ export function cffByNumberOf(letters: readonly Letter[]): Buffer {
   const charset = Buffer.concat([u8(0), u16(...letters.map((_, at) => at + 1))])
   const select = u8(0, 0, ...letters.map(() => 1))
   const names = index(Buffer.from('Adobe'), Buffer.from('Identity'))
-  const head = Buffer.concat([u8(1, 0, 4, 4), index(Buffer.from('Letters'))])
+  const head = Buffer.concat([u8(1, 0, 4, 4), index(Buffer.from(TAGGED))])
   const restFrom = (start: number) => {
     const [charsetAt, selectAt, outlinesAt, dictsAt] = endsOf([charset, select, outlines], start)
     const dictsOf = (privateAt: number) =>
@@ -223,6 +225,7 @@ export function trueTypeOf(letters: readonly Letter[], unknown = NOTHING): Buffe
     ['hmtx', u16(500, 0, ...letters.flatMap(({ width, box: [x] }) => [width, x]))],
     ['loca', u32(...endsOf(outlines))],
     ['maxp', Buffer.concat([u32(0x00010000), u16(count, 4, 1, 0, 0, 2), Buffer.alloc(16)])],
+    ['name', Buffer.concat([u16(0, 1, 18, 1, 0, 0, 6, TAGGED.length, 0), Buffer.from(TAGGED)])],
     [
       'post',
       Buffer.concat([

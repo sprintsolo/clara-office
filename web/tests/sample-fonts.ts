@@ -1,5 +1,5 @@
 import { pdfOf, stream } from '../library/files/tests/pdfs'
-import { cffByNumberOf, cffOf, trueTypeOf, type1Of, type Letter } from './small-fonts'
+import { cffByNumberOf, cffOf, TAGGED, trueTypeOf, type1Of, type Letter } from './small-fonts'
 
 export type Kind = {
   codeOf?: (code: number) => string
@@ -10,8 +10,7 @@ export type MapOfTexts = (codes: readonly number[], digits: number) => Buffer
 
 export const hex = (value: number, digits: number) => value.toString(16).padStart(digits, '0')
 
-const DESCRIPTOR =
-  '/Type /FontDescriptor /FontName /AAAAAA+Letters /Flags 4 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 1000 /Descent 0 /CapHeight 700 /StemV 80'
+const DESCRIPTOR = `/Type /FontDescriptor /FontName /${TAGGED} /Flags 4 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 1000 /Descent 0 /CapHeight 700 /StemV 80`
 
 export function kindsOf(letters: readonly Letter[], mapOfTexts: MapOfTexts) {
   const codes = letters.map(({ code }) => code)
@@ -27,7 +26,7 @@ export function kindsOf(letters: readonly Letter[], mapOfTexts: MapOfTexts) {
 
   const simple = (subtype: string, entries: string, file: string, program: Buffer): Kind => ({
     objects: [
-      `<< /Type /Font /Subtype /${subtype} /BaseFont /AAAAAA+Letters ${ofCodes} ${entries} /FontDescriptor 101 0 R /ToUnicode 102 0 R >>`,
+      `<< /Type /Font /Subtype /${subtype} /BaseFont /${TAGGED} ${ofCodes} ${entries} /FontDescriptor 101 0 R /ToUnicode 102 0 R >>`,
       `<< ${DESCRIPTOR} /CharSet (${names}) /${file} 103 0 R >>`,
       mapOfTexts(codes, 2),
       program,
@@ -37,11 +36,11 @@ export function kindsOf(letters: readonly Letter[], mapOfTexts: MapOfTexts) {
   const byNumber = (subtype: string, file: string, program: Buffer): Kind => ({
     codeOf: (code) => hex(codes.indexOf(code) + 1, 4),
     objects: [
-      '<< /Type /Font /Subtype /Type0 /BaseFont /AAAAAA+Letters /Encoding /Identity-H /DescendantFonts [104 0 R] /ToUnicode 102 0 R >>',
+      `<< /Type /Font /Subtype /Type0 /BaseFont /${TAGGED} /Encoding /Identity-H /DescendantFonts [104 0 R] /ToUnicode 102 0 R >>`,
       `<< ${DESCRIPTOR} /CIDSet 105 0 R /${file} 103 0 R >>`,
       mapOfTexts(numbers, 4),
       program,
-      `<< /Type /Font /Subtype /${subtype} /BaseFont /AAAAAA+Letters /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 /W [1 [${ordered}]] /CIDToGIDMap /Identity /FontDescriptor 101 0 R >>`,
+      `<< /Type /Font /Subtype /${subtype} /BaseFont /${TAGGED} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 /W [1 [${ordered}]] /CIDToGIDMap /Identity /FontDescriptor 101 0 R >>`,
       stream(Buffer.of(0xf8)),
     ],
   })

@@ -9,7 +9,7 @@ import { pixelsOf } from '../pdf/redact/pixels'
 import { readPages } from '../pdf/redact/shown-pages'
 import { everythingIn, refusalOf, REFUSE } from './redacted-pdfs'
 import { hex, kindsOf, showing, type Kind } from './sample-fonts'
-import { cffOf, trueTypeOf, type1Of, type Letter } from './small-fonts'
+import { cffOf, TAGGED, trueTypeOf, type1Of, type Letter } from './small-fonts'
 
 const NAME = 'Harriet Blackwood'
 const REST = 'Paid to you in May, for the work of a week and the print of a book.'
@@ -22,6 +22,12 @@ const letterOf = (sign: string, code: number, name: string, unicode: number): Le
   const box = [20 + own, 3 * own, 100 + 2 * own, 150 + own] as const
   return { name, code, unicode, width: 300 + 3 * own, box: sign === ' ' ? [0, 0, 0, 0] : box }
 }
+const moved = ({ objects }: Kind, by: number) =>
+  objects.map((object) =>
+    typeof object === 'string'
+      ? object.replace(/\b(10\d) 0 R/g, (_, number) => `${Number(number) + by} 0 R`)
+      : object,
+  )
 const PRIVATE_USE = 0xe000
 type Numbering = {
   first?: number
@@ -198,6 +204,23 @@ const FONTS: Record<string, FontOf> = {
   ),
 }
 
+/** Some programs work the tag of a font out from the order in which the text uses its letters. */
+const taggedByUse =
+  (fontOf: FontOf): FontOf =>
+  (text) => {
+    const { kind, ...font } = fontOf(text)
+    const tag = unique(text.toUpperCase().replace(/[^A-Z]/g, ''))
+      .slice(0, 6)
+      .join('')
+    const withTag = (said: string) => said.replaceAll(TAGGED, TAGGED.replace(/^.{6}/, tag))
+    const objects = kind.objects.map((object) =>
+      typeof object === 'string'
+        ? withTag(object)
+        : Buffer.from(withTag(object.toString('latin1')), 'latin1'),
+    )
+    return { ...font, kind: { ...kind, objects } }
+  }
+
 /** The second ones have all their letters in the rest of the page as well. */
 const PAIRS = [
   [NAME, 'Timothy Quince'],
@@ -206,7 +229,7 @@ const PAIRS = [
 
 describe.each(Object.entries(FONTS))('%s', (_, fontOf) => {
   test.each(PAIRS)('does not tell whether %s or %s was in the file', async (...names) => {
-    const files = names.map((name) => letterTo(fontOf(name + REST), name))
+    const files = names.map((name) => letterTo(taggedByUse(fontOf)(name + REST), name))
     const [first, second] = await Promise.all(files.map(redacted))
     expect(Buffer.compare(first!, second!)).toBe(0)
   })
@@ -227,10 +250,21 @@ test('the lists of a font do not tell of the text when its numbers do not', asyn
         (sign) => `${text.indexOf(sign) + 1} [${300 + 3 * sign.charCodeAt(0)}]`,
       )
       const font = changed(byNumber, [4, /\/W \[.*?\]\]/, `/W [${widths.join(' ')}]`])
-      return redacted(letterTo(font(text), name))
+      return redacted(letterTo(taggedByUse(() => font(text))(name + REST), name))
     }),
   )
   expect(Buffer.compare(first!, second!)).toBe(0)
+})
+
+test('no two fonts that lost text have the same tag', async () => {
+  const fonts = [1, 2].map(() => numbered('a TrueType font')(NAME + REST))
+  const [first, second] = fonts.map(({ kind }, index) => moved(kind, index * kind.objects.length))
+  const drawing = `${shown(fonts[0]!, NAME, 200)}${shown(fonts[0]!, REST, 100)}`
+  const other = drawing.replaceAll('/Letters', '/Others').replaceAll(/\b20 (\d+) Td/g, '180 $1 Td')
+  const names = `/Letters 100 0 R /Others ${100 + first!.length} 0 R`
+  const file = pdfOf([{ drawing: drawing + other, fonts: names }], [...first!, ...second!])
+  const tags = (await everythingIn(await redacted(file))).match(/[A-Z]{6}(?=\+Letters)/g)
+  expect(new Set(tags).size).toBe(2)
 })
 
 test('the space between words stays as wide as it was, whatever letter has the code of the space', async () => {
@@ -319,12 +353,6 @@ test('a letter without a drawing is not taken for another when more letters than
   expect(page!.readings[0]!.text).toContain(`${REST}\u2603`)
 })
 
-const moved = ({ objects }: Kind, by: number) =>
-  objects.map((object) =>
-    typeof object === 'string'
-      ? object.replace(/\b(10\d) 0 R/g, (_, number) => `${Number(number) + by} 0 R`)
-      : object,
-  )
 const has = async (file: Uint8Array, program: Buffer) =>
   (await everythingIn(file)).includes(program.toString('latin1'))
 

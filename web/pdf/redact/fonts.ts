@@ -36,6 +36,7 @@ import {
   type NewOrder,
 } from './fonts/order'
 import { u16 } from './fonts/sfnt'
+import { freeTags, setTag, setTagInProgram, TAG_OF_SUBSET } from './fonts/tags'
 import { type1In } from './fonts/type1'
 import { emptyType3, type3In } from './fonts/type3'
 
@@ -43,7 +44,6 @@ export { drawTheSame } from './fonts/draw-the-same'
 
 export const PROGRAMS = ['FontFile', 'FontFile2', 'FontFile3'].map(name)
 const LISTS_THAT_NO_VIEWER_NEEDS = ['CharSet', 'CIDSet'].map(name)
-const TAG_OF_SUBSET = /^[A-Z]{6}\+/
 
 const describedIn = (font: PDFDict) => dictAt(descendantOf(font) ?? font, 'FontDescriptor')
 const programOf = (font: PDFDict): PDFObject | undefined => {
@@ -226,8 +226,8 @@ function fontsIn(document: PDFDocument, source: DrawnFonts): Found[] {
   })
 }
 
-/** The program is there when it has to be written again. */
-type Group = { fonts: Found[]; program?: Program; order?: NewOrder }
+/** The program is there when it has to be written again, and then all the lists have to be. */
+type Group = { fonts: Found[]; withNewLists: Found[]; program?: Program; order?: NewOrder }
 
 async function groupsToWrite(document: PDFDocument, source: DrawnFonts): Promise<Group[]> {
   const typedWith = fontsToTypeWith(document)
@@ -241,21 +241,32 @@ async function groupsToWrite(document: PDFDocument, source: DrawnFonts): Promise
   const groups = Array.from(shared.values(), async (all): Promise<Group> => {
     const fonts = all.filter(({ isGone }) => !isGone)
     const [first] = fonts
-    if (!first || !all.some(({ hasLostText }) => hasLostText)) return { fonts: [] }
+    if (!first || !all.some(({ hasLostText }) => hasLostText))
+      return { fonts: [], withNewLists: [] }
     const { font, program } = first
     const isLost = all.some(({ hasLostLetters }) => hasLostLetters)
     const withNewLists = fonts.filter(
       ({ font, firstDrawn }) => isLost || isListedByUse(font, firstDrawn),
     )
-    if (program && typedPrograms.has(program)) return { fonts: withNewLists }
+    if (program && typedPrograms.has(program)) return { fonts, withNewLists }
     return namingPages(document, fonts, () => {
       const whole = program && programIn(document, program)
       const drawings = font.has(name('CharProcs')) ? type3In(font) : undefined
       const order = newOrderOf(all, whole?.glyphs ?? drawings ?? WITHOUT_PROGRAM)
-      return isLost || order ? { fonts, program: whole, order } : { fonts: withNewLists }
+      return isLost || order
+        ? { fonts, withNewLists: fonts, program: whole, order }
+        : { fonts, withNewLists }
     })
   })
   return (await Promise.all(groups)).filter(({ fonts }) => fonts.length)
+}
+
+function giveTag({ context }: PDFDocument, fonts: readonly Found[], tag: string): void {
+  for (const { font } of fonts) {
+    for (const dict of [font, descendantOf(font), describedIn(font)]) if (dict) setTag(dict, tag)
+    const program = context.lookup(programOf(font))
+    if (program instanceof PDFRawStream) setTagInProgram(program, tag)
+  }
 }
 
 export async function emptyFonts(document: PDFDocument, source: DrawnFonts): Promise<EmptiedFonts> {
@@ -266,20 +277,24 @@ export async function emptyFonts(document: PDFDocument, source: DrawnFonts): Pro
     ),
   )
   writeCodes(document, codes)
-  for (const { fonts, program, order } of groups)
+  const tags = freeTags(document)
+  for (const { fonts, withNewLists, program, order } of groups)
     await namingPages(document, fonts, async () => {
       const left = await program?.emptied(fonts, order)
-      const descriptors = new Set(fonts.map(({ font }) => describedIn(font)))
+      const descriptors = new Set(withNewLists.map(({ font }) => describedIn(font)))
       for (const descriptor of descriptors) {
         for (const list of LISTS_THAT_NO_VIEWER_NEEDS) descriptor?.delete(list)
         const key = PROGRAMS.find((key) => descriptor?.has(key))
         if (left && key) descriptor!.set(key, left.program)
       }
-      for (const font of fonts) emptyDict(document, font, order, left?.glyphs)
+      for (const font of withNewLists) emptyDict(document, font, order, left?.glyphs)
+      giveTag(document, fonts, tags.next().value)
     })
   return new Map(
-    groups.flatMap(({ fonts }) =>
-      fonts.map(({ key, codes: drawn }) => [key, codes.get(key) ?? asTheyAre(drawn)] as const),
+    groups.flatMap(({ withNewLists }) =>
+      withNewLists.map(
+        ({ key, codes: drawn }) => [key, codes.get(key) ?? asTheyAre(drawn)] as const,
+      ),
     ),
   )
 }
