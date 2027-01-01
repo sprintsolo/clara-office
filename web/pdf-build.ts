@@ -33,10 +33,17 @@ export const PDF_REPLACED_MODULES = [
     importer: `apps/pdf/src/main/${name}.ts`,
     stub: 'stub/pdf-crypt.ts',
   })),
-  ...['text-edit', 'image-edit'].map((name) => ({
-    id: `./${name}`,
-    importer: 'apps/pdf/src/main/save-pdf.ts',
-    stub: `stub/pdf-${name}.ts`,
+  ...['text-edit', 'image-edit'].flatMap((name) =>
+    ['save-pdf', 'pdf-main'].map((importer) => ({
+      id: `./${name}`,
+      importer: `apps/pdf/src/main/${importer}.ts`,
+      stub: `stub/pdf-${name}.ts`,
+    })),
+  ),
+  ...['App', 'PdfThumb'].map((importer) => ({
+    id: './text-edit-preview',
+    importer: `apps/pdf/src/renderer/${importer}.tsx`,
+    stub: 'stub/pdf-text-edit-preview.ts',
   })),
   {
     id: './save-pdf',
@@ -203,6 +210,43 @@ export function countLoadsOfPdf(repo: string): Plugin {
     },
     renderStart() {
       if (!isApplied) this.error('the dialog for protection does not know when the file is loaded')
+    },
+  }
+}
+
+const WHERE_NEW_TEXT_IS_SHOWN = [
+  ['probe: textEraseProbe(pageIndex, rect, oldText, fontSize),', '...textOnPage(te),'],
+  [
+    'if (res.textErased[i]) erased.add(textEraseKey(t.probe))',
+    'if (res.textErased[i]) erased.add(textEraseKey(t.probe))\n else showPreviewInstead(t)',
+  ],
+  ['{ png: res.png, clip, erased }', '{ png: res.png, clip: res.clip ?? clip, erased }'],
+  ['style.zIndex = 6\n', 'style.zIndex = 6\n showWhileDragged(te, style)\n'],
+  ['edits: [input] }', 'edits: [besideOthers(input, textEditsRef.current, replaces)] }'],
+] as const
+
+/** GenOffice lays its own picture of a new word over a line whose other words have moved. */
+export function textOfAgentsAsSaved(repo: string): Plugin {
+  const editor = resolve(repo, 'apps/pdf/src/renderer/App.tsx')
+  const shown = resolve(repo, 'web/apps/pdf-shown-as-saved.ts')
+  const names = 'besideOthers, showPreviewInstead, showWhileDragged, textOnPage'
+  let isApplied = false
+  return {
+    name: 'text-of-agents-as-saved',
+    enforce: 'pre',
+    transform(code, id) {
+      if (id !== editor) return null
+      let changed = `import { ${names} } from ${JSON.stringify(shown)}\n${code}`
+      for (const [original, replacement] of WHERE_NEW_TEXT_IS_SHOWN) {
+        if (code.split(original).length !== 2)
+          this.error(`the PDF editor shows new text in another way: ${original.trim()}`)
+        changed = changed.replace(original, replacement)
+      }
+      isApplied = true
+      return { code: changed, map: null }
+    },
+    renderStart() {
+      if (!isApplied) this.error('the text that an agent changed lies over the old one')
     },
   }
 }
