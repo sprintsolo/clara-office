@@ -4,6 +4,7 @@ import {
   withDocument,
   type Pdfium as PdfiumOfGenOffice,
 } from '../../../apps/pdf/src/main/text-edit'
+import { FROM_THE_RIGHT } from '../letters-of-page'
 import { LeftoverError } from './area'
 import { closedUp } from './closed-up'
 import { hasInk, type Letter, type PageText, type Reading } from './reading'
@@ -129,6 +130,16 @@ export function boxesAt(
   return { rect, ink: [inkLeft!, inkBottom!, inkRight!, inkTop!] }
 }
 
+export function originAt(
+  m: Pdfium,
+  words: number,
+  index: number,
+  room: number,
+): readonly [x: number, y: number] {
+  m._FPDFText_GetCharOrigin(words, index, room, room + DOUBLE)
+  return [m.HEAPF64[room / DOUBLE]!, m.HEAPF64[room / DOUBLE + 1]!]
+}
+
 type Piece = { said: string; letter?: Letter; spoken?: Spoken; font?: number }
 
 function withLettersPutRight(pieces: readonly Piece[]): Piece[] {
@@ -170,17 +181,15 @@ function* piecesOf(
     const isReadable =
       isLetter && !SAYS_NOTHING.test(said) && m._FPDFText_HasUnicodeMapError(words, index) !== 1
     const drawn = { said, ...boxes, isReadable }
-    m._FPDFText_GetCharOrigin(words, index, room, room + DOUBLE)
-    const [x, y] = m.HEAPF64.subarray(room / DOUBLE, room / DOUBLE + 2)
+    const [x, y] = originAt(m, words, index, room)
     const object = m._FPDFText_GetTextObject(words, index)
     const axisAcrossLines = axisAcrossLinesOf(m, words, index, object)
-    const ink = hasInk(drawn) ? drawn.ink : ([x!, y!, x!, y!] as const)
+    const ink = hasInk(drawn) ? drawn.ink : ([x, y, x, y] as const)
     const letter = { ...drawn, ink, axisAcrossLines }
     yield { said, letter, spoken: spokenFor.get(object), font: m._FPDFTextObj_GetFont(object) }
   }
 }
 
-const FROM_THE_RIGHT = /[\p{Script=Arabic}\p{Script=Hebrew}]/u
 /**
  * PDFium turns a line from the right around letter by letter, and so also the letters that are drawn as one. It does
  * not turn those of a sign that Unicode has for both, and does not tell which of the two it was.
@@ -267,12 +276,12 @@ function readPage(m: Pdfium, page: number, key: number, room: number): PageText 
 type ReadPage<T> = (m: Pdfium, page: number, key: number, room: number) => T
 
 export const readDrawnLetters =
-  <T>(read: (m: Pdfium, page: number, words: number, room: number) => T): ReadPage<T | undefined> =>
+  <T>(read: (m: Pdfium, words: number, room: number) => T): ReadPage<T | undefined> =>
   (m, page, key, room) => {
     takeSpoken(m, page, key, room)
     const words = m._FPDFText_LoadPage(page)
     if (!words) return undefined
-    const answer = read(m, page, words, room)
+    const answer = read(m, words, room)
     m._FPDFText_ClosePage(words)
     return answer
   }

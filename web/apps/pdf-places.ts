@@ -1,6 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import { rangeRects, type IndexedItem, type PageEntry } from '../../apps/pdf/src/renderer/search'
-import type { LettersOfPage } from '../pdf/letters-of-page'
+import type { IndexedItem, PageEntry } from '../../apps/pdf/src/renderer/search'
+import { FROM_THE_RIGHT, type LettersOfPage } from '../pdf/letters-of-page'
 import { around, type Rect } from '../pdf/redact/rects'
 import { ipcRenderer } from '../runtime/electron-renderer'
 import { LETTERS_OF_PAGES } from '../runtime/pdf-channels'
@@ -46,33 +46,26 @@ const boxOf = ({ leftBottomRightTop }: LettersOfPage, letter: number): Rect => {
   return [left!, bottom!, right!, top!]
 }
 
-const distance = ([left, bottom, right, top]: Rect, x: number, y: number) =>
-  Math.hypot(Math.max(left - x, 0, x - right), Math.max(bottom - y, 0, y - top))
-
-type Expected = { start: readonly [x: number, y: number]; reach: number; rects: readonly Rect[] }
-
-const apart = (box: Rect, other: Rect) =>
-  Math.abs(box[0] - other[0]) +
-  Math.abs(box[2] - other[2]) +
-  Math.abs(box[1] + box[3] - other[1] - other[3]) / 2
+type Point = readonly [x: number, y: number]
+const originOf = ({ origins }: LettersOfPage, letter: number): Point => [
+  origins[2 * letter]!,
+  origins[2 * letter + 1]!,
+]
+const distance = ([x, y]: Point, [otherX, otherY]: Point) => Math.hypot(x - otherX, y - otherY)
 
 function nearest(
-  letters: LettersOfPage,
+  { key, letterAt }: Keyed,
   wanted: string,
-  { start: [x, y], reach, rects }: Expected,
-): number | undefined {
-  const { key, letterAt } = keyedLettersOf(letters)
-  let found: number | undefined
-  let least = Infinity
+  reach: number,
+  awayOf: (letters: readonly number[]) => number,
+): number[] | undefined {
+  let found: number[] | undefined
+  let least = reach
   for (let at = key.indexOf(wanted); at >= 0; at = key.indexOf(wanted, at + 1)) {
-    const [first, last] = [letterAt[at]!, letterAt[at + wanted.length - 1]!]
-    const box = around([boxOf(letters, first), boxOf(letters, last)])
-    if (distance(box, x, y) >= reach) continue
-    const away = rects.length
-      ? Math.min(...rects.map((rect) => apart(box, rect)))
-      : distance(boxOf(letters, first), x, y)
+    const some = letterAt.slice(at, at + wanted.length)
+    const away = awayOf(some)
     if (away >= least) continue
-    found = at
+    found = some
     least = away
   }
   return found
@@ -117,7 +110,7 @@ function withinLine(box: Rect, { y, h, rot }: IndexedItem): Rect {
 
 type Placed = { letter: number; box: Rect }
 
-const REACH = 0.5
+const [REACH, LEEWAY] = [0.5, 0.25]
 function lettersInItem(
   { text }: PageEntry,
   item: IndexedItem,
@@ -127,33 +120,25 @@ function lettersInItem(
   const [start, end] = [Math.max(from, item.start), Math.min(to, item.end)]
   const wanted = keyOf(text.slice(start, end))
   if (!wanted) return []
-  const { letterAt } = keyedLettersOf(letters)
-  const placed = (at: number) =>
-    [...new Set(letterAt.slice(at, at + wanted.length))].map((letter) => ({
-      letter,
-      box: withinLine(boxOf(letters, letter), item),
-    }))
-
   const { x, y, w, h, rot } = item
-  const reach = REACH * h
-  const wholeText = text.slice(item.start, item.end)
-  const whole = keyOf(wholeText)
-  const fromTheLeft: Rect = [x, y, x + w, y + h]
-  const fromTheRight: Rect = [x - w, y, x, y + h]
-  const rects = rot ? [] : [fromTheLeft, fromTheRight]
-  const ofItem = nearest(letters, whole, { start: [x, y], reach, rects })
-  if (ofItem !== undefined) {
-    const ends = [letterAt[ofItem]!, letterAt[ofItem + whole.length - 1]!]
-    const [left, , right] = around(ends.map((letter) => boxOf(letters, letter)))
-    const isOfAnotherText = !rot && wholeText.trim() === wholeText && Math.abs(right - left - w) > h
-    if (isOfAnotherText) return undefined
-    return placed(ofItem + keyOf(text.slice(item.start, start)).length)
-  }
-  const [estimate] = rangeRects([item], start, end)
-  if (!estimate) return undefined
-  const middle = (estimate[0] + estimate[2]) / 2
-  const alone = nearest(letters, wanted, { start: [middle, y], reach, rects: [estimate] })
-  return alone === undefined ? undefined : placed(alone)
+  const whole = text.slice(item.start, item.end)
+  const isBetweenSpaces = whole.trim() !== whole
+  const startsWhereItemDoes = (letter: number) => distance(originOf(letters, letter), [x, y])
+  const ofItem = nearest(
+    keyedLettersOf(letters),
+    keyOf(whole),
+    REACH * h + (isBetweenSpaces ? w : 0),
+    FROM_THE_RIGHT.test(whole)
+      ? (some) => Math.min(...some.map(startsWhereItemDoes))
+      : ([first]) => startsWhereItemDoes(first!),
+  )
+  if (!ofItem) return undefined
+  const [left, , right] = around(ofItem.map((letter) => boxOf(letters, letter)))
+  const isOfAnotherText = !rot && !isBetweenSpaces && Math.abs(right - left - w) > LEEWAY * h
+  if (isOfAnotherText) return undefined
+  const before = keyOf(text.slice(item.start, start)).length
+  const some = new Set(ofItem.slice(before, before + wanted.length))
+  return [...some].map((letter) => ({ letter, box: withinLine(boxOf(letters, letter), item) }))
 }
 
 function lettersByItem(
@@ -203,7 +188,7 @@ export function placesToRedact(
   range: TextRange,
 ): Rect[] | undefined {
   const byItem = lettersByItem(entry, letters, range)
-  if (byItem?.flat().some(({ letter }) => letters.isOnScan[letter]))
+  if (byItem?.flat().some(({ letter }) => letters.isInvisible[letter]))
     return placesIfAllFound(entry, letters, wordsAround(entry.text, range))?.map(longerAlongTheLine)
   return byItem?.flatMap((some) => areasWithoutOtherLetters(letters, some))
 }

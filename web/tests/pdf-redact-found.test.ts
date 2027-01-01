@@ -139,6 +139,17 @@ describe('all letters of a found number are redacted, and none beside them', () 
       ['Member since 2001\nKim'],
     ],
     [
+      'upside down and close to the same number',
+      [
+        {
+          drawing:
+            text(`iii ${NUMBER} WW`, 250, 200, '-1 0 0 -1') +
+            text(`iii ${NUMBER} WW`, 250, 186, '-1 0 0 -1'),
+        },
+      ],
+      ['iii WW\niii WW'],
+    ],
+    [
       'close above another line',
       [{ drawing: text(`WWW ${NUMBER} ii`, 20, 200) + text('QUITE CLOSE UNDER IT', 20, 189) }],
       ['WWW ii\nQUITE CLOSE UNDER IT'],
@@ -186,10 +197,24 @@ describe('all letters of a found number are redacted, and none beside them', () 
     expect((await redactFound(file, 'phone')).texts).toEqual([`${above}\n${left}\n${below}`])
   })
 
-  test('on a line from the right', async () => {
-    const file = inFont([`םוי ${NUMBER} ונילא`], { widthOf: wideInHebrew })
+  test.each([
+    ['in the middle', `םוי ${NUMBER} ונילא`],
+    ['at the start', `םוי ונילא ${NUMBER}`],
+    ['at the end', `${NUMBER} םוי ונילא`],
+  ])('on a line from the right, %s', async (_, words) => {
+    const file = inFont([words], { widthOf: wideInHebrew })
     const [left] = (await redactFound(file, 'phone')).texts
-    expect([...left!.replace(/ /g, '')].sort()).toEqual([...'םויונילא'].sort())
+    expect([...left!.replace(/\s/g, '')].sort()).toEqual([...'םויונילא'].sort())
+  })
+
+  test('under a stamp', async () => {
+    const stamp = stream(
+      new Uint8Array([255]),
+      '/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8',
+    )
+    const drawing = `${text(`Call(Kim/${NUMBER}/Seoul) now`, 20, 200)}q 40 0 0 40 130 190 cm /Stamp Do Q\n`
+    const file = pdfOf([{ drawing, resources: '/XObject << /Stamp 100 0 R >>' }], [stamp])
+    expect((await redactFound(file, 'phone')).texts).toEqual(['Call(Kim/ /Seoul) now'])
   })
 })
 
@@ -211,10 +236,11 @@ test('a number on a tilted line is left to the person, who is told', async () =>
 
 describe('text that lies so close over the same text that its letters are not known', () => {
   const words = `\\(Tel\\) ${NUMBER} [jg]`
-  const wider = `BT /F 12 Tf 3 Tr 115 Tz 20 200 Td (${words}) Tj ET\n`
+  const wider = (share: number) => `BT /F 12 Tf 3 Tr ${share} Tz 20 200 Td (${words}) Tj ET\n`
   test.each([
     ['under it', text(words, 20, 189) + text(words, 20, 178), 2],
-    ['wider, and nobody sees it', wider, 1],
+    ['much wider, and nobody sees it', wider(115), 1],
+    ['a little wider, and nobody sees it', wider(104), 1],
   ])('is left to the person, who is told, %s', async (_, again, rotated) => {
     const index = await indexOf(pdfOf([{ drawing: text(words, 20, 200) + again }]))
     const marks = patternMarks(findPatternsInIndex(index, ['phone']), ROOM)
@@ -239,16 +265,6 @@ describe('on a scan, where nothing tells the places of letters', () => {
 
   test('the whole word is redacted', async () => {
     const file = pdfOf([unseen(`WWW Tel:${NUMBER}/ILL now`)])
-    expect((await redactFound(file, 'phone')).texts).toEqual(['WWW now'])
-  })
-
-  test('also where the words are ordinary text under the picture', async () => {
-    const scan = stream(
-      new Uint8Array([255]),
-      '/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8',
-    )
-    const drawing = `${text(`WWW Tel:${NUMBER}/ILL now`, 20, 200)}q 300 0 0 300 0 0 cm /Scan Do Q\n`
-    const file = pdfOf([{ drawing, resources: '/XObject << /Scan 100 0 R >>' }], [scan])
     expect((await redactFound(file, 'phone')).texts).toEqual(['WWW now'])
   })
 
