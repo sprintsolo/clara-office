@@ -140,7 +140,7 @@ export type Loss = {
    *
    * The others are of files whose pages were added or taken out:
    * `links`: a link on `places` leads to a page that is not in the new file. It is there, and leads nowhere.
-   * In a file of sheets or of parts, no link is there any more.
+   * In a file of sheets or of parts, it is gone or leads nowhere.
    * `scripts`: scripts that act on the form or on the whole file.
    * `xfa`: the form in its older kind XFA. The fields and their values are there.
    * `articles`: the order in which a viewer leads a reader through columns.
