@@ -537,6 +537,7 @@ These files are still refused:
 - A second file for `append_document` that has a password. Its edit is `unsupported`.
 - Files that are locked in a way that GenOffice does not open, such as with RC4, or by the rights management of a company, which has no password. They are `unsupported`, and never `wrong`.
 - PDFs that are locked with a certificate, which have no password, and PDFs of which only the attached files are locked. They are `unsupported`, and never `wrong`. So is an edit of a PDF whose lock can be opened and not be made again as it was, and one with a password whose letters, such as `€`, the file has in the way of older locks. `read` takes that password.
+- PDFs of which the lock leaves out the texts of fields and comments, or locks them in another way than the pages. `password` is then `'wrong'`, also for the right one. The editor opens these files.
 - A password of more than 255 characters opens a Word or Excel file, and `edit` cannot set it again.
 
 ## Places
