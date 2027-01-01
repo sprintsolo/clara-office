@@ -599,7 +599,7 @@ async function installWorkerHook(
           chunks.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)))
         return btoa(chunks.join(''))
       }
-      /** GenOffice writes some edits of a PDF to the disk at once. The page keeps them until a save. */
+      /** GenOffice writes some edits of a PDF to the disk at once. */
       const writeToDisk = async () => {
         const path = await host.pdfApi!.consumePending()
         const bytes = await host.pdfApi!.readFile(path)
@@ -1063,11 +1063,11 @@ function application({
       'nativeImage.',
     )
 
-    const onlyPrinting = (channel: string) => {
+    const ignorePrintHandler = (channel: string) => {
       if (!/^(?:docs|pdf):print/.test(channel)) absent(`electron.ipcMain handler ${channel}`)
     }
     const ipcMain = throwOnUnknown(
-      { removeHandler: onlyPrinting, handle: onlyPrinting },
+      { removeHandler: ignorePrintHandler, handle: ignorePrintHandler },
       'electron.ipcMain.',
     )
     const electron = throwOnUnknown(

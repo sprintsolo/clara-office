@@ -45,7 +45,7 @@ async function layOut(page: Page) {
   await page.evaluate(() => document.body.removeAttribute('data-printing'))
 }
 
-/** Chrome tells the page that printing is over, and the pages for it go away. */
+/** Chrome tells the page that printing is over. */
 async function printed(page: Page) {
   const { sizes, pictures } = await read(await page.pdf({ preferCSSPageSize: true }))
   await expect(page.locator('.pdf-print-root')).toHaveCount(0)

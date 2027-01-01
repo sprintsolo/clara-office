@@ -19,7 +19,7 @@ export const pdfExceptions: ExceptionGroup[] = [
   {
     reason: 'it tests the built-in AI',
     because: 'it reads what the built-in assistant sends',
-    fails: ['the page gives a test no electron.ipcMain'],
+    fails: ['the page gives a test no electron.ipcMain handler ai:stream'],
     tests: [
       'pdf-ai-region.spec.ts › a Selection only request on a picture region sends only that region, with its picture',
     ],

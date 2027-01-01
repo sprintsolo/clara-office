@@ -36,8 +36,8 @@ const BYTE_RANGE = 'ByteRange'
 const NAMES = [BYTE_RANGE, 'Adobe.PPK', 'adbe.', 'ETSI.', 'DocTimeStamp']
 const MARKER = new RegExp([...NAMES.map(nameThatBegins), '/Sig(?![A-Za-z])'].join('|'))
 const LONGEST_MARKER = 1 + 3 * Math.max(...NAMES.map((name) => name.length))
-const LETTERS = new TextDecoder('latin1')
-const isMarked = (bytes: Buffer): boolean => MARKER.test(LETTERS.decode(bytes))
+const latin1 = new TextDecoder('latin1')
+const isMarked = (bytes: Buffer): boolean => MARKER.test(latin1.decode(bytes))
 
 const CHECKED_METHODS = new Set(['adbe.pkcs7.detached', 'ETSI.CAdES.detached'])
 
