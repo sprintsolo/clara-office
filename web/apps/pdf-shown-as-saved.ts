@@ -1,42 +1,28 @@
 import type { CSSProperties } from 'react'
 import { textEraseProbe, type LocalTextEdit } from '../../apps/pdf/src/renderer/text-edit-preview'
 import type { TextEditInput } from '../../apps/pdf/src/shared/ipc'
-import type { EditBesideOthers, TextAsSaved } from './pdf-new-text'
+import { isFromAgent, type AgentTextEdit, type EditToCheck } from './pdf-agent-text'
 
-const notWritten = new WeakSet<TextEditInput>()
+export const fromAgent = <T extends { input: TextEditInput }>(
+  edit: T,
+): T & { input: AgentTextEdit } => ({ ...edit, input: { ...edit.input, isFromAgent: true } })
 
-/** When a person edits a text, GenOffice keeps its look for the preview. An agent names only words. */
-export const isShownAsSaved = (edit: LocalTextEdit): boolean => {
-  const { input, baseFont, baseInk, paper, moveBy, boxWidth } = edit
-  return ![baseFont, baseInk, paper, moveBy, boxWidth].some(Boolean) && !notWritten.has(input)
-}
-
-export function textOnPage(edit: LocalTextEdit): { probe: TextEditInput; input: TextEditInput } {
-  const { input } = edit
-  const asSaved: TextAsSaved = { ...input, isAsSaved: true }
-  const { pageIndex, rect, oldText, fontSize } = input
-  return {
-    probe: isShownAsSaved(edit) ? asSaved : textEraseProbe(pageIndex, rect, oldText, fontSize),
-    input,
-  }
-}
-
-export const showPreviewInstead = ({ input }: { input?: TextEditInput }): void => {
-  if (input) notWritten.add(input)
-}
-
-export const besideOthers = (
+export function withOthers(
   input: TextEditInput,
   all: LocalTextEdit[],
   replaced: LocalTextEdit[],
-): EditBesideOthers => ({
-  ...input,
-  others: all
+): EditToCheck {
+  const savedWith = all
     .filter((edit) => edit.input.pageIndex === input.pageIndex && !replaced.includes(edit))
-    .map((edit) => edit.input),
-})
+    .map((edit) => edit.input)
+  return { ...input, savedWith }
+}
 
-export function showWhileDragged(edit: LocalTextEdit, style: CSSProperties): void {
-  const color = edit.input.newColor
-  if (isShownAsSaved(edit)) style.color = color && `rgb(${color})`
+export function probeOf({ input }: LocalTextEdit): TextEditInput {
+  const { pageIndex, rect, oldText, fontSize } = input
+  return isFromAgent(input) ? input : textEraseProbe(pageIndex, rect, oldText, fontSize)
+}
+
+export function showWhileDragged({ input }: LocalTextEdit, style: CSSProperties): void {
+  if (isFromAgent(input)) style.color = input.newColor && `rgb(${input.newColor})`
 }

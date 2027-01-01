@@ -3,15 +3,24 @@ import type { PagePreviewRequest, TextEditInput } from '../../apps/pdf/src/share
 import { LONGEST_SIDE, lookAtPages } from './pdf-drawn-page'
 import { editByName } from './pdf-font-choice'
 
-export async function writtenAsSaved(
+export const writtenAsSaved = (file: Uint8Array, edits: TextEditInput[]) =>
+  applyTextEdits(file, edits.map(editByName))
+
+/** GenOffice names the old text of an edit that a save leaves out, and not the edit. */
+export async function whyNotSaved(
   file: Uint8Array,
-  edits: TextEditInput[],
-): Promise<{ file: Uint8Array; isWritten(edit: TextEditInput): boolean }> {
-  const { bytes, skipped } = await applyTextEdits(file, edits.map(editByName))
-  return {
-    file: bytes,
-    isWritten: ({ oldText }) => !skipped.some((left) => left.oldText === oldText),
-  }
+  edit: TextEditInput,
+  savedWith: TextEditInput[],
+): Promise<string | undefined> {
+  const reasonsFor = async (edits: TextEditInput[]) =>
+    (await writtenAsSaved(file, edits)).skipped
+      .filter(({ oldText }) => oldText === edit.oldText)
+      .map(({ reason }) => reason)
+  const reasons = await reasonsFor([...savedWith, edit])
+  if (!reasons.length) return undefined
+  const ofOthers = await reasonsFor(savedWith)
+  if (reasons.length === ofOthers.length) return undefined
+  return reasons.find((reason) => !ofOthers.includes(reason)) ?? reasons[0]
 }
 
 type Region = PagePreviewRequest['clip']
@@ -35,7 +44,6 @@ const turnedRight = ({ x, y, width, height }: Region, heightOfPage: number): Reg
 
 const MARGIN = 2
 
-/** What follows a word in its line moves with it, and a longer word goes beyond the old one. */
 export async function whereTheyDiffer(
   before: Uint8Array,
   after: Uint8Array,
@@ -72,7 +80,7 @@ export async function whereTheyDiffer(
   return region
 }
 
-export function around(one: Region, other: Region | null): Region {
+export function union(one: Region, other: Region | null): Region {
   if (!other) return one
   const x = Math.min(one.x, other.x)
   const y = Math.min(one.y, other.y)
