@@ -58,6 +58,7 @@ export const WRONG_WAY = 'a "rect" is left, bottom, right, top, with the smaller
 export function assertOnPage(
   { place, box }: PdfPage,
   points: readonly (readonly number[])[],
+  what = 'This',
 ): void {
   const [left, bottom, right, top] = box
   const isRight = Math.min(...points.map(([x]) => x!)) > right
@@ -65,7 +66,7 @@ export function assertOnPage(
   const isAbove = Math.min(...points.map(([, y]) => y!)) > top
   const isBelow = Math.max(...points.map(([, y]) => y!)) < bottom
   if (isRight || isLeft || isAbove || isBelow)
-    throw new WrongPlace(`This is outside of page ${place.page}, which is ${box.join(', ')}.`)
+    throw new WrongPlace(`${what} is outside of page ${place.page}, which is ${box.join(', ')}.`)
 }
 
 export const inBase64 = (given: Uint8Array | string): string =>

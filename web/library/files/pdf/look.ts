@@ -2,10 +2,11 @@ import { withPdf, type OpenPdf } from '../../pdf/open'
 import { withPdfium, withRoom, type Pdfium } from '../../pdf/pdfium'
 import type { PdfContent, PdfRect } from '../contract'
 import type { Widget } from './fields'
-import { unsignedCodeOf, HIGHEST_LETTER, type Line } from './lines'
+import { unsignedCodeOf, HIGHEST_LETTER, linesOf, type Line } from './lines'
 import { around, rectFrom } from './rects'
 import { readContent, type Turns } from './read'
 import { signaturesOf } from './signatures'
+import { objectsOn, readAsDrawn } from './spoken'
 
 export type LetterOnPage = { text: string; rect: PdfRect }
 export type Picture = {
@@ -16,6 +17,7 @@ export type Picture = {
 }
 export type CloseLook = {
   letters: readonly LetterOnPage[]
+  drawnLetters: readonly LetterOnPage[]
   unreadable: readonly PdfRect[]
   untagged: { letters: readonly PdfRect[]; others: number } | null
   picture: Picture
@@ -30,7 +32,7 @@ export type Look = {
   isMadeByXfa: boolean
 }
 
-const LONGEST_SIDE = 1_000
+export const LONGEST_SIDE = 1_000
 const WHITE = 0xffffffff
 const FORMTYPE_XFA_FULL = 2
 const [NO_ALPHA, NO_FLAGS] = [0, 0]
@@ -44,11 +46,6 @@ const lettersIn = (lines: readonly Line[]): LetterOnPage[] =>
       const letter = String.fromCodePoint(text.codePointAt(at)!)
       return SPACE_OR_SECOND_HALF_OF_A_LETTER.test(letter) ? [] : { text: letter, rect }
     }),
-  )
-
-const objectsOn = (pdfium: Pdfium, page: number): number[] =>
-  Array.from({ length: pdfium.FPDFPage_CountObjects(page) }, (_, index) =>
-    pdfium.FPDFPage_GetObject(page, index),
   )
 
 function untaggedOn(pdfium: Pdfium, page: number): CloseLook['untagged'] {
@@ -151,13 +148,15 @@ export async function lookAt(
         look: (page, index, { lines, widgets, pictures }) => {
           allWidgets.push(...widgets)
           allPictures.push(pictures)
-          if (pagesToSeeClosely.has(index))
-            closely.set(index, {
-              letters: lettersIn(lines),
-              unreadable: unreadableOn(pdfium, page),
-              untagged: untaggedOn(pdfium, page),
-              picture: pageAsDrawn(pdfium, page),
-            })
+          if (!pagesToSeeClosely.has(index)) return
+          readAsDrawn(pdfium, page)
+          closely.set(index, {
+            letters: lettersIn(lines),
+            drawnLetters: lettersIn(linesOf(pdfium, page, index)),
+            unreadable: unreadableOn(pdfium, page),
+            untagged: untaggedOn(pdfium, page),
+            picture: pageAsDrawn(pdfium, page),
+          })
         },
       })
       const isMadeByXfa = pdfium.FPDF_GetFormType(pdf.document) === FORMTYPE_XFA_FULL

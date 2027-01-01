@@ -22,7 +22,7 @@ const together = (parts: readonly Stays[]): Stays => {
   return has('yes') ? 'yes' : has('no') ? 'no' : 'empty'
 }
 
-const partsOf = (parent: PDFDict): PDFObject[] => {
+export const partsOf = (parent: PDFDict): PDFObject[] => {
   const parts = parent.get(name('K'))
   const list = parent.context.lookup(parts)
   return list instanceof PDFArray ? list.asArray() : parts ? [parts] : []

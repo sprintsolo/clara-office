@@ -49,7 +49,10 @@ export function keepOnlyShown({ context }: PDFDocument, pages: Iterable<PDFRef>)
       .flatMap((entry) => dictAt(dictOf(context.lookup(entry)), 'AP')?.values() ?? [])
       .map((look) => context.lookup(look))
       .flatMap((look) => (look instanceof PDFDict ? look.values() : (look ?? [])))
-      .filter((look) => !dictAt(dictOf(context.lookup(look)), RESOURCES))
+      .filter((look) => {
+        const dict = dictOf(context.lookup(look))
+        return !dictAt(dict, RESOURCES) && at(dict, 'Subtype') !== name('Image')
+      })
   const contentOf = (owner: PDFObject): PDFRawStream[] => {
     const content = at(dictOf(owner), 'Contents')
     const parts = [

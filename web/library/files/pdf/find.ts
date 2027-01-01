@@ -10,6 +10,7 @@ const [NEXT_ROW, ELSEWHERE] = ['\n', '\t']
 /** The one of the keyboard, the typographic one, and the one that only shows at the end of a line. */
 const HYPHEN = '[-\\u2010\\u00ad]'
 const SPECIAL = /[\\^$.*+?()[\]{}|/]/g
+export const literally = (text: string) => text.replace(SPECIAL, '\\$&')
 
 function patternOf(text: string): RegExp {
   const words = text.trim().split(/\s+/)
@@ -19,7 +20,7 @@ function patternOf(text: string): RegExp {
       .map((letter, index) => {
         const next = letters[index + 1]
         const isHyphen = new RegExp(HYPHEN).test(letter)
-        const written = isHyphen ? HYPHEN : letter.replace(SPECIAL, '\\$&')
+        const written = isHyphen ? HYPHEN : literally(letter)
         if (!next) return written
         if (isHyphen) return `${written}${NEXT_ROW}?`
         const breaksHere = [letter, next].some((each) => EAST_ASIAN.test(each))

@@ -257,6 +257,37 @@ for (const { page, bytes } of drawn.files) await writeFile(`page-${page + 1}.png
 - **A signed PDF is not changed unless you allow it.** The answer is `signed`. With `allowChangeAfterSigning` the edits are added behind what was signed. The signature then still holds for that part, and the old content stays in the file. [The package says more](../web/library/files/README.md#edit-a-signed-pdf).
 - **Pages are cropped, resized, put on sheets and cut into parts, and the file gets smaller or a password.** Cropping and cutting hide, and do not remove. [The package says more](../web/library/files/README.md#change-the-pages-the-size-or-the-password-of-a-pdf).
 
+## Redact a name
+
+This program takes a name out of a PDF for good: from the pages, and from the properties, bookmarks, comments, form values, attached files and scripts.
+
+```js
+import { readFile, writeFile } from 'node:fs/promises'
+import { edit, read } from 'clara-office-files'
+import { render } from 'clara-office-render'
+
+const source = await readFile('letter.pdf')
+const letter = await read({ source, find: ['Harriet Blackwood'] })
+if (letter.status !== 'done') throw new Error(`${letter.status}: ${letter.reason}`)
+
+const areas = letter.content.matches.flatMap(({ places }) => places)
+const redacted = await edit({ source, edits: [{ op: 'redact', areas }] })
+if (redacted.status !== 'done') {
+  console.error(redacted.reason, redacted.places)
+  process.exit(1)
+}
+await writeFile('letter-redacted.pdf', redacted.bytes)
+
+const drawn = await render({ source: redacted.bytes, as: { pictures: areas } })
+if (drawn.status !== 'done') throw new Error(`${drawn.status}: ${drawn.reason}`)
+for (const { page, bytes } of drawn.files) await writeFile(`page-${page + 1}.png`, bytes)
+```
+
+- **`failed` with the step `apply` can name more places.** The pages then show a part of the name there, such as the family name alone, or letters that the file does not name. Look at them, add them to `areas` and call `edit` again. With `elsewhere: 'keep'` they stay, and `stillShown` names them.
+- **Words in pictures and scans are not found.** Look at the pages that have pictures, and name the areas yourself.
+- **The black area shows how long the name was.** Name a wider area to hide that.
+- **`redact` stands alone in its list of edits.** [The package describes](../web/library/files/README.md#redact-a-pdf) what is cleaned, how words are looked for, and what it does not find.
+
 ## A file that has a password
 
 `read`, `edit` and `render` take the password of a Word file, an Excel file or a PDF beside its bytes.
@@ -299,7 +330,7 @@ A call throws only when you passed a wrong argument, or when its process or the 
 
 | `status`      | Meaning                                                   | What to do                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `done`        | The work is finished, and the new file was read again     | Take `bytes` or `files`. `changes`, `staleFormulas`, `lost`, `renamed`, `leftOut` and `substitutedFonts` say what a person should know about them                                                                                                                                                                                                                                                                             |
+| `done`        | The work is finished, and the new file was read again     | Take `bytes` or `files`. `changes`, `staleFormulas`, `lost`, `renamed`, `stillShown`, `leftOut` and `substitutedFonts` say what a person should know about them                                                                                                                                                                                                                                                               |
 | `unsupported` | The library does not do this, whatever you try            | Do not try again. `reason` says what stands in the way, and `edit` which edit it was. For an appended file, the cause is nearly always in that file, for example its macros. Leave the edit out, or give the task to another program                                                                                                                                                                                          |
 | `failed`      | The library does this, and here it did not work           | Look at `step`. At `address` and `apply` the list of edits is wrong: `edit` and `places` say where, and `earlierEdit` which edit is in the way. At `open` the file is damaged. At `recalculate` a formula could not be calculated: show a person the cells in `places`, or pass `allowStaleFormulas`. At `check` the result was not what the edits ask for, so it was thrown away. Please report that, and `save` and `crash` |
 | `tooLarge`    | The file reached a limit                                  | Raise `timeMs` or `memoryMb` when `limit` is `time` or `memory` and the server has more to give. Otherwise, and always at `size`, tell the person that the file is too large. [How large a file can be](#how-large-a-file-can-be) has the numbers                                                                                                                                                                             |
@@ -370,4 +401,4 @@ server.listen(Number(process.env.PORT ?? 3000))
 
 ## What was tried
 
-The result of an edit is read again by GenOffice before you get it, and not by PowerPoint. Edited documents and workbooks were also opened in the editor, and an edited workbook with LibreOffice and openpyxl. Edited documents and workbooks with a password were opened with it in LibreOffice, which refused them without it. Excel for Mac opened one such workbook with its password, and refused another password. No other edited file was opened with Excel. Decks, documents and workbooks that were appended to others were opened in the editor and in LibreOffice. Nobody has opened one of these in PowerPoint, Word or Excel yet. The packages name their other limits.
+The result of an edit is read again by GenOffice before you get it, and not by PowerPoint. Edited documents and workbooks were also opened in the editor, and an edited workbook with LibreOffice and openpyxl. Edited documents and workbooks with a password were opened with it in LibreOffice, which refused them without it. Excel for Mac opened one such workbook with its password, and refused another password. No other edited file was opened with Excel. Decks, documents and workbooks that were appended to others were opened in the editor and in LibreOffice. Nobody has opened one of these in PowerPoint, Word or Excel yet. Four PDFs from which a name was redacted were searched with a separate program that reads every object of a file, and it found no part of the name. The packages name their other limits.
