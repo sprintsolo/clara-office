@@ -35,7 +35,12 @@ export default defineConfig({
     { name: 'docs', testMatch: /\/docs-[^/]*\.spec\.ts$/ },
     { name: 'sheets', testMatch: /\/sheets-[^/]*\.spec\.ts$/ },
     { name: 'slides', testMatch: /\/[^/]*slides[^/]*\.spec\.ts$/ },
-    { name: 'pdf', testMatch: /\/(?:pdf-[^/]*|mcp-read-pdf)\.spec\.ts$/ },
+    {
+      name: 'pdf',
+      testMatch:
+        /\/(?:pdf-[^/]*|mcp-read-pdf|ai-panel-side|dialogs-find-key|ribbon-split-halves|rtl-document-direction|theme-visual|view-control|voice-quick)\.spec\.ts$/,
+      grep: /(?:pdf-[^ ]*|mcp-read-pdf)\.spec\.ts|\.spec\.ts .*\b(?:pdf|PDF)\b/,
+    },
   ],
   outputDir: resolve(web, '../test-results/upstream'),
   globalSetup: resolve(here, 'browser.ts'),

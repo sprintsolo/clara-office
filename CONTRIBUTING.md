@@ -64,7 +64,7 @@ If you patch a GenOffice source file, also run that package's own tests, for exa
 
 ### GenOffice's screen tests
 
-GenOffice's screen tests for Word (644), Excel (109), PowerPoint (275) and PDF (27) run against the built page with their files unchanged. Only the helper that starts the desktop application is replaced, by `web/tests/upstream/helpers.ts`. Use a Mac for the Word suite: some of its tests compare with values that Word gave there.
+GenOffice's screen tests for Word (644), Excel (109), PowerPoint (275) and PDF (39) run against the built page with their files unchanged. Only the helper that starts the desktop application is replaced, by `web/tests/upstream/helpers.ts`. Use a Mac for the Word suite: some of its tests compare with values that Word gave there.
 
 ```bash
 cd web
@@ -73,7 +73,7 @@ npm run test:upstream                       # all of them
 npm run test:upstream -- --project=docs     # Word's 644 tests
 npm run test:upstream -- --project=sheets   # Excel's 109 tests
 npm run test:upstream -- --project=slides   # PowerPoint's 275 tests
-npm run test:upstream -- --project=pdf      # the 27 tests for PDF
+npm run test:upstream -- --project=pdf      # the 39 tests for PDF
 npm run test:upstream -- docs-truths        # one file
 ```
 
@@ -83,7 +83,7 @@ Before you list a test as failing in the desktop application too, run it there f
 
 ```bash
 npx install-electron                   # the setup above skipped it
-npm run build -w @genoffice/docs       # or @genoffice/sheets, @genoffice/slides
+npm run build -w @genoffice/docs       # or @genoffice/sheets, @genoffice/slides, @genoffice/pdf
 npm run build -w @genoffice/shell
 npx playwright test -c e2e/playwright.config.ts docs-truths
 ```

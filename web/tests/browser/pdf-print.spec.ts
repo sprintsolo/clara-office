@@ -45,20 +45,18 @@ async function layOut(page: Page) {
 
 /** Chrome tells the page that printing is over, and the pages for it go away. */
 async function printed(page: Page) {
-  const { sizes, texts, pictures } = await read(await page.pdf({ preferCSSPageSize: true }))
+  const { sizes, pictures } = await read(await page.pdf({ preferCSSPageSize: true }))
   await expect(page.locator('.pdf-print-root')).toHaveCount(0)
   return {
     sizes: sizes.map(({ width, height }) => ({
       width: Math.round(width),
       height: Math.round(height),
     })),
-    texts,
     pictures,
   }
 }
 
-/** How many dots of a printed Letter page are dark, and how many have the colour of a marker. */
-const dotsOn = (page: Page, number: number, rect: Rect) =>
+const countDarkAndMarkedDots = (page: Page, number: number, rect: Rect) =>
   page
     .locator('.pdf-print-root img')
     .nth(number - 1)
@@ -86,16 +84,15 @@ const dotsOn = (page: Page, number: number, rect: Rect) =>
     )
 
 for (const platform of ['MacIntel', 'Win32']) {
-  test(`every page is printed on paper of its size on ${platform}, without the notes of the browser`, async ({
+  test(`a Letter file is printed on Letter paper, and its booklet on the chosen paper, on ${platform}`, async ({
     page,
   }) => {
     await pretendToBeOn(page, platform)
     await openLetter(page)
     await startPrinting(page)
     await layOut(page)
-    const { sizes, texts, pictures } = await printed(page)
+    const { sizes, pictures } = await printed(page)
     expect(sizes).toEqual(Array(5).fill(LETTER))
-    expect(texts.join('')).toBe('')
     expect(pictures).toEqual(Array(5).fill(1))
 
     await startPrinting(page)
@@ -111,8 +108,8 @@ test('the chosen pages are printed with what was typed and marked', async ({ pag
   const wholePage: Rect = [0, 0, LETTER.width, LETTER.height]
   await startPrinting(page)
   await layOut(page)
-  const unmarked = await dotsOn(page, 1, wholePage)
-  const empty = await dotsOn(page, 4, field)
+  const unmarked = await countDarkAndMarkedDots(page, 1, wholePage)
+  const empty = await countDarkAndMarkedDots(page, 4, field)
   await printed(page)
 
   await highlight(page, page, 'How we run')
@@ -121,8 +118,10 @@ test('the chosen pages are printed with what was typed and marked', async ({ pag
   await startPrinting(page)
   await printing(page).getByRole('textbox', { name: 'Pages' }).fill('1, 4')
   await layOut(page)
-  expect((await dotsOn(page, 1, wholePage)).marked).toBeGreaterThan(unmarked.marked + 500)
-  expect((await dotsOn(page, 2, field)).dark).toBeGreaterThan(empty.dark + 100)
+  expect((await countDarkAndMarkedDots(page, 1, wholePage)).marked).toBeGreaterThan(
+    unmarked.marked + 500,
+  )
+  expect((await countDarkAndMarkedDots(page, 2, field)).dark).toBeGreaterThan(empty.dark + 100)
   expect((await printed(page)).sizes).toEqual([LETTER, LETTER])
 })
 

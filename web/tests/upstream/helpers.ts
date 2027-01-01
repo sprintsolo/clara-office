@@ -119,10 +119,15 @@ interface AppSession {
 const EDITORS: readonly Editor[] = ['docs', 'sheets', 'slides', 'pdf']
 const TAB_BAR = 40
 const WINDOW = { width: 1360, height: 900 }
-const SHEETS_WINDOW = { width: 1440, height: 900 }
 const SLIDES_STANDALONE_WINDOW = { width: 1280, height: 840 }
 /** The desktop shows its AI pane, 360 px wide, beside the document, and the tests click where a page of that width is. */
 const PDF_WINDOW = { width: WINDOW.width - 360, height: WINDOW.height }
+const WINDOWS: Record<Editor, typeof WINDOW> = {
+  docs: WINDOW,
+  sheets: { width: 1440, height: 900 },
+  slides: WINDOW,
+  pdf: PDF_WINDOW,
+}
 
 let browser: Promise<Browser> | undefined
 const connected = () => (browser ??= chromium.connect(process.env.CLARA_OFFICE_BROWSER!))
@@ -208,10 +213,15 @@ const HOME = `<script>window.aiOffice = {
   newDoc() { setTimeout(() => location = NEW_DOC) },
   newSheet() { setTimeout(() => location = NEW_SHEET) },
   newSlide() { setTimeout(() => location = NEW_SLIDE) },
+  newPdf() { setTimeout(() => location = NEW_PDF) },
 }</script>
 <button class="quick-card" onclick="aiOffice.newDoc()">AI Docs</button>
 <button class="quick-card" onclick="aiOffice.newSheet()">AI Sheets</button>
-<button class="quick-card" onclick="aiOffice.newSlide()">AI Slides</button>`
+<button class="quick-card" onclick="aiOffice.newSlide()">AI Slides</button>
+<button class="quick-card" disabled>Markdown</button>
+<button class="quick-card" disabled>HTML</button>
+<button class="quick-card" disabled>Whiteboard</button>
+<button class="quick-card" onclick="aiOffice.newPdf()">PDF</button>`
 
 function currentEditor(): Editor {
   const name = test.info().project.name
@@ -247,13 +257,7 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
   const parsedScale = scaleSwitch ? Number(scaleSwitch.split('=')[1]) : Number.NaN
   const deviceScaleFactor =
     Number.isFinite(parsedScale) && parsedScale > 0 ? parsedScale : undefined
-  const windowSize = standalone
-    ? SLIDES_STANDALONE_WINDOW
-    : editor === 'sheets'
-      ? SHEETS_WINDOW
-      : editor === 'pdf'
-        ? PDF_WINDOW
-        : WINDOW
+  const windowSize = standalone ? SLIDES_STANDALONE_WINDOW : WINDOWS[editor]
   const tabBar = standalone ? 0 : TAB_BAR
   const context = await (
     await connected()
@@ -433,7 +437,8 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
       contentType: 'text/html',
       body: HOME.replace('NEW_DOC', JSON.stringify(address('docs', {})))
         .replace('NEW_SHEET', JSON.stringify(address('sheets', {})))
-        .replace('NEW_SLIDE', JSON.stringify(address('slides', {}))),
+        .replace('NEW_SLIDE', JSON.stringify(address('slides', {})))
+        .replace('NEW_PDF', JSON.stringify(address('pdf', {}))),
     }),
   )
   await page.goto(
@@ -1058,6 +1063,13 @@ function application({
       'nativeImage.',
     )
 
+    const onlyPrinting = (channel: string) => {
+      if (!/^(?:docs|pdf):print/.test(channel)) absent(`electron.ipcMain handler ${channel}`)
+    }
+    const ipcMain = throwOnUnknown(
+      { removeHandler: onlyPrinting, handle: onlyPrinting },
+      'electron.ipcMain.',
+    )
     const electron = throwOnUnknown(
       editor === 'docs'
         ? {
@@ -1070,7 +1082,15 @@ function application({
             clipboard,
             nativeImage,
           }
-        : { BrowserWindow, Menu, webContents, app: electronApp, dialog, clipboard },
+        : {
+            BrowserWindow,
+            Menu,
+            webContents,
+            app: electronApp,
+            dialog,
+            clipboard,
+            ...(editor === 'pdf' ? { ipcMain } : {}),
+          },
       'electron.',
     )
     const value = await fn(electron, arg)

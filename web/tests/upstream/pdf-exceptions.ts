@@ -25,12 +25,18 @@ export const pdfExceptions: ExceptionGroup[] = [
     ],
   },
   {
-    reason: 'a browser cannot do it',
-    because: 'GenOffice recognizes the text of a scan with a program of the operating system',
+    reason: '#40 will fix it',
+    because: 'the page does not recognize the text of a scan yet, so it has no button for it',
     fails: ["getByRole('button', { name: 'Recognize text', exact: true })"],
     tests: [
       'pdf-recognize-text-unsaved.spec.ts › Recognize text run by hand reports what it recognized and leaves the document unsaved until Save writes the layer',
     ],
+  },
+  {
+    reason: 'it tests the built-in AI',
+    because: "voice control is a window of GenOffice's built-in assistant",
+    fails: ['the page gives a test no window at voice.html'],
+    tests: ['voice-quick.spec.ts › voice commands that need no model › a PDF turns its pages'],
   },
   {
     reason: 'a browser cannot do it',
