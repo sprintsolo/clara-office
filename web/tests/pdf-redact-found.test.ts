@@ -4,6 +4,7 @@ import type { RedactPattern } from '../../apps/pdf/src/renderer/redact-patterns'
 import type { SearchIndex } from '../../apps/pdf/src/renderer/search'
 import { pdfOf, stream, text } from '../library/files/tests/pdfs'
 import { redactForGood } from '../pdf/redact'
+import type { Rect } from '../pdf/redact/rects'
 import { lettersOfPages } from '../pdf/redact/letters'
 import { ipcRenderer } from '../runtime/electron-renderer'
 import {
@@ -62,13 +63,13 @@ function inFont(
     all.map((letter, index) => ({
       name: `g${index + 1}`,
       code: 0xe000 + index,
-      unicode: letter.charCodeAt(0),
+      unicode: letter.length > 1 ? 0xe800 + index : letter.charCodeAt(0),
       width: widthOf(letter),
       box: letter === ' ' ? [0, 0, 0, 0] : [50, 0, widthOf(letter) - 50, 700],
     })),
   )
   const said = all.map(
-    (letter) => `<${codeOf(letter)}> <${letter.charCodeAt(0).toString(16).padStart(4, '0')}>`,
+    (letter) => `<${codeOf(letter)}> <${Buffer.from(letter, 'utf16le').swap16().toString('hex')}>`,
   )
   const objects = [
     '<< /Type /Font /Subtype /Type0 /BaseFont /AAAAAA+W /Encoding /Identity-H /DescendantFonts [101 0 R] /ToUnicode 104 0 R >>',
@@ -150,6 +151,21 @@ describe('all letters of a found number are redacted, and none beside them', () 
       ['iii WW\niii WW'],
     ],
     [
+      'behind spaces, close under the same number',
+      [{ drawing: text(NUMBER, 20, 200) + text(`      ${NUMBER} ii`, 20, 188) }],
+      ['ii'],
+    ],
+    [
+      'between italic letters that reach far over their places',
+      [{ drawing: inItalics(`for ${NUMBER} if`), fonts: ITALIC }],
+      ['for if'],
+    ],
+    [
+      'in letters that are slanted without their line',
+      [{ drawing: text(`fWf ${NUMBER} WfW`, 20, 200, '1 0 0.36 1') }],
+      ['fWf\nWfW'],
+    ],
+    [
       'close above another line',
       [{ drawing: text(`WWW ${NUMBER} ii`, 20, 200) + text('QUITE CLOSE UNDER IT', 20, 189) }],
       ['WWW ii\nQUITE CLOSE UNDER IT'],
@@ -181,6 +197,22 @@ describe('all letters of a found number are redacted, and none beside them', () 
   test('between Korean letters', async () => {
     const file = inFont([`담당자 ${NUMBER} 입니다`], { widthOf: wideInKorean })
     expect((await redactFound(file, 'phone')).texts).toEqual(['담당자 입니다'])
+  })
+
+  test('whole under a narrow letter of a font that says it is very high', async () => {
+    const file = inFont(['l', `${NUMBER} 번호로`], {
+      widthOf: (letter) => (letter === 'l' ? 250 : wideInKorean(letter)),
+      box: '[-1002 -1048 2928 1808]',
+      lead: 15,
+    })
+    const [found] = searchInIndex(await indexOf(file), NUMBER)
+    expect(found!.rects[0]![0]).toBeCloseTo(20, 1)
+    expect((await redactFound(file, 'phone')).texts).toEqual(['l\n번호로'])
+  })
+
+  test('after a sign of two units', async () => {
+    const file = inFont(['📞', `Tel ${NUMBER} 입니다`], { widthOf: wideInKorean, lead: 20 })
+    expect((await redactFound(file, 'phone')).texts).toEqual(['📞\nTel 입니다'])
   })
 
   test.each([
@@ -236,13 +268,17 @@ test('a number on a tilted line is left to the person, who is told', async () =>
 
 describe('text that lies so close over the same text that its letters are not known', () => {
   const words = `\\(Tel\\) ${NUMBER} [jg]`
-  const wider = (share: number) => `BT /F 12 Tf 3 Tr ${share} Tz 20 200 Td (${words}) Tj ET\n`
+  const wider = (share: number) => (words: string) =>
+    `BT /F 12 Tf 3 Tr ${share} Tz 20 200 Td (${words}) Tj ET\n`
+  const under = (words: string) => text(words, 20, 189) + text(words, 20, 178)
   test.each([
-    ['under it', text(words, 20, 189) + text(words, 20, 178), 2],
-    ['much wider, and nobody sees it', wider(115), 1],
-    ['a little wider, and nobody sees it', wider(104), 1],
-  ])('is left to the person, who is told, %s', async (_, again, rotated) => {
-    const index = await indexOf(pdfOf([{ drawing: text(words, 20, 200) + again }]))
+    ['under it', words, under, 2],
+    ['under it, and ends in a space', `${words} `, under, 2],
+    ['much wider, and nobody sees it', words, wider(115), 1],
+    ['a little wider, and nobody sees it', words, wider(104), 1],
+    ['wider and ends in a space', `${words} `, wider(115), 1],
+  ])('is left to the person, who is told, %s', async (_, words, again, rotated) => {
+    const index = await indexOf(pdfOf([{ drawing: text(words, 20, 200) + again(words) }]))
     const marks = patternMarks(findPatternsInIndex(index, ['phone']), ROOM)
     expect(marks).toMatchObject({ hits: 1, rotated })
   })
@@ -271,18 +307,23 @@ describe('on a scan, where nothing tells the places of letters', () => {
   test('recognized words that are not saved yet are taken whole, too', async () => {
     const [page] = await indexOf(pdfOf([line('() Tj')]))
     expect(page).toMatchObject({ text: '' })
-    const text = `Call Tel:${NUMBER} now`
-    const marksOf = (...[x, y, w, h]: [number, number, number, number]) => {
+    const marksOf = (word: string, [x, y, w, h]: Rect, other: Rect) => {
+      const text = `${word} Tel:${NUMBER}`
       const items = [
-        { start: 0, end: 4, x: 0, y: 0, w: 10, h: 10 },
-        { start: 5, end: 5 + 4 + NUMBER.length, x, y, w, h },
+        { start: 0, end: word.length, x: other[0], y: other[1], w: other[2], h: other[3] },
+        { start: word.length + 1, end: text.length, x, y, w, h },
       ]
       const recognized = { text, lower: text.toLowerCase(), items }
-      const { marks } = patternMarks(findPatternsInIndex([recognized], ['phone']), ROOM)
+      const patterns: RedactPattern[] = ['phone', 'date']
+      const { marks } = patternMarks(findPatternsInIndex([recognized], patterns), ROOM)
       return marks.map(({ rect }) => rect)
     }
-    expect(marksOf(60, 200, 100, 10)).toEqual([[59, 200, 161, 210]])
-    expect(marksOf(200, 60, 10, 100)).toEqual([[200, 59, 210, 161]])
+    const long: Rect = [60, 200, 100, 10]
+    expect(marksOf('Call', long, [20, 200, 30, 10])).toEqual([[59, 200, 161, 210]])
+    expect(marksOf('5 May 2024', long, [20, 180, 6, 10])[0]).toEqual([59, 200, 161, 210])
+    expect(marksOf('5 May 2024', long, [20, 180, 6, 10])[1]).toEqual([19, 180, 27, 190])
+    const upright: Rect = [200, 60, 10, 100]
+    expect(marksOf('Call', upright, [200, 20, 10, 30])).toEqual([[200, 59, 210, 161]])
   })
 })
 

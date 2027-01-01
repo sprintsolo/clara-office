@@ -110,7 +110,30 @@ function withinLine(box: Rect, { y, h, rot }: IndexedItem): Rect {
 
 type Placed = { letter: number; box: Rect }
 
-const [REACH, LEEWAY] = [0.5, 0.25]
+/** PDFium's box of a slanted letter ends behind the point where the next letter begins. */
+function widthOf(letters: LettersOfPage, some: readonly number[], isFromTheRight: boolean) {
+  const xOf = (letter: number) => originOf(letters, letter)[0]
+  const isUpsideDown = !isFromTheRight && xOf(some.at(-1)!) < xOf(some[0]!)
+  const inOrder = some
+    .map((letter) => {
+      const [left, right] = letters.leftRight.subarray(2 * letter, 2 * letter + 2)
+      const x = xOf(letter)
+      return isUpsideDown ? { start: -x, end: -left! } : { start: x, end: right! }
+    })
+    .sort((one, other) => one.start - other.start)
+  const overlaps = inOrder
+    .slice(1)
+    .flatMap(({ start }, index) => {
+      const before = inOrder[index]!
+      return start > before.start ? before.end - start : []
+    })
+    .sort((one, other) => one - other)
+  const slant = Math.max(0, overlaps[overlaps.length >> 1] ?? 0)
+  return inOrder.at(-1)!.end - slant - inOrder[0]!.start
+}
+
+const [LEEWAY, WIDEST_SPACE] = [0.25, 0.6]
+const REACH = 0.5
 function lettersInItem(
   { text }: PageEntry,
   item: IndexedItem,
@@ -122,20 +145,25 @@ function lettersInItem(
   if (!wanted) return []
   const { x, y, w, h, rot } = item
   const whole = text.slice(item.start, item.end)
-  const isBetweenSpaces = whole.trim() !== whole
-  const startsWhereItemDoes = (letter: number) => distance(originOf(letters, letter), [x, y])
+  const isFromTheRight = FROM_THE_RIGHT.test(whole)
+  const startsInItem = (letter: number) => {
+    const origin = originOf(letters, letter)
+    const isOnLine = rot || Math.abs(origin[1] - y) < REACH * h
+    return isOnLine ? distance(origin, [x, y]) : Infinity
+  }
   const ofItem = nearest(
     keyedLettersOf(letters),
     keyOf(whole),
-    REACH * h + (isBetweenSpaces ? w : 0),
-    FROM_THE_RIGHT.test(whole)
-      ? (some) => Math.min(...some.map(startsWhereItemDoes))
-      : ([first]) => startsWhereItemDoes(first!),
+    REACH * h + (/^\s/.test(whole) ? w : 0),
+    isFromTheRight
+      ? (some) => Math.min(...some.map(startsInItem))
+      : ([first]) => startsInItem(first!),
   )
   if (!ofItem) return undefined
-  const [left, , right] = around(ofItem.map((letter) => boxOf(letters, letter)))
-  const isOfAnotherText = !rot && !isBetweenSpaces && Math.abs(right - left - w) > LEEWAY * h
-  if (isOfAnotherText) return undefined
+  const spaces = whole.length - whole.trim().length
+  const missing = w - widthOf(letters, ofItem, isFromTheRight)
+  const isOfAnotherText = missing < -LEEWAY * h || missing > (LEEWAY + spaces * WIDEST_SPACE) * h
+  if (isOfAnotherText && !rot) return undefined
   const before = keyOf(text.slice(item.start, start)).length
   const some = new Set(ofItem.slice(before, before + wanted.length))
   return [...some].map((letter) => ({ letter, box: withinLine(boxOf(letters, letter), item) }))
@@ -169,18 +197,22 @@ const wordsAround = (text: string, [start, end]: TextRange): TextRange => [
 ]
 
 const EDGE = 0.1
-function longerAlongTheLine([left, bottom, right, top]: Rect): Rect {
-  const [width, height] = [right - left, top - bottom]
-  const edge = EDGE * Math.min(width, height)
-  return width >= height
-    ? [left - edge, bottom, right + edge, top]
-    : [left, bottom - edge, right, top + edge]
+const longerAcross = ([left, bottom, right, top]: Rect): Rect => {
+  const edge = EDGE * (top - bottom)
+  return [left - edge, bottom, right + edge, top]
+}
+const longerUpright = ([left, bottom, right, top]: Rect): Rect => {
+  const edge = EDGE * (right - left)
+  return [left, bottom - edge, right, top + edge]
 }
 
-export const placesOfUnsavedWords = ({ items }: PageEntry, range: TextRange): Rect[] =>
-  items
+export function placesOfUnsavedWords({ items }: PageEntry, range: TextRange): Rect[] {
+  const areLinesUpright = items.reduce((sum, { w, h }) => sum + h - w, 0) > 0
+  return items
     .filter((item) => isIn(item, range))
-    .map(({ x, y, w, h }) => longerAlongTheLine([x, y, x + w, y + h]))
+    .map(({ x, y, w, h }): Rect => [x, y, x + w, y + h])
+    .map(areLinesUpright ? longerUpright : longerAcross)
+}
 
 export function placesToRedact(
   entry: PageEntry,
@@ -189,6 +221,6 @@ export function placesToRedact(
 ): Rect[] | undefined {
   const byItem = lettersByItem(entry, letters, range)
   if (byItem?.flat().some(({ letter }) => letters.isInvisible[letter]))
-    return placesIfAllFound(entry, letters, wordsAround(entry.text, range))?.map(longerAlongTheLine)
+    return placesIfAllFound(entry, letters, wordsAround(entry.text, range))?.map(longerAcross)
   return byItem?.flatMap((some) => areasWithoutOtherLetters(letters, some))
 }

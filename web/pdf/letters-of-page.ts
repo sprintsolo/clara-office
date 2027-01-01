@@ -2,6 +2,7 @@ export type LettersOfPage = {
   said: string
   leftBottomRightTop: Float32Array
   origins: Float32Array
+  leftRight: Float32Array
   isInvisible: Uint8Array
 }
 
