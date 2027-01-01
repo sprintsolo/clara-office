@@ -303,7 +303,7 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 Firefox와 Safari는 지원하지 않습니다. Firefox 153과 Safari의 엔진인 WebKit 26.5에서 확인한 것은 이렇습니다.
 
 - 워드(Linux에서 한 번): 둘 다 문서를 열고 고치고 저장했습니다. 거기 WebKit에서는 새 문서가 열리지 않았지만, macOS의 WebKit에서는 열렸습니다.
-- PDF(macOS에서 한 번): Firefox에서는 메모, 그리기, 양식, 글, 그림, 찾기, 저장이 Chrome과 같이 되었고, 인쇄도 브라우저의 인쇄 창 앞까지 같았습니다. WebKit에서도 같은 것이 되었습니다. 다만 첨부 파일 목록에 크기만 나오고 이름이 안 보일 때가 있습니다.
+- PDF(macOS에서 한 번): Firefox에서는 메모, 그리기, 양식, 글, 그림, 찾기, 저장이 Chrome과 같이 되었고, 인쇄도 브라우저의 인쇄 창 앞까지 같았습니다. WebKit에서도 같은 것이 되었습니다. 다만 첨부 파일 목록에 크기만 나오고 이름이 안 보일 때가 있습니다. 글자 인식은 둘 다 되었습니다. 한 쪽에 WebKit은 Chrome처럼 5초쯤, Firefox는 1분 넘게 걸렸습니다.
 - 엑셀과 파워포인트는 거기서 해 보지 않았습니다.
 
 ## 속도와 메모리

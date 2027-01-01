@@ -25,9 +25,10 @@ export const pdfExceptions: ExceptionGroup[] = [
     ],
   },
   {
-    reason: '#40 will fix it',
-    because: 'the page does not recognize the text of a scan yet, so it has no button for it',
-    fails: ["getByRole('button', { name: 'Recognize text', exact: true })"],
+    reason: 'a browser cannot do it',
+    because:
+      'it puts its own answers in the place of the text recognition of the operating system, and a browser page has an engine of its own. The steps before that pass',
+    fails: ['the page gives a test no electron.ipcMain handler pdf:ocr-page'],
     tests: [
       'pdf-recognize-text-unsaved.spec.ts › Recognize text run by hand reports what it recognized and leaves the document unsaved until Save writes the layer',
     ],
