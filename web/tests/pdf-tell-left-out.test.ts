@@ -9,7 +9,7 @@ const { posted } = vi.hoisted(() => {
 })
 vi.mock('../runtime/pdf-wasm', () => ({ fetchWasm: async () => {} }))
 const { invoke, ipcMain, WebContents } = await import('../runtime/electron-main')
-const { extracted, noteXfaFormThatSavingDrops } = await import('../apps/pdf-pages')
+const { extracted, notePartLeftOut, noteXfaFormThatSavingDrops } = await import('../apps/pdf-pages')
 const { redacted } = await import('../apps/pdf-redaction')
 const { tellWhatPageEditsLeaveOut } = await import('../apps/pdf-tell-left-out')
 const { pdfOf, text, withXfa } = await import('../library/files/tests/pdfs')
@@ -39,6 +39,8 @@ function start(channel: string, make: Call['make']) {
   return made.promise.then(() => ({ end }))
 }
 const nothing = async () => {}
+const composedWithout = async (...lost: Parameters<typeof notePartLeftOut>) =>
+  notePartLeftOut(...lost)
 const losesXfa = () => noteXfaFormThatSavingDrops(withXfa())
 const losesXfaInPages = () => extracted(withXfa(), [0])
 const OK = { ok: true }
@@ -72,6 +74,26 @@ describe('what is lost is told for the edit that lost it', () => {
       expect(await first.end(OK)).toEqual([['pdf:parts-left-out', ['xfa']]])
     },
   )
+})
+
+test('Undo in another document brings back what its own edit lost', async () => {
+  const [first, second] = [new WebContents(null as never), new WebContents(null as never)]
+  const lose = (of: typeof first) =>
+    invoke(of, PDF_CHANNELS.insertPdf, [
+      { make: () => composedWithout('insertPdf', 'xfa'), stored: Promise.resolve(OK) },
+    ])
+  const keep = (of: typeof first, snapshot: string) =>
+    invoke(of, PDF_CHANNELS.snapshotFile, [
+      { make: nothing, stored: Promise.resolve({ ok: true, snapshot }) },
+    ])
+  await lose(first)
+  await keep(second, 'before')
+  await lose(second)
+  posted.splice(0)
+  await invoke(second, PDF_CHANNELS.restoreFile, [
+    { make: nothing, stored: Promise.resolve(OK), snapshot: 'before' },
+  ])
+  expect(posted.map(({ args }) => args)).toEqual([[[], ['xfa']]])
 })
 
 test('the pages that still show what was redacted are told although another edit fails meanwhile', async () => {

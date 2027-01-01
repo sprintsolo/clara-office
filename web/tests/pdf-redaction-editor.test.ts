@@ -87,7 +87,7 @@ describe('the same words on another page', () => {
     [
       'are seen once and white once',
       pdfOf([withName, { drawing: `${white} ${text(NAME, 100, 50)}` }]),
-      { seen: [1] },
+      { seen: [1], unseen: [1] },
     ],
   ])('%s', async (_, file, told) => {
     await redact(file)

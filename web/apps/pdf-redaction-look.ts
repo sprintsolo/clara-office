@@ -34,33 +34,37 @@ function hasSomethingDrawn([left, bottom, right, top]: Rect, picture: Picture): 
   return colours.size > 1
 }
 
-function areLettersSeen(page: DrawnPage, rects: readonly Rect[]): boolean {
+function whichAreSeen(page: DrawnPage, rects: readonly Rect[]): boolean[] {
   const letters = page.letters()
   const found = rects.map((rect) => letters.filter((letter) => hasMiddleOf(rect, letter.rect)))
-  if (found.some((some) => !some.length)) return true
   const before = page.picture({ withAnnotations: true })
   page.hide(new Set(found.flat().map(({ object }) => object)))
   const after = page.picture({ withAnnotations: true })
-  return rects.some((rect) => differIn(rect, before, after) || hasSomethingDrawn(rect, after))
+  return rects.map(
+    (rect, index) =>
+      !found[index]!.length || differIn(rect, before, after) || hasSomethingDrawn(rect, after),
+  )
 }
 
-export async function pagesWithLettersSeen(
+export async function pagesByWhatIsSeen(
   file: Uint8Array,
   places: readonly Place[],
-): Promise<Set<number>> {
-  const seen = new Set(places.flatMap(({ page, rect }) => (rect ? [] : [page])))
+): Promise<{ seen: number[]; unseen: number[] }> {
+  const seen = places.flatMap(({ page, rect }) => (rect ? [] : [page]))
+  const unseen: number[] = []
   const rectsOn = Map.groupBy(
-    places.flatMap(({ page, rect }) => (rect && !seen.has(page) ? [{ page, rect }] : [])),
+    places.flatMap(({ page, rect }) => (rect ? [{ page, rect }] : [])),
     ({ page }) => page,
   )
   const looked = await lookAtPages(file, rectsOn.keys(), (page, index) =>
-    areLettersSeen(
+    whichAreSeen(
       page,
       rectsOn.get(index)!.map(({ rect }) => rect),
     ),
   )
-  for (const [page, isSeen] of looked) if (isSeen) seen.add(page)
-  return seen
+  for (const [page, areSeen] of looked)
+    for (const isSeen of areSeen) (isSeen ? seen : unseen).push(page)
+  return { seen, unseen }
 }
 
 const OVERHANG_OF_SLANTED_LETTERS = 0.35

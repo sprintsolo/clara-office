@@ -5,7 +5,7 @@ import { readFillRecords } from '../pdf/compose/fill-records'
 import { dropSignatures } from '../pdf/compose/form'
 import type { RedactedPlace } from '../pdf/redact'
 import { meet } from '../pdf/redact/rects'
-import { pagesThatLookOtherwise, pagesWithLettersSeen } from './pdf-redaction-look'
+import { pagesByWhatIsSeen, pagesThatLookOtherwise } from './pdf-redaction-look'
 import { notePartLeftOut } from './pdf-pages'
 import { REDACTION_LABELS } from './pdf-redaction-labels'
 import type { RedactionReport } from './pdf-redaction-report'
@@ -87,13 +87,11 @@ export async function redacted(
       unreadableFiles: 'refuse',
     })
     const places = stillShown.flatMap(({ places }) => places)
-    const seen = new Set([
-      ...(await pagesWithLettersSeen(bytes, places)),
-      ...(await pagesOfFillsThatShow(bytes, regions, fills)),
-    ])
+    const { seen, unseen } = await pagesByWhatIsSeen(bytes, places)
+    seen.push(...(await pagesOfFillsThatShow(bytes, regions, fills)))
     latest = {
       seen: inOrder(seen),
-      unseen: inOrder(places.map(({ page }) => page).filter((page) => !seen.has(page))),
+      unseen: inOrder(unseen),
       unread: inOrder(unread.map(({ page }) => page)),
       lookOtherwise: inOrder(await pagesThatLookOtherwise(unsigned, bytes, areas)),
       removedFiles: changed.filter(({ before, after }) => 'attachment' in before && !after).length,
