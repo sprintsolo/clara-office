@@ -90,8 +90,8 @@ async function lookWhenStill(frame: FrameLocator, number: number): Promise<Look>
   return look
 }
 
-const INK = 200
-const TRACE_OF_INK = 60
+const INK = 0.4
+const TRACE_OF_INK = 0.1
 
 /** PDFium and PDF.js smooth letters in their own ways. */
 const shareOfInkMissingNearby = (page: Page, one: Buffer, other: Buffer) =>
@@ -110,15 +110,17 @@ const shareOfInkMissingNearby = (page: Page, one: Buffer, other: Buffer) =>
         return { width, ink }
       }
       const [first, second] = [await inkOf(one), await inkOf(other)]
+      const darkest = [...first.ink, ...second.ink].reduce((one, other) => Math.max(one, other))
       const alone = (of: typeof first, beside: typeof first) => {
         let [all, missed] = [0, 0]
         of.ink.forEach((ink, at) => {
-          if (ink < INK) return
+          if (ink < INK * darkest) return
           all++
           const [x, y] = [at % of.width, Math.floor(at / of.width)]
-          for (const down of [-1, 0, 1])
-            for (const right of [-1, 0, 1])
-              if (beside.ink[(y + down) * beside.width + x + right]! > TRACE_OF_INK) return
+          for (const down of [-2, -1, 0, 1, 2])
+            for (const right of [-2, -1, 0, 1, 2])
+              if (beside.ink[(y + down) * beside.width + x + right]! > TRACE_OF_INK * darkest)
+                return
           missed++
         })
         return missed / all
@@ -127,7 +129,7 @@ const shareOfInkMissingNearby = (page: Page, one: Buffer, other: Buffer) =>
     },
     [one.toString('base64'), other.toString('base64'), INK, TRACE_OF_INK] as const,
   )
-const SAME = 0.002
+const SAME = 0.001
 const looksLike = (page: Page, frame: FrameLocator, number: number, wanted: Look) =>
   expect(async () => {
     const look = await lookOf(frame, number)
