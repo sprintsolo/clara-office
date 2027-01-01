@@ -85,6 +85,7 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - "says nothing about the older form that it leaves out": `dropXfa` in `form.ts` there, once GenOffice names it in its answer.
   - "puts a new field in the wrong place on a page that is turned left": `TURNS` in `web/library/files/pdf/page-edits.ts`, which turns such a page to the right instead.
   - The maintainer keeps the tests for `layers.ts`, `reduce.ts`, `shown.ts`, `tags.ts` and `fill-records.ts` there, and runs them against `origin/upstream`.
+- **The redaction of a PDF.** `web/pdf/redact.ts` runs after GenOffice's `redactPdf` in `apps/pdf/src/main/redaction.ts`, and needs its fields, its limit of areas in one call (`MAX_REDACTION_REGIONS`) and the wording of its two refusals (`CANNOT_REDACT`). Compare that file with the last version. The maintainer keeps a private test for each protection in `web/pdf/redact`, and runs them with the new version. When a test says that GenOffice does the same by itself, remove ours. Then run `web/tests/pdf-redact*.test.ts` and `web/library/files/tests/pdf-redact.test.ts`.
 - **What GenOffice does not do for a locked PDF in the editor yet.** `web/tests/pdf-lock-genoffice.test.ts` does the same for the PDF editor:
   - "saves no edit of a PDF whose trailer has the lock itself": `emptyPdfWith` in `web/pdf/lock.ts`.
   - "without an ID so that no password opens it": the line about the ID in `encryptDocumentWithOriginalProtection` there.
