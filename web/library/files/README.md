@@ -465,7 +465,7 @@ const answer = await edit({
 - **On paper of another size, bookmarks and links still lead to their page**, but not always to the same place on it, as in GenOffice.
 - **Some edits stand alone.** They make the file anew, so a place that `read` gave would mean nothing for the other edits. With another edit in the same list the answer is `failed`, with the step `address`. Pass the others first, and then the new file with this one. `changes` says which page became which.
 - **A page is cropped, or its text or pictures change**, and not both in one call. The answer is `failed` otherwise.
-- **Sheets and parts are a new file.** Bookmarks, attached files, properties, page labels, links, the form and the tags for screen readers do not come along, and `lost` names each that your file had. Parts keep links to addresses. On a sheet, the comments and the values of fields are drawn on the page as they are printed. A note is then only its sign, and what is not meant for printing, or what the file holds no picture of, is left out. Pages with a layer that is switched off are `unsupported`, because what it hides would be seen.
+- **Sheets and parts are a new file.** Bookmarks, attached files, properties, page labels, links, the form and the tags for screen readers do not come along, and `lost` names each that your file had. Scripts, layers, the settings of a viewer, the language of the file and properties with names of their own do not come along either, and `lost` does not name them. Parts keep links to addresses. On a sheet, the comments and the values of fields are drawn on the page as they are printed. A note is then only its sign, and what is not meant for printing, or what the file holds no picture of, is left out. Pages with a layer that is switched off are `unsupported`, because what it hides would be seen.
 - **A smaller file keeps its text, links, form values and bookmarks.** When the file would not become smaller, the answer is `failed`, and you keep the one that you have. That happens more often to a file with a password, which can not be packed as tightly.
 - **Only the owner changes or removes a password.** Pass the password of the owner as `password` of the request. With the one that only opens the file, the answer is `locked` with `password: 'owner'`.
 - **A password that would lock everybody out is `failed`**: an empty one, one of more than 127 bytes in UTF-8, which are 42 Korean letters, and one with letters that a person can not type again, such as an invisible one or a Korean syllable in parts (NFD). `reason` names the kind of letter, and never the password. Limits without an `ownerPassword` of its own are `failed` as well, because everybody who opens the file could lift them.
@@ -537,7 +537,7 @@ These files are still refused:
 - A second file for `append_document` that has a password. Its edit is `unsupported`.
 - Files that are locked in a way that GenOffice does not open, such as with RC4, or by the rights management of a company, which has no password. They are `unsupported`, and never `wrong`.
 - PDFs that are locked with a certificate, which have no password, and PDFs of which only the attached files are locked. They are `unsupported`, and never `wrong`. So is an edit of a PDF whose lock can be opened and not be made again as it was, and one with a password whose letters, such as `€`, the file has in the way of older locks. `read` takes that password.
-- PDFs of which the lock leaves out the texts of fields and comments, or locks them in another way than the pages. `password` is then `'wrong'`, also for the right one. The editor opens these files.
+- PDFs of which the lock leaves out the texts of fields and comments. `password` is then `'wrong'`, also for the right one. The editor opens these files.
 - A password of more than 255 characters opens a Word or Excel file, and `edit` cannot set it again.
 
 ## Places
@@ -896,7 +896,7 @@ The check does not see:
 - **What was wrong in your file before.**
 - **In a PDF, a text that the new one covers.** Both are there, and nobody can read them.
 - **In a PDF, small things of a page whose text changes**: a line or a dot of a few pixels in a picture of the page that is 1,000 pixels long, and what a layer shows that is switched off.
-- **In a PDF, parts that `read` does not give**, such as scripts, layers and the settings of a viewer. They are written as they were and not compared. `redact` cleans them of the removed words.
+- **In a PDF, parts that `read` does not give**, such as scripts, layers and the settings of a viewer. They are written as they were and not compared. [`mergePages` and `splitPages`](#change-the-pages-the-size-or-the-password-of-a-pdf) leave them out. `redact` cleans them of the removed words.
 - **In a PDF, how comments, drawings, stamps and fields look**, such as their color, comments that are hidden, and the content of an attached file. Of that file, the name, the size and the description are compared.
 - **In a PDF, a watermark, a header or a footer over the text of the page.** The letters under it are compared, and whether a person can still read them is not.
 - **In a PDF, where a new comment, drawing or link is.** A stamp, a seal, a field and a picture are looked for at their place, the others by their kind and words.
