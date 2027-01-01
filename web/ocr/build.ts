@@ -27,9 +27,14 @@ const ADDRESS_OF_RUNTIME = `new URL("${RUNTIME}",import.meta.url)`
 
 const RECOVER_SAVED_WORDS =
   'const ocrTextRecovered = recoverOcrOverlay(m, page, chars, widthPt, heightPt)'
-const HAS_ONLY_SAVED_WORDS = `chars.some((c) => c.invisible) && chars.every(
-  (c) => c.isGenerated || isWhitespaceCode(c.code) || (c.invisible && c.color === 'FFFFFF'),
-)`
+const IGNORE_SAVED_WORDS = `{
+  const body = chars.filter((c) => !c.isGenerated && !isWhitespaceCode(c.code))
+  const saved = body.filter((c) => c.invisible && c.color === 'FFFFFF').length
+  const isMostlySaved =
+    saved >= body.length * OCR_OVERLAY_MIN_SHARE &&
+    pageCoveringImageStats(m, page, widthPt, heightPt).count > 0
+  if (saved > 0 && (saved === body.length || isMostlySaved)) chars = []
+}`
 
 type Changes = readonly (readonly [original: string, replacement: string])[]
 const CHANGES_OF_CONVERTER: Record<string, Changes> = {
@@ -45,7 +50,7 @@ const CHANGES_OF_CONVERTER: Record<string, Changes> = {
   'packages/pdf2docx/src/extract/index.ts': [
     [
       RECOVER_SAVED_WORDS,
-      `if (${HAS_ONLY_SAVED_WORDS}) chars = []
+      `${IGNORE_SAVED_WORDS}
     ${RECOVER_SAVED_WORDS}`,
     ],
   ],

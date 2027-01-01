@@ -195,7 +195,7 @@ While `mode` is `'viewing'`, no command, shortcut, paste or drop changes the doc
 
 A `.ppt`, `.odp` or `.otp` file that opens in this state opens at once. For editing, the editor first asks whether to convert it.
 
-Edits that were made before stay in the document. The person can still save them, print, and export. Words that were recognized on a scan and not saved yet are the exception: they stay on the screen only, and the PDF does not count as unsaved. Text that is being typed when the state begins is put into the document first, and an open dialog waits, out of sight, until editing is allowed again.
+Edits that were made before stay in the document. The person can still save them, print, and export. Words that were recognized on a scan and not saved yet are the exception: on their own they do not make the PDF unsaved. They are saved together with earlier edits, or once your application allows editing again. Text that is being typed when the state begins is put into the document first, and an open dialog waits, out of sight, until editing is allowed again.
 
 This decides what the person can do in the editor. It is not a protection of the file: whoever has your page open also has the bytes that you handed over.
 

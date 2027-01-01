@@ -43,6 +43,7 @@ const REACHES: readonly [letters: RegExp, above: number, below: number][] = [
 ]
 const LEAST_REACH = 0.5
 const USUAL_EM = 0.74
+const LEAST_EM = 0.3
 const ROWS_FILLED_IN_PART = 1
 
 const WIDE_GAP = 0.25
@@ -83,24 +84,26 @@ function gapsBetween(letters: Letter[], clean: Run[]): Gap[] {
 
 function endsOf(letters: Letter[], clean: Run[], width: number, height: number): Run {
   const wide = clean.filter(
-    (run) => run.from === 0 || run.to === width || lengthOf(run) > WIDE_GAP * USUAL_EM * height,
+    (run) =>
+      lengthOf(run) < width &&
+      (run.from === 0 || run.to === width || lengthOf(run) > WIDE_GAP * USUAL_EM * height),
   )
-  return {
-    from: wide.findLast((run) => middleOf(run) < letters[0]!.column)?.to ?? 0,
-    to: wide.find((run) => middleOf(run) > letters.at(-1)!.column)?.from ?? width,
-  }
+  const isBefore = (run: Run) =>
+    run.from === 0 || (run.to < width && middleOf(run) < letters[0]!.column)
+  const isAfter = (run: Run) =>
+    run.to === width || (run.from > 0 && middleOf(run) > letters.at(-1)!.column)
+  return { from: wide.findLast(isBefore)?.to ?? 0, to: wide.find(isAfter)?.from ?? width }
 }
 
 function sizeOf(text: string, rows: Run | undefined, height: number) {
   const reaches = REACHES.filter(([letters]) => letters.test(text))
   const above = Math.max(...reaches.map(([, reach]) => reach), 0)
   const below = Math.max(...reaches.map(([, , reach]) => reach), 0)
-  if (!rows || above + below < LEAST_REACH) {
-    const em = height * USUAL_EM
-    return { em, baseline: height / 2 + 0.3 * em }
-  }
-  const em = (lengthOf(rows) - ROWS_FILLED_IN_PART) / (above + below)
-  return { em, baseline: rows.to - below * em }
+  const reach = above + below
+  const em = rows && reach >= LEAST_REACH ? (lengthOf(rows) - ROWS_FILLED_IN_PART) / reach : 0
+  if (rows && em >= LEAST_EM * height) return { em, baseline: rows.to - below * em }
+  const usual = height * USUAL_EM
+  return { em: usual, baseline: height / 2 + 0.3 * usual }
 }
 
 function measure({ strip, letters: seen, ink }: ReadStrip): Measured | undefined {

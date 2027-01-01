@@ -14,7 +14,7 @@ import {
 } from '../scans'
 import { embed, leaveEditor, outcome, received, visit } from './application'
 import { collectDownloads, drop, open } from './editor'
-import { draw, isReady, saver, tab, tool } from './pdf'
+import { draw, isReady, saver, tab, textOf, tool } from './pdf'
 
 const ENGINE = /onnx|ort-wasm|recogni[sz]|may-recognize/
 const LIMITS = ['9 MB', 'Korean, English and digits', 'Hanja, Japanese', 'can be wrong']
@@ -104,6 +104,7 @@ function wordFile(bytes: Uint8Array) {
   const markup = strFromU8(parts['word/document.xml']!)
   const table = markup.match(/<w:tbl>.*<\/w:tbl>/s)?.[0] ?? ''
   return {
+    markup,
     tables: tablesIn(bytes),
     pointsInTable: [...table.matchAll(/<w:sz w:val="(\d+)"/g)].map(([, half]) => Number(half) / 2),
     pictures: Object.keys(parts).filter((name) => /\.(png|jpe?g)$/.test(name)).length,
@@ -202,6 +203,13 @@ test('a scan that is only viewed is recognized and searched, and there is nothin
   await expect(frame.locator('.pdf-search-count')).toHaveText(/^1 ?\/ ?1$/)
   await expect(dialog(frame)).toHaveCount(0)
   expect(await received(page)).toEqual([])
+  expect(await page.evaluate(() => window.unsaved)).not.toContain(true)
+
+  await page.evaluate(() => window.editor.set({ mode: 'editing' }))
+  await expect.poll(() => page.evaluate(() => window.unsaved.at(-1))).toBe(true)
+  await page.keyboard.press('ControlOrMeta+s')
+  await expect.poll(async () => (await received(page)).length).toBe(1)
+  expect(await textOf((await received(page))[0]!.bytes, 1)).toContain('의자')
 })
 
 test('a save during the recognition does not end it', async ({ page }) => {
@@ -319,6 +327,31 @@ for (const [name, scan] of [
     expect(pictures).toBe(0)
   })
 }
+
+test('a recognized scan to which text was added is converted with its words and the added text', async ({
+  page,
+}) => {
+  const save = saver(page)
+  await openScan(page, await scanOf('table-turned-right'))
+  await isReady(page)
+  await recognize(page)
+  await press(page, 'Download and recognize')
+  await said(page, 'Recognized 1 of 1 scanned pages')
+  const document = await PDFDocument.load(await save())
+  document.getPage(0).drawText('Approved 2026', { x: 60, y: 20, size: 14 })
+
+  await openScan(page, Buffer.from(await document.save()))
+  await isReady(page)
+  const downloads = collectDownloads(page)
+  await convertToWord(page)
+  await expect.poll(() => downloads.length, { timeout: 90_000 }).toBe(1)
+  const { tables, pictures, markup } = wordFile(await downloads[0]!.bytes)
+  expect(tables).toHaveLength(1)
+  expect(rowsOf(tables[0])).toContainEqual(ROW_OF_TABLE)
+  expect(pictures).toBe(0)
+  expect(markup.replace(/<[^>]+>/g, '')).toContain('Approved 2026')
+  expect(markup).not.toContain('<w:color w:val="FFFFFF"')
+})
 
 test('whoever declines gets pictures, also of a scan whose words were saved', async ({ page }) => {
   const save = saver(page)

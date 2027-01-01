@@ -4,6 +4,7 @@ import * as ort from 'onnxruntime-web/wasm'
 import { PNG } from 'pngjs'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { createEngine, type Engine, type Pixels } from '../ocr/engine'
+import { linesFrom } from '../ocr/words'
 
 type Recognition = Awaited<ReturnType<Engine['recognize']>>
 type Box = Recognition['lines'][number]['box']
@@ -238,6 +239,30 @@ test('each letter has the box of its word, and a space has a box of its own', as
       else if (index && chars![index - 1]!.text !== ' ') expect(boxes[index]).toBe(boxes[index - 1])
     })
   }
+})
+
+describe('a letter that stands alone', () => {
+  const [width, height] = [60, 48]
+  function readAlone(column: number, rows: { from: number; to: number }) {
+    const pixels = new Uint8Array(width * height)
+    for (let row = rows.from; row < rows.to; row++) {
+      pixels.fill(1, row * width + 30, row * width + 40)
+    }
+    const strip = { x: 0, y: 0, angle: 0, left: 0, right: width, top: 0, bottom: height }
+    const letters = [{ text: '4', confidence: 1, column }]
+    return linesFrom([{ strip, letters, ink: { width, height, pixels } }])[0]!
+  }
+
+  test.each([4, 35, 58])('has the width of its ink when it was seen at column %i', (column) => {
+    const [word] = readAlone(column, { from: 12, to: 36 }).words
+    expect(word).toEqual({ text: '4', left: 30, right: 40 })
+  })
+
+  test.each([1, 2, 7])('has the usual size when only %i rows have ink', (rows) => {
+    const { em, baseline } = readAlone(35, { from: 20, to: 20 + rows })
+    expect(em).toBeCloseTo(0.74 * height)
+    expect(baseline).toBeGreaterThan(height / 2)
+  })
 })
 
 describe('a picture without text', () => {
