@@ -39,7 +39,7 @@ const cannotChange = (page: number, harm: string, expected: readonly OfPage[]) =
     : `The pictures of page ${page} can not be changed: ${harm}. Leave them as they are, or lay a stamp over the page with "addDrawing".`
 
 const OVERHANG_OF_SLANTED_LETTERS = 0.35
-const withOverhang = ([left, bottom, right, top]: PdfRect): PdfRect => {
+export const withOverhang = ([left, bottom, right, top]: PdfRect): PdfRect => {
   const more = (top - bottom) * OVERHANG_OF_SLANTED_LETTERS
   return [left - more, bottom - more, right + more, top + more]
 }
@@ -288,7 +288,7 @@ function compareClosely(
 }
 
 type TextWithoutTags = CloseLook['untagged']
-function hasLostTags(
+export function hasLostTags(
   was: TextWithoutTags,
   is: TextWithoutTags,
   {
@@ -460,11 +460,11 @@ function compareRest(before: PdfContent, after: PdfContent): void {
 const isUnlocked = (expected: readonly Expected[]) =>
   ofKind(expected, 'protection').some(({ effect }) => effect.protection === null)
 
-function compared(
+export function compared(
   before: Look,
   after: Look,
   expected: readonly Expected[],
-  pictures: EditedPictures | undefined,
+  pictures?: EditedPictures,
 ): Comparison {
   const [was, is] = [before.content, after.content]
   const [size] = ofKind(expected, 'size')
@@ -512,14 +512,16 @@ function compared(
   return { changes: changes.sort((a, b) => a.edit! - b.edit!), lost }
 }
 
-export function compare(
+export const compare = (
   before: Look,
   after: Look,
   expected: readonly Expected[],
   pictures?: EditedPictures,
-): Comparison {
+): Comparison => orProblem(() => compared(before, after, expected, pictures))
+
+export function orProblem(comparison: () => Comparison): Comparison {
   try {
-    return compared(before, after, expected, pictures)
+    return comparison()
   } catch (error) {
     if (!(error instanceof Difference)) throw error
     return { problem: error.problem, changes: [], lost: [] }

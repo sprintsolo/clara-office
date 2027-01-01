@@ -1,6 +1,7 @@
 import { nameOfFont, withRoom, type Pdfium } from '../../pdf/pdfium'
 import type { PdfRect, PdfText } from '../contract'
 import { around, rectFrom, rounded } from './rects'
+import { readAsDrawn } from './spoken'
 
 type Letter = { at: number; rect: PdfRect }
 export type Line = PdfText & {
@@ -99,15 +100,56 @@ function placedAlong(
 export const unsignedCodeOf = (pdfium: Pdfium, text: number, index: number): number =>
   pdfium.FPDFText_GetUnicode(text, index) >>> 0
 
-function* glyphsOf(pdfium: Pdfium, text: number, room: number): Generator<Glyph | 'end' | 'space'> {
+function letterAt(pdfium: Pdfium, text: number, index: number): string | undefined {
+  const code = unsignedCodeOf(pdfium, text, index)
+  if (HYPHENS_AT_THE_END.includes(code)) return '-'
+  return code && code <= HIGHEST_LETTER ? String.fromCodePoint(code) : undefined
+}
+
+type Drawn = readonly { text: number; index: number }[]
+
+/**
+ * PDFium shares the room of the first letters out evenly among those of a text that the file gives
+ * in their place.
+ */
+function drawnLettersOf(
+  pdfium: Pdfium,
+  spoken: number,
+  drawn: number,
+  markOf: ReadonlyMap<number, number>,
+): (index: number) => Drawn {
+  const lettersUnderMarks = (text: number) =>
+    Map.groupBy(
+      Array.from({ length: pdfium.FPDFText_CountChars(text) }, (_, index) => ({
+        ...{ text, index, letter: letterAt(pdfium, text, index) },
+        mark: markOf.get(pdfium.FPDFText_GetTextObject(text, index)),
+      })).filter(({ letter, mark }) => mark && letter?.trim()),
+      ({ mark }) => mark,
+    )
+  const byMark = lettersUnderMarks(drawn)
+  const placesOf = new Map<number, Drawn>()
+  for (const [mark, letters] of lettersUnderMarks(spoken)) {
+    const all = byMark.get(mark)
+    if (!all) continue
+    const isSame =
+      all.length === letters.length && all.every(({ letter }, at) => letter === letters[at]!.letter)
+    letters.forEach(({ index }, at) => placesOf.set(index, isSame ? [all[at]!] : all))
+  }
+  return (index) => placesOf.get(index) ?? [{ text: spoken, index }]
+}
+
+function* glyphsOf(
+  pdfium: Pdfium,
+  text: number,
+  room: number,
+  drawnAt: (index: number) => Drawn,
+): Generator<Glyph | 'end' | 'space'> {
   const styleOf = readerOfStyles(pdfium, text, room)
-  const doubleAt = (index: number) => pdfium.memory.HEAPF64[(room >> 3) + index]!
   const count = pdfium.FPDFText_CountChars(text)
   for (let index = 0; index < count; index++) {
-    const code = unsignedCodeOf(pdfium, text, index)
-    const isHyphen = HYPHENS_AT_THE_END.includes(code)
-    if (!isHyphen && (!code || code > HIGHEST_LETTER)) continue
-    const letter = isHyphen ? '-' : String.fromCodePoint(code)
+    const isHyphen = HYPHENS_AT_THE_END.includes(unsignedCodeOf(pdfium, text, index))
+    const letter = letterAt(pdfium, text, index)
+    if (letter === undefined) continue
     if (ENDS.includes(letter)) {
       yield 'end'
       continue
@@ -116,19 +158,38 @@ function* glyphsOf(pdfium: Pdfium, text: number, room: number): Generator<Glyph 
       yield 'space'
       continue
     }
-    const advance = rectFrom(pdfium, (start) => pdfium.FPDFText_GetLooseCharBox(text, index, start))
-    if (!advance) continue
-    const { style, isTurnedByItsSize } = styleOf(index)
-    const angle = (isTurnedByItsSize ? Math.PI : 0) - pdfium.FPDFText_GetCharAngle(text, index)
-    pdfium.FPDFText_GetCharOrigin(text, index, room, room + 8)
-    const placed = placedAlong(advance, angle, [doubleAt(0), doubleAt(1)])
-    const height = style.fontSize || advance[3] - advance[1]
-    pdfium.FPDFText_GetCharBox(text, index, room, room + 8, room + 16, room + 24)
-    const ink: PdfRect = [doubleAt(0), doubleAt(2), doubleAt(1), doubleAt(3)]
-    const rect = around([boxOf(placed, height, angle), ink])
-    yield { text: letter, rect, style, height, angle, ...placed }
+    const measured = styleOf(index)
+    const all = drawnAt(index).flatMap((each) => measure(pdfium, each, measured, room) ?? [])
+    const [first] = all
+    if (!first) continue
+    yield {
+      ...first,
+      text: letter,
+      style: measured.style,
+      rect: around(all.map(({ rect }) => rect)),
+      start: Math.min(...all.map(({ start }) => start)),
+      end: Math.max(...all.map(({ end }) => end)),
+    }
     if (isHyphen) yield 'end'
   }
+}
+
+function measure(
+  pdfium: Pdfium,
+  { text, index }: Drawn[number],
+  { style, isTurnedByItsSize }: Measured,
+  room: number,
+): Omit<Glyph, 'text' | 'style'> | undefined {
+  const doubleAt = (index: number) => pdfium.memory.HEAPF64[(room >> 3) + index]!
+  const advance = rectFrom(pdfium, (start) => pdfium.FPDFText_GetLooseCharBox(text, index, start))
+  if (!advance) return
+  const angle = (isTurnedByItsSize ? Math.PI : 0) - pdfium.FPDFText_GetCharAngle(text, index)
+  pdfium.FPDFText_GetCharOrigin(text, index, room, room + 8)
+  const placed = placedAlong(advance, angle, [doubleAt(0), doubleAt(1)])
+  const height = style.fontSize || advance[3] - advance[1]
+  pdfium.FPDFText_GetCharBox(text, index, room, room + 8, room + 16, room + 24)
+  const ink: PdfRect = [doubleAt(0), doubleAt(2), doubleAt(1), doubleAt(3)]
+  return { rect: around([boxOf(placed, height, angle), ink]), height, angle, ...placed }
 }
 
 const angleBetween = (a: Glyph, b: Glyph) => Math.abs(Math.sin((a.angle - b.angle) / 2)) * 2
@@ -170,8 +231,11 @@ export function linesOf(pdfium: Pdfium, page: number, index: number): Line[] {
   let [hasSpace, hasEnded] = [false, false]
   const text = pdfium.FPDFText_LoadPage(page)
   if (!text) return []
+  const markOf = readAsDrawn(pdfium, page)
+  const drawn = markOf.size ? pdfium.FPDFText_LoadPage(page) : text
+  const drawnAt = drawnLettersOf(pdfium, text, drawn, markOf)
   withRoom(pdfium, ROOM_FOR_FOUR_NUMBERS, (room) => {
-    for (const next of glyphsOf(pdfium, text, room)) {
+    for (const next of glyphsOf(pdfium, text, room, drawnAt)) {
       if (next === 'end') hasEnded = true
       else if (next === 'space') hasSpace = true
       else {
@@ -187,6 +251,7 @@ export function linesOf(pdfium: Pdfium, page: number, index: number): Line[] {
       }
     }
   })
+  if (drawn !== text) pdfium.FPDFText_ClosePage(drawn)
   pdfium.FPDFText_ClosePage(text)
   return rows.map(({ glyphs, text, letters }, number) => ({
     place: { page: index, rect: rounded(around(letters.map(({ rect }) => rect))) },

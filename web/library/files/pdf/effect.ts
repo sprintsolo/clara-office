@@ -1,6 +1,7 @@
 import type { PdfProtection } from '../../../../apps/pdf/src/main/pdf-crypt'
 import type { MetadataInput } from '../../../../apps/pdf/src/shared/ipc'
-import type { PdfBookmark, PdfField, PdfRect, PdfTarget } from '../contract'
+import type { RedactOptions } from '../../../pdf/redact'
+import type { PagePlace, PdfBookmark, PdfField, PdfRect, PdfTarget } from '../contract'
 
 type IndexOnPage = number
 type NameByItsEdit = string
@@ -61,6 +62,7 @@ export type Effect =
   | { kind: 'parts'; perPage: number }
   | { kind: 'smaller' }
   | { kind: 'protection'; protection: PdfProtection | null }
+  | ({ kind: 'redaction'; areas: readonly Required<PagePlace>[] } & RedactOptions)
 
 export type EffectOf<Kind extends Effect['kind']> = Extract<Effect, { kind: Kind }>
 export type Expected<Kind extends Effect['kind'] = Effect['kind']> = {

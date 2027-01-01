@@ -39,6 +39,7 @@ const PERMITTED_FROM: Readonly<Record<Effect['kind'], 2 | 3 | 'without limit' | 
   parts: 'never',
   smaller: 'never',
   protection: 'never',
+  redaction: 'never',
 }
 
 const key = (name: string) => PDFName.of(name)
