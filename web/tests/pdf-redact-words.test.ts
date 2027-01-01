@@ -107,10 +107,10 @@ describe('a name that was removed is found', () => {
   })
 
   test.each([
-    ['of a mail address', 'write to hblackwood@example.com now', ['blackwood']],
-    ['of a login', 'hblackwood', ['blackwood']],
-    ['of a login with the first name', 'harrietb', ['harriet']],
-    ['of a path', 'C:\\Users\\hblackwood\\cv.docx', ['blackwood']],
+    ['of a mail address', 'write to hblackwood@example.com now', ['hblackwood']],
+    ['of a login', 'hblackwood', ['hblackwood']],
+    ['of a login with the first name', 'harrietb', ['harrietb']],
+    ['of a path', 'C:\\Users\\hblackwood\\cv.docx', ['hblackwood']],
     ['but not of other words', 'The harrietfield is unblackwooded', []],
   ])('as a part %s', (_, text, found) => expect(foundIn(NAME, text)).toEqual(found))
 
