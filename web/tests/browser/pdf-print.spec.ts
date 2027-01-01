@@ -4,8 +4,9 @@ import { open, pretendToBeOn } from './editor'
 import { fillForm, goTo, GUIDE, highlight, isReady, tab, tool } from './pdf'
 import { read } from './printed'
 
+/** Chrome's `page.pdf()` takes Letter when a page names no paper. */
+const A5 = { width: 420, height: 595 }
 const LETTER = { width: 612, height: 792 }
-const A4 = { width: 595, height: 842 }
 type Rect = readonly [left: number, bottom: number, width: number, height: number]
 
 const printing = (page: Page) => page.getByRole('dialog', { name: 'Print', exact: true })
@@ -16,10 +17,11 @@ const holdPrinting = (page: Page) =>
     window.print = () => document.body.setAttribute('data-printing', '')
   })
 
-async function openLetter(page: Page) {
+async function openA5(page: Page) {
   await holdPrinting(page)
   const pdf = await PDFDocument.load(GUIDE.bytes, { updateMetadata: false })
-  for (const each of pdf.getPages()) each.setSize(LETTER.width, LETTER.height)
+  for (const each of pdf.getPages())
+    each.scale(A5.width / each.getWidth(), A5.height / each.getHeight())
   await open(page, 'pdf', GUIDE.name, Buffer.from(await pdf.save()), '', 'en')
   await isReady(page)
   const field = pdf.getForm().getTextField('name').acroField.getWidgets()[0]!.getRectangle()
@@ -80,32 +82,35 @@ const countDarkAndMarkedDots = (page: Page, number: number, rect: Rect) =>
         }
         return { dark, marked }
       },
-      { rect, paper: LETTER },
+      { rect, paper: A5 },
     )
 
 for (const platform of ['MacIntel', 'Win32']) {
-  test(`a Letter file is printed on Letter paper, and its booklet on the chosen paper, on ${platform}`, async ({
+  test(`an A5 file is printed on A5 paper, and its booklet on the chosen paper, on ${platform}`, async ({
     page,
   }) => {
     await pretendToBeOn(page, platform)
-    await openLetter(page)
+    await openA5(page)
     await startPrinting(page)
     await layOut(page)
     const { sizes, pictures } = await printed(page)
-    expect(sizes).toEqual(Array(5).fill(LETTER))
+    expect(sizes).toEqual(Array(5).fill(A5))
     expect(pictures).toEqual(Array(5).fill(1))
 
     await startPrinting(page)
     await choose(page, 'Page sizing & handling', 'Booklet')
-    await choose(page, 'Paper', 'A4')
+    await expect(printing(page).getByRole('checkbox', { name: 'Two-sided by hand' })).toBeVisible()
+    await choose(page, 'Paper', 'US Letter')
     await layOut(page)
-    expect((await printed(page)).sizes).toEqual(Array(4).fill(A4))
+    const booklet = await printed(page)
+    expect(booklet.sizes).toEqual(Array(4).fill(LETTER))
+    expect(booklet.pictures).toEqual(Array(4).fill(1))
   })
 }
 
 test('the chosen pages are printed with what was typed and marked', async ({ page }) => {
-  const field = await openLetter(page)
-  const wholePage: Rect = [0, 0, LETTER.width, LETTER.height]
+  const field = await openA5(page)
+  const wholePage: Rect = [0, 0, A5.width, A5.height]
   await startPrinting(page)
   await layOut(page)
   const unmarked = await countDarkAndMarkedDots(page, 1, wholePage)
@@ -122,21 +127,21 @@ test('the chosen pages are printed with what was typed and marked', async ({ pag
     unmarked.marked + 500,
   )
   expect((await countDarkAndMarkedDots(page, 2, field)).dark).toBeGreaterThan(empty.dark + 100)
-  expect((await printed(page)).sizes).toEqual([LETTER, LETTER])
+  expect((await printed(page)).sizes).toEqual([A5, A5])
 })
 
 test('two pages share a sheet, and only those of the chosen range', async ({ page }) => {
-  await openLetter(page)
+  await openA5(page)
   await startPrinting(page)
   await printing(page).getByRole('textbox', { name: 'Pages' }).fill('2-4')
   await choose(page, 'Page sizing & handling', 'Multiple')
   await layOut(page)
-  expect((await printed(page)).sizes).toHaveLength(2)
+  expect((await printed(page)).pictures).toEqual([1, 1])
 })
 
 test('the dialog offers only what a page can do', async ({ page }) => {
   await pretendToBeOn(page, 'Win32')
-  await openLetter(page)
+  await openA5(page)
   await startPrinting(page)
   await expect(printing(page).getByRole('button', { name: 'Paper', exact: true })).toBeFocused()
   for (const name of ['Printer', 'Double-sided'])
