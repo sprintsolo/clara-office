@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { rootCertificates } from 'node:tls'
+import { X509Certificate } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -6,6 +8,7 @@ import { checkRules, COMMAND_SPECS, jobsFor } from './ci-jobs.mjs'
 import { COPIED, entriesFor } from './copied.mjs'
 import { addedLines, problemsIn } from './public-text.mjs'
 import { changelogSection, notes, releaseVersion } from './release.mjs'
+import { rootsForPeople } from './trusted-roots.mjs'
 import { matches, violations } from './upstream.mjs'
 
 const config = {
@@ -146,13 +149,14 @@ test('a build with copied work that has no entry stops and names the file', () =
     )
 })
 
-test('every entry names its license, its source and a license text that exists', () => {
+const isInPackage = (file) => file.startsWith('node_modules/')
+
+test('every entry names its license, its source and a license text that exists here or in a package', () => {
   for (const { name, license, url, note, text } of COPIED) {
     assert.ok(license && /^https:/.test(url), name)
-    assert.ok(
-      text ? existsSync(fileURLToPath(new URL(`../../${text}`, import.meta.url))) : note,
-      name,
-    )
+    assert.ok(text || note, name)
+    for (const file of [text ?? []].flat().filter((file) => !isInPackage(file)))
+      assert.ok(existsSync(fileURLToPath(new URL(`../../${file}`, import.meta.url))), file)
   }
 })
 
@@ -252,4 +256,40 @@ test('the command specs are the browser tests that reach the command line, the p
   }
   const specs = readdirSync(folder).filter((name) => name.endsWith('.spec.ts'))
   assert.deepEqual(specs.filter((name) => reaches(name)).sort(), [...COMMAND_SPECS].sort())
+})
+
+test('only the roots that Mozilla trusts for e-mail, and did not give an end, are taken', () => {
+  const octal = (text) =>
+    `MULTILINE_OCTAL\n${Array.from(Buffer.from(text, 'latin1'), (byte) => `\\${byte.toString(8).padStart(3, '0')}`).join('')}\nEND\n`
+  const root = (
+    name,
+    index,
+    {
+      email = 'CKT_NSS_TRUSTED_DELEGATOR',
+      end = 'CKA_NSS_EMAIL_DISTRUST_AFTER CK_BBOOL CK_FALSE\n',
+    },
+  ) => {
+    const der = Buffer.from(rootCertificates[index].replace(/-----.*?-----/g, ''), 'base64')
+    const identity = `CKA_ISSUER ${octal('issuer')}CKA_SERIAL_NUMBER ${octal(name)}`
+    return `CKA_CLASS CK_OBJECT_CLASS CKO_CERTIFICATE
+CKA_LABEL UTF8 "${name}"
+${identity}CKA_VALUE ${octal(der.toString('latin1'))}${end}CKA_CLASS CK_OBJECT_CLASS CKO_NSS_TRUST
+${identity}CKA_TRUST_SERVER_AUTH CK_TRUST CKT_NSS_TRUSTED_DELEGATOR
+CKA_TRUST_EMAIL_PROTECTION CK_TRUST ${email}
+`
+  }
+  const list = [
+    root('People', 0, {}),
+    root('Web sites', 1, { email: 'CKT_NSS_MUST_VERIFY_TRUST' }),
+    root('Ended', 2, { end: `CKA_NSS_EMAIL_DISTRUST_AFTER ${octal('260101000000Z')}` }),
+    root('People, without a word about an end', 3, { end: '' }),
+  ].join('')
+  const named = (name, index) => ({
+    name,
+    fingerprint: new X509Certificate(rootCertificates[index]).fingerprint256,
+  })
+  assert.deepEqual(
+    rootsForPeople(list).sort((a, b) => a.name.length - b.name.length),
+    [named('People', 0), named('People, without a word about an end', 3)],
+  )
 })

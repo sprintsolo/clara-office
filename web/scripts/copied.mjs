@@ -7,6 +7,7 @@ export const RUST_LIBRARY = 'RUST-STANDARD-LIBRARY.html'
 const FONTS = 'apps/docs/src/renderer/fonts'
 const OFL = { license: 'OFL-1.1', text: `${FONTS}/LICENSE-OFL.txt` }
 const APACHE = 'web/licenses/Apache-2.0.txt'
+const PDFJS = 'node_modules/pdfjs-dist'
 const NOTO_CJK = 'https://github.com/notofonts/noto-cjk'
 const ADOBE_SANS =
   'Copyright 2014-2021 Adobe (http://www.adobe.com/), Google LLC, with Reserved Font Name "Source"'
@@ -74,6 +75,14 @@ export const COPIED = [
     text: 'web/licenses/MPL-2.0.txt',
   },
   {
+    name: 'The root certificates of Mozilla',
+    license: 'MPL-2.0',
+    url: 'https://github.com/mozilla-firefox/firefox/blob/release/security/nss/lib/ckfw/builtins/certdata.txt',
+    files: ['web/pdf/trusted-roots.ts'],
+    note: 'The names and fingerprints of the certificates that are trusted for e-mail, taken out by web/scripts/trusted-roots.mjs.',
+    text: 'web/licenses/MPL-2.0.txt',
+  },
+  {
     name: 'HarfBuzz, inside harfbuzzjs',
     license: 'MIT-Modern-Variant AND Unicode-3.0',
     url: 'https://github.com/harfbuzz/harfbuzz',
@@ -87,6 +96,22 @@ export const COPIED = [
     files: ['web/node_modules/hunspell-wasm/wasm/hunspell.wasm'],
     note: 'Compiled to WebAssembly by hunspell-wasm (https://github.com/rotemdan/hunspell-wasm). Used under the MPL-1.1.',
     text: 'web/licenses/MPL-1.1.txt',
+  },
+  {
+    name: 'The libraries inside ONNX Runtime 1.31.1',
+    license: 'a license for each library',
+    url: 'https://github.com/microsoft/onnxruntime/blob/v1.31.1/ThirdPartyNotices.txt',
+    files: ['web/node_modules/onnxruntime-web/dist/*'],
+    note: 'The list is that of the publisher for all builds, without its e-mail addresses. The runtime is compressed and otherwise unchanged.',
+    text: 'web/licenses/onnxruntime-parts.txt',
+  },
+  {
+    name: 'PP-OCRv6_tiny_det and korean_PP-OCRv5_mobile_rec, the models that recognize text',
+    license: 'Apache-2.0',
+    url: 'https://huggingface.co/PaddlePaddle',
+    files: ['web/ocr/models/*'],
+    note: `By the PaddlePaddle authors. The revisions are 2ba1506c0380b8f0b03dd142459aac66d4421f6c and 5c6f574b8e2230adf4287b33e736d71b9fabd28e, and the SHA-256 of each inference.onnx is 193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8 and 92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08. The weights were rounded to half precision and the files compressed by clara-office with web/scripts/recognition-models.py, which checks both.`,
+    text: APACHE,
   },
   {
     name: 'Korean spelling dictionary, hunspell-dict-ko 0.7.94',
@@ -104,6 +129,64 @@ export const COPIED = [
     text: 'web/licenses/pdfium-parts.txt',
   },
   {
+    name: "PDFium's JBIG2 decoder, inside pdf.js",
+    license: 'BSD-3-Clause AND Apache-2.0',
+    url: 'https://github.com/mozilla/pdf.js.jbig2',
+    files: [`${PDFJS}/wasm/jbig2.wasm`],
+    text: [`${PDFJS}/wasm/LICENSE_JBIG2`, `${PDFJS}/wasm/LICENSE_PDFJS_JBIG2`],
+  },
+  {
+    name: 'OpenJPEG, inside pdf.js',
+    license: 'BSD-2-Clause',
+    url: 'https://github.com/mozilla/pdf.js.openjpeg',
+    files: [`${PDFJS}/wasm/openjpeg.wasm`],
+    text: [`${PDFJS}/wasm/LICENSE_OPENJPEG`, `${PDFJS}/wasm/LICENSE_PDFJS_OPENJPEG`],
+  },
+  {
+    name: 'qcms, inside pdf.js',
+    license: 'MIT AND BSD-2-Clause',
+    url: 'https://github.com/mozilla/pdf.js.qcms',
+    files: [`${PDFJS}/wasm/qcms_bg.wasm`],
+    text: [`${PDFJS}/wasm/LICENSE_QCMS`, `${PDFJS}/wasm/LICENSE_PDFJS_QCMS`],
+  },
+  {
+    name: 'Foxit fonts, inside pdf.js',
+    license: 'BSD-3-Clause',
+    url: 'https://pdfium.googlesource.com/pdfium/',
+    files: [`${PDFJS}/standard_fonts/Foxit*`],
+    text: `${PDFJS}/standard_fonts/LICENSE_FOXIT`,
+  },
+  {
+    name: 'Liberation Sans, inside pdf.js',
+    license: 'OFL-1.1',
+    url: 'https://github.com/liberationfonts/liberation-fonts',
+    files: [`${PDFJS}/standard_fonts/LiberationSans-*`],
+    text: `${PDFJS}/standard_fonts/LICENSE_LIBERATION`,
+  },
+  {
+    name: 'CMap resources of Adobe, inside pdf.js',
+    license: 'BSD-3-Clause',
+    url: 'https://github.com/adobe-type-tools/cmap-resources',
+    files: [`${PDFJS}/cmaps/*`],
+    text: `${PDFJS}/cmaps/LICENSE`,
+  },
+  {
+    name: 'Unicode Character Database 17.0.0',
+    license: 'Unicode-3.0',
+    url: 'https://www.unicode.org/Public/17.0.0/ucd/EquivalentUnifiedIdeograph.txt',
+    files: ['apps/pdf/src/shared/radicals.ts'],
+    note: 'The characters that stand for the same ideograph as a radical, converted to TypeScript by GenOffice.',
+    text: 'LICENSE-UNICODE.txt',
+  },
+  {
+    name: 'PdfCraft',
+    license: 'MIT OR Apache-2.0',
+    url: 'https://github.com/storytold/pdfcraft',
+    files: ['apps/pdf/src/renderer/redact-patterns.ts'],
+    note: 'Copyright (c) 2026 ArtCraft Team and the PdfCraft contributors. The patterns of Search & Redact, ported to TypeScript by GenOffice. Used under the Apache-2.0.',
+    text: APACHE,
+  },
+  {
     name: 'Fluent UI System Icons',
     license: 'MIT',
     url: 'https://github.com/microsoft/fluentui-system-icons',
@@ -112,6 +195,7 @@ export const COPIED = [
       'apps/docs/src/renderer/components/fluent-ribbon-icons.ts',
       'apps/sheets/src/renderer/fluent-ribbon-icons.ts',
       'apps/slides/src/renderer/components/fluent-ribbon-icons.ts',
+      'apps/pdf/src/renderer/ribbon/fluent-pdf-icons.ts',
       'node_modules/@fluentui/react-icons/**',
     ],
     text: 'web/licenses/fluentui-system-icons.txt',
@@ -207,6 +291,13 @@ export const COPIED = [
       'web/apps/fonts/NotoSansCJKsc-*',
     ],
     note: `${ADOBE_SANS}. Reduced to fewer characters. The GenOffice fonts are also changed and renamed.`,
+  },
+  {
+    name: 'Noto Sans KR, Gothic A1 and Noto Sans Symbols 2, as Clara Sans KR',
+    ...OFL,
+    url: 'https://github.com/google/fonts/tree/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl',
+    files: ['web/pdf/ClaraSansKR-*'],
+    note: `${ADOBE_SANS}. Copyright (c) HanYang I&C Co.,Ltd. Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols). Reduced to fewer characters, joined and renamed by clara-office with web/scripts/korean-pdf-font.py.`,
   },
   {
     name: 'Noto Serif CJK, also as GenOffice Serif KR and PMincho Kana JP',
@@ -375,6 +466,11 @@ const NOT_COPIED = [
     file: 'packages/ui/src/image-dialogs.tsx',
     why: "from GenOffice's own editors",
     onlyLinesWith: 'apps/pdf ImageDialogs',
+  },
+  {
+    file: 'apps/pdf/src/renderer/ImageDialogs.tsx',
+    why: "from GenOffice's own editors",
+    onlyLinesWith: "docs' PictureDialogs",
   },
   {
     file: 'web/embed/embed.ts',

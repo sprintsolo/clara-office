@@ -7,7 +7,19 @@ import { defineConfig, type Plugin } from 'vite'
 import { chineseFontsOnDemand } from './chinese-fonts-on-demand'
 import { insertMenuButton } from './menu-button'
 import { jszipMessageChannel } from './jszip-message-channel'
+import { textRecognition } from './ocr/build'
 import { ownName } from './own-name'
+import {
+  certificatesFromFilesOnly,
+  koreanLettersOnPictures,
+  PDF_BUILT_IN_AI,
+  PDF_NODE,
+  PDF_REPLACED_MODULES,
+  pdfjsFiles,
+  countLoadsOfPdf,
+  readOnlyWhileViewing,
+  textOfAgentsAsSaved,
+} from './pdf-build'
 import { singleCarlitoFonts } from './single-carlito-fonts'
 import { skipProseMirrorSelection } from './skip-prosemirror-selection'
 import { splitInterfaceText } from './split-interface-text'
@@ -391,6 +403,7 @@ const REPLACED_MODULES = [
     importer: 'apps/sheets/src/renderer/save-actions.ts',
     stub: 'stub/sheets-late-edits.ts',
   },
+  ...PDF_REPLACED_MODULES,
 ]
 
 /** Swaps what the desktop provides (Electron, Node) for ../runtime; the app sources stay as they are. */
@@ -411,6 +424,7 @@ function desktop(side: 'main' | 'renderer'): Plugin {
         const node = id.replace(/^node:/, '')
         if (node === 'buffer' || node === 'events')
           return resolve(here, `node_modules/${node}/${node === 'buffer' ? 'index' : 'events'}.js`)
+        if ((!app || app === 'pdf') && PDF_NODE[node]) return at(PDF_NODE[node])
         if (NODE[node]) return at(NODE[node])
         if (NODE_MISC.includes(node)) return at('node/misc.ts')
         if (id === 'jszip') return at('stub/jszip.ts')
@@ -435,9 +449,9 @@ function desktop(side: 'main' | 'renderer'): Plugin {
       for (const { id, importer, stub } of REPLACED_MODULES) {
         const from = resolve(repo, importer)
         if (!existsSync(from)) this.error(`${stub} is not used: ${importer} is gone`)
-        const imported = this.getModuleInfo(from)?.importedIds
-        if (!imported) continue
-        if (!imported.includes(at(stub)))
+        const module = this.getModuleInfo(from)
+        if (!module) continue
+        if (![...module.importedIds, ...module.dynamicallyImportedIds].includes(at(stub)))
           this.error(`${stub} is not used: ${importer} no longer imports ${id}`)
         const original = await this.resolve(id, from)
         const exported = this.getModuleInfo(original!.id)?.exports
@@ -492,6 +506,7 @@ const builtInAi = {
     buttonWrappers: ['rb-drop-wrap'],
     separators: ['ribbon-sep'],
   }),
+  pdf: withoutBuiltInAi(PDF_BUILT_IN_AI),
 }
 type Editor = keyof typeof builtInAi
 const AI_OUTSIDE_JSX = ['context-menu-items.ts', 'keyboard-actions.ts'].map(
@@ -518,6 +533,7 @@ const ROW_OF_TABS = [
   `${pageOf('docs')}components/Ribbon.tsx`,
   `${pageOf('sheets')}ExcelShell.tsx`,
   `${pageOf('slides')}components/Ribbon.tsx`,
+  `${pageOf('pdf')}ribbon/PdfRibbon.tsx`,
 ]
 const applicationMenuButton = insertMenuButton(at('menu-button.tsx'))
 const menuButtonIsPlaced = (): Plugin => ({
@@ -613,6 +629,9 @@ export default defineConfig({
     singleCarlitoFonts(repo, app),
     spellingAssets(),
     brandName.page(),
+    app === 'pdf' && readOnlyWhileViewing(repo),
+    app === 'pdf' && countLoadsOfPdf(repo),
+    app === 'pdf' && textOfAgentsAsSaved(repo),
     react({
       babel: (id: string) => ({
         plugins: [
@@ -628,6 +647,11 @@ export default defineConfig({
       skipProseMirrorSelection(),
       jszipMessageChannel(repo),
     ],
+    app === 'pdf' && [
+      pdfjsFiles(require),
+      certificatesFromFilesOnly(repo),
+      koreanLettersOnPictures(repo),
+    ],
     listSources(),
   ],
   worker: {
@@ -635,12 +659,14 @@ export default defineConfig({
     plugins: () => [
       desktop('main'),
       app === 'docs' && wordText.worker(),
+      app === 'pdf' && textRecognition(repo),
       brandName.worker(),
       listSources(),
     ],
   },
   define: {
     'process.env.GENOFFICE_DEBUG_HOOKS': 'undefined',
+    'process.env.GENOFFICE_TEST_EXPORT_DIR': JSON.stringify('/work'),
     __CLARA_OFFICE_VERSION__: JSON.stringify(version),
   },
   build: {
@@ -654,10 +680,13 @@ export default defineConfig({
       input: app && { [app]: resolve(here, `apps/${app}.html`) },
       output: {
         // GenOffice reads the addresses of fonts out of a style sheet and fetches them from the page.
+        // Not every server knows that `.mjs`, the ending of the worker of PDF.js, is JavaScript.
         assetFileNames: ({ names }) =>
           names.some((name) => name.endsWith('.css'))
             ? '[name]-[hash][extname]'
-            : 'assets/[name]-[hash][extname]',
+            : names.some((name) => name.endsWith('.mjs'))
+              ? 'assets/[name]-[hash].js'
+              : 'assets/[name]-[hash][extname]',
       },
     },
   },

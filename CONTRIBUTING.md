@@ -6,9 +6,9 @@ Thank you for helping. This document is all you need to build, test and send a c
 
 clara-office is GenOffice plus a browser runtime. Most of this repository is GenOffice's code.
 
-- **How Word, Excel or PowerPoint files are read, edited and saved, and how the editors look** comes from GenOffice. If the desktop application has the same problem, report it to [GenOffice](https://github.com/genspark-ai/genoffice/issues). We take the fix with the next merge.
+- **How Word, Excel, PowerPoint or PDF files are read, edited and saved, and how the editors look** comes from GenOffice. If the desktop application has the same problem, report it to [GenOffice](https://github.com/genspark-ai/genoffice/issues). We take the fix with the next merge.
 - **Anything that only happens in the browser** belongs here, and the code goes in `web/`.
-- We do not add editor features that GenOffice does not have. Korean spelling in Word is the one exception.
+- We do not add editor features that GenOffice does not have. The exceptions are Korean spelling in Word, and the entry that takes the password of the owner of a PDF.
 
 Change a GenOffice source file only when `web/` cannot solve the problem. If you must, keep the patch small, put a `Modified by clara-office` comment in the file, and add the file with the reason to `patched` in `web/upstream.json`. CI fails without it. GenOffice's own rules in [CLAUDE.md](CLAUDE.md) apply to its code.
 
@@ -64,7 +64,7 @@ If you patch a GenOffice source file, also run that package's own tests, for exa
 
 ### GenOffice's screen tests
 
-GenOffice's screen tests for Word (644), Excel (109) and PowerPoint (275) run against the built page with their files unchanged. Only the helper that starts the desktop application is replaced, by `web/tests/upstream/helpers.ts`. Use a Mac for the Word suite: some of its tests compare with values that Word gave there.
+GenOffice's screen tests for Word (644), Excel (109), PowerPoint (275) and PDF (39) run against the built page with their files unchanged. Only the helper that starts the desktop application is replaced, by `web/tests/upstream/helpers.ts`. GenOffice writes some page edits of a PDF, such as `Page size`, to the file at once. The page keeps them until a save, so the helper writes them to the file for these tests. Use a Mac for the Word suite: some of its tests compare with values that Word gave there.
 
 ```bash
 cd web
@@ -73,16 +73,17 @@ npm run test:upstream                       # all of them
 npm run test:upstream -- --project=docs     # Word's 644 tests
 npm run test:upstream -- --project=sheets   # Excel's 109 tests
 npm run test:upstream -- --project=slides   # PowerPoint's 275 tests
+npm run test:upstream -- --project=pdf      # the 39 tests for PDF
 npm run test:upstream -- docs-truths        # one file
 ```
 
-`web/tests/upstream/exceptions.ts` (with `sheets-exceptions.ts` for Excel and `slides-exceptions.ts` for PowerPoint) lists every test that does not pass, by name, with the reason and what its failure says. The run fails when a test outside the list does not pass, when a test on the list passes, and when a test on the list stops for another cause. When a change makes a test pass, take the test off the list.
+`web/tests/upstream/exceptions.ts` (with `sheets-exceptions.ts` for Excel, `slides-exceptions.ts` for PowerPoint and `pdf-exceptions.ts` for PDF) lists every test that does not pass, by name, with the reason and what its failure says. The run fails when a test outside the list does not pass, when a test on the list passes, and when a test on the list stops for another cause. When a change makes a test pass, take the test off the list.
 
 Before you list a test as failing in the desktop application too, run it there from the repository root:
 
 ```bash
 npx install-electron                   # the setup above skipped it
-npm run build -w @genoffice/docs       # or @genoffice/sheets, @genoffice/slides
+npm run build -w @genoffice/docs       # or @genoffice/sheets, @genoffice/slides, @genoffice/pdf
 npm run build -w @genoffice/shell
 npx playwright test -c e2e/playwright.config.ts docs-truths
 ```
@@ -132,7 +133,7 @@ Chromium draws a few letters a quarter of a pixel further on in some runs, also 
 
 `web/tests/compare/known.ts` lists the differences we know, with the reason. The command fails on a difference that is not on the list, and on one that is on the list and is gone. The list was made with Chrome 159; another version may draw some of them otherwise. When a difference is new, run the file again first. The desktop application itself lays out `e2e/assets/cover-photo-with-textboxes.docx` otherwise in about one of eight runs on a busy computer.
 
-**Speed.** Both windows have the same size and scale, and each side is measured three times, in turn. Leave the computer alone while it runs: a run fails when another application comes to the front. Close what you can, because every other program makes the numbers worse. The large Excel and PowerPoint samples (200,000 cells with 10,000 formulas, a 10 MB workbook, 100 slides, and 60 photos at ~40 MB) are generated deterministically under `web/test-results/compare/generated`. The table gives the median with the lowest and the highest value. A value past its limit fails, and so does one that is worse than the desktop's in every run where the limit does not permit being slower. When the runs of the two sides overlap, the table says `within the spread`. For key presses and pauses, 8 ms are no difference, because the browser's clock for them is no finer. The limits are those of [#6](https://github.com/sprintsolo/clara-office/issues/6) and [#28](https://github.com/sprintsolo/clara-office/issues/28).
+**Speed.** Both windows have the same size and scale, and each side is measured three times, in turn. Leave the computer alone while it runs: a run fails when another application comes to the front. Close what you can, because every other program makes the numbers worse. The large Excel and PowerPoint samples (200,000 cells with 10,000 formulas, a 10 MB workbook, 100 slides, and 60 photos at ~40 MB) are generated deterministically under `web/test-results/compare/generated`. The table gives the median with the lowest and the highest value. A value past its limit fails, and so does one that is worse than the desktop's in every run where the limit does not permit being slower. When the runs of the two sides overlap, the table says `within the spread`. For key presses and pauses, 8 ms are no difference, because the browser's clock for them is no finer.
 
 ## Pull requests
 

@@ -20,6 +20,8 @@ describe('own-name transform', () => {
       'apps/docs/src/main/docs-main.ts',
       'apps/docs/src/renderer/App.tsx',
       'apps/docs/src/renderer/i18n/strings-zotero.ts',
+      'apps/pdf/src/main/save-pdf.ts',
+      'apps/pdf/src/renderer/NoteMargin.tsx',
       'apps/sheets/src/main/sheets-main.ts',
       'apps/sheets/src/renderer/threaded-comments.ts',
       'apps/slides/src/main/slides-main.ts',
@@ -78,6 +80,14 @@ describe('own-name transform', () => {
     )
     expect(redaction).toContain('version of Clara Office only understands')
     expect(redaction).toContain('Clara Office only understands')
+
+    const savePdf = renameSource(
+      'apps/pdf/src/main/save-pdf.ts',
+      read('apps/pdf/src/main/save-pdf.ts'),
+    ).code
+    expect(savePdf).toContain("'Clara Office'")
+    expect(savePdf).toContain("'GenOfficeStaticFormFills'")
+    expect(savePdf).toContain("'GenOfficeFormField'")
 
     const smartart = read('packages/docx-engine/src/smartart.ts')
     expect(renameSource('packages/docx-engine/src/smartart.ts', smartart).code).toBe(smartart)

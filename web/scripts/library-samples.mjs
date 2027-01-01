@@ -263,6 +263,127 @@ const decks = [...[10, 100, 300].map((slides) => ({ slides })), { slides: 40, pi
   }),
 )
 
+const LINES_OF_A_PAGE = 45
+const LATIN = WORDS.filter((word) => /^[a-z]+$/.test(word))
+const lineBy = (random) => times(13, () => LATIN[random(LATIN.length)]).join(' ')
+function pdf({ pages, seed, isScan, fields = 0 }) {
+  const random = randomFrom(seed)
+  const [width, height] = [1654, 2339]
+  const packed = (data, entries = '') => {
+    const bytes = deflateSync(data)
+    return [`<< /Length ${bytes.length} /Filter /FlateDecode ${entries} >>\nstream\n`, bytes]
+  }
+  const scan = () => {
+    const paper = Uint8Array.from({ length: width * height }, () => 250 + random(5))
+    const entries = `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceGray /BitsPerComponent 8`
+    return packed(paper, entries)
+  }
+  const lines = () => times(LINES_OF_A_PAGE, () => `(${lineBy(random)}) Tj T*`).join('\n')
+  const firstField = 4 + pages * 3
+  const onEachPage = fields / pages
+  const refsFrom = (first, count) => times(count, (at) => `${first + at} 0 R`).join(' ')
+  const form = fields
+    ? `/AcroForm << /DA (/Helv 11 Tf 0 g) /DR << /Font << /Helv 3 0 R >> >> /Fields [${refsFrom(firstField, fields)}] >>`
+    : ''
+  const objects = [
+    [`<< /Type /Catalog /Pages 2 0 R ${form} >>`],
+    [
+      `<< /Type /Pages /Count ${pages} /Kids [${times(pages, (at) => `${4 + at * 3} 0 R`).join(' ')}] >>`,
+    ],
+    ['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'],
+    ...times(pages, (at) => {
+      const own = 4 + at * 3
+      const resources = isScan ? `/XObject << /Scan ${own + 2} 0 R >>` : '/Font << /F 3 0 R >>'
+      return [
+        [
+          `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${own + 1} 0 R /Resources << ${resources} >> /Annots [${refsFrom(firstField + at * onEachPage, onEachPage)}] >>`,
+        ],
+        packed(
+          isScan ? '595 0 0 842 0 0 cm /Scan Do' : `BT /F 11 Tf 16 TL 60 780 Td ${lines()} ET`,
+        ),
+        isScan ? scan() : ['null'],
+      ]
+    }).flat(),
+    ...times(fields, (at) => {
+      const [page, row] = [Math.floor(at / onEachPage), at % onEachPage]
+      const bottom = 780 - row * 16
+      return [
+        `<< /Type /Annot /Subtype /Widget /F 4 /P ${4 + page * 3} 0 R /Rect [400 ${bottom} 560 ${bottom + 14}] /FT /Tx /T (field ${at}) /V (value ${at}) >>`,
+      ]
+    }),
+  ]
+  const written = [Buffer.from('%PDF-1.7\n')]
+  let length = written[0].length
+  const starts = objects.map((parts, at) => {
+    const start = length
+    const isStream = parts.length > 1
+    const object = Buffer.concat(
+      [`${at + 1} 0 obj\n`, ...parts, isStream ? '\nendstream\nendobj\n' : '\nendobj\n'].map(
+        (part) => Buffer.from(part),
+      ),
+    )
+    written.push(object)
+    length += object.length
+    return start
+  })
+  const rows = starts.map((start) => `${String(start).padStart(10, '0')} 00000 n \n`).join('')
+  const size = objects.length + 1
+  written.push(
+    Buffer.from(
+      `xref\n0 ${size}\n0000000000 65535 f \n${rows}trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${length}\n%%EOF\n`,
+    ),
+  )
+  return Buffer.concat(written)
+}
+
+const firstLineOf = ({ seed }) => ({
+  op: 'putTextEdit',
+  input: {
+    pageIndex: 0,
+    rect: [60, 777, 535, 790],
+    oldText: lineBy(randomFrom(seed)),
+    newText: 'The price of the 계약 is new.',
+    fontSize: 11,
+  },
+})
+const newTextOf = ({ pages }) => ({
+  op: 'addTextInsert',
+  input: {
+    pageIndex: pages >> 1,
+    origin: [60, 30],
+    text: '새 문장이다.',
+    fontSize: 11,
+    color: [0, 0, 0],
+  },
+})
+const noteOf = ({ pages }) => ({
+  op: 'addDrawing',
+  drawing: {
+    kind: 'note',
+    pageIndex: pages >> 1,
+    at: [60, 800],
+    contents: '확인했다.',
+    color: [1, 0.8, 0],
+  },
+})
+
+const stampsOnAllPages = {
+  op: 'setStamps',
+  cfg: { wm: { text: '사본' }, hf: { headerLeft: '계약서', pageNumber: true } },
+}
+const formOf = (fields) => ({ pages: fields / 40, seed: 7, fields })
+const valueOf = (at) => ({
+  op: 'setFormValue',
+  value: { name: `field ${at}`, kind: 'text', value: `값 ${at}` },
+})
+
+const pdfs = [
+  { name: 'PDF, 10 pages of text', given: { pages: 10, seed: 7 } },
+  { name: 'PDF, 100 pages of text', given: { pages: 100, seed: 7 } },
+  { name: 'PDF, 1,000 pages of text', given: { pages: 1_000, seed: 7 } },
+  { name: 'PDF, 20 scanned pages', given: { pages: 20, seed: 7, isScan: true } },
+]
+
 export const MEASURED = [
   ...workbooks.flatMap(({ name, given }) => [
     { name: `${name}: one cell`, make: () => workbook(given), edits: one(cellOf(given.rows)) },
@@ -309,6 +430,53 @@ export const MEASURED = [
       name: `${name}: picture of a slide`,
       make: () => deck(given),
       as: { pictures: [{ slide: given.slides >> 1 }] },
+    },
+  ]),
+  ...pdfs.flatMap(({ name, given }) => [
+    { name: `${name}: read`, make: () => pdf(given) },
+    ...(given.isScan
+      ? []
+      : [{ name: `${name}: one line`, make: () => pdf(given), edits: one(firstLineOf(given)) }]),
+    { name: `${name}: new text`, make: () => pdf(given), edits: one(newTextOf(given)) },
+    { name: `${name}: one comment`, make: () => pdf(given), edits: one(noteOf(given)) },
+    {
+      name: `${name}: one page less`,
+      make: () => pdf(given),
+      edits: one({ op: 'deletePage', pageIndex: given.pages >> 1 }),
+    },
+    {
+      name: `${name}: another one of this size`,
+      make: () => pdf(given),
+      edits: () => [{ op: 'append_document', bytes: pdf({ ...given, seed: given.seed + 1 }) }],
+    },
+    {
+      name: `${name}: watermark, header and page numbers`,
+      make: () => pdf(given),
+      edits: one(stampsOnAllPages),
+    },
+    {
+      name: `${name}: pictures of all pages`,
+      make: () => pdf(given),
+      as: { pictures: 'all' },
+      isPdf: true,
+    },
+    {
+      name: `${name}: picture of a page`,
+      make: () => pdf(given),
+      as: { pictures: [{ page: given.pages >> 1 }] },
+      isPdf: true,
+    },
+  ]),
+  ...[40, 1_000].flatMap((fields) => [
+    {
+      name: `PDF, a form of ${count(fields)} fields: one value`,
+      make: () => pdf(formOf(fields)),
+      edits: one(valueOf(0)),
+    },
+    {
+      name: `PDF, a form of ${count(fields)} fields: all values`,
+      make: () => pdf(formOf(fields)),
+      edits: () => times(fields, valueOf),
     },
   ]),
 ]

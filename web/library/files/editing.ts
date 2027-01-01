@@ -1,4 +1,17 @@
-import type { Change, Edit, EditAnswer, Failed, Format, Place, Refusal } from './contract'
+import type {
+  Change,
+  Done,
+  Edit,
+  EditAnswer,
+  EditRefusal,
+  Failed,
+  Format,
+  Loss,
+  PdfSignature,
+  Place,
+  Refusal,
+  Renamed,
+} from './contract'
 
 export type Problem = { reason: string; edit: number | null; places: Place[] }
 
@@ -6,6 +19,7 @@ export class WrongPlace extends Error {
   constructor(
     message: string,
     readonly earlierEdit: number | null = null,
+    readonly places?: readonly Place[],
   ) {
     super(message)
   }
@@ -17,13 +31,14 @@ export class EditFailure extends Error {
     readonly edit: number | null,
     reason: string,
     readonly earlierEdit: number | null = null,
+    readonly places?: readonly Place[],
   ) {
     super(reason)
   }
 }
 
 export class EditRefused extends Error {
-  constructor(readonly answer: Refusal) {
+  constructor(readonly answer: EditRefusal) {
     super(answer.reason)
   }
 }
@@ -35,6 +50,10 @@ export type Editing = {
   save(): Promise<Uint8Array>
   problemIn(saved: Uint8Array): Promise<Problem | undefined>
   changes(): Change[]
+  lost?(): Loss[]
+  renamed?(): Renamed[]
+  signatures?(): readonly PdfSignature[]
+  stillShown?(): Done['stillShown']
   close?(): void
 }
 
@@ -79,19 +98,29 @@ export async function editFile(
         await editing.apply(edit, index)
       } catch (error) {
         if (!(error instanceof WrongPlace)) throw error
-        throw new EditFailure('address', index, error.message, error.earlierEdit)
+        throw new EditFailure('address', index, error.message, error.earlierEdit, error.places)
       }
     step = 'save'
     const bytes = await editing.save()
     step = 'check'
     const problem = await editing.problemIn(bytes)
     if (problem) return { status: 'failed', step, earlierEdit: null, ...problem }
-    return { status: 'done', format, bytes, changes: editing.changes() }
+    const lost = editing.lost?.()
+    const renamed = editing.renamed?.()
+    const signatures = editing.signatures?.()
+    const stillShown = editing.stillShown?.()
+    return {
+      ...{ status: 'done', format, bytes, changes: editing.changes() },
+      ...(lost?.length && { lost }),
+      ...(renamed?.length && { renamed }),
+      ...(signatures?.length && { signatures }),
+      ...(stillShown?.length && { stillShown }),
+    }
   } catch (error) {
     if (error instanceof EditRefused) return error.answer
     if (!(error instanceof EditFailure)) return refusalOf(error, step)
     const { edit, earlierEdit, message: reason } = error
-    const meant = edit === null ? [] : placesOf(edits[edit]!)
+    const meant = error.places ?? (edit === null ? [] : placesOf(edits[edit]!))
     const once = new Map(meant.map((place) => [JSON.stringify(place), place]))
     const places = [...once.values()]
     return { status: 'failed', edit, step: error.step, earlierEdit, reason, places }

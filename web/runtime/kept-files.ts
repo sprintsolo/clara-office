@@ -14,6 +14,7 @@ import {
   APP_SETTINGS,
   isKeptFile,
   KEYBOARDS,
+  SIGNATURES,
   USER_DATA,
   type KeptFile,
   type KeptFolder,
@@ -29,7 +30,7 @@ const KEYBOARD_FILE = `${USER_DATA}/docs-keyboard.json`
 const SET_KEYBOARD = 'docs:set-key-overrides'
 
 /** The rest of the file comes from the embedding application or from this port. */
-const CHOSEN_IN_THE_EDITORS = ['measurementUnit', 'legacyImportSkipConfirm']
+const CHOSEN_IN_THE_EDITORS = ['measurementUnit', 'legacyImportSkipConfirm', 'knowsTextRecognition']
 
 function objectIn(text: string | null): Record<string, unknown> {
   try {
@@ -103,14 +104,37 @@ const USES_FOLDER: Record<string, KeptFolder> = {
   'slides:list-templates': 'Templates',
   'slides:new-from-template': 'Templates',
 }
+async function keptFiles(prefix: string): Promise<KeptFile[]> {
+  const { files, error } = await ask<{ files?: KeptFile[]; error?: string }>(
+    'kept-files',
+    prefix,
+    true,
+  )
+  if (!files) throw new Error(error)
+  return files
+}
 /** Another tab may have added a file, and a person with many large ones needs them only here. */
 async function bring(folder: KeptFolder): Promise<void> {
-  const files = await ask<KeptFile[]>('kept-files', folder, true)
+  const files = await keptFiles(`${folder}/`).catch(() => [])
   const onDisk = `${USER_DATA}/${folder}`
   makeDirs(onDisk)
   for (const name of readdirSync(onDisk) as string[])
     if (isKeptFile(`${folder}/${name}`)) rmSync(`${onDisk}/${name}`)
   for (const { name, bytes } of files) placeFile(`${USER_DATA}/${name}`, bytes)
+}
+
+const USES_SIGNATURES = /^pdf:(?:list-signatures|add-signature|remove-signature)$/
+const SIGNATURES_FILE = `${USER_DATA}/${SIGNATURES}`
+async function bringSignatures(): Promise<void> {
+  const [file] = await keptFiles(SIGNATURES)
+  if (file) placeFile(SIGNATURES_FILE, file.bytes)
+  else rmSync(SIGNATURES_FILE, { force: true })
+}
+let signatures: Promise<unknown> = Promise.resolve()
+function inTurn<T>(use: () => Promise<T>): Promise<T> {
+  const turn = signatures.then(use)
+  signatures = turn.catch(() => {})
+  return turn
 }
 
 const SAVES_TEMPLATE = /:save-(as-)?template$/
@@ -132,6 +156,15 @@ export function keepWhatThePersonSetsUp(): void {
         await bring(USES_FOLDER[channel]!)
         return handler(...args)
       },
+  )
+  wrapHandlers(
+    (channel) => USES_SIGNATURES.test(channel),
+    (_channel, use) =>
+      (...args) =>
+        inTurn(async () => {
+          await bringSignatures()
+          return use(...args)
+        }),
   )
   wrapHandlers(
     (channel) => SAVES_TEMPLATE.test(channel),

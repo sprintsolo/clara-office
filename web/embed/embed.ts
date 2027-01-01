@@ -7,7 +7,7 @@
 /** Grows only when an application written for the version before would no longer work. */
 export const CONTRACT_VERSION = 1
 
-export type EditorName = 'word' | 'excel' | 'powerpoint'
+export type EditorName = 'word' | 'excel' | 'powerpoint' | 'pdf'
 
 export interface OfficeFile {
   /** With its extension, which decides how the file is read. */
@@ -77,9 +77,9 @@ export interface EditorSettings {
   /** The language of the interface as a tag, such as `ko` or `pt-BR`. */
   language: string
   theme: 'light' | 'dark' | 'system'
-  /** Inches, centimeters, millimeters, points or picas. Without it the language decides. */
+  /** Inches, centimeters, millimeters, points or picas. Without it the language decides. The PDF editor does not use it. */
   measurementUnit: 'in' | 'cm' | 'mm' | 'pt' | 'pi'
-  /** Whether the editor saves by itself. The person can switch it in the editor until the next change from here. */
+  /** Whether the editor saves by itself. The person can switch it in the editor until the next change from here. The PDF editor has no switch. */
   autoSave: boolean
   /** Whether `runAgentCommand` does anything. Until this is `true` every command is refused. */
   agents: boolean
@@ -87,7 +87,7 @@ export interface EditorSettings {
   showAutoSave: boolean
   /**
    * Whether the person can hide a part of the document from AI. While this is `false`, the menu entry is gone. What a
-   * file marks as hidden stays marked.
+   * file marks as hidden stays marked. PDF has no such entry.
    */
   showHideFromAi: boolean
 }
@@ -95,13 +95,14 @@ export interface EditorSettings {
 /** Text or bytes. Text may be given back as its bytes in UTF-8. */
 export type PersonalValue = string | ArrayBuffer | Uint8Array
 
-/** What a person set up in the editors: options, keyboard, dictionary, templates and themes. */
+/** What a person set up in the editors: options, keyboard, dictionary, templates, themes and signatures. */
 export interface PersonalSettings {
   /** Everything that `onChange` handed over for this person, by its name. */
   items: Record<string, PersonalValue>
   /**
    * Stores one item under its name, or deletes it when the value is `null`. Calls for the same name
-   * come one after the other. A template or a theme counts as saved when the promise resolves.
+   * come one after the other. A template, a theme or a signature counts as saved when the promise
+   * resolves.
    */
   onChange(name: string, value: string | Uint8Array | null): void | Promise<void>
 }
@@ -115,7 +116,7 @@ export interface RecentFiles<File extends { name: string } = { name: string }> {
 
 export interface EmbedOptions<File extends { name: string } = { name: string }> {
   editor: EditorName
-  /** The folder that holds `docs.html`, `sheets.html` and `slides.html`. */
+  /** The folder that holds `docs.html`, `sheets.html`, `slides.html` and `pdf.html`. */
   from: string | URL
   /** The document to open, or `new` for an empty one. */
   document: OfficeFile | 'new'
@@ -211,6 +212,7 @@ const PAGES: Record<EditorName, string> = {
   word: 'docs.html',
   excel: 'sheets.html',
   powerpoint: 'slides.html',
+  pdf: 'pdf.html',
 }
 const FEATURES =
   'autoplay; clipboard-read; clipboard-write; display-capture; fullscreen; local-fonts; microphone; window-management'

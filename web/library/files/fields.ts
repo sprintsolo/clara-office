@@ -23,6 +23,7 @@ export const integer = (minimum?: number, maximum?: number): FieldShape => ({
   type: 'integer',
 })
 export const like = (pattern: string): FieldShape => ({ type: 'string', pattern })
+export const password: FieldShape = { type: 'string', format: 'password' }
 export const oneOf = (values: readonly (string | number | boolean)[]): FieldShape => ({
   enum: [...values],
 })
@@ -30,6 +31,10 @@ export const list = (items: FieldShape, minItems = 0): FieldShape => ({
   type: 'array',
   items,
   ...(minItems && { minItems }),
+})
+export const exactly = (amount: number, items: FieldShape): FieldShape => ({
+  ...list(items, amount),
+  maxItems: amount,
 })
 export const either = (...anyOf: FieldShape[]): FieldShape => ({ anyOf })
 export const orNull = (shape: FieldShape): FieldShape => either(shape, nothing)
@@ -70,7 +75,9 @@ function expected(shape: FieldShape): string {
   const range = [
     shape.minimum !== undefined && `at least ${shape.minimum}`,
     shape.maximum !== undefined && `at most ${shape.maximum}`,
-    shape.minItems !== undefined && `with ${shape.minItems} or more items`,
+    shape.maxItems !== undefined
+      ? `with ${shape.maxItems} items`
+      : shape.minItems !== undefined && `with ${shape.minItems} or more items`,
     shape.pattern !== undefined && `that matches ${shape.pattern}`,
   ].filter(Boolean)
   return [shape.type, ...range].join(' ')
@@ -85,7 +92,8 @@ const isPlaceOf = (kind: PlaceKind, value: unknown) =>
   (kind === 'item' && Array.isArray(value) && value.every(Number.isInteger))
 
 export function problemWith(shape: FieldShape, value: unknown, at: string): string | undefined {
-  const wrong = () => `"${at}" must be ${expected(shape)}, and is ${quoted(value)}.`
+  const shown = shape.format === 'password' ? typeOf(value) : quoted(value)
+  const wrong = () => `"${at}" must be ${expected(shape)}, and is ${shown}.`
   if (shape.place) return isPlaceOf(shape.place, value) ? undefined : wrong()
   if (shape.anyOf) {
     const problems = shape.anyOf.map((each) => problemWith(each, value, at))
@@ -108,7 +116,8 @@ export function problemWith(shape: FieldShape, value: unknown, at: string): stri
     return wrong()
   if (type === 'array') {
     const items = value as unknown[]
-    if (items.length < (shape.minItems ?? 0)) return wrong()
+    if (items.length < (shape.minItems ?? 0) || items.length > (shape.maxItems ?? Infinity))
+      return wrong()
     return firstProblem(items.map((item, index) => [shape.items!, item, `${at}[${index}]`]))
   }
   if (type === 'object') return problemWithFields(shape, value as Record<string, unknown>, at)

@@ -12,6 +12,7 @@ const BROWSER_SHARDS = [
 ]
 export const COMMAND_SPECS = [
   'agent-connection',
+  'agent-connection-pdf',
   'agent-dialog',
   'agent-files',
   'agent-replaced-document',

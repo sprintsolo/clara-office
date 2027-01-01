@@ -1,10 +1,10 @@
 # clara-office-files
 
-Reads and edits Office files from a Node.js program, with no screen and no office application. You pass the bytes of a file and a list of edits, and get new bytes or a reason why not. Nothing is written to the disk, and nothing is requested from another computer.
+Reads and edits Office files and PDFs from a Node.js program, with no screen and no office application. You pass the bytes of a file and a list of edits, and get new bytes or a reason why not. Nothing is written to the disk, and nothing is requested from another computer.
 
 This is a port of [GenOffice](https://github.com/genspark-ai/genoffice), the open-source office suite by Genspark (Mainfunc, Inc.). It changes files with the same code as the clara-office editors. It is an independent project and is not affiliated with or endorsed by Genspark.
 
-It reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind: a deck to a deck, a document to a document, and a workbook to a workbook.
+It reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind: a deck to a deck, a document to a document, and a workbook to a workbook. In a PDF it replaces and adds text, fills in and changes forms, changes comments, drawings, pictures, stamps, bookmarks, attached files and properties, and adds headers, footers, page numbers and watermarks. It also joins PDFs, takes out, turns, sorts, crops, resizes and combines their pages, makes the file smaller, sets its password, and adds to a signed file without breaking the signature.
 
 It needs Node.js 26 or later, on macOS or Linux, and refuses to load on an earlier version. Node.js 26 is the first long-term version that can keep a process off the network. Nobody has tried it on Windows, where memory would have to be measured in another way.
 
@@ -106,9 +106,400 @@ if (answer.status === 'done')
 
 `read` gives every sheet with its cells that hold something or have a format, each with its value, its formula and what its format has beyond the usual one. It also gives the merged cells, links, notes and comments, tables, pivot tables, charts, pictures, shapes, sparklines, filter, conditional formats, validations, hidden and resized rows and columns, and the names of the workbook. The value of a formula is the one that the file has. When it has none, GenOffice's engine calculates it.
 
+## Read a PDF
+
+```js
+const source = await readFile('contract.pdf')
+const contract = await read({ source, find: ['Delivery date', 'Total price'] })
+if (contract.status !== 'done') throw new Error(contract.reason)
+
+const { pages, fields, matches } = contract.content
+for (const { place, hasText, lines } of pages) {
+  if (!hasText) console.log(`Page ${place.page + 1} has no text.`)
+  for (const { text } of lines) console.log(text)
+}
+for (const { place, value } of fields) console.log(place.field, value)
+for (const { text, places } of matches) console.log(text, places[0].page, places[0].rect)
+```
+
+`read` gives:
+
+- **`pages`**, each with its `lines` of text, its `annotations`, its `links`, its `pictures`, its `box`, how far it is turned, and the `label` that a viewer shows for it. A line has its text, font, size and color. Of a picture it gives the place.
+- **`hasText`** of a page is `false` when no text is on it, as on a scan or an empty page. Nothing reads the words of a picture. A scan that a program has put its words behind has text.
+- **`fields`** of a form: text, checkboxes, radio buttons, choices and signatures, with the value, the options and where each stands. Checkboxes that share a name and stand for different things are read like radio buttons. A field that stands on no page is not listed. The value of a signature is always `null`: `signatures` says more about it. `dateFormat`, `takesOtherText` and `readOnly` say what a field takes, and `isCalculated` that a script works its value out. Each of its `widgets` has a `widgetId`, by which `editFormWidget` finds it.
+- **`bookmarks`**, **`properties`** and **`attachments`**. A bookmark has the page that it opens and, as `top`, the height on that page when the file gives one. Of an attached file it gives the name and the size, and not the content. A file that is attached to a place on a page is with the `annotations`, as `file`.
+- **`signatures`**: who signed the file, and whether it is still as it was signed. [Edit a signed PDF](#edit-a-signed-pdf) says what the fields mean.
+- **`allowed`**: what the file permits with the password that you passed. The package only tells you. Your program decides whether it keeps to that.
+- **`hasTags`** and **`hasXfa`**: whether the file says what its text is, for a screen reader, and whether it has a form of the older kind XFA. `fields` can lack a part of such a form.
+- **`matches`**, only when you pass `find`: one entry for each time that a text stands on a page, in the order of the pages. A text that goes on in the next line has a place for each line. Upper and lower case are the same, and a space also stands for the end of a line. A word that is parted by a hyphen at the end of a line is found. A text that goes on on the next page is not, and neither is one whose lines stand more than three lines apart.
+
+A PDF has no paragraphs or tables. It has letters at places, and `read` puts the ones that follow each other on one line together. The cells of a table and the columns of a page are therefore lines of their own, in the order in which the program that made the file has written them. Cells that stand closer than about a letter are one line. `rect` says how they stand to each other.
+
+A file can give another text in the place of letters that it draws, for a screen reader or a search. `read` gives that text. When it has the letters that are drawn, each one has the place of its own. Otherwise each has the place of all the letters drawn there.
+
+PDFium reads a page that is damaged as far as it can, and does not say so. Text behind the damage is then missing. A PDF that can not be opened, or a page that can not be loaded, is `failed`.
+
+[`clara-office-render`](https://github.com/sprintsolo/clara-office/blob/main/web/library/render/README.md) draws the pages.
+
+## Correct a PDF
+
+```js
+const source = await readFile('contract.pdf')
+const contract = await read({ source, find: ['12,500,000'] })
+if (contract.status !== 'done') throw new Error(contract.reason)
+
+const [page] = contract.content.pages
+const price = page.lines.find(({ text }) => text.includes('12,500,000'))
+const [, bottom, right] = price.place.rect
+const comment = page.annotations.find(({ kind }) => kind === 'note')
+
+const answer = await edit({
+  source,
+  edits: [
+    {
+      op: 'putTextEdit',
+      input: {
+        pageIndex: 0,
+        rect: price.place.rect,
+        oldText: price.text,
+        newText: price.text.replace('12,500,000', '11,800,000'),
+        fontSize: price.fontSize,
+      },
+    },
+    {
+      op: 'addDrawing',
+      drawing: {
+        kind: 'note',
+        pageIndex: 0,
+        at: [right + 10, bottom],
+        contents: 'The price is the one of the second offer.',
+        color: [1, 0.8, 0],
+      },
+    },
+    { op: 'editSavedNote', annot: comment.annot, contents: 'Checked again.' },
+    { op: 'setMetadata', metadata: { title: 'Supply contract, second version' } },
+  ],
+})
+
+if (answer.status === 'done') await writeFile('contract-2.pdf', answer.bytes)
+else console.error(answer.status, answer.reason)
+```
+
+| Edit               | What it does                                                                                                                                                                        |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `putTextEdit`      | Puts `newText` in the place of `oldText`. Pass a line as `read` gives it, with its `place.rect`, `text` and `fontSize`. An empty `newText` deletes it                               |
+| `addTextInsert`    | Writes a new text on the page. `origin` is where its first line starts                                                                                                              |
+| `addMarkup`        | Marks text: `highlight`, `underline`, `squiggly` or `strikeout`. A rectangle of `find` becomes the eight numbers of `quads`: `[left, top, right, top, left, bottom, right, bottom]` |
+| `addDrawing`       | Adds a `note`, an answer to one, a `link`, a `line`, an `arrow`, a `rect`, an `ellipse`, a `polygon`, an `ink` drawing, a `caret` or a `measure`                                    |
+| `editSavedNote`    | Changes the text of a comment. `annot` is what `read` gives with it                                                                                                                 |
+| `deleteSavedAnnot` | Deletes a comment or a drawing, and the answers to it                                                                                                                               |
+| `setMetadata`      | Sets `title`, `author`, `subject` and `keywords`. An empty text clears one                                                                                                          |
+| `setFormValue`     | [Fills in](#fill-in-a-form) a text, a checkbox, radio buttons or a choice                                                                                                           |
+| `addFormField`     | Adds a field, or a radio button to a group                                                                                                                                          |
+| `editFormWidget`   | Moves, resizes or removes a place of a field, or makes the field required. `widgetId` is what `read` gives for the place                                                            |
+| `addImageEdit`     | Adds a [picture](#pictures-headers-and-watermarks), replaces, moves, turns or deletes one                                                                                           |
+| `setStamps`        | Puts a watermark, a header, a footer and page numbers on every page                                                                                                                 |
+| `addSeal`          | Puts a scanned seal on a page, or a part of it at the edge of each of several pages                                                                                                 |
+| `setOutline`       | Sets all [bookmarks](#bookmarks-and-attached-files) of the file                                                                                                                     |
+| `addAttachment`    | Attaches a file. `removeAttachment` takes one away                                                                                                                                  |
+
+`capabilities().pdf` has all their fields. It also lists the edits of GenOffice's PDF editor that are not supported here, because they change an edit that is not saved yet.
+
+- **Nothing on the page moves.** A PDF has letters at places and no paragraphs. A longer text runs on to the right, over what stands there, and is `failed` when it runs over the edge of the page. Write `\n` in it where a new line starts, and look at the page with `clara-office-render`.
+- **A corrected line keeps its font** when that font has all the letters. Otherwise it gets another one from the package, so that a server needs none. For Korean letters that is Clara Sans KR. It has all 11,172 modern syllables and the Chinese characters of the Korean standard KS X 1001, in one weight. For Latin letters it is one as wide as Arial, Times New Roman, Courier New, Calibri or Cambria, whichever is closest. `newFont` and `font` choose `arial`, `times` or `courier`. A letter that no font here has, such as an emoji, is `failed`.
+- **Some fonts can not write a space again**, such as those of papers made with LaTeX. The words would then run together, so the answer is `failed`. Pass `newFont`, and the line gets another font.
+- **Some pages can not be corrected.** GenOffice writes a page again when its text changes, and with some pages it moves the new text or other letters, or changes a color or a picture. This also happens to columns that are one piece of text with spaces between them. The library compares the pages and answers `failed`. Leave the text as it is then, and say the change in a comment: a comment, a link or a drawing does not touch the page. Of 586 public test files for PDF programs, many of them made to be difficult, 493 took a corrected line, 18 needed another font for it, 23 were refused for this reason, and in 26 GenOffice did not find the line.
+- **Two things are not seen in a corrected text.** In Arabic and Hebrew, letters in another order than you asked for, and in tilted text, a space that went lost. Look at the page with `clara-office-render` there.
+- **Tags for screen readers can go lost.** GenOffice takes them from many a text that it corrects, and in some files from the text beside it. The answer is `done` then, with `lost`, which names the pages. A text that `addTextInsert` adds has no tags either, and neither has a picture, a watermark, a header or a footer. That takes nothing away, so `lost` does not name it.
+- **A signed PDF is `signed`** and is not changed, unless you allow it. [Edit a signed PDF](#edit-a-signed-pdf) says how.
+- **The new file holds nothing that an edit replaced or deleted**, unless it is a [signed one](#edit-a-signed-pdf). It is written as a whole and does not carry its former version with it. What you [crop or cut](#change-the-pages-the-size-or-the-password-of-a-pdf) is only hidden. One thing can stay: words that the tags of the file give to a screen reader in the place of a text (`/ActualText`). `lost` names the page then.
+
+`lost` is a list. Its entry with `what: 'tags'` says that a screen reader is no longer told what the text on the pages in `places` is, such as a heading. The text itself is there. One with `what: 'calculation'` names the fields of a form that a script works out from others, and that still show what they did before. The field is only in the answer when something is lost. Everything else is still there, or the answer is not `done`.
+
+### Fill in a form
+
+```js
+const source = await readFile('application.pdf')
+const form = await read({ source })
+if (form.status !== 'done') throw new Error(form.reason)
+for (const { place, kind, value, options } of form.content.fields)
+  console.log(place.field, kind, value, options)
+
+const answer = await edit({
+  source,
+  edits: [
+    { op: 'setFormValue', value: { name: 'name', kind: 'text', value: 'Kim Haneul' } },
+    { op: 'setFormValue', value: { name: 'agree', kind: 'checkbox', checked: true } },
+    { op: 'setFormValue', value: { name: 'city', kind: 'choice', value: 'Seoul' } },
+    {
+      op: 'addFormField',
+      field: {
+        name: 'phone',
+        kind: 'text',
+        pageIndex: 0,
+        rect: [100, 60, 300, 80],
+        value: '02-123',
+      },
+    },
+  ],
+})
+```
+
+- **A value that the field does not take is `failed`**, and `reason` says what it takes: a name that the form does not have, another kind, a choice that is none of the `options`, more letters than the field permits, a date in another form than `dateFormat`, a second line in a field of one, or a field that is read-only. A choice with `takesOtherText` takes a text of its own.
+- **A field that a script limits to numbers takes every text.** The library knows the scripts for dates and no others, so check such a value yourself. It is shown as you pass it, and not with a currency or separators.
+- **`name` is `place.field` and `kind` is the one that `read` gives.** A choice and radio buttons take the option by its name. An empty `value` clears a field. A choice from which a person can take several gets one.
+- **Each place of a field shows the value**, also when the form has several fields of one name.
+- **A Korean value looks the same in each program**, because the letters of a font of the package go into the file with it. A Latin value is drawn in the font of the field when that is Times, Courier or Helvetica, which every program has, and in Helvetica otherwise. A letter that no font here has is `failed`, and so is one of a script that is written from the right.
+- **A text that is wider than its field is cut off** where the form gives the size of the letters, as in other programs. Look at the page with `clara-office-render`.
+- **A list that is longer than its box is shown from the chosen option on.** PDFKit, which macOS uses to show a PDF, starts at the first option all the same, so an option further down is out of sight there. Its value is in the file.
+- **Some forms leave it to each program to draw the fields**, such as those of LibreOffice. Some programs then leave Korean letters out. After an edit of the form, the file has a drawing of all of its fields, in the fonts that the point above names. When one of them can not be drawn here, the answer is `failed` and names it.
+- **No script of the form runs.** A sum that a script works out from the values is not worked out again. `lost` names it with `what: 'calculation'`. You can fill it in yourself, although it is read-only.
+- **A form of the older kind XFA is `unsupported`** for the three edits of forms, because a program that knows XFA shows other values than the ones filled in.
+- **New fields** are texts, checkboxes, radio buttons, choices and empty places for a signature. Radio buttons with one `name` are a group. `editFormWidget` removes a field with the last of its places.
+- **A file whose owner permits only filling in is `locked`** without the password of the owner, also for `setFormValue`.
+
+### Pictures, headers and watermarks
+
+```js
+const answer = await edit({
+  source,
+  edits: [
+    {
+      op: 'addImageEdit',
+      input: {
+        kind: 'insertImage',
+        pageIndex: 0,
+        image: await readFile('logo.png'),
+        rect: [60, 740, 140, 780],
+        layer: 'aboveText',
+      },
+    },
+    {
+      op: 'setStamps',
+      cfg: {
+        wm: { text: 'Confidential', angle: 45, opacity: 0.15 },
+        hf: { headerLeft: 'Supply contract', footerRight: '{page} / {total}' },
+      },
+    },
+    {
+      op: 'addSeal',
+      seal: { image: await readFile('seal.jpg'), pageIndex: 0, center: [480, 120] },
+    },
+  ],
+})
+```
+
+- **A picture is a PNG or a JPEG**, as bytes or as base64. It fills its `rect`, so give it the proportions of the picture. A photo is turned as the camera says.
+- **`oldRect` says which picture is meant**, with the numbers that `read` gives in `pictures`. When several are at this place, the answer is `failed`. A picture in a template that is drawn more than once can not be changed.
+- **A picture that would not be seen, or that would cover what was over it, is `failed`.** A picture with `layer: 'belowText'` lies under the first text of its page, and on a scan with words behind it the scan hides it. `reason` says when `layer: 'aboveText'` helps. On a page that is turned, a picture that replaces another lies as that one did. `quarterTurns` turns it.
+- **A picture is a part of the page, and a stamp lies over it.** `addDrawing` with the kind `image` adds a stamp, and moves one of the file with `saved`. `deleteSavedAnnot` deletes it. A seal is a stamp too: `addSeal` takes away the white of the paper around it.
+- **A watermark, a header and a footer go on every page.** GenOffice has none for some pages alone. In one list with an edit that adds, takes out or sorts pages, `setStamps` is `failed`: change the pages first, and set these in the file that comes back, so that the numbers are right. They are pictures, as in GenOffice's editor, so nobody can search their words. No edit takes them away from all pages at once. `read` gives each of them in the `pictures` of its page, and `deleteImage` deletes it there.
+- **`{page}` and `{total}`** in a header or footer are the number of the page and of all pages. `pageNumber: true` writes both in the middle of the footer.
+- **A text that does not fit is `failed`**: a watermark that the edge of the page would cut off, or texts of a header that would lie over each other. On a page that is turned, header and footer turn with it.
+- **They have Liberation Sans, as wide as Arial, for Latin letters, and Clara Sans KR for a text with Korean ones.** That has one weight, so a Korean watermark is not bold.
+
+### Bookmarks and attached files
+
+- **`setOutline` replaces all bookmarks**, in up to six levels. Pass those that stay as well. Each opens a page, at the height `top` when you pass it. Their colors and bold letters go lost. When one of the file opens an address or another file, or nothing, the answer is `failed`, because GenOffice can not write it again.
+- **`addAttachment` takes a name that is not in the file yet**, and `removeAttachment` one that is there once. The content of a removed file is not in the new file. Some files keep their attached files in a list with several levels. GenOffice does not change those, and the answer is `failed`.
+
+## Redact a PDF
+
+`redact` takes the text and the pictures of the areas that you name out of the file, paints the areas black, and takes the same words out of the rest of the file. This program removes a name wherever `find` sees it:
+
+```js
+const source = await readFile('letter.pdf')
+const letter = await read({ source, find: ['Harriet Blackwood'] })
+if (letter.status !== 'done') throw new Error(letter.reason)
+
+const redact = (areas) => edit({ source, edits: [{ op: 'redact', areas }] })
+const areas = letter.content.matches.flatMap(({ places }) => places)
+let answer = await redact(areas)
+if (
+  answer.status === 'failed' &&
+  answer.step === 'apply' &&
+  answer.places.length > 0 &&
+  answer.places.every(({ rect }) => rect)
+) {
+  console.log('The pages show parts of the name here as well:', answer.places)
+  answer = await redact([...areas, ...answer.places])
+}
+if (answer.status !== 'done') throw new Error(answer.reason)
+
+await writeFile('letter-redacted.pdf', answer.bytes)
+for (const { before, after } of answer.changes) console.log(before, after)
+```
+
+The second call is for places that `find` did not name, such as a line with only `Mr. Blackwood`. Look at these places before you add them, because all that stands in them goes.
+
+- **`redact` stands alone in its list.** With another edit beside it, the answer is `failed`. Call `edit` once for `redact` and once for the others.
+- **`areas` are places on pages**, as `find` gives them. A letter that reaches into an area goes as a whole, and so does everything under the area: comments with their answers wherever these stand, links, and form fields as a whole. `changes` does not name them. When a letter that you want to keep stands so close that it goes as well, make the area smaller by a point. An area that only touches the letters of the line above or below stops before them, so the black place can be a little smaller than the area. An area with nothing in it is `failed`, because a wrong place would otherwise look like a redaction.
+- **`elsewhere: 'refuse'`** is the default. When a page still shows removed words outside of the areas, also as the value of a form field or as a comment that is written on the page, the answer is `failed` and `places` has these places. With `elsewhere: 'keep'` they stay, and `stillShown` of the answer has each text with its places. Some files do not say which letters a text is. When the words can be such a text outside of the areas, its place is given in the same way, and its `text` in `stillShown` is `null`.
+- **`unreadableFiles: 'refuse'`** is the default as well. When the words can be in an attached file that the library can not look into, such as a picture, the answer is `failed`, and `places` has its name. `'drop'` takes such files out, and `'keep'` leaves them in the new file.
+- **A signed file is `signed`**, also when you allow changes after signing, because what was signed has to stay in the file.
+- **The file is read again before you get it.** When a removed word is found in the new file, or something beside the areas is another one than before, the answer is `failed` and there are no bytes.
+
+These parts of the file are cleaned:
+
+| Part                                                                  | What becomes of it                                                                                                                                                                                                                                                                                                           |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Properties, bookmarks, comments, form values, names of fields         | `■■■` takes the place of the words, and `***` in names and in the value of a check box or a radio button. A property that holds the words in a form that can not be kept goes: its `property` is then `Metadata`. In `changes`                                                                                               |
+| Attached files                                                        | A file with the words in its content goes, with the comment that holds it and the answers to that. One with the words in its name gets another name. `changes` has the file                                                                                                                                                  |
+| Links whose address has the words                                     | They go. In `changes`                                                                                                                                                                                                                                                                                                        |
+| Scripts with the words                                                | They go, and are not in `changes`. A field that was calculated by one keeps its value                                                                                                                                                                                                                                        |
+| Accessibility texts, page labels, names of layers and of destinations | `■■■` takes the place of the words, and `***` in the name of a destination. Of these, `changes` has only the links to such a destination                                                                                                                                                                                     |
+| Notes inside the pictures that stay, such as who took a photo         | Those with the words go, and the picture stays as it is. They are not in `changes`                                                                                                                                                                                                                                           |
+| Small pictures of the pages                                           | Those of the pages with an area go. They are not in `changes`                                                                                                                                                                                                                                                                |
+| Fonts                                                                 | The shapes of letters that no page shows any more go. A font that lost text and numbers its letters as the text first used them gets other numbers, so that they do not tell how the text began. A font in the file whose name has the words gets another name. When the file only names such a font, the answer is `failed` |
+| What a program kept in the file for itself (`PieceInfo`)              | It goes, also without the words. It is not in `changes`                                                                                                                                                                                                                                                                      |
+| Earlier versions of the file                                          | They are not in the new file                                                                                                                                                                                                                                                                                                 |
+
+**How words are looked for.** Upper and lower case are the same. These are looked for:
+
+- The whole text that was removed, and each line of it that has three words or more. The last line has to have five.
+- Of a text of up to four words, each word and number with three letters or digits or more, and each Korean, Chinese or Japanese word of two. A removed `Harriet Blackwood` also finds `Mr. Blackwood`, and logins that are made of the name, such as `hblackwood`, `harrietb` or `blackwood_h`. A removed `severe diabetes` also finds `diabetes`. Small words, such as `the`, `with` and `Ltd`, are not looked for alone. A word that was removed with a capital letter, and that the file also shows without one, such as `Brown`, is found only with its capital letter.
+- Of a longer text, the words that are likely to tell who or what is meant: names, which are words that begin with a capital letter, Korean names of three syllables or more with a usual family name, numbers with four digits or more, mail addresses and logins. A word that the file also shows without its capital letter is no name. Of a line that is written in capitals, two such words that stand beside each other are looked for together.
+- In the parts that no page shows, also every other removed word that the pages no longer show anywhere.
+
+The other words of a longer text are not looked for one by one in what the pages show, because nearly every page has some of them. When a long passage has a name or a word that must not stand anywhere, such as an illness, look for it with `find` and pass its places too.
+
+What it does not find or hide:
+
+- **Words in pictures.** Nothing reads a picture or a scan. Its part under an area is taken out, but nobody knows which words that were, so they are not looked for in the rest of the file. The same words in a picture that no area covers stay.
+- **Words that the file names wrongly.** The letters are those that the file gives for its text. A file can show other letters than it gives. Compare what `read` gives with a picture of the page when you do not know where a file comes from.
+- **How long the text was.** The black area is as wide as the area that you name. Name a wider one to hide it.
+- **Clues for someone who tries one name after the other.** The length of the text is one. A gap among the letters that are left in a font can be another.
+- **Words of another form**, such as initials, a translation, another spelling, or a web address that writes letters like `ü` as `xn--`.
+- **A name that begins on one page and ends on the next.** It is looked for by each of its words, and not as a whole.
+
+Some files are `failed`, and nothing is written:
+
+- An area covers a picture or a drawing that the file shows in more than one place.
+- The file does not say which letters the text in an area is, or a font can not be written without the removed letters or without the order in which the text used them.
+- GenOffice writes a page again when something of it is removed, and with some pages it changes a color, a pattern or a transparent part.
+
+Of 76 public test files for PDF programs, many of them made to be difficult, 70 lost the one word that was named, and 6 were refused. Both options were `'keep'` for that. A removed word such as `Page` or `Link` is still in the bytes where the format itself has this name.
+
+## Change the pages of a PDF
+
+```js
+const answer = await edit({
+  source: await readFile('contract.pdf'),
+  edits: [
+    { op: 'deletePage', pageIndex: 4 },
+    { op: 'rotatePages', pages: [2], dir: 90 },
+    { op: 'insert_pages', after: 2, bytes: await readFile('annex.pdf') },
+  ],
+})
+
+if (answer.status === 'done') {
+  await writeFile('contract-with-annex.pdf', answer.bytes)
+  for (const { what, before, after } of answer.renamed ?? []) console.log(what, before, after)
+  for (const { reason } of answer.lost ?? []) console.log(reason)
+}
+```
+
+| Edit              | What it does                                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `append_document` | Puts the pages of another PDF, `bytes`, after the last one                                                         |
+| `insert_pages`    | Puts the pages of another PDF after the page `after`, or before the first one with `null`                          |
+| `replace_pages`   | Takes out `pages`, and puts the pages of another PDF in the place of the one with the lowest number                |
+| `extract_pages`   | Leaves only `pages`, in the order of the list                                                                      |
+| `deletePage`      | Takes out the page `pageIndex`                                                                                     |
+| `setPageOrder`    | Puts the pages in the order of `order`, which has each page of the file once                                       |
+| `insertBlankPage` | Adds an empty page after the page `after`, or before the first one with `null`. `width` and `height` are in points |
+| `rotatePages`     | Turns `pages` by `dir`: `90` clockwise, `-90` or `180`. It adds to the turn that a page has                        |
+
+- **Every page number means the file as you passed it in.** So the example deletes the fifth page, and the annex follows the third one, in whatever order the edits stand. An edit that needs a page which another one takes out is `failed`, and `earlierEdit` names the other. So is a second order in one list. New pages can still go to the place after a page that `deletePage` or `replace_pages` takes out, but not after one that `extract_pages` leaves out. For a change of the new pages, call `edit` once more with the new file.
+- **To split a file**, call `edit` with `extract_pages` once for each part.
+- **What belongs to a page goes with it**, from both files: bookmarks, links, form fields with their values, comments, layers and page labels.
+- **Attached files belong to the whole PDF** and not to a page. Those of both files are in the new one, and each part of a file that you split has all of them. Look at `attachments` before you pass a part on.
+- **A name that both files use gets a number in the second one**: the field `name` becomes `name_2`, and the attached file `prices.csv` becomes `prices (2).csv`. `renamed` of the answer lists each of them, with the number of the edit in `edit`, so that your program finds the values again. It also has the names of places in the file, `destination`, to which links and addresses with `#nameddest=` lead. A field with the same name in both files would be one field with one value.
+- **What only the pages had that you take out is not in the new file**: their text, pictures, comments, bookmarks and form fields. A picture or a font that a page you keep uses as well stays. A form field on several pages stays with the pages that are left, and a group of buttons has none chosen when the chosen one was on a page that you take out. The title and the other properties stay, and an attached file or a bookmark that leads to a page you keep can still say something about the others.
+- **The properties, the lock and the settings for viewers are those of the first file.** Those of the second one stay behind. With `setProtection` or `removeProtection` in the same list, the new file has the lock that this edit says.
+- **A second file that has a password or a signature is `unsupported`**, and so is one whose pages are a form of the older kind XFA. A first file that is signed is `signed`. You can [allow](#edit-a-signed-pdf) only `rotatePages` there, because the others write the file anew. The owner of a locked PDF has to permit changes, as for every other edit.
+
+`lost` names what could not go along. An entry with `edit` is about the second file of that edit, and one without about yours. `places` has the links that lead nowhere now, and is empty for everything else.
+
+| `what`            | What it is                                                                                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `links`           | Links on pages that stay, which led to a page that is not in the new file. They are still there, and lead nowhere                                                         |
+| `tags`            | The accessibility tags of a second file. Those of your file stay, but words that a screen reader says for a part on several pages go when you take one of these pages out |
+| `scripts`         | Scripts of a second file that act on its form or on the whole file. They find fields by their names, which can be other ones now                                          |
+| `xfa`             | The description of a form in the older kind XFA, beside the fields. The fields and their values are there                                                                 |
+| `looksOfFields`   | How fields looked. One of the files asks viewers to draw all fields again, and a PDF can ask that only for all of them. The values are there                              |
+| `articles`        | The order in which a viewer leads a reader through columns                                                                                                                |
+| `templates`       | Hidden pages from which scripts make new ones                                                                                                                             |
+| `colorProfile`    | The color profile that the pages of a second file were meant to be printed with. Their colors can look slightly different                                                 |
+| `applicationData` | What a program kept for itself of the pages that it made                                                                                                                  |
+
+## Change the pages, the size or the password of a PDF
+
+```js
+const answer = await edit({
+  source: await readFile('report.pdf'),
+  edits: [
+    { op: 'cropPages', rect: [40, 60, 555, 780], pages: [0, 1] },
+    {
+      op: 'setProtection',
+      userPassword: process.env.READERS_PASSWORD,
+      ownerPassword: process.env.OWNERS_PASSWORD,
+      permissions: { copying: false },
+    },
+  ],
+})
+```
+
+| Edit               | What it does                                                                                                                                                                                                      |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cropPages`        | Shows only `rect` of the pages in `pages`, or of every page                                                                                                                                                       |
+| `setPageSize`      | Makes every page upright paper of the `size` `A3`, `A4`, `A5`, `Letter` or `Legal`, with everything on it larger or smaller. Alone in its list                                                                    |
+| `mergePages`       | Puts 2 to 16 pages on each sheet (`perSheet`), in rows or with `direction: 'vertical'` in columns. `separator: true` draws lines between them. Alone in its list                                                  |
+| `splitPages`       | Makes 2, 4 or 9 pages of each (`perPage`). Alone in its list                                                                                                                                                      |
+| `reduceFileSize`   | Makes the file smaller. What is in it is packed better, what nothing uses goes, and pictures of more than 2,480 pixels in width or height get fewer. Photos in JPEG stay as they are. Alone in its list           |
+| `setProtection`    | Sets or changes the passwords. `userPassword` opens the file. `ownerPassword` also lifts the limits of `permissions`: `printing`, `modifying`, `annotating` and `copying`, each permitted unless you pass `false` |
+| `removeProtection` | Removes the passwords                                                                                                                                                                                             |
+
+- **Cropping and cutting hide, and do not remove.** What is outside of `rect`, and what is on the other parts of a page that `splitPages` cut, stays in the file. Other programs can show it, search it and copy it, and so does `read` for the text. Do not use them to take something out of a page: [`redact`](#redact-a-pdf) does that.
+- **What was cropped or cut can come back.** `setPageSize` and `mergePages` show the whole page again, as GenOffice does, and also what a part has beyond its edges. A page that has the new size already stays as it is.
+- **On paper of another size, bookmarks and links still lead to their page**, but not always to the same place on it, as in GenOffice.
+- **Some edits stand alone.** They make the file anew, so a place that `read` gave would mean nothing for the other edits. With another edit in the same list the answer is `failed`, with the step `address`. Pass the others first, and then the new file with this one. `changes` says which page became which.
+- **A page is cropped, or its text or pictures change**, and not both in one call. The answer is `failed` otherwise.
+- **Sheets and parts are a new file.** Bookmarks, attached files, properties, page labels, links, the form and the tags for screen readers do not come along, and `lost` names each that your file had. It names scripts, `layers`, the settings of a viewer (`viewerSettings`), the `language` of the file and properties with names of their own as well, and what the table for [the pages of a second file](#change-the-pages-of-a-pdf) calls `xfa`, `articles`, `templates`, `colorProfile` and `applicationData`. It does not name the XMP metadata, the names of places to which an address with `#nameddest=` leads, the base of addresses that are written without one, a file that belongs to the document and is not in its list of attached files, and the program and the time that made your file, which are gone as well. Parts keep links to addresses. On a sheet, the comments and the values of fields are drawn on the page as they are printed. A note is then only its sign, and what is not meant for printing, or what the file holds no picture of, is left out. Pages with a layer that is switched off are `unsupported`, because what it hides would be seen.
+- **A smaller file keeps its text, links, form values and bookmarks.** When the file would not become smaller, the answer is `failed`, and you keep the one that you have. That happens more often to a file with a password, which can not be packed as tightly.
+- **Only the owner changes or removes a password.** Pass the password of the owner as `password` of the request. With the one that only opens the file, the answer is `locked` with `password: 'owner'`.
+- **A password that would lock everybody out is `failed`**: an empty one, one of more than 127 bytes in UTF-8, which are 42 Korean letters, and one with letters that a person can not type again, such as an invisible one or a Korean syllable in parts (NFD). `reason` names the kind of letter, and never the password. Limits without an `ownerPassword` of its own are `failed` as well, because everybody who opens the file could lift them.
+- **Whoever has the password can still take the limits away** with a program that does not keep to them. They are a request, and not a lock.
+
+## Edit a signed PDF
+
+`read` gives the `signatures` of a PDF. Each has the `signer`, the time in `signedAt`, and a `state`:
+
+| `state`   | What it means                                                                                                                                       |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `intact`  | The file is, byte for byte, the one that was signed                                                                                                 |
+| `addedTo` | What was signed is as it was, and something was added behind it: a comment, or another signature                                                    |
+| `broken`  | What was signed was changed, or the signature is damaged                                                                                            |
+| `unknown` | It was made in a way that is not checked here, such as RSA-PSS. `problems` says `document-changed-after-signing` when something was added behind it |
+
+`trusted` says whether an issuer on the list that Mozilla keeps for signed mail stands for the name. The list lacks many issuers that a country or a company trusts, so `false` does not mean that a signature is forged. Nobody asks whether a certificate was called back. `certifies` is there when the signer limited what others may do: `1` nothing, `2` filling in the form, `3` comments as well.
+
+An edit of a signed file is `signed`, and no file comes back. `signatures` in the answer lists who signed. `canBeAllowed` says whether the same edits are done when you allow them:
+
+```js
+const request = { source: await readFile('signed.pdf'), edits }
+let answer = await edit(request)
+if (answer.status === 'signed' && answer.canBeAllowed && (await personAgrees(answer.signatures)))
+  answer = await edit({ ...request, allowChangeAfterSigning: true })
+```
+
+- **The edits are added behind the bytes that were signed.** The new file begins with every byte of the old one, so the signature still holds for these. `signatures` of the answer is then `addedTo`, or `unknown` with `document-changed-after-signing`, and whoever checks the file can see that something was added after signing. A person has to decide whether the change is acceptable.
+- **The old content stays in the file.** A text that you replace, a comment that you delete and a title that you change can still be read out of a signed file. Do not use an edit to take something out of it. [`redact`](#redact-a-pdf) is refused for this reason.
+- **Some edits are refused all the same**, with `canBeAllowed: false`. They are those that write the whole file anew (`redact`, `mergePages`, `splitPages`, `reduceFileSize`, `setProtection`, and all that add, take out or sort pages), every edit of a file that also has a password, a change that the signer forbade, such as a new text in a file with `certifies` or an edit of a field that is locked, and files to which nothing can be added in a way that the signature survives. `reason` says which it is.
+
 ## Open a file that has a password
 
-Pass the password of a Word or Excel file beside its bytes, to `read` and to `edit`:
+Pass the password of a Word file, an Excel file or a PDF beside its bytes, to `read` and to `edit`:
 
 ```js
 const source = await readFile('salaries.xlsx')
@@ -128,20 +519,26 @@ if (answer.status === 'done') await writeFile('salaries-2.xlsx', answer.bytes)
 else console.error(answer.status, answer.reason)
 ```
 
-- **The new file has the same password.** It is opened with it once more before you get it. No option gives you the edited file without its password.
+- **The new file has the same password.** It is opened with it once more before you get it. Only the owner gets another one with `setProtection`, or none with `removeProtection`.
 - **`locked` is the answer when the password does not open the file.** Its field `password` is `missing` when the request has none or an empty one, and `wrong` when it has another one. Do not look for these words in `reason`.
 - **A password for a file that has none changes nothing.** The file is read and edited, and the new one has no password either.
-- **The password is taken as it is**, with its spaces and capitals. It is not trimmed or normalized.
+- **The password is taken as it is**, with its spaces and capitals. It is not trimmed or normalized. When a PDF does not open with it, it is tried again in the ways in which older locks write letters such as `€`, and other programs those with accents.
 - **Only the process that does the work gets the password**, in the message that also holds the file. It is in no answer, no error, no file, and no argument or variable of a process.
-- **The new file is locked as current versions of Office do it**, with AES and 256 bits, also when the first one was locked in the way of Office 2007.
+- **A new Word or Excel file is locked as current versions of Office do it**, with AES and 256 bits, also when the first one was locked in the way of Office 2007. A new PDF is locked in the way that it was, with the same passwords and permissions.
+
+**A PDF can have two passwords**: one to open it, and one that also permits everything. Each of them reads all of it, and `allowed` says what the one that you passed permits. A PDF that has only the second one opens without a password.
+
+**A PDF whose owner forbids changes is `locked` for an edit**, with `password: 'owner'`, also when the password that you passed opens it. So is one whose owner forbids comments, for an edit that adds, changes or deletes a comment, a link or a drawing. Pass the one of the owner. The new file still has both, and still forbids what it forbade.
 
 These files are still refused:
 
 - Presentations. A locked file does not show what it is, so a presentation is `locked` until you pass its password, and `unsupported` then.
 - `.doc`, `.xls` and OpenDocument files, with every password.
-- A second file for `append_document` that has a password. Its edit is `unsupported`.
-- Files that are locked in a way that GenOffice does not open, such as with RC4, or by the rights management of a company, which has no password. They are `unsupported`, and never `wrong`.
-- A password of more than 255 characters opens a file, and `edit` cannot set it again.
+- A second file that has a password, for `append_document` or for pages of another PDF. Its edit is `unsupported`.
+- Word and Excel files that are locked in a way that GenOffice does not open, such as with RC4, or by the rights management of a company, which has no password. They are `unsupported`, and never `wrong`.
+- PDFs that are locked with a certificate, which have no password, and PDFs of which only the attached files are locked. They are `unsupported`, and never `wrong`. So is an edit of a PDF whose lock can be opened and not be made again as it was, and one with a password whose letters, such as `€`, the file has in the way of older locks. `read` takes that password.
+- PDFs of which the lock leaves out the texts of fields and comments. `password` is then `'wrong'`, also for the right one. The editor opens these files.
+- A password of more than 255 characters opens a Word or Excel file, and `edit` cannot set it again.
 
 ## Places
 
@@ -175,6 +572,23 @@ An edit to something that an earlier edit deleted is `failed`, and names both. S
 In a document, `replace_blocks` takes away the blocks that it replaces, also when it puts one paragraph in the place of one other. An edit to the old number is `failed` then, and names both edits. Give the new block a name and use that. A range, such as `startBlockIndex` and `endBlockIndex`, has to be the blocks that stand there in your file: when an edit moved one of them away or put another between, the range is `failed`. A name stands for one place, so it is given as both ends or as neither.
 
 In a deck, three things count what is there when the edit runs, not what was in the file: `srcPara`, `srcRun` and `paragraph`, which are positions in a text. `to` of `reorderElement` is a position among the elements as they are then.
+
+### Places in a PDF
+
+| Place                      | What it is                                                                                                                             |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ page }`                 | A page, counted from 0                                                                                                                 |
+| `{ page, rect }`           | An area of a page: a line, a comment, a link, a form field or a text found                                                             |
+| `{ field: 'buyer.name' }`  | A form field by its full name. Its `widgets` say where it stands                                                                       |
+| `{ bookmark: [2, 0] }`     | The way to a bookmark: the first one under the third                                                                                   |
+| `{ attachment: 'a.xlsx' }` | An attached file by its name                                                                                                           |
+| `{ property: 'title' }`    | A property. Only the answer to an edit gives this place. `redact` can also name one that `read` does not give, by its name in the file |
+
+`rect` is `[left, bottom, right, top]` in points, 72 to an inch, with x to the right and y **up**. It means the page as the file has it, before the page is turned. `box` of the page is the part that is shown, in the same numbers. Its left and bottom are not always 0.
+
+The edits of GenOffice take the page as `pageIndex` and the area as `rect`, a field as `name` or `fieldName`, and one of its places as the `widgetId` that `read` gives. All of them mean the file as you passed it in, so an edit of a picture or a field that an earlier edit of the list added is `failed`. `destPage` of a new link is the one number that counts from 1, as in GenOffice.
+
+For a picture of `clara-office-render`, which has 192 dots to an inch, a place on a page that is not turned begins at the pixel `(left - box[0]) * 192 / 72` from the left and `(box[3] - top) * 192 / 72` from the top.
 
 ### Places in a workbook
 
@@ -219,13 +633,14 @@ Every file that comes back also asks the program that opens it to calculate it a
 
 [The guide](https://github.com/sprintsolo/clara-office/blob/main/docs/library.md#what-each-answer-means) says what each status means and what to do about it.
 
-| `status`      | What it carries                                                                                                                                                    |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `done`        | `bytes`, `format`, and `changes`: each place that changed, with the number of its edit, `before` in your file and `after` in the new one. `read` carries `content` |
-| `unsupported` | `edit`: the number of the edit, or `null` for the file itself. `reason`                                                                                            |
-| `failed`      | `edit`, `step`, `reason`, `places`: the places in your file that were meant, and `earlierEdit`: the edit that is in the way, or `null`                             |
-| `tooLarge`    | `limit`: `size`, `time` or `memory`. `reason`                                                                                                                      |
-| `locked`      | `password`: `missing` or `wrong`. `reason`. [Open a file that has a password](#open-a-file-that-has-a-password) says more                                          |
+| `status`      | What it carries                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `done`        | `bytes`, `format`, and `changes`: each place that changed, with the number of its edit, `before` in your file and `after` in the new one. `lost` for a PDF that [lost something](#correct-a-pdf), `renamed` for one that got [the pages of another](#change-the-pages-of-a-pdf), `signatures` for one that [is signed](#edit-a-signed-pdf), and `stillShown` for one that [keeps removed words elsewhere](#redact-a-pdf). `read` carries `content` |
+| `unsupported` | `edit`: the number of the edit, or `null` for the file itself. `reason`                                                                                                                                                                                                                                                                                                                                                                            |
+| `failed`      | `edit`, `step`, `reason`, `places`: the places in your file that were meant, or for `redact` where the removed words also stand, and `earlierEdit`: the edit that is in the way, or `null`                                                                                                                                                                                                                                                         |
+| `tooLarge`    | `limit`: `size`, `time` or `memory`. `reason`                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `locked`      | `password`: `missing`, `wrong` or `owner`. `reason`. [Open a file that has a password](#open-a-file-that-has-a-password) says more                                                                                                                                                                                                                                                                                                                 |
+| `signed`      | `signatures`, `canBeAllowed`, `reason`. Only for an edit of a PDF that somebody signed. [Edit a signed PDF](#edit-a-signed-pdf) says more                                                                                                                                                                                                                                                                                                          |
 
 Only `done` carries bytes, and the types do not let you take them from another answer. Either every edit is in the file, or no file comes back. Edits are counted from 0.
 
@@ -233,7 +648,7 @@ In `changes`, `before` is `null` for what is new, and `after` for what is gone. 
 
 The steps are `open`, `address` (the place was left out, is not in the file, or is gone), `apply` (a field is wrong, or the edit changed nothing), `recalculate` (a formula that depends on an edit could not be calculated), `save`, `check` (the new file is not what the edits should have made of it) and `crash` (the process ended without an answer).
 
-Presentations with a password, `.doc`, `.xls` and `.ppt` files, and files of any other kind are `unsupported`, and so are archives in the ZIP64 format. `size` is reached by a file with more than 10,000 parts, a part of more than 512 MB, or more than 1.5 GB in all when it is unpacked. [How large a file can be](#how-large-a-file-can-be) has the numbers for `time` and `memory`.
+Presentations with a password, `.doc`, `.xls` and `.ppt` files, and files of any other kind are `unsupported`, and so are archives in the ZIP64 format. So is `find` for a file that is not a PDF. `size` is reached by a file with more than 10,000 parts, a part of more than 512 MB, or more than 1.5 GB in all when it is unpacked. [How large a file can be](#how-large-a-file-can-be) has the numbers for `time` and `memory`. A PDF reaches `size` when it needs more than 2,048 MB in PDFium, the engine that reads it, which can not have more. Raising `memoryMb` does not help there.
 
 A call throws only for a wrong argument, or when the process cannot be started or measured.
 
@@ -244,12 +659,12 @@ The names and fields are those of GenOffice. `clara-office guide slides`, `clara
 ```js
 import { capabilities } from 'clara-office-files'
 
-const { docx, pptx, xlsx } = await capabilities()
+const { docx, pptx, xlsx, pdf } = await capabilities()
 ```
 
 Each entry has the `op` and says whether it is `supported`. A supported one has its `fields` as a JSON Schema, in which `place` marks what is a place and the type `bytes` a `Uint8Array`. A picture or a sound that is a string is base64, or a data URL where the schema says so. It also has GenOffice's line on its use, what `as` can name, and its limits. One that is not supported has the reason. An edit that a new version of GenOffice brings is not supported until its places are described.
 
-The fields are stricter than those of the command line. GenOffice skips a color that is not `#RRGGBB` or a field that it does not know without a word. Here such an edit is `failed`, and so is one with a field that has no effect beside the others, such as `underlineStyle` without `underline`. An edit fails as well when it changes nothing in the file, because GenOffice does not say whether that is so already or was skipped.
+The fields are stricter than those of the command line. GenOffice skips a color that is not `#RRGGBB` or a field that it does not know without a word. Here such an edit is `failed`, and so is one with a field that has no effect beside the others, such as `underlineStyle` without `underline`. In a Word, Excel or PowerPoint file, an edit fails as well when it changes nothing, because GenOffice does not say whether that is so already or was skipped.
 
 ### In a deck
 
@@ -457,6 +872,19 @@ For a workbook:
 - Every picture, chart, shape, sparkline, note and comment of your file is still there, except where an edit deleted its place. So is every other part of the file, and pictures and other parts that are not XML have the same bytes.
 - No reference leads to a part that is not there, unless it did before.
 
+For a PDF:
+
+- The new file is locked when yours was, opens with the same password, and not without it when yours did not. After `setProtection` it opens with the new one, and limits what you asked for.
+- A signed file begins with every byte of yours, and has the same signatures.
+- Every page has its size, its text, letter by letter at its place, its links, its comments and drawings, and as many pictures, except for what the edits name. Only the comments that an edit names are changed, new or gone.
+- A page whose text or pictures an edit changes is drawn before and after, and both drawings are the same outside of the old and the new text or picture.
+- The new text is on the page, inside its edges, in the place of the old one, and with its spaces. A new comment, drawing, picture or stamp is on the page as well, at its place.
+- Each field that an edit fills in, adds, moves or removes is as the edit says, in what `read` gives for the new file. So are the bookmarks and the attached files that an edit names.
+- All other fields with their values, the bookmarks, the attached files, the properties, what the file permits with your password, and whether it has accessibility tags and a form of the older kind XFA are the same. Tags that a page has lost are in `lost`.
+- When pages were added, taken out, turned or sorted, each page of the new file is compared in this way with the one that it comes from, in either file. Every field, bookmark and attached file of both files that belongs there is there, and each page has its label.
+- After `setPageSize`, every page has the new size, or had it before, and says what it did. After `mergePages` and `splitPages`, every sheet has the text of its pages, and the parts of a page together show all of it.
+- After `redact`, a page with an area has the same letters at the same places outside of the areas, and looks the same there. No letter is left in an area. Everything else in this list is the same, except for what `changes` names and for the words that became `■■■`.
+
 If any of this is not so, the answer is `failed` with the step `check`, and no file comes back.
 
 The check does not see:
@@ -466,6 +894,12 @@ The check does not see:
 - **Whether PowerPoint opens the file.** It is GenOffice that reads it again.
 - **Comments in the newer form with replies.** GenOffice does not read them, so `read` does not give them. The part that holds them stays as it is.
 - **What was wrong in your file before.**
+- **In a PDF, a text that the new one covers.** Both are there, and nobody can read them.
+- **In a PDF, small things of a page whose text changes**: a line or a dot of a few pixels in a picture of the page that is 1,000 pixels long, and what a layer shows that is switched off.
+- **In a PDF, parts that `read` does not give**, such as scripts, layers and the settings of a viewer. They are written as they were and not compared. [`mergePages` and `splitPages`](#change-the-pages-the-size-or-the-password-of-a-pdf) leave them out, and `lost` names them. `redact` cleans them of the removed words.
+- **In a PDF, how comments, drawings, stamps and fields look**, such as their color, comments that are hidden, and the content of an attached file. Of that file, the name, the size and the description are compared.
+- **In a PDF, a watermark, a header or a footer over the text of the page.** The letters under it are compared, and whether a person can still read them is not.
+- **In a PDF, where a new comment, drawing or link is.** A stamp, a seal, a field and a picture are looked for at their place, the others by their kind and words.
 - **In a workbook, the values that a chart stores for a name, for a range that goes on to the end of the sheet, or for cells of another file.** Programs read them again when they open the file. The reference itself is compared.
 - **In a workbook, what a sort, `find_replace` or `convert_to_values` makes of a formula.** It is taken as GenOffice wrote it. The result is calculated again.
 - **In a workbook, a look, a size or a setting that GenOffice reads wrong in both files.** Only GenOffice reads those.
@@ -540,7 +974,31 @@ What an edit takes depends on the number of cells, paragraphs and slides more th
 - **Pictures add 6 to 13 times their size** to what the file takes without them, whatever the edit is. Those of both files count when one is appended.
 - **A password adds about a second to an edit and 0.3 seconds to reading**, for the unlocking and the locking. For a large file it adds more: 1.6 seconds and 320 MB to an edit of a document of 50 MB, and 5.4 seconds and 590 MB for one of 150 MB. These are the middle values of three runs.
 
+**A PDF takes about a second for every 100 pages of text to read, and two for an edit**, because the new file is read as well. These are the middle values of three runs. The computer was busier then, at a load of 10 to 22, so the time is that of the processor.
+
+| PDF                                         | Read          | One line corrected | One comment added |
+| ------------------------------------------- | ------------- | ------------------ | ----------------- |
+| 10 pages of text                            | 0.8 s, 240 MB | 1.2 s, 320 MB      | 1.0 s, 290 MB     |
+| 100 pages of text                           | 1.8 s, 280 MB | 2.7 s, 400 MB      | 2.5 s, 410 MB     |
+| 1,000 pages of text                         | 9.1 s, 600 MB | 17 s, 910 MB       | 18 s, 890 MB      |
+| 20 scanned pages at 200 dots an inch, 26 MB | 0.6 s, 290 MB | 1.1 s, 560 MB      | 0.9 s, 490 MB     |
+
+A watermark, a header and page numbers on every page take 2.6 s and 470 MB for 10 pages, 6.8 s and 600 MB for 100 pages, and 64 s and 1 GB for 1,000 pages. **Pass a higher `timeMs` for that many pages.** For the 20 scanned pages it is 2.8 s and 560 MB. All values of a form with 40 fields are filled in in 0.9 s and 280 MB, and of one with 1,000 fields in 2.5 s and 500 MB.
+
+Changes of the pages take about as much processor time. These are the middle values of three runs, and of one for 1,000 pages, at a load of 20 to 45.
+
+| PDF                     | One page deleted | Another PDF of this size appended |
+| ----------------------- | ---------------- | --------------------------------- |
+| 10 pages of text        | 1.0 s, 240 MB    | 1.3 s, 300 MB                     |
+| 100 pages of text       | 2.7 s, 380 MB    | 4.8 s, 430 MB                     |
+| 1,000 pages of text     | 19 s, 700 MB     | 36 s, 1,270 MB                    |
+| 20 scanned pages, 26 MB | 0.9 s, 510 MB    | 1.2 s, 630 MB                     |
+
+A scan has no line to correct, so its number is that of a new text. An edit of scans takes about nine times the size of the file on top of 300 MB: 1.2 GB for 100 MB, and 2.8 GB for 300 MB, which needs a higher `memoryMb` than the default.
+
 In a Linux container with two processors, the same edits took up to half as long again and 30 to 120 MB less. `web/scripts/measure-library.mjs` in the repository makes these files and measures them on your own server.
+
+**The package has 17.0 MB, and 54.5 MB when it is installed.** 7.1 MB and 14.0 MB of that came with the edits of PDFs: the fonts for new text, GenOffice's code for PDFs with what it needs, and the module that reads and writes pictures. It asks for no other package.
 
 The call needs the package as installed. A bundler that puts it into one file with your program breaks it.
 

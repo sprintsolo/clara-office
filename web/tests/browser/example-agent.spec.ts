@@ -7,6 +7,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { expect, test } from '@playwright/test'
 import { SHEET } from './application'
 import { changedParts, sample } from './editor'
+import { GUIDE, textOf } from './pdf'
 
 const SERVER = fileURLToPath(new URL('../../examples/agent/server.mjs', import.meta.url))
 const FILES = ['report.docx', 'sales.xlsx', 'plan.pptx']
@@ -17,7 +18,11 @@ test('an agent outside the browser changes the documents that a page has open', 
 }, info) => {
   const paths = FILES.map((name) => info.outputPath(name))
   FILES.forEach((name, index) => writeFileSync(paths[index]!, sample(name)))
-  const server = spawn(process.execPath, [SERVER, ...paths], { env: { ...process.env, PORT: '0' } })
+  const pdf = info.outputPath(GUIDE.name)
+  writeFileSync(pdf, GUIDE.bytes)
+  const server = spawn(process.execPath, [SERVER, ...paths, pdf], {
+    env: { ...process.env, PORT: '0' },
+  })
   try {
     const origin = await new Promise<string>((resolve, reject) => {
       server.stdout.on('data', (said) => resolve(/http:\S+/.exec(String(said))![0]))
@@ -33,7 +38,7 @@ test('an agent outside the browser changes the documents that a page has open', 
       const [answer] = content
       return { text: answer?.type === 'text' ? answer.text : '', refused: isError }
     }
-    expect((await agent.listTools()).tools.length).toBe(23)
+    expect((await agent.listTools()).tools.length).toBe(70)
     expect((await call('read_deck')).text).toContain('No page has the documents open')
 
     await page.goto(origin)
@@ -57,9 +62,12 @@ test('an agent outside the browser changes the documents that a page has open', 
         { ops: [{ op: 'setText', target, paragraphs: [{ runs: [{ text: BY_AGENT }] }] }] },
       ],
       ['go_to_range', { range: 'H20' }],
+      ['insert_text', { page: 5, text: BY_AGENT, x: 100, y: 500 }],
+      ['goto_page', { page: 5 }],
       ['save_document'],
       ['save_sheet'],
       ['save_deck'],
+      ['save_pdf'],
     ]
     for (const [name, input] of calls)
       expect(await call(name, input), name).not.toMatchObject({ refused: true })
@@ -75,6 +83,8 @@ test('an agent outside the browser changes the documents that a page has open', 
       expect(saved.changed).toEqual(changedIn[index])
       expect(saved.after(changedIn[index]!.at(-1)!)).toContain(BY_AGENT)
     })
+
+    expect(await textOf(readFileSync(pdf), 5)).toContain(BY_AGENT)
 
     const second = await page.context().newPage()
     await second.goto(origin)

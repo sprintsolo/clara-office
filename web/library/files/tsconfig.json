@@ -1,12 +1,13 @@
 {
   "extends": "../../../packages/cli/tsconfig.json",
-  "compilerOptions": { "lib": ["ES2024", "DOM", "DOM.Iterable"] },
+  "compilerOptions": { "lib": ["ES2024", "DOM", "DOM.Iterable"], "types": ["node", "electron"] },
   "include": [
     "**/*.ts",
     "../../../apps/docs/src/renderer/env.d.ts",
     "../../../apps/docs/src/renderer/hyphen.d.ts",
     "../../../packages/cli/src/jsdom.d.ts",
     "../../../packages/pdf2docx/src/bidi-js.d.ts",
-    "../../../packages/pptx-ops/src/raw.d.ts"
+    "../../../packages/pptx-ops/src/raw.d.ts",
+    "../../pdf/node-forge.d.ts"
   ]
 }

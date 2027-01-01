@@ -3,12 +3,11 @@ import type { PersonalValue } from '../embed/embed'
 import { isChildWindow } from './child-windows'
 import {
   isKeptFile,
-  KEPT_FOLDERS,
+  KEPT_FILE_PREFIXES,
   KEPT_TEXTS,
   withoutTheDocument,
   WRITTEN_UNPROMPTED,
   type KeptFile,
-  type KeptFolder,
 } from './kept-names'
 
 interface Keeper {
@@ -16,7 +15,7 @@ interface Keeper {
   writeText(name: string, value: string | null): Promise<void>
   /** Unlike `writeText` with `null`, it changes nothing here when the keeper refuses. */
   forgetText(name: string): Promise<void>
-  readFiles(folder: KeptFolder): Promise<KeptFile[]>
+  readFiles(prefix: string): Promise<KeptFile[]>
   writeFile(name: string, bytes: Uint8Array | null): Promise<void>
 }
 
@@ -68,9 +67,9 @@ const browser: Keeper = {
     return Promise.resolve()
   },
   forgetText: (name) => browser.writeText(name, null),
-  readFiles: (folder) =>
+  readFiles: (prefix) =>
     inDatabase<KeptFile[]>('readonly', (files) =>
-      files.getAll(IDBKeyRange.bound(`${folder}/`, `${folder}/\uffff`)),
+      files.getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`)),
     ),
   async writeFile(name, bytes) {
     await inDatabase('readwrite', (files) =>
@@ -138,11 +137,7 @@ const tellThisTab = (name: string, oldValue: string | null): void =>
     new StorageEvent('storage', { key: name, oldValue, newValue: readText(name) }),
   )
 
-export const readKeptFiles = (folder: KeptFolder): Promise<KeptFile[]> =>
-  keeper.readFiles(folder).catch((error: unknown) => {
-    report(error)
-    return []
-  })
+export const readKeptFiles = (prefix: string): Promise<KeptFile[]> => keeper.readFiles(prefix)
 export const writeKeptFile = (name: string, bytes: Uint8Array | null): Promise<void> =>
   keeper.writeFile(name, bytes)
 
@@ -154,8 +149,8 @@ export async function forgetEverything(): Promise<void> {
     await keeper.forgetText(name)
     tellThisTab(name, value)
   })
-  const files = KEPT_FOLDERS.map(async (folder) => {
-    const all = await keeper.readFiles(folder)
+  const files = KEPT_FILE_PREFIXES.map(async (prefix) => {
+    const all = await keeper.readFiles(prefix)
     await Promise.all(all.map(({ name }) => keeper.writeFile(name, null)))
   })
   const failure = (await Promise.allSettled([...texts, ...files])).find(
@@ -196,8 +191,8 @@ export function keepInApplication(
       await handOver(name, null)
       if (texts.get(name) === before) take(name, null)
     },
-    readFiles: async (folder) =>
-      [...files].flatMap(([name, bytes]) => (name.startsWith(`${folder}/`) ? { name, bytes } : [])),
+    readFiles: async (prefix) =>
+      [...files].flatMap(([name, bytes]) => (name.startsWith(prefix) ? { name, bytes } : [])),
     async writeFile(name, bytes) {
       await handOver(name, bytes)
       take(name, bytes)

@@ -23,7 +23,15 @@ import { makePackage } from './package.mjs'
 const repo = resolve(fileURLToPath(import.meta.url), '../../..')
 const NOTICES = ['LICENSE', 'NOTICE', 'MODIFICATIONS.md', 'THIRD-PARTY-NOTICES.txt', RUST_LIBRARY]
 const REQUIRED = {
-  'web/dist': [...NOTICES, 'docs.html', 'sheets.html', 'slides.html', 'embed.js', 'agent-tools.js'],
+  'web/dist': [
+    ...NOTICES,
+    'docs.html',
+    'sheets.html',
+    'slides.html',
+    'pdf.html',
+    'embed.js',
+    'agent-tools.js',
+  ],
   'web/cli/dist': [...NOTICES, 'clara-office.cjs'],
 }
 const LIBRARY = {
@@ -50,8 +58,8 @@ export function releaseVersion(tag, packageVersion) {
 
 const libraryRows = (
   version,
-) => `| \`clara-office-files-${version}.tgz\` | For Node.js programs: reads, edits and joins Word, Excel and PowerPoint files |
-| \`clara-office-render-${version}.tgz\` | For Node.js programs: makes PDFs and pictures of them, with a Chromium on the server |
+) => `| \`clara-office-files-${version}.tgz\` | For Node.js programs: reads, edits and joins Word, Excel, PowerPoint and PDF files |
+| \`clara-office-render-${version}.tgz\` | For Node.js programs: makes PDFs and pictures of them, with a Chromium on the server, and pictures of PDFs without one |
 `
 
 export const notes = ({ changes, version, base, release, hasLibrary }) => `${changes}
@@ -64,7 +72,7 @@ This release is based on GenOffice ${release} at commit [\`${base.slice(0, 9)}\`
 
 | File | What it is |
 | --- | --- |
-| \`clara-office-${version}.tgz\` | The npm package: the editors, the function that embeds them, and the command line |
+| \`clara-office-${version}.tgz\` | The npm package: the Word, Excel, PowerPoint and PDF editors, the function that embeds them, and the command line |
 | \`clara-office-editors-${version}.zip\` | The editors alone, as static files for any web server |
 | \`clara-office-demo-${version}.zip\` | The demo, as static files for any web server |
 ${hasLibrary ? libraryRows(version) : ''}
@@ -107,7 +115,7 @@ async function main(tag) {
   const { filename, unpackedSize } = makePackage(out)
   if (hasLibrary) for (const path of library) copyFileSync(path, join(out, basename(path)))
   const demo = join(repo, 'web/demo/dist')
-  makeDemo(demo)
+  await makeDemo(demo)
   await zipFolder(dist, `clara-office-editors-${version}`, out)
   await zipFolder(demo, `clara-office-demo-${version}`, out)
   const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`

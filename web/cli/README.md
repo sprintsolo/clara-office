@@ -1,6 +1,6 @@
 # clara-office
 
-Reads, changes and checks Word, Excel and PowerPoint files from the command line. It needs Node.js 22.12 or later and nothing else: no office application, no account, no server. It makes no network request. Only `clara-office connect` opens a connection, inside your computer, to a document that you connect in the browser.
+Reads, changes and checks Word, Excel and PowerPoint files from the command line. It also reads the text of a PDF, and turns a PDF into a Word, Excel, PowerPoint or Markdown file. It needs Node.js 22.12 or later and nothing else: no office application, no account, no server. It makes no network request. Only `clara-office connect` opens a connection, inside your computer, to a document that you connect in the browser.
 
 This is a port of the command line of [GenOffice](https://github.com/genspark-ai/genoffice), the open-source office suite by Genspark (Mainfunc, Inc.). It writes files with the same code as the clara-office editors. It is an independent project and is not affiliated with or endorsed by Genspark.
 
@@ -21,7 +21,7 @@ There are two ways to use it with an agent such as Claude Code:
 | ---------------------------- | ----------------------- | --------------------------------------- |
 | Works on                     | files on the disk       | documents that are open in your browser |
 | You see each change          | when you open the file  | at once, and you can undo it            |
-| "Hide the selection from AI" | gives out what it marks | does not give it out                    |
+| "Hide the selection from AI" | gives out what it marks | does not give it out. PDF has no marks  |
 
 ## Use it from Claude Code
 
@@ -59,7 +59,7 @@ The tools change files on the disk. They do not reach a document that is open in
 
 ## Work on the documents that are open in the browser
 
-With `clara-office connect` Claude Code reads the document that you are looking at, changes it, takes its own changes back, knows what you have selected, shows you a place, and saves. The editor has to be open in its own tab, not inside another application, and the browser has to run on the same computer.
+With `clara-office connect` Claude Code reads the document that you are looking at, changes it, takes its own changes back, knows what you have selected, shows you a place, and saves. This works in the Word, Excel, PowerPoint and PDF editors. For a PDF, the command has to be newer than 0.3.0. The editor has to be open in its own tab, not inside another application, and the browser has to run on the same computer.
 
 Set it up once, with the address of the site that shows the editors:
 
@@ -78,6 +78,8 @@ Then, for each document:
 5. Ask for a change: "Shorten the second paragraph." `Agent connected` stands beside the ☰ button as long as the connection is on. In a view that covers this button, such as a slide show or Word's Read Mode, it stands near the upper corner on the other side. The audience of a slide show sees it too. Switch the connection off before the show if they should not.
 
 A code works once, for one document, for ten minutes. For several documents ask for a code each. Claude Code lists them with their editor and file name, and names the document in every call, so two Word documents are not mixed up. A document that was never saved has no name.
+
+**For a PDF with a password,** enter the password in the editor yourself. The agent works on the open document and never gets the password. What the agent wants to do with whole pages, such as cropping them or taking some out into a new file, the editor asks you about first.
 
 **It ends** when you press `Agent connected` and then `Switch Off`, when you close or reload the tab, when you open another document in it, and when Claude Code ends. A command that already runs when you switch off can still finish. The commands that wait behind it do not run. To go on, use a new code.
 

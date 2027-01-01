@@ -53,6 +53,9 @@ export interface Editor {
   open(path: string | null, untitled: ArrayBuffer | null): Promise<WebContents>
   isOpenDocumentOutsideWork?(webContentsId: number, path: string): boolean
   hasUnsavedEdits?(webContentsId: number): boolean
+  /** Whether this file is the document. Without it, that is what a save writes. The others are exports. */
+  isDocument?(path: string): boolean
+  keepUntilSaved?(path: string, copyBytes: () => Uint8Array<ArrayBuffer>): boolean
   drawMenu(webContentsId: number): void
   rename(webContentsId: number, path: string | null, to: (path: string) => string): string
   setViewing?(webContentsId: number, viewing: boolean): Promise<void>
@@ -109,8 +112,8 @@ function tellDocumentsFromExports(): void {
         inTurn(channel, () => handler(...args)),
   )
 }
-const kindOf = (path: string): SavedFile['kind'] =>
-  writing !== null && SAVES.test(writing) && DOCUMENT.test(path) ? 'document' : 'export'
+export const isSaving = (): boolean => writing !== null && SAVES.test(writing)
+const isSavedDocument = (path: string): boolean => isSaving() && DOCUMENT.test(path)
 
 const writesNotHandedOver = new Set<string>()
 export const doNotHandOverNextWrite = (path: string): void => void writesNotHandedOver.add(path)
@@ -214,6 +217,9 @@ function untilEditorTakesCommands(channel: string | undefined): () => Promise<vo
     })
 }
 
+let sender: WebContents | null = null
+export const replaceView = (view: WebContents): void => void (sender = view)
+
 let viewing = false
 export const isViewing = (): boolean => viewing
 
@@ -221,6 +227,8 @@ export function serve({
   open,
   isOpenDocumentOutsideWork,
   hasUnsavedEdits,
+  isDocument = isSavedDocument,
+  keepUntilSaved,
   runAgentCommand,
   commandsThatRead,
   saysThatItTakesCommandsOn,
@@ -228,7 +236,6 @@ export function serve({
   rename,
   setViewing,
 }: Editor): void {
-  let sender: WebContents | null = null
   const untilReady = untilEditorTakesCommands(saysThatItTakesCommandsOn)
   ipcMain.handle(SET, async (_event, settings) => {
     const { mode, agents, ...rest } = settings as Partial<EditorSettings>
@@ -289,7 +296,8 @@ export function serve({
     if (kept) return keepFile(kept, copyBytes())
     if (writesNotHandedOver.delete(path)) return
     if (!sender || !(isWork(path) || isOpenDocumentOutsideWork?.(sender.id, path))) return
-    const kind = kindOf(path)
+    if (keepUntilSaved?.(path, copyBytes)) return
+    const kind: SavedFile['kind'] = isDocument(path) ? 'document' : 'export'
     if (together && kind === 'export') {
       const replaced = existsSync(path) ? (readFileSync(path) as Uint8Array) : null
       return void together.push({ path, replaced, bytes: copyBytes() })

@@ -20,11 +20,12 @@ const NAMES: Record<EditorName, string> = {
   word: 'Word',
   excel: 'Excel',
   powerpoint: 'PowerPoint',
+  pdf: 'PDF',
 }
 
 const instructionsFor = (site: string) =>
   [
-    `These tools work on Word, Excel and PowerPoint documents that the user has open in the browser at ${site}, while the user looks on.`,
+    `These tools work on Word, Excel, PowerPoint and PDF documents that the user has open in the browser at ${site}, while the user looks on.`,
     'No document is connected at first. Call get_connection_code, give the code to the user, and wait until they say that they pasted it. Then call list_open_documents.',
     'Every other tool takes the id of a document from that list. List again when an id is unknown: a document leaves when the user switches the connection off, closes the page or opens another document in it, and comes back only with a new code and a new id.',
     'Save only when the user asks for it.',

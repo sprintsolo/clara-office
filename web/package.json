@@ -1,6 +1,6 @@
 {
   "name": "clara-office-web",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
@@ -30,6 +30,7 @@
   "dependencies": {
     "@bjorn3/browser_wasi_shim": "^0.4.2",
     "@noble/ciphers": "^2.5.0",
+    "@noble/curves": "^2.5.2",
     "@noble/hashes": "^2.5.1",
     "buffer": "^6.0.3",
     "dictionary-en": "^4.0.0",
@@ -37,10 +38,11 @@
     "events": "^3.3.0",
     "fflate": "^0.8.4",
     "hunspell-wasm": "^0.3.0",
+    "onnxruntime-web": "^1.31.1",
     "path-browserify": "^1.0.1"
   },
   "devDependencies": {
     "@types/path-browserify": "^1.0.3"
   },
-  "description": "Web port of GenOffice (https://github.com/genspark-ai/genoffice): Word, Excel and PowerPoint editors that run in the browser with no server."
+  "description": "Web port of GenOffice (https://github.com/genspark-ai/genoffice): Word, Excel, PowerPoint and PDF editors that run in the browser with no server."
 }

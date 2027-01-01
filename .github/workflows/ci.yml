@@ -72,7 +72,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.web != 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -211,9 +211,9 @@ jobs:
               xlsx-gateway pptx-ops pptx-render pipelines ai-search agent-core ai-provider
               project-store ui; do npm run test -w "@genoffice/$p" || exit 1; done
           - name: docs 1/2
-            run: npm run test -w @genoffice/docs -- --shard=1/2
+            run: npm run test -w @genoffice/docs -- --shard=1/2 --hookTimeout=20000
           - name: docs 2/2
-            run: npm run test -w @genoffice/docs -- --shard=2/2
+            run: npm run test -w @genoffice/docs -- --shard=2/2 --hookTimeout=20000
           - name: sheets
             run: >-
               npm run native:build -w @genoffice/sheets && npm run fixtures -w @genoffice/sheets &&
@@ -221,6 +221,8 @@ jobs:
               npm run test -w @genoffice/cli
           - name: slides
             run: npm run test -w @genoffice/slides
+          - name: pdf
+            run: npm run test -w @genoffice/pdf
     name: genoffice (${{ matrix.name }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

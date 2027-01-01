@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { expect, test as base, type Page } from '@playwright/test'
-import type { EditorName } from '../../embed/embed'
+import type { OfficeEditor } from './application'
 import { connectedButton, startAgent, type Agent } from './connected-agent'
 import { open, sample } from './editor'
 
@@ -28,7 +28,7 @@ export interface Editor {
   isReady(page: Page): Promise<void>
   show(agent: Agent, document: string, page: Page): Promise<void>
 }
-export const EDITORS: Record<EditorName, Editor> = {
+export const EDITORS: Record<OfficeEditor, Editor> = {
   word: {
     page: 'docs',
     sample: 'report.docx',

@@ -1,11 +1,12 @@
-import type { Format } from '../contract'
 import { EditRefused, refusalOf } from '../editing'
+import type { Format } from '../contract'
 import { recognise } from '../recognise'
 
 const PROGRAM: Readonly<Record<Format, string>> = {
   docx: 'Word',
   xlsx: 'Excel',
   pptx: 'PowerPoint',
+  pdf: 'PDF',
 }
 
 export async function openSecond<T>(

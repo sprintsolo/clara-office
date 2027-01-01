@@ -11,6 +11,7 @@ import {
   sample,
   save,
 } from './editor'
+import { goTo, isReady, select, tab } from './pdf'
 
 const picture = Object.entries(unzipSync(sample('plan.pptx'))).find(([name]) =>
   name.endsWith('.png'),
@@ -337,7 +338,44 @@ test('Excel: no ribbon tab, right-click menu or button beside a selection offers
   expect(workbook.problems).toEqual([])
 })
 
+test('PDF: no ribbon tab, right-click menu or bar beside a selection offers a built-in AI', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  const problems = await open(page, 'pdf', 'guide.pdf')
+  await isReady(page)
+  const expectNoBuiltInAi = (place: string) => expectNoTraceOf(/AI|번역|요약|Genspark/, page, place)
+  const { walked, walkNewTabs } = ribbonWalk(page, page.locator('.ribbon-tab'), expectNoBuiltInAi)
+  await walkNewTabs('홈')
+  expect(walked.join(' · ')).toBe('홈 · 주석 · 편집 · 페이지 · 보기 · Fill Form · Form Design')
+
+  const menu = page.locator('.thumb-menu')
+  const readMenu = async (place: string, target: Locator, position?: { x: number; y: number }) => {
+    await target.click({ button: 'right', position })
+    await expect(menu).toBeVisible()
+    await expectNoBuiltInAi(`the right-click menu on ${place}`)
+    await page.mouse.click(1000, 20)
+    await expect(menu).toHaveCount(0)
+  }
+  await goTo(page, 1)
+  await readMenu('a thumbnail', page.locator('.pdf-thumb').first())
+  await tab(page, 'Form Design')
+  await readMenu('the page of a form', page.locator('.pdf-page').first(), { x: 300, y: 500 })
+  await tab(page, '홈')
+  await page
+    .locator('.pdf-page')
+    .first()
+    .click({ button: 'right', position: { x: 300, y: 500 } })
+  await expectNoBuiltInAi('the right-click menu on a page')
+  await page.keyboard.press('Escape')
+
+  await select(page, page, 'How we run')
+  await expectNoBuiltInAi('beside a selection')
+  expect(problems).toEqual([])
+})
+
 for (const [editor, ready] of [
+  ['pdf', '.pdf-page-content canvas'],
   ['sheets', 'canvas[id^=univer-sheet-main-canvas]'],
   ['slides', '.thumb'],
 ] as const)

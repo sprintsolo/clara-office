@@ -1,9 +1,9 @@
 /**
- * Puts the demo into a folder of static files: a first page, the editors, and samples that the command line makes.
+ * Puts the demo into a folder of static files: a first page, the editors, and samples.
  * Run by itself it writes ../demo/dist.
  */
 import { execFileSync } from 'node:child_process'
-import { constants, cpSync, mkdirSync, rmSync } from 'node:fs'
+import { constants, cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -22,7 +22,7 @@ const SAMPLES = {
   'plan.pptx': [['create', '--type', 'pptx', '--spec', 'plan.json']],
 }
 
-export function makeDemo(out) {
+export async function makeDemo(out) {
   rmSync(out, { recursive: true, force: true })
   mkdirSync(join(out, 'samples'), { recursive: true })
   const copy = (from, to) =>
@@ -41,6 +41,8 @@ export function makeDemo(out) {
     run(...create, '--out', file)
     if (apply) run(...apply.toSpliced(2, 0, file))
   }
+  const { samplePdf } = await import('./sample-pdf.mjs')
+  writeFileSync(join(out, 'samples/guide.pdf'), await samplePdf())
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) makeDemo(join(web, 'demo/dist'))
+if (process.argv[1] === fileURLToPath(import.meta.url)) await makeDemo(join(web, 'demo/dist'))

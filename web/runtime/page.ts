@@ -13,6 +13,7 @@ import {
   pickFiles,
   showMessage,
   coverPageForGood,
+  leaveEscapeToMessages,
   type Filter,
   type MessageOptions,
 } from './dialog'
@@ -41,7 +42,7 @@ import {
   writeKeptText,
 } from './kept'
 import { askToForgetEverything, askWhereToSave } from './kept-dialogs'
-import { APP_SETTINGS, KEYBOARDS, type KeptFolder } from './kept-names'
+import { APP_SETTINGS, KEYBOARDS } from './kept-names'
 import { changeLanguage, inChosenLanguage, language, onMac } from './language'
 import { takeHandover, type HandedDocument } from './new-tab'
 import {
@@ -64,7 +65,7 @@ import {
 } from './saved-files'
 import { untilSavesEndInPage } from './saves-in-page'
 import { hideWhatIsTakenAway, showWhatIsGivenBack } from './shown'
-import { extractVideoPoster, type VideoPosterRequest } from './video-poster'
+import type { VideoPosterRequest } from './video-poster'
 import { lockDocument, unlockDocument } from './viewing'
 
 const LABELS = {
@@ -88,7 +89,7 @@ export interface EditorPage {
   isEdited(): boolean
   finishTyping?(): Promise<void>
   showViewing?(viewing: boolean): Promise<void>
-  answersToAgent(): AnswersToAgent
+  answersToAgent?(): AnswersToAgent
   childWindows?: ChildWindowCallbacks
   openableExtensions: readonly string[]
   refusals: ReturnType<typeof refusalsIn>
@@ -113,6 +114,7 @@ const hasUnsavedEdits = (page: EditorPage) => unsaved || hasUndeliveredFile() ||
 export async function startPage(page: EditorPage): Promise<void> {
   if (!('process' in globalThis))
     Object.assign(globalThis, { process: { platform: onMac ? 'darwin' : 'linux', env: {} } })
+  leaveEscapeToMessages()
   const query = new URLSearchParams(location.search)
   if (isChildWindow(query)) {
     const labels = inChosenLanguage(LABELS)
@@ -157,7 +159,8 @@ async function startOf(
   }
 }
 
-const connectsAgents = !isEmbedded && window.parent === window
+const connectsAgents = (page: EditorPage) =>
+  !!page.answersToAgent && !isEmbedded && window.parent === window
 
 function letPersonConnectAgent({ editor }: EditorPage): void {
   offerDocument({
@@ -347,7 +350,15 @@ async function openPage(
       async external(options) {
         window.open((options as { url: string }).url, '_blank', 'noopener,noreferrer')
       },
-      'video-poster': (options) => extractVideoPoster(options as VideoPosterRequest),
+      async 'video-poster'(options) {
+        try {
+          const { extractVideoPoster } = await import('./video-poster')
+          return await extractVideoPoster(options as VideoPosterRequest)
+        } catch (error) {
+          console.error(error)
+          return null
+        }
+      },
       async keep(options) {
         const { name, value } = options as { name: string; value: string | Uint8Array | null }
         try {
@@ -359,11 +370,18 @@ async function openPage(
           return { error: error instanceof Error ? error.message : String(error) }
         }
       },
-      'kept-files': (folder) => readKeptFiles(folder as KeptFolder),
+      async 'kept-files'(prefix) {
+        try {
+          return { files: await readKeptFiles(prefix as string) }
+        } catch (error) {
+          console.error(error)
+          return { error: error instanceof Error ? error.message : String(error) }
+        }
+      },
       async agent(options) {
         const { command, input } = options as { command: CommandInPage; input: unknown }
         try {
-          return { value: await page.answersToAgent()[command]!(input) }
+          return { value: await page.answersToAgent!()[command]!(input) }
         } catch (error) {
           return { error: error instanceof Error ? error.message : String(error) }
         }
@@ -375,7 +393,7 @@ async function openPage(
       language,
       systemLocale: navigator.language,
       embedded: isEmbedded,
-      connectsAgents,
+      connectsAgents: connectsAgents(page),
       kept,
       recentFiles,
     },
@@ -390,7 +408,7 @@ async function openPage(
   for (const [name, text] of Object.entries(readTextsOfWorker()))
     if (text !== kept[name]) tellWorker(name, text)
   ipcRenderer.on(FORGET, () => void askToForgetEverything())
-  if (connectsAgents) letPersonConnectAgent(page)
+  if (connectsAgents(page)) letPersonConnectAgent(page)
   if (settings)
     await applySettings(settings, async (viewing) => {
       if (viewing) lockDocument()

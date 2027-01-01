@@ -592,6 +592,31 @@ test('PowerPoint: a frame of an inserted video becomes its cover picture', async
   expect(problems).toEqual([])
 })
 
+test('PowerPoint: a video is inserted also when the code for its cover picture can not be loaded', async ({
+  page,
+}) => {
+  await openSlidesDeck(page, sample('plan.pptx'), 'en')
+  let refused = 0
+  await page.route('**/video-poster-*.js', (route) => {
+    refused += 1
+    return route.abort()
+  })
+  const added = await page.evaluate(
+    (base64) =>
+      (
+        window as unknown as {
+          slidesApi: { addMediaBytes(op: object): Promise<{ sourceId: string } | null> }
+        }
+      ).slidesApi.addMediaBytes({
+        ...{ slideIndex: 0, kind: 'video', ext: 'webm', fitWidthPx: 960, name: 'clip.webm' },
+        base64,
+      }),
+    sample('clip.webm').toString('base64'),
+  )
+  expect(added?.sourceId).toBeTruthy()
+  expect(refused).toBe(1)
+})
+
 test('Excel: Screenshot inserts what the person picks in the browser dialog', async ({ page }) => {
   await page.addInitScript(() => {
     const state = { calls: 0, stopped: 0 }

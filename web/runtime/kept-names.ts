@@ -51,6 +51,7 @@ const NAMES_OF_GENOFFICE = [
   'aidocs.styleSets',
   'aidocs.tableGridlines',
   TRACK_CHANGES_OPTIONS,
+  'aipdf.nightMode',
   'aisheets.csv-neutralize-formulas',
   'aisheets.spellcheck',
   'aislides.inkPresets',
@@ -58,6 +59,10 @@ const NAMES_OF_GENOFFICE = [
   'docs.autoCaption',
   'docs.captionLabels',
   'docs.story.face',
+  'genoffice-pdf-draw-color',
+  'genoffice-pdf-draw-width',
+  'genoffice-pdf-ribbon-collapsed',
+  'genoffice-pdf-sidebar-width',
   'genoffice.docs.detectLanguage',
   'genoffice.docs.fontSubstitutes',
   'genoffice.sheets.recentFunctions',
@@ -87,6 +92,9 @@ export const NAMES_LEFT_OUT = [
   'aisheets.spell-dictionary',
   'docs-ai-panel-width',
   'docs-ai-rewrite-ack',
+  'genoffice-pdf-last-zoom',
+  'genoffice-pdf-show-ai',
+  'genoffice-pdf-view-state',
   'genoffice.docs.zoteroAutoRefresh',
   'sheets-ai-panel-width',
   'slides-ai-panel-width',
@@ -94,7 +102,8 @@ export const NAMES_LEFT_OUT = [
 ]
 
 export const KEPT_TEXTS: readonly string[] = [
-  ...Object.values(KEYBOARDS),
+  KEYBOARDS.mac,
+  KEYBOARDS.other,
   APP_SETTINGS,
   SPELL_DICTIONARY,
   LANGUAGES_CHECKED,
@@ -116,8 +125,13 @@ export interface KeptFile {
   name: string
   bytes: Uint8Array
 }
-const KEPT_FILE = /^(?:Templates\/[^/\\]+\.(?:dotx|potx)|Themes\/[^/\\]+\.thmx)$/i
-export const isKeptFile = (name: string): boolean => KEPT_FILE.test(name)
+export const SIGNATURES = 'pdf-signatures.json'
+export const KEPT_FILE_PREFIXES: readonly string[] = [
+  ...KEPT_FOLDERS.map((each) => `${each}/`),
+  SIGNATURES,
+]
+const IN_FOLDER = /^(?:Templates\/[^/\\]+\.(?:dotx|potx)|Themes\/[^/\\]+\.thmx)$/i
+export const isKeptFile = (name: string): boolean => name === SIGNATURES || IN_FOLDER.test(name)
 export const nameOfKeptFile = (path: string): string | undefined => {
   const name = path.slice(USER_DATA.length + 1)
   return path.startsWith(`${USER_DATA}/`) && isKeptFile(name) ? name : undefined
