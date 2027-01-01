@@ -29,9 +29,9 @@ import {
 import { PAGE_EDIT_LABELS } from '../../apps/pdf-page-edit-labels'
 import type { MayExportPictures } from '../../apps/pdf-pictures'
 import {
-  isProtectionChanged,
   noteProtectionChange,
   onProtectionChange,
+  protectionChange,
 } from '../../apps/pdf-protection-change'
 import {
   forgetRedactionReport,
@@ -123,20 +123,20 @@ function SignatureWillGo({ t, withPages }: { t: Host['t']; withPages: boolean })
   return <Notice t={t} text={text} onRead={() => setRead(true)} />
 }
 
-/** A PDF with a password is written anew with each save, and so is one that gets or loses its password. */
 function useIsWrittenAnew({ doc, dirty }: Host): boolean {
-  const isChanged = useSyncExternalStore(onProtectionChange, isProtectionChanged)
-  const [locked, setLocked] = useState<Host['doc']>(null)
+  const change = useSyncExternalStore(onProtectionChange, protectionChange)
+  const [lockedDoc, setLockedDoc] = useState<Host['doc']>(null)
   useEffect(() => {
-    noteProtectionChange(false)
+    noteProtectionChange(null)
     void doc?.getMetadata().then(
       ({ info }) => {
-        if ((info as { EncryptFilterName?: string | null }).EncryptFilterName) setLocked(doc)
+        if ((info as { EncryptFilterName?: string | null }).EncryptFilterName) setLockedDoc(doc)
       },
       () => {},
     )
   }, [doc])
-  return isChanged || (dirty && doc !== null && doc === locked)
+  const isLocked = doc !== null && doc === lockedDoc
+  return change === 'locks' || (isLocked && (dirty || change === 'unlocks'))
 }
 
 interface NewFile {

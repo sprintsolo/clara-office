@@ -155,8 +155,8 @@ export type Loss = {
    * `viewerSettings`: how a viewer opens the file, such as the page or the zoom that it begins with.
    * `language`: the language of the text, for a screen reader.
    *
-   * `tags`, `scripts`, `articles`, `templates`, `applicationData` and `colorProfile` are also of
-   * such a file, which then has none at all.
+   * `tags`, `scripts`, `xfa`, `articles`, `templates`, `applicationData` and `colorProfile` can be gone from
+   * such a file as well. What a page has of its own, such as a script, can still be in its parts.
    */
   what:
     | 'tags'

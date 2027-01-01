@@ -64,7 +64,8 @@ export const savePdfToPath: typeof original.savePdfToPath = async (source, targe
   const { deletedPages: _, pageOrder: __, redactions, ...others } = request
   if (redactions) others.staticFormFills = fillsBeside(others.staticFormFills, redactions)
   const isMadeAnew = redactions || changesPages(request)
-  if (!encryption && !decryption && !isMadeAnew)
+  const mayBeAppended = !encryption && !decryption && !isMadeAnew
+  if (mayBeAppended && !mayCarrySignature(await read(source)))
     return original.savePdfToPath(source, target, others)
   const keepsItsLock = protectionDirty === false && decryption
   const password = (keepsItsLock ? decryption : encryption)?.userPassword ?? ''
@@ -74,12 +75,14 @@ export const savePdfToPath: typeof original.savePdfToPath = async (source, targe
       await noteXfaFormThatSavingDrops((await decryptDocument(file, passwordOfSource)).bytes)
     }
     const skips = await original.savePdfToPath(source, beside, others)
-    if (isMadeAnew || mayCarrySignature(await read(beside))) {
+    const written = await read(beside)
+    const isAppended = Buffer.compare(written.subarray(0, file.length), file) === 0
+    if (isMadeAnew || (!isAppended && mayCarrySignature(written))) {
       const make = (unlocked: Uint8Array) => {
         if (redactions) return redacted(unlocked, redactions, request.staticFormFills)
         return isMadeAnew ? withPagesOf(unlocked, request) : withoutSignatures('save', unlocked)
       }
-      await writeFile(beside, await lockedAsBefore(await read(beside), make, password))
+      await writeFile(beside, await lockedAsBefore(written, make, password))
     }
     if (encryption) await assertOpensWith(password, await read(beside), loadPdfium)
     return skips
@@ -143,11 +146,12 @@ async function withoutHiddenLayers(file: Uint8Array): Promise<PDFDocument> {
 export const splitPagesBytes: typeof original.splitPagesBytes = (file, perPage) =>
   lockedAsBefore(file, async (unlocked) => {
     await withoutHiddenLayers(unlocked)
-    return original.splitPagesBytes(unlocked, perPage)
+    return original.splitPagesBytes(await withoutSignatures('splitPages', unlocked), perPage)
   })
 
 export const mergePagesBytes: typeof original.mergePagesBytes = (file, options) =>
   lockedAsBefore(file, async (unlocked) => {
     const document = await withoutHiddenLayers(unlocked)
+    leaveSignaturesOut('mergePages', document)
     return original.mergePagesBytes(await withDrawnAnnotations(document), options)
   })

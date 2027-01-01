@@ -34,13 +34,13 @@ export function ProtectionDialog(props: Props) {
         else
           changeOnceFileRests(({ onApply }) => {
             onApply(protection)
-            noteProtectionChange(true)
+            noteProtectionChange('locks')
           })
       }}
       onRemove={() =>
         changeOnceFileRests(({ onRemove }) => {
           onRemove()
-          noteProtectionChange(true)
+          noteProtectionChange('unlocks')
         })
       }
     />

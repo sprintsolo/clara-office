@@ -25,6 +25,7 @@ const {
   replacePagesIn,
   savePdfToPath,
   setPageSizeIn,
+  splitPagesBytes,
   splitPdfBytes,
 } = await import('../runtime/stub/pdf-save-pdf')
 const { checkedLock, forgetLock } = await import('../apps/pdf-password')
@@ -426,6 +427,34 @@ test.each([
   show(await locked(signed), 'open')
   await editPdfFile(open, edit)
   expect(Buffer.from(inOpen()).includes('/ByteRange')).toBe(false)
+  expect(takeAllLeftOut()).toEqual(['signatures'])
+})
+
+test('a signature goes when GenOffice can not append to the file, and is named', async () => {
+  const signed = await signedContract()
+  show(Buffer.concat([Buffer.from('\n\n'), signed]))
+  await save({ rotations: [{ pageIndex: 0, delta: 90 }] })
+  expect(Buffer.from(inOpen()).includes('/ByteRange')).toBe(false)
+  expect(takeAllLeftOut()).toEqual(['signatures'])
+})
+
+test('what a program permits itself by a signature goes as well, and nobody misses it', async () => {
+  const rights = '/Perms << /UR3 << /Type /Sig /ByteRange [0 1 2 3] /Contents <00> >> >>'
+  const file = pdfOf([{ drawing: text('Kept', 20, 20) }], [], rights)
+  show(file)
+  await save({
+    protectionDirty: true,
+    encryption: { ...PASSWORDS, permissions: everythingAllowed },
+  })
+  expect(Buffer.from(inOpen()).includes('/ByteRange')).toBe(false)
+  const { bytes } = await decryptDocument(inOpen(), 'open')
+  expect(await partsOf(bytes)).toEqual(await partsOf(file))
+  expect(takeAllLeftOut()).toEqual([])
+})
+
+test('the parts of a signed page hold no signature', async () => {
+  const parts = await splitPagesBytes(await signedContract(), 2)
+  expect(Buffer.from(parts).includes('/ByteRange')).toBe(false)
   expect(takeAllLeftOut()).toEqual(['signatures'])
 })
 

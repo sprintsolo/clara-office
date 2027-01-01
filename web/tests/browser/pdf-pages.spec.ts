@@ -273,6 +273,29 @@ test('a signature goes with a save that sets a password, and the person is told 
   await expect(signatures(page)).toHaveCount(0)
 })
 
+test('a signature stays when the password is taken back before the save, and nobody says otherwise', async ({
+  page,
+}) => {
+  const signed = await signedContract()
+  await start(page, signed)
+  const save = saver(page)
+  await tab(page, 'Annotate')
+  await tool(page, 'Protect')
+  const dialog = page.locator('.pdf-protect-dialog')
+  await dialog.locator('input[type=password]').nth(0).fill('open')
+  await dialog.locator('input[type=password]').nth(1).fill('open')
+  await dialog.getByRole('button', { name: 'Apply' }).click()
+  await expect(notice(page)).toContainText(WILL_GO)
+  await tool(page, 'Protect')
+  await dialog.getByRole('button', { name: /Remove/ }).click()
+  await expect(notice(page)).toHaveCount(0)
+  await draw(page, page, 'Rectangle', [0.6, 0.6], [0.8, 0.7])
+  await expect(notice(page)).toHaveCount(0)
+  const saved = await save()
+  expect(saved.subarray(0, signed.length).equals(signed)).toBe(true)
+  await expect(signatures(page)).toBeVisible()
+})
+
 test('a signature in a PDF with a password goes with the first save, and the person is told before', async ({
   page,
 }) => {

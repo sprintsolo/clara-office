@@ -12,6 +12,7 @@ import {
   text,
   withGradientFromBlackToWhite,
   withLayers,
+  withXfa,
 } from './pdfs'
 
 const contract = sample('contract.pdf')
@@ -242,6 +243,7 @@ describe.each<Edit>([
     ['viewerSettings', '/PageLayout /TwoColumnLeft'],
     ['viewerSettings', '/PageMode /UseThumbs'],
     ['viewerSettings', '/OpenAction [3 0 R /Fit]'],
+    ['viewerSettings', '/Collection << /View /D >>'],
     ['language', '/Lang (ko-KR)'],
     ['layers', '/OCProperties << /OCGs [100 0 R] /D << >> >>', '<< /Type /OCG /Name (Own) >>'],
     ['articles', '/Threads [100 0 R]', '<< /Type /Thread >>'],
@@ -262,7 +264,7 @@ describe.each<Edit>([
   test('the scripts of the file, also when a page keeps its own', async () => {
     const withBoth = pdfOf(
       [{ entries: '/AA << /O 100 0 R >>' }],
-      ['<< /S /JavaScript /JS (ofThePage) >>', '<< /S /JavaScript /JS (ofTheFile) >>'],
+      ['<< /S /JavaScript /JS (same) >>', '<< /S /JavaScript /JS (same) >>'],
       '/Names << /JavaScript << /Names [(One) 101 0 R] >> >>',
     )
     expect(await lostBy(withBoth)).toEqual([{ what: 'scripts', places: [] }])
@@ -279,13 +281,29 @@ describe.each<Edit>([
     document.setCreator('Writer')
     const properties = document.context.lookup(document.context.trailerInfo.Info, PDFDict)
     properties.set(PDFName.of('Client'), PDFHexString.fromText('한빛'))
+    properties.set(PDFName.of('#EA#B3#A0#EA#B0#9D'), PDFHexString.fromText('한빛'))
     expect(await lostBy(await document.save())).toEqual([
-      { what: 'properties', places: [{ property: 'title' }, { property: 'Client' }] },
+      {
+        what: 'properties',
+        places: [{ property: 'title' }, { property: 'Client' }, { property: '고객' }],
+      },
+    ])
+  })
+
+  test('the older form of the kind XFA, beside the fields', async () => {
+    expect(await lostBy(withXfa())).toEqual([
+      { what: 'fields', places: [{ field: 'name' }] },
+      { what: 'xfa', places: [] },
     ])
   })
 
   test('and nothing that the file did not have', async () => {
     expect(await lostBy(twoPages)).toEqual([])
+    const says =
+      '/PageMode /UseNone /PageLayout /SinglePage /ViewerPreferences << >> /OpenAction null'
+    expect(
+      await lostBy(withEntries(`${says} /PieceInfo << >> /Names << /Templates << /Names [] >> >>`)),
+    ).toEqual([])
   })
 })
 

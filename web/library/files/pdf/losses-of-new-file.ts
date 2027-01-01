@@ -14,6 +14,7 @@ const LOST = {
   labels: 'The new file numbers its pages from 1.',
   tags: 'The new file does not say what its text is, for a screen reader.',
   scripts: 'The new file does not have the scripts that belong to the whole file or to its form.',
+  xfa: 'The new file does not have the older form of the kind XFA.',
   layers:
     'The new file has no layers that can be switched on and off. What they show is on the pages.',
   viewerSettings:
