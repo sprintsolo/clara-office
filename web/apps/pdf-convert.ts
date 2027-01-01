@@ -148,11 +148,10 @@ async function convertWithScans(job: ConverterJob): Promise<Converted> {
   if (converted.scans.length === 0) return converted
   show('working')
   const { recognizeScans } = await import('../ocr/scans')
-  const { scans, hasSavedWords } = converted
+  const { scans } = converted
   const total = scans.length
   const recognized = await recognizeScans(scans, (read) => show({ read, scans: total }))
-  if (recognized !== 'declined') return convertShowingPages({ ...job, recognized })
-  return hasSavedWords ? convertShowingPages({ ...job, keepsSavedWords: true }) : converted
+  return recognized === 'declined' ? converted : convertShowingPages({ ...job, recognized })
 }
 
 async function convertFile(path: string, format: PdfConvertFormat): Promise<void> {

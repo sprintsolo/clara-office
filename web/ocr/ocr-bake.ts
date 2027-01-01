@@ -4,7 +4,6 @@ import { buildOcrBakeInserts as textOfLines } from '../../apps/pdf/src/renderer/
 import { measurePt } from '../../apps/pdf/src/renderer/text-wrap'
 
 const FONTS_OF_NEW_TEXT = 'Arial, "Clara Sans KR", sans-serif'
-const SMALLEST = 4
 
 /** GenOffice writes one text for all words at the same height, so columns and cells drift off their words. */
 export const buildOcrBakeInserts: typeof original.buildOcrBakeInserts = (page, words, shown) => {
@@ -15,7 +14,7 @@ export const buildOcrBakeInserts: typeof original.buildOcrBakeInserts = (page, w
     return textOfLines(page, [word], geom).map((insert) => ({
       ...insert,
       text: word.spaceAfter ? `${word.text} ` : word.text,
-      fontSize: Math.max(SMALLEST, fontSize),
+      fontSize,
     }))
   })
 }

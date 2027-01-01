@@ -27,7 +27,6 @@ const ADDRESS_OF_RUNTIME = `new URL("${RUNTIME}",import.meta.url)`
 
 const RECOVER_SAVED_WORDS =
   'const ocrTextRecovered = recoverOcrOverlay(m, page, chars, widthPt, heightPt)'
-const SAVED_WORDS = 'recognition:saved-words'
 const HAS_ONLY_SAVED_WORDS = `chars.some((c) => c.invisible) && chars.every(
   (c) => c.isGenerated || isWhitespaceCode(c.code) || (c.invisible && c.color === 'FFFFFF'),
 )`
@@ -42,16 +41,12 @@ const CHANGES_OF_CONVERTER: Record<string, Changes> = {
       "fontFamily: cjkLine || scriptOf(code) === 'hangul' ? OCR_FONT_CJK : OCR_FONT_LATIN",
     ],
   ],
-  // GenOffice takes the words that it saved on a scan where they lie, and a tilted table falls apart.
+  // GenOffice takes the words that it saved on a scan as they are: white, and where they lie, so a tilted table falls apart.
   'packages/pdf2docx/src/extract/index.ts': [
     [
       RECOVER_SAVED_WORDS,
-      `if (${HAS_ONLY_SAVED_WORDS} && areSavedWordsReadAgain()) chars = []
+      `if (${HAS_ONLY_SAVED_WORDS}) chars = []
     ${RECOVER_SAVED_WORDS}`,
-    ],
-    [
-      'function recoverOcrOverlay(',
-      `import { areSavedWordsReadAgain } from '${SAVED_WORDS}'\nfunction recoverOcrOverlay(`,
     ],
   ],
 }
@@ -62,7 +57,6 @@ export function textRecognition(repo: string): Plugin {
     name: 'text-recognition',
     enforce: 'pre',
     resolveId(id) {
-      if (id === SAVED_WORDS) return resolve(repo, 'web/ocr/saved-words.ts')
       return id === 'recognition:runtime' ? PACKED : null
     },
     load(id) {

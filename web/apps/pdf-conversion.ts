@@ -37,12 +37,10 @@ export interface ConverterJob {
   pdf: Uint8Array
   format: OfficeFormat
   recognized?: (OcrRecognition | null)[]
-  keepsSavedWords?: boolean
 }
 export interface Converted extends Pick<ConvertResult, 'pageResults' | 'scannedDocument'> {
   file: Uint8Array
   scans: Blob[]
-  hasSavedWords: boolean
 }
 export type FromConverter =
   | { type: 'ready' }

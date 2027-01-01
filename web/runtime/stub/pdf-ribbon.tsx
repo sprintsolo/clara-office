@@ -101,9 +101,10 @@ const nothingToWrite = async () => true
 export function PdfRibbon({ h }: { h: Host }) {
   const { isAheadOfApplication, state, error } = useSyncExternalStore(onSavingChange, presentSaving)
   useLayoutEffect(() => {
-    writePendingWith(h.readOnly && !h.dirty ? nothingToWrite : h.save, h.saveState === 'saving')
+    const isSaving = h.saveState === 'saving'
+    writePendingWith(h.readOnly && !h.dirty ? nothingToWrite : h.save, isSaving)
     showRibbon(h)
-    goOnWith(() => h.startOcrPass(null, 0, Infinity))
+    goOnWith(() => h.startOcrPass(null, 0, Infinity), isSaving)
   })
   const dirty = h.dirty || isAheadOfApplication
   const isOfEditor = state === 'idle' || h.saveState === 'saving' || h.saveState === 'error'

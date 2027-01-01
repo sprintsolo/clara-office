@@ -14,6 +14,7 @@ import type { TextInsertInput } from '../../apps/pdf/src/shared/ipc'
 import { convertPdfToDocx } from '../../packages/pdf2docx/src'
 import { ocrLinesToChars, type OcrLine } from '../../packages/pdf2docx/src/ocr'
 import { buildOcrBakeInserts } from '../ocr/ocr-bake'
+import { goOnWith } from '../ocr/interrupted-pass'
 import { renderPageForOcr, runAutoOcr } from '../ocr/ocr-layer'
 import { ipcRenderer } from '../runtime/electron-renderer'
 import { linesOn, scanOf, tablesIn, type DrawnWord } from './scans'
@@ -113,6 +114,39 @@ test('pages that were read are not read again, and still count as recognized', a
   expect(await runAutoOcr(pass)).toMatchObject(recognized)
   expect(await runAutoOcr(pass)).toMatchObject(recognized)
   expect(read).toHaveBeenCalledTimes(1)
+})
+
+describe('a pass whose document is replaced', () => {
+  const line = { text: '합계', confidence: 1, box: [0.1, 0.5, 0.2, 0.6] }
+  async function isStartedAgain({ isSaving, isOver }: { isSaving: boolean; isOver: boolean }) {
+    vi.spyOn(ipcRenderer, 'invoke').mockResolvedValue(true)
+    const again = vi.fn()
+    goOnWith(again, false)
+    const shown = new AbortController()
+    let isRead = () => {}
+    const reading = new Promise<void>((resolve) => (isRead = resolve))
+    const pass = await passOver(() => {
+      goOnWith(again, isSaving)
+      isRead()
+      return isOver ? Promise.resolve([line as never]) : new Promise(() => {})
+    })
+    const ended = runAutoOcr({ ...pass, signal: shown.signal })
+    await (isOver ? ended : reading)
+    shown.abort()
+    await runAutoOcr({ ...pass, limit: undefined })
+    await new Promise((resolve) => setTimeout(resolve))
+    return again.mock.calls.length === 1
+  }
+
+  test('by a save goes on, also when it ended while the file was written', async () => {
+    expect(await isStartedAgain({ isSaving: true, isOver: false })).toBe(true)
+    expect(await isStartedAgain({ isSaving: true, isOver: true })).toBe(true)
+  })
+
+  test('by a signed copy does not go on, and one that is over does not either', async () => {
+    expect(await isStartedAgain({ isSaving: false, isOver: false })).toBe(false)
+    expect(await isStartedAgain({ isSaving: false, isOver: true })).toBe(false)
+  })
 })
 
 async function withWords(scan: Buffer, inserts: TextInsertInput[]): Promise<Uint8Array> {

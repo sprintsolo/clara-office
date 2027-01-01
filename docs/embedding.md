@@ -6,7 +6,7 @@ This describes version 1 of the contract. The editors are GenOffice's, ported to
 
 ## Set up
 
-1. **Put the editors on a site.** They are a folder of static files: `editors` in the npm package, and `web/dist` in a build. The folder can be on your application's site or on another one. The server has to send `.wasm` files as `application/wasm`.
+1. **Put the editors on a site.** They are a folder of static files: `editors` in the npm package, and `web/dist` in a build. The folder can be on your application's site or on another one. The server has to send `.wasm` files as `application/wasm`, and should let the browser keep the files in `assets`, whose names change with their contents.
 2. **Tell the editors who may embed them.** Beside the pages is `embed-sites.json`. List the origin of every site that embeds an editor, with its scheme and without a path:
 
    ```json
@@ -190,12 +190,12 @@ While `mode` is `'viewing'`, no command, shortcut, paste or drop changes the doc
 
 - **Word** shows its Read Mode, without the button that leaves it. The ribbon is hidden, and its application menu stays, for saving, printing and exporting.
 - **PowerPoint** is in its read-only state, without its Edit Anyway button. The commands stay on the screen, and the editor says that the presentation is read-only when one of them would change it.
-- **PDF** is in the state in which GenOffice shows a protected document. The commands that change it stay on the screen and are gray. Searching, zooming, comparing, copying text, printing, Save As, the conversions and the export as pictures work. Extracting and splitting pages do not, as in GenOffice.
+- **PDF** is in the state in which GenOffice shows a protected document. The commands that change it stay on the screen and are gray. Searching, zooming, comparing, copying text, `Recognize text`, printing, Save As, the conversions and the export as pictures work. Extracting and splitting pages do not, as in GenOffice.
 - **Excel** has no such state in GenOffice, so this is an addition. The ribbon is hidden here too, except for the application menu. Selecting, scrolling, finding, zooming, copying and changing between sheets work.
 
 A `.ppt`, `.odp` or `.otp` file that opens in this state opens at once. For editing, the editor first asks whether to convert it.
 
-Edits that were made before stay in the document. The person can still save them, print, and export. Text that is being typed when the state begins is put into the document first, and an open dialog waits, out of sight, until editing is allowed again.
+Edits that were made before stay in the document. The person can still save them, print, and export. Words that were recognized on a scan and not saved yet are the exception: they stay on the screen only, and the PDF does not count as unsaved. Text that is being typed when the state begins is put into the document first, and an open dialog waits, out of sight, until editing is allowed again.
 
 This decides what the person can do in the editor. It is not a protection of the file: whoever has your page open also has the bytes that you handed over.
 

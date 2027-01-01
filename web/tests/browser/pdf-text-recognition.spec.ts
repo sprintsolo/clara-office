@@ -320,7 +320,7 @@ for (const [name, scan] of [
   })
 }
 
-test('whoever declines keeps the words that a scan was saved with', async ({ page }) => {
+test('whoever declines gets pictures, also of a scan whose words were saved', async ({ page }) => {
   const save = saver(page)
   await openScan(page, await scanOf('table'))
   await isReady(page)
@@ -336,8 +336,8 @@ test('whoever declines keeps the words that a scan was saved with', async ({ pag
   await convertToWord(page)
   await press(page, 'Keep as pictures')
   await expect.poll(() => downloads.length, { timeout: 30_000 }).toBe(1)
-  const { koreanRuns } = wordFile(await downloads[0]!.bytes)
-  expect(koreanRuns.length).toBeGreaterThan(10)
+  const { pictures, koreanRuns } = wordFile(await downloads[0]!.bytes)
+  expect({ pictures, koreanRuns }).toEqual({ pictures: 1, koreanRuns: [] })
 })
 
 test('another PDF is not recognized because the one before was', async ({ page }) => {

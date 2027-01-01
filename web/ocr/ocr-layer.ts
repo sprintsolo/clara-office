@@ -4,7 +4,7 @@ import { runAutoOcr as recognizeScans } from '../../apps/pdf/src/renderer/ocr-la
 import { drawPageOnce } from '../../apps/pdf/src/renderer/render-turns'
 import { ipcRenderer } from '../runtime/electron-renderer'
 import { MAY_RECOGNIZE } from '../runtime/pdf-channels'
-import { goOn } from './interrupted-pass'
+import { goOn, isSaveUnderWay, passBegins, wasSavedDuringPass } from './interrupted-pass'
 
 export * from '../../apps/pdf/src/renderer/ocr-layer'
 
@@ -49,12 +49,13 @@ export const runAutoOcr: typeof original.runAutoOcr = async (pass) => {
     return NOT_ASKED_FOR
   }
 
+  passBegins()
   let end = () => {}
   const ended = new Promise<null>((resolve) => {
     end = () => {
       resolve(null)
       // GenOffice ends the pass of a replaced document and starts the next one in the same task.
-      isDocumentReplaced = true
+      isDocumentReplaced = wasSavedDuringPass()
       queueMicrotask(() => (isDocumentReplaced = false))
     }
   })
@@ -101,6 +102,6 @@ export const runAutoOcr: typeof original.runAutoOcr = async (pass) => {
     const isBroken = result.done === 0 && failures > 0
     return { ...result, done, total, ...(isBroken && { stop: 'noEngine' }) }
   } finally {
-    signal.removeEventListener('abort', end)
+    if (!isSaveUnderWay()) signal.removeEventListener('abort', end)
   }
 }
