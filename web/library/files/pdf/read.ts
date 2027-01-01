@@ -25,7 +25,16 @@ type LookAtPage = (
 const isLargeEnough = ([left, bottom, right, top]: PdfRect) =>
   right - left >= 3 && top - bottom >= 3
 
-function readPage(pdfium: Pdfium, pdf: OpenPdf, page: number, index: number) {
+/** For some pages, the way in which they are turned while they are read: it decides what PDFium takes for a line. */
+export type Turns = ReadonlyMap<number, PdfPage['rotation']>
+
+export function turnFor(pdfium: Pdfium, page: number, rotation: PdfPage['rotation'] | undefined) {
+  if (rotation !== undefined) pdfium.FPDFPage_SetRotation(page, rotation / 90)
+}
+
+function readPage(pdfium: Pdfium, pdf: OpenPdf, page: number, index: number, turns?: Turns) {
+  const rotation = (pdfium.FPDFPage_GetRotation(page) * 90) as PdfPage['rotation']
+  turnFor(pdfium, page, turns?.get(index))
   const lines = linesOf(pdfium, page, index)
   const pictures = picturesOn(pdfium, page).map(({ rect }) => rect)
   const label = utf16(pdfium, (start, bytes) =>
@@ -34,7 +43,7 @@ function readPage(pdfium: Pdfium, pdf: OpenPdf, page: number, index: number) {
   const content: PdfPage = {
     place: { page: index },
     box: rectFrom(pdfium, (start) => pdfium.FPDF_GetPageBoundingBox(page, start))!,
-    rotation: (pdfium.FPDFPage_GetRotation(page) * 90) as PdfPage['rotation'],
+    rotation,
     ...(label && { label }),
     hasText: lines.length > 0,
     lines: lines.map(({ letters: _, continuesTheOneBefore: __, ...line }) => line),
@@ -52,12 +61,18 @@ export function readContent(
     signatures,
     find,
     look,
-  }: { signatures: PdfContent['signatures']; find?: ReadRequest['find']; look?: LookAtPage },
+    turns,
+  }: {
+    signatures: PdfContent['signatures']
+    find?: ReadRequest['find']
+    look?: LookAtPage
+    turns?: Turns
+  },
 ): PdfContent {
   const findOn = find && finderOf(find)
   const pages = Array.from({ length: pdf.pages }, (_, index) =>
     withPage(pdfium, pdf, index, (page) => {
-      const { content, ...found } = readPage(pdfium, pdf, page, index)
+      const { content, ...found } = readPage(pdfium, pdf, page, index, turns)
       look?.(page, index, found)
       return { content, widgets: found.widgets, matches: findOn?.(found.lines) ?? [] }
     }),

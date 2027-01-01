@@ -9,6 +9,7 @@ import type {
   PdfSignature,
   Place,
   Refusal,
+  Renamed,
 } from './contract'
 
 export type Problem = { reason: string; edit: number | null; places: Place[] }
@@ -47,6 +48,7 @@ export type Editing = {
   problemIn(saved: Uint8Array): Promise<Problem | undefined>
   changes(): Change[]
   lost?(): Loss[]
+  renamed?(): Renamed[]
   signatures?(): readonly PdfSignature[]
   close?(): void
 }
@@ -100,10 +102,12 @@ export async function editFile(
     const problem = await editing.problemIn(bytes)
     if (problem) return { status: 'failed', step, earlierEdit: null, ...problem }
     const lost = editing.lost?.()
+    const renamed = editing.renamed?.()
     const signatures = editing.signatures?.()
     return {
       ...{ status: 'done', format, bytes, changes: editing.changes() },
       ...(lost?.length && { lost }),
+      ...(renamed?.length && { renamed }),
       ...(signatures?.length && { signatures }),
     }
   } catch (error) {

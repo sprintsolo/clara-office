@@ -130,28 +130,57 @@ export type Change = {
   after: Place | null
 }
 
-/** What an edit takes away beside what it is asked for, because GenOffice can not keep it. */
+/** What an edit takes away beside what it is asked for, because it can not be kept. */
 export type Loss = {
   /**
    * `tags`: what the text is, for a screen reader, such as a heading. The text itself is there.
    * `calculation`: the value of a form field that a script works out from other fields. An edit filled
    * in another field, no script runs, and the field shows what it did before.
-   * The others: what a file of sheets or of parts does not have any more. Fields and most
+   *
+   * The others are of files whose pages were added or taken out:
+   * `links`: a link on `places` leads to a page that is not in the new file. It is there, and leads nowhere.
+   * In a file of sheets or of parts, no link is there any more.
+   * `scripts`: scripts that act on the form or on the whole file.
+   * `xfa`: the form in its older kind XFA. The fields and their values are there.
+   * `articles`: the order in which a viewer leads a reader through columns.
+   * `templates`: hidden pages from which scripts make new ones.
+   * `applicationData`: what a program kept for itself of the pages that it made.
+   * `colorProfile`: what the added pages were meant to be printed with.
+   * `looksOfFields`: viewers draw the fields again, because another file asks for that. The values are there.
+   *
+   * The rest: what a file of sheets or of parts does not have any more. Fields and most
    * comments are still seen on it, as a part of the page.
    */
   what:
     | 'tags'
     | 'calculation'
-    | 'bookmarks'
     | 'links'
+    | 'scripts'
+    | 'xfa'
+    | 'articles'
+    | 'templates'
+    | 'applicationData'
+    | 'colorProfile'
+    | 'looksOfFields'
+    | 'bookmarks'
     | 'attachments'
     | 'properties'
     | 'fields'
     | 'comments'
     | 'labels'
   reason: string
-  /** In the file as it was passed in. */
+  /** The edit whose second file lost it. Absent for the file that was passed in. */
+  edit?: number
+  /** In the file as it was passed in, or in the second file of `edit`. */
   places: readonly Place[]
+}
+
+/** A name of a second file that an earlier file uses as well, and what it is called now. */
+export type Renamed = {
+  edit: number
+  what: 'field' | 'attachment' | 'destination'
+  before: string
+  after: string
 }
 
 /** Every edit is in the file, which was opened again and compared. */
@@ -164,6 +193,8 @@ export type Done = {
   staleFormulas?: readonly SheetPlace[]
   /** PDF: what the edits could not keep, when there is something. Everything else is still there. */
   lost?: readonly Loss[]
+  /** PDF: the names of a second file that were taken, when there are any. */
+  renamed?: readonly Renamed[]
   /** PDF: the signatures of the new file, when it has one. Each was made before the edits. */
   signatures?: readonly PdfSignature[]
 }

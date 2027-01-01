@@ -53,6 +53,7 @@ import {
 import { FORM_EDITS } from './form-edits'
 import { FILE_EDITS } from './file-edits'
 import { OUTSIDE_EDITS } from './outside-edits'
+import { PAGE_EDITS } from './page-edits'
 import { isFlat, NO_ROOM, PICTURE_EDITS } from './picture-edits'
 import { pixelsOf, pngOf } from './pixels'
 import { STAMP_EDITS } from './stamp-edits'
@@ -528,10 +529,11 @@ const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
   ...STAMP_EDITS,
   ...OUTSIDE_EDITS,
   ...FILE_EDITS,
+  ...PAGE_EDITS,
 }
 
 const UNSAVED = 'It changes an edit that is not saved yet. Pass the edit as it is meant to be.'
-const LATER = 'This version does not add, turn, sort or delete pages.'
+const LATER = 'This version does not do this to a PDF.'
 const ON_UNSAVED = new Set([
   ...['removeMarkup', 'removeDrawing', 'setNoteContents', 'moveDrawing', 'setDrawingRect'],
   ...['removeTextEdit', 'removeTextInsert', 'patchTextInsert', 'setImageEditRect'],

@@ -22,11 +22,12 @@ export type PdfRule<Given = Edit> = Omit<Rule, 'problem'> & {
   prepare?(edit: Given, file: PdfContent): Given | Promise<Given>
   effectOf(edit: Given, file: PdfContent, earlier: readonly Expected[]): Effect | Effect[]
   requestOf(edit: Given, file: PdfContent): Request
+  brings?(edit: Given): { file: unknown } | { emptyPage: readonly [width: number, height: number] }
 }
 
 export class Unusable extends Error {}
 
-const LONGEST_SIDE_OF_A_PAGE = 14_400
+export const LONGEST_SIDE_OF_A_PAGE = 14_400
 
 export const page = place('page')
 export const coordinate = number(-LONGEST_SIDE_OF_A_PAGE, LONGEST_SIDE_OF_A_PAGE)

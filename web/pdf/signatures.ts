@@ -19,7 +19,7 @@ import {
 } from '../../apps/pdf/src/main/pdf-signatures'
 import type { PdfSignatureInfo, PdfSignatureProblem } from '../../apps/pdf/src/shared/ipc'
 import { isWithinItsDates, pathToTrustedRoot } from './certificate-chain'
-import { readSignedData } from './signed-data'
+import { inDer, readSignedData } from './signed-data'
 import { TRUSTED_ROOTS } from './trusted-roots'
 
 export { describeCertificate, mayCarrySignature } from '../../apps/pdf/src/main/pdf-signatures'
@@ -137,6 +137,15 @@ function valueThatFillsTheGap(bytes: Buffer, value: PDFDict): Buffer | undefined
   return isWholeGap ? Buffer.from(contents.asBytes()) : undefined
 }
 
+function withContentsInDer(value: PDFDict): PDFDict {
+  const contents = at(value, 'Contents')
+  if (!(contents instanceof PDFHexString)) return value
+  const readable = value.clone()
+  const der = inDer(Buffer.from(contents.asBytes()))
+  readable.set(PDFName.of('Contents'), PDFHexString.of(der.toString('hex')))
+  return readable
+}
+
 function withLateBytesAsChange(info: PdfSignatureInfo, bytes: Buffer, value: PDFDict) {
   const [, , next = NaN, length = NaN] = rangeOf(value)
   return !info.coversWholeDocument || next + length === bytes.length
@@ -187,7 +196,8 @@ function judge(bytes: Buffer, field: PlacedField, now: Date): PdfSignatureInfo {
   const { value, pageIndex } = field
   let info: PdfSignatureInfo | undefined
   try {
-    info = withLateBytesAsChange(verifyOne(bytes, field, pageIndex), bytes, value)
+    const readable = { ...field, value: withContentsInDer(value) }
+    info = withLateBytesAsChange(verifyOne(bytes, readable, pageIndex), bytes, value)
     const isUnknown = info.kind === 'signature' && !CHECKED_METHODS.has(info.subFilter)
     if (isUnknown && value.keys().length > 0)
       return unproven(info, 'warning', 'unsupported-algorithm')
@@ -196,7 +206,7 @@ function judge(bytes: Buffer, field: PlacedField, now: Date): PdfSignatureInfo {
     if (info.status === 'invalid') return unproven(info, 'invalid', info.problems[0]!)
     if (info.problems.includes('unsupported-algorithm'))
       return unproven(info, 'warning', 'unsupported-algorithm')
-    return judgeSigner(info, contents, now)
+    return judgeSigner(info, inDer(contents), now)
   } catch {
     return damaged(info ?? verifyOne(bytes, { ...field, value: value.context.obj({}) }, pageIndex))
   }

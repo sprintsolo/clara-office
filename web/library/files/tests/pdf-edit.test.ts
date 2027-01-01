@@ -321,7 +321,8 @@ test('the list of edits says which are possible, and the others say why not', as
     ...['cropPages', 'setPageSize', 'mergePages', 'splitPages', 'reduceFileSize'],
     ...['setProtection', 'removeProtection'],
   ]
-  expect(pdf.map(({ op }) => op)).toEqual([...Object.keys(OP_DOCS), ...inPanels])
+  const ofFiles = ['append_document', 'insert_pages', 'replace_pages', 'extract_pages']
+  expect(pdf.map(({ op }) => op)).toEqual([...Object.keys(OP_DOCS), ...inPanels, ...ofFiles])
   expect(pdf.filter(({ supported }) => supported).map(({ op }) => op)).toEqual([
     'addMarkup',
     'deleteSavedAnnot',
@@ -333,14 +334,19 @@ test('the list of edits says which are possible, and the others say why not', as
     'setFormValue',
     'addFormField',
     'editFormWidget',
+    'insertBlankPage',
+    'rotatePages',
+    'deletePage',
+    'setPageOrder',
     'setStamps',
     'setMetadata',
     ...inPanels,
+    ...ofFiles,
   ])
-  expect(await edits(contract, note('x'), { op: 'rotatePages' })).toEqual({
+  expect(await edits(contract, note('x'), { op: 'moveDrawing' })).toEqual({
     status: 'unsupported',
     edit: 1,
     reason:
-      '"rotatePages" is not supported in a PDF. This version does not add, turn, sort or delete pages.',
+      '"moveDrawing" is not supported in a PDF. It changes an edit that is not saved yet. Pass the edit as it is meant to be.',
   })
 })
