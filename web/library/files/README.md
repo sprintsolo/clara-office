@@ -998,7 +998,7 @@ A scan has no line to correct, so its number is that of a new text. An edit of s
 
 In a Linux container with two processors, the same edits took up to half as long again and 30 to 120 MB less. `web/scripts/measure-library.mjs` in the repository makes these files and measures them on your own server.
 
-**The package has 16.7 MB, and 53.6 MB when it is installed.** 6.8 MB and 13.1 MB of that came with the edits of PDFs: the fonts for new text, GenOffice's code for PDFs with what it needs, and the module that reads and writes pictures. It asks for no other package.
+**The package has 17.0 MB, and 54.5 MB when it is installed.** 7.1 MB and 14.0 MB of that came with the edits of PDFs: the fonts for new text, GenOffice's code for PDFs with what it needs, and the module that reads and writes pictures. It asks for no other package.
 
 The call needs the package as installed. A bundler that puts it into one file with your program breaks it.
 

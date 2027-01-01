@@ -249,6 +249,8 @@ describe.each<Edit>([
     ['articles', '/Threads [100 0 R]', '<< /Type /Thread >>'],
     ['colorProfile', '/OutputIntents [100 0 R]', '<< /Type /OutputIntent /S /GTS_PDFX >>'],
     ['applicationData', '/PieceInfo << /Own << /Private 1 >> >>'],
+    ['applicationData', '/SpiderInfo << /V 1.0 >>'],
+    ['applicationData', '/DPartRoot << /Type /DPartRoot >>'],
     ['templates', '/Names << /Templates << /Names [(One) 100 0 R] >> >>', '<< /Type /Template >>'],
     [
       'scripts',

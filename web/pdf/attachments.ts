@@ -12,7 +12,7 @@ import { UnsupportedPdfStructure } from '../../apps/pdf/src/main/pdf-file-reader
 import type { PdfAttachmentOps } from '../../apps/pdf/src/shared/ipc'
 import { willBeAppended } from './appended'
 import { collectSignatureFields } from './signatures'
-import { dropWhatNothingRefersTo } from './unreferenced'
+import { dropWhatNothingRefersTo, partsInUse } from './unreferenced'
 
 const isSigned = (pdf: PDFDocument): boolean =>
   pdf.catalog.has(PDFName.of('Perms')) ||
@@ -25,16 +25,10 @@ const attached = ({ catalog }: PDFDocument): PDFObject[] =>
     ?.lookupMaybe(PDFName.of('Names'), PDFArray)
     ?.asArray() ?? []
 
-function readEveryObject({ context }: PDFDocument): void {
-  for (let number = 1; number <= context.largestObjectNumber; number++)
-    context.lookup(PDFRef.of(number))
-}
-
 /** ISO 32000-2, 14.13: the document, a page, a picture and others may name files as belonging to them. */
 function dropFromAssociatedFiles(document: PDFDocument, removed: PDFObject[]): void {
-  if (willBeAppended(document)) readEveryObject(document)
-  for (const [, object] of document.context.enumerateIndirectObjects()) {
-    const dict = object instanceof PDFStream ? object.dict : object
+  for (const part of partsInUse(document)) {
+    const dict = part instanceof PDFStream ? part.dict : part
     const files = dict instanceof PDFDict && dict.lookup(PDFName.of('AF'))
     if (!(files instanceof PDFArray)) continue
     for (let index = files.size() - 1; index >= 0; index--)

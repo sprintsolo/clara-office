@@ -8,6 +8,7 @@ import {
   PDFHexString,
   PDFInvalidObject,
   PDFName,
+  PDFRef,
   PDFStream,
 } from 'pdf-lib'
 import { expect, test } from 'vitest'
@@ -60,10 +61,27 @@ function pictureOn(pdf: PDFDocument): PDFDict {
   }
   return pictures.lookup(seal, PDFStream).dict
 }
+function commentOn(pdf: PDFDocument): PDFDict {
+  const annotations = pdf.getPage(0).node.Annots()!
+  const written = () => annotations.asArray().find((each) => each instanceof PDFDict)
+  if (!written()) annotations.push(pdf.context.obj({ Type: 'Annot', Subtype: 'Text' }))
+  return written() as PDFDict
+}
+function tagIn({ catalog, context }: PDFDocument): PDFDict {
+  const tags = PDFName.of('StructTreeRoot')
+  const numberInUseAgain = PDFRef.of(900, 1)
+  if (!catalog.has(tags)) {
+    context.assign(numberInUseAgain, context.obj({ Type: 'StructElem', S: 'P' }))
+    catalog.set(tags, context.obj({ Type: 'StructTreeRoot', K: numberInUseAgain }))
+  }
+  return catalog.lookup(tags, PDFDict).lookup(PDFName.of('K'), PDFDict)
+}
 const OWNERS = [
   ['the document names it', (pdf: PDFDocument) => pdf.catalog],
   ['a page names it', (pdf: PDFDocument) => pdf.getPage(0).node],
   ['a picture names it', pictureOn],
+  ['a comment that is written into its page names it', commentOn],
+  ['a tag whose number was in use before names it', tagIn],
 ] as const
 type Owner = (typeof OWNERS)[number][1]
 const invoice = (ownerIn: Owner) =>
@@ -166,6 +184,8 @@ test.each(OWNERS)(
       applyAttachments(doc, { remove: [QUOTE.name] })
       const changed = changes().filter(({ object }) => String(object).includes('/AF ['))
       expect(changed).toHaveLength(1)
+      const { objectNumber, generationNumber } = changed[0]!.ref
+      expect(signed.includes(`\n${objectNumber} ${generationNumber} obj\n`)).toBe(true)
       expect(ownerIn(doc).lookup(PDFName.of('AF'), PDFArray).size()).toBe(1)
     })
   },

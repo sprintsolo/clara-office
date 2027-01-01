@@ -57,8 +57,8 @@ const FINDERS = {
   templates: (document) => inFile(hasNames(document, 'Templates')),
   colorProfile: ({ catalog }) => inFile(Boolean(arrayAt(catalog, 'OutputIntents')?.size())),
   applicationData: (document) => [
-    ...inFile(holds(document.catalog, 'PieceInfo')),
-    ...inPages(document, 'PieceInfo'),
+    ...inFile(['PieceInfo', 'DPartRoot', 'SpiderInfo'].some((key) => holds(document.catalog, key))),
+    ...inPages(document, 'PieceInfo', 'DPart'),
   ],
 } satisfies Record<string, (document: PDFDocument) => string[]>
 
