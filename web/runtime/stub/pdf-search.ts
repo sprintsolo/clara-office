@@ -1,5 +1,11 @@
 import * as original from '../../../apps/pdf/src/renderer/search'
-import { isIn, placesOf, placesToRedact, readLettersOf } from '../../apps/pdf-places'
+import {
+  isIn,
+  placesIfAllFound,
+  placesOfUnsavedWords,
+  placesToRedact,
+  readLettersOf,
+} from '../../apps/pdf-places'
 import type { LettersOfPage } from '../../pdf/letters-of-page'
 
 export * from '../../../apps/pdf/src/renderer/search'
@@ -7,11 +13,18 @@ export * from '../../../apps/pdf/src/renderer/search'
 type Letters = LettersOfPage | { failure: unknown }
 type EntryWithLetters = original.PageEntry & { letters?: Letters }
 
-export const createSearchIndexCache: typeof original.createSearchIndexCache = (openScratch) => {
+export type SearchIndexCache = original.SearchIndexCache & {
+  readonly withoutLetters: original.SearchIndexCache
+}
+
+export const createSearchIndexCache = (
+  ...[openScratch]: Parameters<typeof original.createSearchIndexCache>
+): SearchIndexCache => {
   const cache = original.createSearchIndexCache(openScratch)
   let known: { doc: unknown; index: Promise<original.SearchIndex> } | undefined
   return {
     ...cache,
+    withoutLetters: cache,
     get(doc) {
       if (known?.doc === doc) return known.index
       const forget = () => {
@@ -53,22 +66,24 @@ export const searchInIndex: typeof original.searchInIndex = (index, query, optio
     const entry = index[match.pageIndex]! as EntryWithLetters
     const range = rangeOf(match)
     const isKnown = entry.letters && 'said' in entry.letters
-    const places = isKnown && placesOf(entry, entry.letters as LettersOfPage, range)
+    const places = isKnown && placesIfAllFound(entry, entry.letters as LettersOfPage, range)
     const rects = places || original.rangeRects(entry.items, ...range)
     return rects.length ? [{ ...match, rects: rects.map(([...rect]) => rect) }] : []
   })
 
-/** A redaction is never placed by an estimate: what has no known place is counted with the text that is left to the person. */
 export const findPatternsInIndex: typeof original.findPatternsInIndex = (index, patterns, skip) =>
   original.findPatternsInIndex(withRangesAsPlaces(index), patterns, skip).map((match) => {
     const entry = index[match.pageIndex]! as EntryWithLetters
     const range = rangeOf(match)
     const { letters } = entry
     if (letters && 'failure' in letters) throw letters.failure
-    const places = placesToRedact(entry, letters, range)
-    const rotated = !places?.length || entry.items.some((item) => item.rot && isIn(item, range))
+    const places = letters
+      ? placesToRedact(entry, letters, range)
+      : placesOfUnsavedWords(entry, range)
+    const isTilted = entry.items.some((item) => item.rot && isIn(item, range))
+    const isLeftToPerson = isTilted || !places?.length
     const rects = (places ?? []).map(([...rect]) => rect)
-    return { ...match, rects, ...(rotated && { rotated }) }
+    return { ...match, rects, ...(isLeftToPerson && { rotated: true }) }
   })
 
 /** GenOffice widens each place to make up for the estimate. */

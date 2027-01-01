@@ -1,37 +1,62 @@
 import type { LettersOfPage } from '../letters-of-page'
-import { INVISIBLE, readLetters, readPagesWith, type Pdfium } from './page-text'
+import {
+  boxesAt,
+  INVISIBLE,
+  readDrawnLetters,
+  readPagesWith,
+  signAt,
+  type Pdfium,
+} from './page-text'
 import { hasInk } from './reading'
-import { around, meet, type Rect } from './rects'
+import { around, hasMiddleOf, meet, type Rect } from './rects'
 
-const DOUBLE = 8
-const [HIGHEST_LETTER, NO_LETTER] = [0x10ffff, 0xfffd]
-const NOTHING: LettersOfPage = { said: '', boxes: new Float32Array(), unseen: new Uint8Array() }
+const PICTURE = 3
+const NOTHING: LettersOfPage = {
+  said: '',
+  leftBottomRightTop: new Float32Array(),
+  isOnScan: new Uint8Array(),
+}
 
-type Drawn = { said: string; rect: Rect; ink: Rect | undefined; isUnseen: boolean }
+function picturesOver(m: Pdfium, page: number, room: number) {
+  const orderOf = new Map<number, number>()
+  const pictures: { order: number; rect: Rect }[] = []
+  const sides = [room, room + 4, room + 8, room + 12] as const
+  for (let order = 0; order < m._FPDFPage_CountObjects(page); order++) {
+    const object = m._FPDFPage_GetObject(page, order)
+    orderOf.set(object, order)
+    if (m._FPDFPageObj_GetType(object) !== PICTURE) continue
+    if (!m._FPDFPageObj_GetBounds(object, ...sides)) continue
+    const [left, bottom, right, top] = m.HEAPF32.subarray(room >> 2, (room >> 2) + 4)
+    pictures.push({ order, rect: [left!, bottom!, right!, top!] })
+  }
+  return (object: number, letter: Rect) =>
+    pictures.some(({ order, rect }) => order > orderOf.get(object)! && hasMiddleOf(rect, letter))
+}
 
-function* drawnLettersOf(m: Pdfium, words: number, room: number): Generator<Drawn> {
-  const sides = [room, room + DOUBLE, room + 2 * DOUBLE, room + 3 * DOUBLE] as const
+type Drawn = { said: string; rect: Rect; ink: Rect | undefined; isOnScan: boolean }
+
+function* drawnLettersOf(m: Pdfium, page: number, words: number, room: number): Generator<Drawn> {
+  const isUnderPicture = picturesOver(m, page, room)
   const count = m._FPDFText_CountChars(words)
   for (let index = 0; index < count; index++) {
-    const code = m._FPDFText_GetUnicode(words, index) >>> 0
     const isHyphen = m._FPDFText_IsHyphen(words, index) === 1
-    const isLetter = code > 0 && code <= HIGHEST_LETTER && (code & 0xfffe) !== 0xfffe
-    const said = isHyphen ? '-' : String.fromCodePoint(isLetter ? code : NO_LETTER)
-    if (!said.trim() || !m._FPDFText_GetLooseCharBox(words, index, room)) continue
-    const [left, top, right, bottom] = m.HEAPF32.subarray(room >> 2, (room >> 2) + 4)
-    const rect = [left!, bottom!, right!, top!] as const
-    m._FPDFText_GetCharBox(words, index, ...sides)
-    const [inkLeft, inkRight, inkBottom, inkTop] = sides.map((side) => m.HEAPF64[side / DOUBLE]!)
-    const ink = [inkLeft!, inkBottom!, inkRight!, inkTop!] as const
-    const mode = m._FPDFTextObj_GetTextRenderMode(m._FPDFText_GetTextObject(words, index))
-    const isUnseen = mode === INVISIBLE
-    yield { said, rect, ink: hasInk({ rect, ink }) ? ink : undefined, isUnseen }
+    const said = isHyphen ? '-' : signAt(m, words, index).said
+    const boxes = said.trim() ? boxesAt(m, words, index, room) : undefined
+    if (!boxes) continue
+    const object = m._FPDFText_GetTextObject(words, index)
+    const isInvisible = m._FPDFTextObj_GetTextRenderMode(object) === INVISIBLE
+    yield {
+      said,
+      rect: boxes.rect,
+      ink: hasInk(boxes) ? boxes.ink : undefined,
+      isOnScan: isInvisible || isUnderPicture(object, boxes.rect),
+    }
   }
 }
 
 const middleOf = (rect: Rect) => (rect[0] + rect[2]) / 2
 
-/** A redaction takes out each letter that the area touches, and letters reach over the edges of their neighbours. */
+/** PDFium takes out each letter that the area overlaps, and letters reach over the edges of their neighbours. */
 function besideNeighbours({ rect, ink }: Drawn, neighbours: readonly (Drawn | undefined)[]): Rect {
   const [, bottom, , top] = rect
   let [left, , right] = ink ? around([rect, ink]) : rect
@@ -48,19 +73,22 @@ function besideNeighbours({ rect, ink }: Drawn, neighbours: readonly (Drawn | un
 const isDrawnAsOne = ({ rect }: Drawn, other: Drawn) =>
   rect.every((side, index) => side === other.rect[index])
 
-const lettersOn = readLetters((m, words, room): LettersOfPage => {
-  const letters = [...drawnLettersOf(m, words, room)]
-  const boxes = new Float32Array(4 * letters.length)
+const lettersOn = readDrawnLetters((m, page, words, room): LettersOfPage => {
+  const letters = [...drawnLettersOf(m, page, words, room)]
+  const leftBottomRightTop = new Float32Array(4 * letters.length)
   const nextTo = (index: number, step: 1 | -1) => {
     let at = index + step
     while (letters[at] && isDrawnAsOne(letters[index]!, letters[at]!)) at += step
     return letters[at]
   }
   letters.forEach((letter, index) =>
-    boxes.set(besideNeighbours(letter, [nextTo(index, -1), nextTo(index, 1)]), 4 * index),
+    leftBottomRightTop.set(
+      besideNeighbours(letter, [nextTo(index, -1), nextTo(index, 1)]),
+      4 * index,
+    ),
   )
-  const unseen = Uint8Array.from(letters, ({ isUnseen }) => Number(isUnseen))
-  return { said: letters.map(({ said }) => said).join(''), boxes, unseen }
+  const isOnScan = Uint8Array.from(letters, (letter) => Number(letter.isOnScan))
+  return { said: letters.map(({ said }) => said).join(''), leftBottomRightTop, isOnScan }
 })
 
 export async function lettersOfPages(

@@ -48,8 +48,15 @@ async function redactFound(file: Uint8Array, ...patterns: RedactPattern[]) {
   return { ...found, texts: await textsOf(bytes) }
 }
 
-function fontWith(letters: string, widthOf: (letter: string) => number) {
-  const all = [...new Set(letters)]
+const cells = (y: number, ...words: [word: string, x: number][]) =>
+  words.map(([word, x]) => text(word, x, y)).join('')
+
+type Font = { widthOf: (letter: string) => number; box?: string; lead?: number; mode?: 0 | 3 }
+function inFont(
+  lines: readonly string[],
+  { widthOf, box = '[0 0 1000 1000]', lead = 0, mode = 0 }: Font,
+) {
+  const all = [...new Set(lines.join(''))]
   const codeOf = (letter: string) => (all.indexOf(letter) + 1).toString(16).padStart(4, '0')
   const program = trueTypeOf(
     all.map((letter, index) => ({
@@ -66,7 +73,7 @@ function fontWith(letters: string, widthOf: (letter: string) => number) {
   const objects = [
     '<< /Type /Font /Subtype /Type0 /BaseFont /AAAAAA+W /Encoding /Identity-H /DescendantFonts [101 0 R] /ToUnicode 104 0 R >>',
     `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /AAAAAA+W /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /W [1 [${all.map(widthOf).join(' ')}]] /CIDToGIDMap /Identity /FontDescriptor 102 0 R >>`,
-    '<< /Type /FontDescriptor /FontName /AAAAAA+W /Flags 4 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 900 /Descent 0 /CapHeight 700 /StemV 80 /FontFile2 103 0 R >>',
+    `<< /Type /FontDescriptor /FontName /AAAAAA+W /Flags 4 /FontBBox ${box} /ItalicAngle 0 /Ascent 900 /Descent 0 /CapHeight 700 /StemV 80 /FontFile2 103 0 R >>`,
     stream(program),
     stream(`/CIDInit /ProcSet findresource begin 12 dict begin begincmap
 /CMapName /Letters def /CMapType 2 def
@@ -76,9 +83,9 @@ ${said.join('\n')}
 endbfchar
 endcmap CMapName currentdict /CMap defineresource pop end end`),
   ]
-  const draw = (words: string) =>
-    `BT /W 12 Tf 20 200 Td <${[...words].map(codeOf).join('')}> Tj ET\n`
-  return pdfOf([{ drawing: draw(letters), fonts: '/W 100 0 R' }], objects)
+  const draw = (words: string, row: number) =>
+    `BT /W 12 Tf ${mode} Tr 20 ${200 - lead * row} Td <${[...words].map(codeOf).join('')}> Tj ET\n`
+  return pdfOf([{ drawing: lines.map(draw).join(''), fonts: '/W 100 0 R' }], objects)
 }
 const wideInKorean = (letter: string) =>
   /[가-힣]/.test(letter) ? 1000 : letter === ' ' ? 250 : 550
@@ -112,6 +119,26 @@ describe('all letters of a found number are redacted, and none beside them', () 
       ['WWW iiii'],
     ],
     [
+      'in cells of their own that repeat digits',
+      [
+        {
+          drawing: cells(200, ['Tel', 20], ['010', 60], ['5555', 100], ['5555', 140], ['Kim', 200]),
+        },
+      ],
+      ['Tel Kim'],
+    ],
+    [
+      'in a cell that begins like another line ends',
+      [
+        {
+          drawing:
+            text('Member since 2001', 20, 230) +
+            cells(200, ['010', 100], ['1234', 140], ['5678', 180], ['Kim', 240]),
+        },
+      ],
+      ['Member since 2001\nKim'],
+    ],
+    [
       'close above another line',
       [{ drawing: text(`WWW ${NUMBER} ii`, 20, 200) + text('QUITE CLOSE UNDER IT', 20, 189) }],
       ['WWW ii\nQUITE CLOSE UNDER IT'],
@@ -141,12 +168,26 @@ describe('all letters of a found number are redacted, and none beside them', () 
   })
 
   test('between Korean letters', async () => {
-    const file = fontWith(`담당자 ${NUMBER} 입니다`, wideInKorean)
+    const file = inFont([`담당자 ${NUMBER} 입니다`], { widthOf: wideInKorean })
     expect((await redactFound(file, 'phone')).texts).toEqual(['담당자 입니다'])
   })
 
+  test.each([
+    ['as anybody sees them', 0, '연락처 번호로'],
+    ['as nobody sees them', 3, '연락처 번호로'],
+  ] as const)('between lines of a font that says it is very high, %s', async (_, mode, left) => {
+    const [above, below] = ['담당자 부장 서울 본사', '주소는 서울시 강남구 입니다']
+    const file = inFont([above, `연락처 ${NUMBER} 번호로`, below], {
+      widthOf: wideInKorean,
+      box: '[-1002 -1048 2928 1808]',
+      lead: 15,
+      mode,
+    })
+    expect((await redactFound(file, 'phone')).texts).toEqual([`${above}\n${left}\n${below}`])
+  })
+
   test('on a line from the right', async () => {
-    const file = fontWith(`םוי ${NUMBER} ונילא`, wideInHebrew)
+    const file = inFont([`םוי ${NUMBER} ונילא`], { widthOf: wideInHebrew })
     const [left] = (await redactFound(file, 'phone')).texts
     expect([...left!.replace(/ /g, '')].sort()).toEqual([...'םויונילא'].sort())
   })
@@ -168,6 +209,31 @@ test('a number on a tilted line is left to the person, who is told', async () =>
   expect(await redactFound(tilted, 'phone')).toMatchObject({ marks: [], hits: 0, rotated: 1 })
 })
 
+describe('text that lies so close over the same text that its letters are not known', () => {
+  const words = `\\(Tel\\) ${NUMBER} [jg]`
+  const wider = `BT /F 12 Tf 3 Tr 115 Tz 20 200 Td (${words}) Tj ET\n`
+  test.each([
+    ['under it', text(words, 20, 189) + text(words, 20, 178), 2],
+    ['wider, and nobody sees it', wider, 1],
+  ])('is left to the person, who is told, %s', async (_, again, rotated) => {
+    const index = await indexOf(pdfOf([{ drawing: text(words, 20, 200) + again }]))
+    const marks = patternMarks(findPatternsInIndex(index, ['phone']), ROOM)
+    expect(marks).toMatchObject({ hits: 1, rotated })
+  })
+})
+
+test('a document that lost pages meanwhile is not asked for them for ever', async () => {
+  const index = async (left: number) => {
+    const document = await documentOf(pdfOf([line('(a) Tj'), line('(b) Tj'), line('(c) Tj')]))
+    const answer = await lettersOfPages(pdfOf([line('(a) Tj')]), 0, 1)
+    const asked = vi.spyOn(ipcRenderer, 'invoke').mockReset()
+    asked.mockResolvedValue([]).mockResolvedValueOnce(answer.slice(0, left))
+    await createSearchIndexCache().get(document)
+    return asked.mock.calls.length
+  }
+  expect([await index(0), await index(1)]).toEqual([1, 1])
+})
+
 describe('on a scan, where nothing tells the places of letters', () => {
   const unseen = (words: string) => line(`3 Tr (${words}) Tj`)
 
@@ -176,23 +242,31 @@ describe('on a scan, where nothing tells the places of letters', () => {
     expect((await redactFound(file, 'phone')).texts).toEqual(['WWW now'])
   })
 
+  test('also where the words are ordinary text under the picture', async () => {
+    const scan = stream(
+      new Uint8Array([255]),
+      '/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8',
+    )
+    const drawing = `${text(`WWW Tel:${NUMBER}/ILL now`, 20, 200)}q 300 0 0 300 0 0 cm /Scan Do Q\n`
+    const file = pdfOf([{ drawing, resources: '/XObject << /Scan 100 0 R >>' }], [scan])
+    expect((await redactFound(file, 'phone')).texts).toEqual(['WWW now'])
+  })
+
   test('recognized words that are not saved yet are taken whole, too', async () => {
     const [page] = await indexOf(pdfOf([line('() Tj')]))
-    const words = [
-      { text: 'Call', x: 20, w: 30 },
-      { text: `Tel:${NUMBER}`, x: 60, w: 100 },
-      { text: 'now', x: 170, w: 30 },
-    ]
-    let said = ''
-    const items = words.map(({ text, x, w }) => {
-      const start = said.length
-      said += `${text} `
-      return { start, end: start + text.length, x, y: 200, w, h: 10 }
-    })
-    const recognized = { text: said, lower: said.toLowerCase(), items }
     expect(page).toMatchObject({ text: '' })
-    const { marks } = patternMarks(findPatternsInIndex([recognized], ['phone']), ROOM)
-    expect(marks).toEqual([{ pageIndex: 0, rect: [59, 200, 161, 210] }])
+    const text = `Call Tel:${NUMBER} now`
+    const marksOf = (...[x, y, w, h]: [number, number, number, number]) => {
+      const items = [
+        { start: 0, end: 4, x: 0, y: 0, w: 10, h: 10 },
+        { start: 5, end: 5 + 4 + NUMBER.length, x, y, w, h },
+      ]
+      const recognized = { text, lower: text.toLowerCase(), items }
+      const { marks } = patternMarks(findPatternsInIndex([recognized], ['phone']), ROOM)
+      return marks.map(({ rect }) => rect)
+    }
+    expect(marksOf(60, 200, 100, 10)).toEqual([[59, 200, 161, 210]])
+    expect(marksOf(200, 60, 10, 100)).toEqual([[200, 59, 210, 161]])
   })
 })
 

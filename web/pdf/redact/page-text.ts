@@ -7,6 +7,7 @@ import {
 import { LeftoverError } from './area'
 import { closedUp } from './closed-up'
 import { hasInk, type Letter, type PageText, type Reading } from './reading'
+import type { Rect } from './rects'
 import { readingsOf } from './text-bytes'
 
 export type Pdfium = PdfiumOfGenOffice & {
@@ -107,6 +108,27 @@ function axisAcrossLinesOf(
   return Math.round(turns) % 2 ? 0 : 1
 }
 
+export function signAt(m: Pdfium, words: number, index: number) {
+  const code = m._FPDFText_GetUnicode(words, index) >>> 0
+  const isLetter = code > 0 && code <= HIGHEST_LETTER && (code & 0xfffe) !== 0xfffe
+  return { said: String.fromCodePoint(isLetter ? code : NO_LETTER), isLetter }
+}
+
+export function boxesAt(
+  m: Pdfium,
+  words: number,
+  index: number,
+  room: number,
+): { rect: Rect; ink: Rect } | undefined {
+  if (!m._FPDFText_GetLooseCharBox(words, index, room)) return undefined
+  const [left, top, right, bottom] = m.HEAPF32.subarray(room >> 2, (room >> 2) + 4)
+  const rect = [left!, bottom!, right!, top!] as const
+  const sides = [room, room + DOUBLE, room + 2 * DOUBLE, room + 3 * DOUBLE] as const
+  m._FPDFText_GetCharBox(words, index, ...sides)
+  const [inkLeft, inkRight, inkBottom, inkTop] = sides.map((side) => m.HEAPF64[side / DOUBLE]!)
+  return { rect, ink: [inkLeft!, inkBottom!, inkRight!, inkTop!] }
+}
+
 type Piece = { said: string; letter?: Letter; spoken?: Spoken; font?: number }
 
 function withLettersPutRight(pieces: readonly Piece[]): Piece[] {
@@ -139,25 +161,15 @@ function* piecesOf(
       yield { said: '-\n' }
       continue
     }
-    const code = m._FPDFText_GetUnicode(words, index) >>> 0
-    const isLetter = code > 0 && code <= HIGHEST_LETTER && (code & 0xfffe) !== 0xfffe
-    const said = String.fromCodePoint(isLetter ? code : NO_LETTER)
-    if (!said.trim() || !m._FPDFText_GetLooseCharBox(words, index, room)) {
+    const { said, isLetter } = signAt(m, words, index)
+    const boxes = said.trim() ? boxesAt(m, words, index, room) : undefined
+    if (!boxes) {
       yield { said }
       continue
     }
-    const [left, top, right, bottom] = m.HEAPF32.subarray(room >> 2, (room >> 2) + 4)
     const isReadable =
       isLetter && !SAYS_NOTHING.test(said) && m._FPDFText_HasUnicodeMapError(words, index) !== 1
-    const sides = [room, room + DOUBLE, room + 2 * DOUBLE, room + 3 * DOUBLE] as const
-    m._FPDFText_GetCharBox(words, index, ...sides)
-    const [inkLeft, inkRight, inkBottom, inkTop] = sides.map((side) => m.HEAPF64[side / DOUBLE]!)
-    const drawn = {
-      said,
-      rect: [left!, bottom!, right!, top!],
-      ink: [inkLeft!, inkBottom!, inkRight!, inkTop!],
-      isReadable,
-    } as const
+    const drawn = { said, ...boxes, isReadable }
     m._FPDFText_GetCharOrigin(words, index, room, room + DOUBLE)
     const [x, y] = m.HEAPF64.subarray(room / DOUBLE, room / DOUBLE + 2)
     const object = m._FPDFText_GetTextObject(words, index)
@@ -254,14 +266,13 @@ function readPage(m: Pdfium, page: number, key: number, room: number): PageText 
 
 type ReadPage<T> = (m: Pdfium, page: number, key: number, room: number) => T
 
-/** Without the texts that PDFium gives in place of letters. */
-export const readLetters =
-  <T>(read: (m: Pdfium, words: number, room: number) => T): ReadPage<T | undefined> =>
+export const readDrawnLetters =
+  <T>(read: (m: Pdfium, page: number, words: number, room: number) => T): ReadPage<T | undefined> =>
   (m, page, key, room) => {
     takeSpoken(m, page, key, room)
     const words = m._FPDFText_LoadPage(page)
     if (!words) return undefined
-    const answer = read(m, words, room)
+    const answer = read(m, page, words, room)
     m._FPDFText_ClosePage(words)
     return answer
   }

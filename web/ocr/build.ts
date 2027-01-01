@@ -38,12 +38,11 @@ const IGNORE_SAVED_WORDS = `{
 
 type Changes = readonly (readonly [original: string, replacement: string])[]
 const CHANGES: Record<string, Changes> = {
-  // A recognized word is as wide as on the scan, whatever letters it is printed in.
   'apps/pdf/src/main/text-edit.ts': [
     [
       'const [a, b, c, d] = textInsertAxes(input.rotate)',
       `const [a, b, c, d] = textInsertAxes(input.rotate).map(
-        (side, index) => (index < 2 ? side * (input.stretch ?? 1) : side),
+        (side, index) => (index < 2 ? side * (input.stretchToScan ?? 1) : side),
       )`,
     ],
   ],

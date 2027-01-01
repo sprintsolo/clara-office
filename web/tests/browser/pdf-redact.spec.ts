@@ -1,12 +1,14 @@
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
 import { expect, test, type FrameLocator, type Page } from '@playwright/test'
 import { PDFDocument } from 'pdf-lib'
 import { pdfOf, stream, text } from '../../library/files/tests/pdfs'
 import { encryptDocument, isPasswordOfOwner } from '../../pdf/lock'
 import { partsOf } from '../pdf-parts'
 import { accept, embed, outcome, received, refuseWith, visit } from './application'
-import { linesOn, scanOf, WIDTH as SCAN_WIDTH } from '../scans'
+import { linesOn, scanOf, scanStoredOnItsSide, WIDTH as SCAN_WIDTH } from '../scans'
 import { collectDownloads, open } from './editor'
-import { isReady, saver, tab, tool } from './pdf'
+import { isReady, saver, tab, textOf, tool } from './pdf'
 
 type Place = Page | FrameLocator
 
@@ -131,13 +133,16 @@ test('found numbers are marked where a search shows them, and all their letters 
   await tool(page, 'Find sensitive info')
   await page.locator('.rb-drop button', { hasText: 'Phone numbers' }).click()
   await expect(page.getByText('Marked 2 item(s) for redaction.')).toBeVisible()
-  const marked = (await marks(page).first().boundingBox())!
-
   await page.keyboard.press('ControlOrMeta+f')
   await page.locator('.pdf-search-input').fill('010-1234-5678')
-  const shown = (await page.locator('.pdf-search-hit').first().boundingBox())!
-  for (const side of ['x', 'width'] as const)
-    expect(Math.abs(shown[side] - marked[side])).toBeLessThan(2)
+  await expect(page.locator('.pdf-search-hit').first()).toBeVisible()
+  const [marked, shown] = await page.evaluate(() =>
+    ['.pdf-redaction-mark', '.pdf-search-hit'].map((name) => {
+      const { x, y, width, height } = document.querySelector(name)!.getBoundingClientRect()
+      return [x, y, width, height]
+    }),
+  )
+  shown!.forEach((side, index) => expect(Math.abs(side - marked![index]!)).toBeLessThan(2))
   await page.keyboard.press('Escape')
 
   await applyAsCopy(page, 'contract-redacted')
@@ -208,6 +213,62 @@ test('a word is redacted on a scan whose words were recognized, and the other sc
   expect(texts.map((words) => words.includes('사무용'))).toEqual([false, true])
   expect(texts[0]).toContain('의자')
 })
+
+async function pictureOfLines(page: Page, lines: readonly string[]): Promise<Buffer> {
+  const font = new URL('../../pdf/ClaraSansKR-Regular.ttf.gz', import.meta.url)
+  const letters = gunzipSync(readFileSync(font)).toString('base64')
+  const picture = await page.evaluate(
+    async ([letters, lines]) => {
+      const font = new FontFace('Printed', `url(data:font/ttf;base64,${letters})`)
+      document.fonts.add(await font.load())
+      const canvas = document.createElement('canvas')
+      ;[canvas.width, canvas.height] = [1700, 700]
+      const context = canvas.getContext('2d')!
+      context.fillStyle = 'white'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      context.fillStyle = 'black'
+      context.font = '32px Printed'
+      lines.forEach((words, row) => context.fillText(words, 120, 250 + 42 * row))
+      return canvas.toDataURL('image/png').split(',')[1]!
+    },
+    [letters, lines] as const,
+  )
+  return Buffer.from(picture, 'base64')
+}
+
+for (const [how, scan, isSavedFirst] of [
+  ['after the recognized words were saved', scanOf, true],
+  ['before they are saved, on a page that was scanned on its side', scanStoredOnItsSide, false],
+] as const)
+  test(`a number found between close Korean lines is redacted without them, ${how}`, async ({
+    page,
+  }) => {
+    const [above, below] = [
+      '납품 장소와 기간은 아래와 같이 정한다',
+      '계약 금액은 삼백만원이며 부가세는 별도로 한다',
+    ]
+    const lines = [above, '전화:010-1234-5678 번호로 연락 바랍니다', below]
+    const downloads = await start(
+      page,
+      new Uint8Array(await scan(await pictureOfLines(page, lines))),
+    )
+    await recognize(page)
+    await expect(page.getByText('Recognized 1 of 1 scanned pages')).toBeVisible({ timeout: 90_000 })
+    const save = saver(page)
+    if (isSavedFirst) await save()
+    await tab(page, 'Annotate')
+    await tool(page, 'Find sensitive info')
+    await page.locator('.rb-drop button', { hasText: 'Phone numbers' }).click()
+    await expect(page.getByText('Marked 1 item(s) for redaction.')).toBeVisible()
+    if (!isSavedFirst) await save()
+    const wordsOf = async (file: Uint8Array) => (await textOf(file, 1)).split(/\s+/).filter(Boolean)
+    const before = await wordsOf(await downloads.at(-1)!.bytes)
+    await applyAsCopy(page, 'contract-redacted')
+    await expect.poll(() => downloads.at(-1)!.name).toBe('contract-redacted.pdf')
+    const after = await wordsOf(await downloads.at(-1)!.bytes)
+    expect(before.filter((word) => !after.includes(word))).toEqual([expect.stringContaining('010')])
+    expect(after.join('')).not.toMatch(/\d/)
+  })
 
 for (const work of ['text recognition', 'conversion'] as const)
   test(`the progress of a ${work} covers nothing of the notice of a redaction in a narrow window`, async ({

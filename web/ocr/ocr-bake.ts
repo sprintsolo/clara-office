@@ -6,7 +6,7 @@ import type { TextInsertInput } from '../../apps/pdf/src/shared/ipc'
 
 const FONTS_OF_NEW_TEXT = 'Arial, "Clara Sans KR", sans-serif'
 
-export type StretchedInsert = TextInsertInput & { stretch: number }
+type StretchedInsert = TextInsertInput & { stretchToScan: number }
 
 /** GenOffice writes one text for all words at the same height, so columns and cells drift off their words. */
 export const buildOcrBakeInserts: typeof original.buildOcrBakeInserts = (page, words, shown) => {
@@ -19,7 +19,7 @@ export const buildOcrBakeInserts: typeof original.buildOcrBakeInserts = (page, w
       ...insert,
       text: word.spaceAfter ? `${word.text} ` : word.text,
       fontSize,
-      stretch: width / (fontSize * widthOfText),
+      stretchToScan: width / (fontSize * widthOfText),
     }))
   })
 }
