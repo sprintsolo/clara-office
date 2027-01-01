@@ -92,7 +92,7 @@ currentfile eexec
   ])
 }
 
-const FIRST_OWN_STRING = 391
+export const FIRST_OWN_STRING = 391
 
 /** Adobe Technical Note 5176. */
 export function cffOf(letters: readonly Letter[]): Buffer {

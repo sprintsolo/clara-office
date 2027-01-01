@@ -235,6 +235,18 @@ describe('a picture that shapes are drawn with', () => {
     expect((await cutBehind(file('          Harriet'.padStart(60)))).changed).toBe(0)
   })
 
+  test('may be lines, which are refused as well', async () => {
+    const lines = stream(
+      '2 w 110 110 m 130 150 150 110 190 150 c S 5 5 20 20 re f',
+      '/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 400 300] /XStep 400 /YStep 300 /Resources << >>',
+    )
+    const filled = {
+      drawing: '/Pattern cs /Tile scn 20 20 360 260 re f',
+      resources: '/Pattern << /Tile 100 0 R >>',
+    }
+    await expect(cutBehind(pdfOf([filled], [lines]))).rejects.toThrow('a drawing that a shape is')
+  })
+
   test('is refused with its place when they are filled with it', async () => {
     const refusal = await cutBehind(filledWith(withSecret(checks))).catch((error: unknown) => error)
     expect(refusal).toBeInstanceOf(LeftoverError)

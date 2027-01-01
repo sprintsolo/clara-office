@@ -234,6 +234,15 @@ describe('the metadata of a file', () => {
     )
   })
 
+  test('loses the small pictures of the pages', async () => {
+    const page = (number: string, picture: string) =>
+      `<rdf:li rdf:parseType="Resource"><xmpTPg:PageNumber xmlns:xmpTPg="http://ns.adobe.com/xap/1.0/t/pg/">${number}</xmpTPg:PageNumber><xmpGImg:image xmlns:xmpGImg="http://ns.adobe.com/xap/1.0/g/img/">${picture}</xmpGImg:image></rdf:li>`
+    const pages = `<PageInfo><rdf:Seq>${page('1', '/9j/4AAQSkZJRg')}</rdf:Seq></PageInfo>`
+    const { left } = await redacted(NAME, packetWith(pages))
+    expect(left).toContain('PageNumber')
+    expect(left).not.toContain('4AAQSkZJRg')
+  })
+
   test('goes as a whole when somebody named a property so, and the answer says it', async () => {
     const { left, changed } = await redacted(
       NAME,

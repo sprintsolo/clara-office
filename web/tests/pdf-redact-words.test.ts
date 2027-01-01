@@ -110,9 +110,29 @@ describe('a name that was removed is found', () => {
     ['of a mail address', 'write to hblackwood@example.com now', ['hblackwood']],
     ['of a login', 'hblackwood', ['hblackwood']],
     ['of a login with the first name', 'harrietb', ['harrietb']],
+    ['of a login in capitals', 'BLACKWOOD_H', ['BLACKWOOD_H']],
     ['of a path', 'C:\\Users\\hblackwood\\cv.docx', ['hblackwood']],
     ['but not of other words', 'The harrietfield is unblackwooded', []],
   ])('as a part %s', (_, text, found) => expect(foundIn(NAME, text)).toEqual(found))
+
+  test('by a login of a short name, and by one of three words', () => {
+    expect(foundIn('[Harriet Hall]', 'C:\\Users\\hhall\\lease.docx')).toEqual(['hhall'])
+    for (const login of ['mjwatson', 'mwatson', 'watsonmj'])
+      expect(foundIn('[Mary Jane Watson]', login)).toEqual([login])
+  })
+
+  test('as the two words beside each other in a line of capitals', () => {
+    const line = '[THIS LEASE IS MADE IN HAMBURG BETWEEN MARY HALL AND THE CITY]'
+    const plain = 'this lease is made in the city'
+    expect(foundIn(line, 'Signed by Mary Hall', plain)).toEqual(['Mary Hall'])
+    expect(foundIn(line, 'The lease of the city is made', plain)).toEqual([])
+  })
+
+  test('in a longer text in Korean', () => {
+    const line = '[본 계약은 임차인 정다은은 서울시 강남구에 있는 주택을 임대차하기로 합의한다]'
+    expect(foundIn(line, '서명자: 정다은')).toEqual(['정다은'])
+    expect(foundIn(line, '강남구 주택의 임차인')).toEqual([])
+  })
 
   test('as a part of an address also when it is short', () => {
     expect(foundIn('[Kim] signs', 'jkim@example.com')).toEqual(['kim'])
@@ -202,6 +222,13 @@ describe('words that any text has are left alone', () => {
   test('when only one of them has a capital', () => {
     const marked = '[The company pays Harriet Blackwood on time.] Then the end.'
     expect(foundIn(marked, 'The company sent the bill to Harriet.')).toEqual(['Harriet'])
+  })
+
+  test('when it is a name that other texts use as a word', () => {
+    const inText = 'Please return the form in the brown envelope.'
+    expect(foundIn('[James Brown]', inText, inText)).toEqual([])
+    for (const text of ['Mr. Brown', 'brown@example.com', '/files/brown/letters', 'jbrown'])
+      expect(foundIn('[James Brown]', text, inText)).toHaveLength(1)
   })
 
   test('when a page writes them without a capital', () => {

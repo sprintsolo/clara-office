@@ -420,6 +420,19 @@ test('names of parts that a program chose are changed wherever they are used', a
   expect(await everythingIn(bytes)).toContain(`${pictures.keys()[0]!.asString()} Do`)
 })
 
+test.each([
+  ['in a remark of a program', '% Prepared for harriet blackwood\n'],
+  ['in an operation that nobody knows', 'BX (Blackwood) CUSTOMOP EX\n'],
+])('goes where only the content of a page has it, %s', async (_, unseen) => {
+  const file = pdfOf([
+    { drawing: text(NAME, 100, 200) },
+    { drawing: `${unseen}${text('Second page', 20, 20)}` },
+  ])
+  const { bytes } = await redactForGood(file, [ON_FIRST_PAGE], REFUSE)
+  expect(await everythingIn(bytes)).not.toMatch(ANY_NAME)
+  expect(await textsOf(bytes)).toEqual(['', 'Second page'])
+})
+
 test('the rest of the file is as it was', async () => {
   const file = await changedWith(await named(), (document) => {
     document.setProducer('A program')

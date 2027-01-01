@@ -7,8 +7,7 @@ export type Letter = {
   ink: Rect
   isReadable: boolean
   isOver?: boolean
-  /** Of visible letters that stand straight: the side on which the next line is. */
-  nextLineOn?: 0 | 1 | undefined
+  axisAcrossLines?: 0 | 1 | undefined
 }
 type Part = Range & { letters: readonly Letter[]; isSpoken?: boolean }
 export type Reading = { text: string; parts: readonly Part[] }
@@ -78,26 +77,26 @@ export function isSeenIn(letter: Letter, area: Rect): boolean {
 }
 
 const [MOST_GRAZED, ROOM] = [0.25, 0.05]
-/** Lines stand so close that an area around one of them also touches letters of the next. */
-export function withoutNextLines(area: Rect, letters: readonly Letter[]): Rect {
+export function withoutGrazedLines(area: Rect, letters: readonly Letter[]): Rect {
   const seen = letters.filter((letter) => !letter.isOver && isSeenIn(letter, area))
-  const side = seen[0]?.nextLineOn
-  if (side === undefined || seen.some(({ nextLineOn }) => nextLineOn !== side)) return area
-  const [from, to] = [area[side], area[side + 2]!]
-  const middleOf = ({ rect }: Letter) => (rect[side] + rect[side + 2]!) / 2
+  const axis = seen[0]?.axisAcrossLines
+  if (axis === undefined || seen.some(({ axisAcrossLines }) => axisAcrossLines !== axis))
+    return area
+  const [from, to] = [area[axis], area[axis + 2]!]
+  const middleOf = ({ rect }: Letter) => (rect[axis] + rect[axis + 2]!) / 2
   const inside = seen.filter((letter) => middleOf(letter) > from && middleOf(letter) < to)
   if (!inside.length) return area
   const isGrazed = ({ rect, ink }: Letter) =>
-    Math.min(to, ink[side + 2]!) - Math.max(from, ink[side]) <
-    MOST_GRAZED * (rect[side + 2]! - rect[side])
+    Math.min(to, ink[axis + 2]!) - Math.max(from, ink[axis]) <
+    MOST_GRAZED * (rect[axis + 2]! - rect[axis])
   const beside = seen.filter((letter) => !inside.includes(letter) && isGrazed(letter))
   const below = beside.filter((letter) => middleOf(letter) <= from)
   const above = beside.filter((letter) => middleOf(letter) >= to)
-  const start = Math.max(from, ...below.map(({ ink }) => ink[side + 2]! + ROOM))
-  const end = Math.min(to, ...above.map(({ ink }) => ink[side] - ROOM))
+  const start = Math.max(from, ...below.map(({ ink }) => ink[axis + 2]! + ROOM))
+  const end = Math.min(to, ...above.map(({ ink }) => ink[axis] - ROOM))
   const trimmed = [...area] as [number, number, number, number]
-  if (inside.every(({ ink }) => ink[side] >= start)) trimmed[side] = start
-  if (inside.every(({ ink }) => ink[side + 2]! <= end)) trimmed[side + 2] = end
+  if (inside.every(({ ink }) => ink[axis] >= start)) trimmed[axis] = start
+  if (inside.every(({ ink }) => ink[axis + 2]! <= end)) trimmed[axis + 2] = end
   return trimmed
 }
 

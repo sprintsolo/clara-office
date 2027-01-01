@@ -1,4 +1,4 @@
-import { PDFDocument } from 'pdf-lib'
+import { decodePDFRawStream, PDFDocument, PDFHexString, PDFRawStream } from 'pdf-lib'
 import { describe, expect, test } from 'vitest'
 import { pdfOf, stream, text } from '../library/files/tests/pdfs'
 import { redactForGood, type Area, type RedactOptions } from '../pdf/redact'
@@ -56,6 +56,19 @@ describe('the look of a comment or a field', () => {
     )
     expect(stillShown).toEqual([])
     expect(await everythingIn(bytes)).not.toContain(NAME)
+  })
+
+  test('is read with fonts that it names in another part of the file', async () => {
+    const letters = [...new Set(NAME)]
+    const coded = [...NAME].map((each) => String.fromCharCode(65 + letters.indexOf(each))).join('')
+    const names = letters.map((each) => (each === ' ' ? '/space' : `/${each}`)).join(' ')
+    const apart = [
+      stream(text(coded, 2, 4), `${FORM} /Resources 102 0 R`),
+      '<< /Font << /F 103 0 R >> >>',
+      `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [65 ${names}] >> >>`,
+    ]
+    const file = withOver({ entries: `${STAMP} /F 4`, looks: apart })
+    expect((await refusalOf(file, [ON_FIRST_PAGE])).places).toHaveLength(1)
   })
 
   test('is found where its matrix and the place put it', async () => {
@@ -116,6 +129,16 @@ describe('what a viewer writes itself', () => {
         entries: `${FIELD} ${WITH_LOOK}`,
         looks: [lookOf('Before')],
         form: '/NeedAppearances true',
+      },
+    ],
+    [
+      'a field with its text in HTML alone',
+      { entries: `/Subtype /Widget /F 4 /FT /Tx /T (owner) /RV (<p>${NAME}</p>)` },
+    ],
+    [
+      'the text on a button',
+      {
+        entries: `/Subtype /Widget /F 4 /FT /Btn /Ff 65536 /T (owner) /MK << /CA (${NAME}) >>`,
       },
     ],
     [
@@ -219,6 +242,42 @@ describe('of two removed names, a place keeps only the one that it shows', () =>
     const said = await everythingIn(bytes)
     expect(said).toContain('Alice')
     expect(said).not.toContain('Bob')
+  })
+
+  const spoken = (words: string, inside: string) =>
+    `/Span << /ActualText (${words}) >> BDC ${inside} EMC\n`
+  const MARK = text('x', 20, 20)
+
+  test.each([
+    ['as it is spoken', spoken('Alice', MARK), ['Alice']],
+    ['and not what an outer tag says', spoken('Bob', spoken('Alice', MARK)), ['■■■', 'Alice']],
+    [
+      'and not what stands for spaces',
+      spoken('Bob', text(' ', 20, 20)) + text('Alice', 20, 50),
+      ['■■■'],
+    ],
+  ])('%s', async (_, drawing, said) => {
+    const file = pdfOf([
+      { drawing: text('Alice', 100, 200) + text('Bob', 100, 150) },
+      { drawing },
+      { drawing: text('Bob', 20, 20) },
+    ])
+    const { bytes } = await redactForGood(file, BOTH, KEEP)
+    const { context } = await PDFDocument.load(bytes)
+    const contents = context
+      .enumerateIndirectObjects()
+      .flatMap(([, object]) =>
+        object instanceof PDFRawStream ? [Buffer.from(decodePDFRawStream(object).decode())] : [],
+      )
+    const texts = contents.flatMap((content) =>
+      [...content.toString('latin1').matchAll(/ActualText (\(\w+\)|<[\dA-F]+>)/g)].map(
+        ([, words]) =>
+          words!.startsWith('<')
+            ? PDFHexString.of(words!.slice(1, -1)).decodeText()
+            : words!.slice(1, -1),
+      ),
+    )
+    expect(texts).toEqual(said)
   })
 
   test('and the chosen one of a dropdown stays chosen', async () => {

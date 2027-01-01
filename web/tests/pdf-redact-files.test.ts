@@ -6,17 +6,24 @@ import { redactForGood } from '../pdf/redact'
 import { partsOf } from './pdf-parts'
 import { changedWith, everythingIn, NAME, ON_FIRST_PAGE, REFUSE, refusalOf } from './redacted-pdfs'
 
+const IN_BASE64 = Buffer.from(`CN=${NAME} `.repeat(12))
+  .toString('base64')
+  .replace(/(.{64})/g, '$1\n ')
+const INLINE_PICTURE = `q 200 0 0 50 20 100 cm BI /W 8 /H 8 /BPC 8 /CS /G ID ${'0123456789abcdef'.repeat(4)} EI Q`
+
 describe('an attached file', () => {
-  const withFile = (name: string, content: string | Buffer) =>
+  const withFile = (name: string, content: string | Buffer, beside?: Buffer) =>
     pdfOf(
       [{ drawing: text(NAME, 100, 200) }],
       [
-        `<< /Type /Filespec /F (${name}) /UF (${name}) /EF << /F 101 0 R >> >>`,
+        `<< /Type /Filespec /F (${name}) /UF (${name}) /EF << /F 101 0 R >> ${beside ? '/RF << /F [(beside) 102 0 R] >>' : ''} >>`,
         stream(content, '/Type /EmbeddedFile'),
+        ...(beside ? [stream(beside, '/Type /EmbeddedFile')] : []),
       ],
       `/Names << /EmbeddedFiles << /Names [(${name}) 100 0 R] >> >> /AF [100 0 R]`,
     )
-  const picture = withFile('scan.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]))
+  const PICTURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3])
+  const picture = withFile('scan.png', PICTURE)
 
   test('that nobody can read is refused, taken out or kept', async () => {
     const { places } = await refusalOf(picture, [ON_FIRST_PAGE])
@@ -87,17 +94,53 @@ describe('an attached file', () => {
     expect(await removedFrom('letter.pdf', last!)).toEqual([])
   })
 
-  test.each([
+  test('that is a PDF is read where its certificate and its unused parts are', async () => {
+    const signer = Buffer.concat([Buffer.from([6, 3, 0x55, 4, 3, 0x13, 11]), Buffer.from(NAME)])
+    const signed = pdfOf(
+      [{ drawing: text('Receipt', 20, 20), entries: '/Annots [100 0 R]' }],
+      [
+        '<< /Type /Annot /Subtype /Widget /FT /Sig /T (Signature) /F 132 /Rect [0 0 0 0] /V 101 0 R >>',
+        `<< /Type /Sig /Filter /Adobe.PPKLite /ByteRange [0 10 20 30] /Contents <${signer.toString('hex')}> >>`,
+      ],
+      '/AcroForm << /SigFlags 3 /Fields [100 0 R] >>',
+    )
+    const withUnused = await changedWith(
+      pdfOf([{ drawing: text('Seen', 20, 20) }]),
+      ({ context }) => context.register(context.flateStream(text(NAME, 20, 20))),
+    )
+    expect(await removedFrom('receipt.pdf', signed)).toHaveLength(1)
+    expect(await removedFrom('draft.pdf', Buffer.from(withUnused))).toHaveLength(1)
+  })
+
+  test('that is packed is read with its comment', async () => {
+    const packed = Buffer.from(zipSync({ 'a.txt': strToU8('Nothing') }))
+    expect(await removedFrom('a.zip', packed)).toEqual([])
+    packed.writeUInt16LE(NAME.length, packed.length - 2)
+    expect(await removedFrom('a.zip', Buffer.concat([packed, Buffer.from(NAME)]))).toHaveLength(1)
+  })
+
+  test('that has a picture beside it is one that nobody can read', async () => {
+    const { places } = await refusalOf(withFile('a.txt', 'Nothing', PICTURE), [ON_FIRST_PAGE])
+    expect(places).toEqual([{ attachment: 'a.txt' }])
+  })
+
+  test.each<[string, string | Buffer]>([
+    ['signer.pem', `-----BEGIN CERTIFICATE-----\n ${IN_BASE64}\n-----END CERTIFICATE-----`],
+    ['photo.vcf', `BEGIN:VCARD\nPHOTO;ENCODING=b;TYPE=JPEG:${IN_BASE64}\nEND:VCARD`],
+    ['scan.pdf', pdfOf([{ drawing: INLINE_PICTURE }])],
     [
       'contact.vcf',
       'BEGIN:VCARD\nN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:M=C3=BCller\nEND:VCARD',
     ],
     ['mails.csv', 'date,subject\n2027-01-01,=?utf-8?B?SGFycmlldA==?='],
     ['form.fdf', '%FDF-1.2\n1 0 obj << /FDF << /Fields [] >> >> endobj'],
-  ])('that packs its words is one that nobody can read: %s', async (name, content) => {
-    const { places } = await refusalOf(withFile(name, content), [ON_FIRST_PAGE])
-    expect(places).toEqual([{ attachment: name }])
-  })
+  ])(
+    'that packs its words or has pictures is one that nobody can read: %s',
+    async (name, content) => {
+      const { places } = await refusalOf(withFile(name, content), [ON_FIRST_PAGE])
+      expect(places).toEqual([{ attachment: name }])
+    },
+  )
 
   test('goes with the comment that holds it, and with the answers to that', async () => {
     const comment = (kind: string, left: number, more: string) =>

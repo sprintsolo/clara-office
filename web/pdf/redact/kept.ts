@@ -12,9 +12,7 @@ import type { Words } from './words'
 type Content = PDFDict | PDFStream
 export type ShownPlace = { page: number; rect?: Area['rect'] }
 export type Kept = {
-  /** What may not be said at a place: all but the words that are shown there. */
   finderAt(place: Place): Finder
-  /** Whether the pages that draw a content show what it says in place of its letters. */
   isShownBy(content: Content, text: string): boolean
 }
 

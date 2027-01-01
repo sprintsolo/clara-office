@@ -19,7 +19,7 @@ import { keptIn, type ShownPlace } from './redact/kept'
 import { dropNotes } from './redact/notes'
 import { open } from './redact/open'
 import { dropPagesOutside } from './redact/outside-pages'
-import { compare, hasInk, withoutNextLines, type PageText } from './redact/reading'
+import { compare, hasInk, withoutGrazedLines, type PageText } from './redact/reading'
 import { around, hasMiddleOf, meet, type Rect } from './redact/rects'
 import { scrub, type Changed } from './redact/scrub'
 import { readPages } from './redact/shown-pages'
@@ -39,7 +39,6 @@ export type RedactOptions = {
 }
 export type Redacted = {
   bytes: Uint8Array
-  /** What was made black. An area stops at the letters of the next line, when it only touches them. */
   areas: Area[]
   stillShown: StillShown[]
   unread: ShownPlace[]
@@ -188,7 +187,7 @@ export async function redactForGood(
     throw new RangeError('An area is on a page that the file does not have')
   const areas = given.map(({ page, rect }) => ({
     page,
-    rect: withoutNextLines(rect, before[page]!.letters),
+    rect: withoutGrazedLines(rect, before[page]!.letters),
   }))
   const fontsBefore = drawnFontsOf(source)
   const whole = areas.map((area) => withWholeLetters(area, before[area.page]!))

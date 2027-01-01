@@ -96,7 +96,6 @@ const LEADS_ELSEWHERE = new Set(
   ['P', 'Parent', 'Popup', 'IRT', 'Dest', 'AP', 'OC', 'Kids', 'StructParent'].map(name),
 )
 
-/** Each of the known parts of the file that a dictionary belongs to. */
 export function ownersIn(
   document: PDFDocument,
   known: ReadonlyMap<PDFDict, RedactedPlace>,
