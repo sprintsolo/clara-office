@@ -95,7 +95,7 @@ function takeSpoken(m: Pdfium, page: number, key: number, room: number) {
 const INVISIBLE = 3
 const QUARTER = Math.PI / 2
 const NEARLY = 0.01
-function sideOfNextLine(
+function axisAcrossLinesOf(
   m: Pdfium,
   words: number,
   index: number,
@@ -161,9 +161,9 @@ function* piecesOf(
     m._FPDFText_GetCharOrigin(words, index, room, room + DOUBLE)
     const [x, y] = m.HEAPF64.subarray(room / DOUBLE, room / DOUBLE + 2)
     const object = m._FPDFText_GetTextObject(words, index)
-    const nextLineOn = sideOfNextLine(m, words, index, object)
+    const axisAcrossLines = axisAcrossLinesOf(m, words, index, object)
     const ink = hasInk(drawn) ? drawn.ink : ([x!, y!, x!, y!] as const)
-    const letter = { ...drawn, ink, nextLineOn }
+    const letter = { ...drawn, ink, axisAcrossLines }
     yield { said, letter, spoken: spokenFor.get(object), font: m._FPDFTextObj_GetFont(object) }
   }
 }
@@ -190,7 +190,7 @@ function withJoinedTurned(pieces: readonly Piece[]): Piece[] | undefined {
 const MUCH_SMALLER = 0.8
 /** PDFium reads the raised sign of a footnote as the last letter of the word before it. */
 function withRaisedApart(pieces: readonly Piece[]): Piece[] | undefined {
-  const heightOf = ({ rect, nextLineOn: side = 1 }: Letter) => rect[side + 2]! - rect[side]
+  const heightOf = ({ rect, axisAcrossLines: axis = 1 }: Letter) => rect[axis + 2]! - rect[axis]
   const parted = pieces.flatMap((piece, index): Piece[] => {
     const [letter, last] = [piece.letter, pieces[index - 1]?.letter]
     const isRaised = letter && last && heightOf(letter) < MUCH_SMALLER * heightOf(last)
