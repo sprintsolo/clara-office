@@ -184,7 +184,7 @@ export const STAMP_EDITS: Readonly<Record<string, PdfRule>> = {
       usage:
         '{cfg:{wm?:{text,angle?,opacity?,color?,sizeRatio?},hf?:{headerLeft?,headerCenter?,headerRight?,footerLeft?,footerCenter?,footerRight?,pageNumber?,startAt?,fontSize?,color?}}}',
       limits:
-        'A watermark, a header and a footer go on every page of the file, over what is there, and not on some of its pages alone. They are pictures: nobody can search or select their words. In a header or footer, {page} is the number of the page and {total} how many there are, and "pageNumber" writes both in the middle of the footer. The numbers start at "startAt". "angle" turns to the left, and "sizeRatio" is the size of the letters as a share of the width of the page. On a page that is turned they turn with it. Korean letters are in Clara Sans KR, which has one weight.',
+        'A watermark, a header and a footer go on every page of the file, over what is there, and not on some of its pages alone. No edit of the same list can add, take out or sort pages: change them first. They are pictures: nobody can search or select their words. In a header or footer, {page} is the number of the page and {total} how many there are, and "pageNumber" writes both in the middle of the footer. The numbers start at "startAt". "angle" turns to the left, and "sizeRatio" is the size of the letters as a share of the width of the page. On a page that is turned they turn with it. Korean letters are in Clara Sans KR, which has one weight.',
       problem: wrongStamps,
       placesOf: () => [],
       prepare: async ({ op, cfg }, { pages }) => ({

@@ -440,6 +440,16 @@ export const MEASURED = [
     { name: `${name}: new text`, make: () => pdf(given), edits: one(newTextOf(given)) },
     { name: `${name}: one comment`, make: () => pdf(given), edits: one(noteOf(given)) },
     {
+      name: `${name}: one page less`,
+      make: () => pdf(given),
+      edits: one({ op: 'deletePage', pageIndex: given.pages >> 1 }),
+    },
+    {
+      name: `${name}: another one of this size`,
+      make: () => pdf(given),
+      edits: () => [{ op: 'append_document', bytes: pdf({ ...given, seed: given.seed + 1 }) }],
+    },
+    {
       name: `${name}: watermark, header and page numbers`,
       make: () => pdf(given),
       edits: one(stampsOnAllPages),

@@ -69,6 +69,11 @@ function isCut([left, bottom, right, top]: PdfRect, page: PdfRect): boolean {
   return !isWithin(lowest, page) || !isWithin(highest, page)
 }
 
+const rotationDue = (page: PdfPage, expected: readonly Expected[]) =>
+  ofKind(expected, 'rotation')
+    .filter(({ effect }) => effect.pages.includes(page.place.page))
+    .reduce((turned, { effect }) => (turned + effect.degrees + 360) % 360, page.rotation as number)
+
 function comparePage(
   before: Look,
   after: Look,
@@ -79,13 +84,14 @@ function comparePage(
   const [was, is] = [before.content.pages[page]!, after.content.pages[page]!]
   const place = { page }
   const ofPage = [...ofKind(expected, 'text', page), ...ofKind(expected, 'picture', page)]
+  const due = { ...was, rotation: rotationDue(was, expected) }
   const crop = ofKind(expected, 'crop', page)[0]
   if (crop && !isClose(is.box, crop.effect.box))
     differ(`Page ${page} of the new file is not cropped as it should be.`, crop.edit, place)
   for (const part of crop
     ? (['rotation', 'label'] as const)
     : (['box', 'rotation', 'label'] as const))
-    if (!same(was[part], is[part]))
+    if (!same(due[part], is[part]))
       differ(`The new file has another ${part} of page ${page}.`, null, place)
   const pictures = comparePictures(before.pictures[page]!, after.pictures[page]!, page, ofPage)
   if (before.closely.has(page)) {
@@ -297,7 +303,7 @@ function hasLostTags(
   return countBeside(is.letters, newWithoutTags) > countBeside(was.letters, allReplaced)
 }
 
-const shown = ({ kind, text }: { kind: string; text?: string }) =>
+export const shown = ({ kind, text }: { kind: string; text?: string }) =>
   text ? `the ${kind} "${text.slice(0, 40)}"` : `a ${kind}`
 
 function compareAnnotations(was: PdfPage, is: PdfPage, expected: readonly Expected[]): Change[] {
@@ -386,7 +392,7 @@ function compareAnnotations(was: PdfPage, is: PdfPage, expected: readonly Expect
 const oneLineEnd = (text: string) => text.replace(/\r\n?/g, '\n')
 const sameWords = (a: string, b: string) => oneLineEnd(a) === oneLineEnd(b)
 
-function isSameAnnotation(
+export function isSameAnnotation(
   { place, text = '', ...due }: Partial<PdfAnnotation>,
   { place: foundPlace, text: foundText = '', ...found }: Partial<PdfAnnotation>,
 ): boolean {

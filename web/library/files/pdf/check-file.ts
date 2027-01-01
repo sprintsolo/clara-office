@@ -42,7 +42,7 @@ export function compareResized(
   return { changes: is.map(({ place }) => ({ edit, before: place, after: place })), lost: [] }
 }
 
-const LOST: Readonly<Record<Exclude<Loss['what'], 'tags' | 'calculation'>, string>> = {
+const LOST = {
   bookmarks: 'The new file has no bookmarks, because its pages are others.',
   links: 'These links lead nowhere in the new file.',
   attachments: 'The new file does not have these attached files.',
@@ -52,7 +52,7 @@ const LOST: Readonly<Record<Exclude<Loss['what'], 'tags' | 'calculation'>, strin
   comments:
     'The comments and markings are drawn on the page and are a part of it. A note is seen as its sign, without its text. One that is not meant for printing, or of which the file holds no picture, is not seen.',
   labels: 'The new file numbers its pages from 1.',
-}
+} satisfies Partial<Record<Loss['what'], string>>
 const withChildren = (bookmarks: readonly PdfBookmark[]): PdfBookmark[] =>
   bookmarks.flatMap((bookmark) => [bookmark, ...withChildren(bookmark.children)])
 const NO_TAGS = 'The new file does not say what its text is, for a screen reader.'
