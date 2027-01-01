@@ -158,6 +158,16 @@ function certificatesIn(node: Asn1 | undefined): X509Certificate[] {
   })
 }
 
+const INDEFINITE = 0x80
+
+/** Some programs write a signature in BER, where a part may end with a mark and not say its length. */
+export function inDer(contents: Buffer): Buffer {
+  if (contents[1] !== INDEFINITE) return contents
+  const left = forge.util.createBuffer(contents.toString('latin1'))
+  const der = derOf(asn1.fromDer(left, { parseAllBytes: false }))
+  return Buffer.from(der + left.getBytes(), 'latin1')
+}
+
 export interface SignedData {
   signer: X509Certificate | undefined
   certificates: X509Certificate[]
