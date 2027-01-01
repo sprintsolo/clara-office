@@ -13,7 +13,7 @@ import { open, versionsOf } from './open'
 import { pagesOutsideOf } from './outside-pages'
 import { dropNotes } from './notes'
 import { isSeenIn, type PageText } from './reading'
-import { isPicture, kindOfStream, placesIn, saidIn } from './said'
+import { isPicture, kindOfStream, placesIn, saidIn, type Place } from './said'
 import { readPages } from './shown-pages'
 import { wordsShownIn, type ShownWords } from './shown-words'
 import { unpackedIfPossible } from './text-bytes'
@@ -95,12 +95,12 @@ async function checkRest(
       fail('what was removed can still be in an attached file', attached.place && [attached.place])
 }
 
-type Bytes = { bytes: Uint8Array; hasNames: boolean }
+type Bytes = { bytes: Uint8Array; hasNames: boolean; place: Place }
 function* bytesIn(document: PDFDocument, isAttachedLeftOut: boolean): Generator<Bytes> {
   const read = new Set<PDFObject>()
   for (const place of placesIn(document)) {
     const { value } = place
-    if (isText(value)) yield { bytes: value.asBytes(), hasNames: false }
+    if (isText(value)) yield { bytes: value.asBytes(), hasNames: false, place }
     if (!(value instanceof PDFRawStream) || read.has(value)) continue
     read.add(value)
     const kind = kindOfStream(place, value)
@@ -110,7 +110,7 @@ function* bytesIn(document: PDFDocument, isAttachedLeftOut: boolean): Generator<
       : kind === 'data'
         ? (unpackedIfPossible(value) ?? value.contents)
         : unpacked(value)
-    yield { bytes, hasNames: kind === 'content' }
+    yield { bytes, hasNames: kind === 'content', place }
   }
 }
 
@@ -119,11 +119,15 @@ function checkBytes(bytes: Uint8Array, document: PDFDocument, expected: Expected
     .map((run) => run.trim().replace(/\s+/g, ' '))
     .filter((run) => !expected.shown.has(run))
   const search = searchFor(runs)
-  const isIn = ({ bytes, hasNames }: Bytes) =>
+  const isIn = ({ bytes, hasNames }: Omit<Bytes, 'place'>) =>
     search(bytes, (...found) => areInMarkup(...found) || (hasNames && areInCommonName(...found)))
   if (isIn({ bytes, hasNames: true })) fail('what was removed is still in the bytes of the file')
   for (const each of bytesIn(document, expected.mayHaveUnreadableFiles))
-    if (isIn(each)) fail('what was removed is still in the bytes of the file')
+    if (isIn(each))
+      fail(
+        'what was removed is still in the bytes of the file',
+        placeFinderOf(document)(each.place),
+      )
 }
 
 export async function checkFinished(bytes: Uint8Array, expected: Expected): Promise<ShownWords> {

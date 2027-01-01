@@ -186,8 +186,9 @@ describe('the name of a font', () => {
   })
 
   test('is refused where the file has only the name', async () => {
-    const { message } = await refusalOf(fileWith('Type1', '', []), [ON_ACME])
+    const { message, places } = await refusalOf(fileWith('Type1', '', []), [ON_ACME])
     expect(message).toMatch(/font/)
+    expect(places).toEqual([{ page: 0 }])
   })
 })
 

@@ -3,7 +3,7 @@ import { at, dictAt, dictsIn, isText, name } from '../compose/objects'
 import { LeftoverError } from './area'
 import { fill, unpacked } from './content'
 import { drop } from './drop'
-import { knownPlacesIn } from './file-places'
+import { knownPlacesIn, pagesThatUse } from './file-places'
 import type { Finder } from './finder'
 import { PROGRAMS } from './fonts'
 import { withoutWordsInNames } from './fonts/names-in-program'
@@ -24,7 +24,7 @@ function refuseFontsThatAreOnlyNamed(document: PDFDocument, finder: Finder): voi
     if (isNamedSo && !PROGRAMS.some((key) => descriptor.has(key)))
       throw new LeftoverError(
         'What was removed is in the name of a font that the file does not hold',
-        [],
+        pagesThatUse(document, new Set([dict])),
       )
   }
 }

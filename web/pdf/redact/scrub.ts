@@ -11,7 +11,7 @@ import { isText, name, type Text } from '../compose/objects'
 import { dropActionsWith } from './actions'
 import { LeftoverError, type RedactedPlace } from './area'
 import { contentOf, fill, replaced, unpacked, withContent, type Change } from './content'
-import { knownPlacesIn, propertiesOf } from './file-places'
+import { knownPlacesIn, placeFinderOf, propertiesOf } from './file-places'
 import type { Finder } from './finder'
 import { isKept, type Kept } from './kept'
 import { maskedMarkup } from './markup'
@@ -129,7 +129,7 @@ class Scrubber {
         under === 'XFA'
           ? 'The file holds its form a second time, in the form of XFA, and what was removed is still written there'
           : `What was removed is still written in a part of the file that cannot be changed (${under})`,
-        [],
+        placeFinderOf(this.document)(place),
       )
     this.touch(place)
     const said = readingsOf(unpacked(stream)).find(

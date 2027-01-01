@@ -262,9 +262,9 @@ describe('a font of a cleared file', () => {
 
   test('refuses when its program cannot be read', async () => {
     const broken = simple('TrueType', '', 'FontFile2', stream('not a font'))
-    await expect(emptied(fileOf(broken, STILL_DRAWN), fileOf(broken, ALL))).rejects.toThrow(
-      LeftoverError,
-    )
+    const refused = emptied(fileOf(broken, STILL_DRAWN), fileOf(broken, ALL))
+    await expect(refused).rejects.toThrow(LeftoverError)
+    await expect(refused).rejects.toMatchObject({ places: [{ page: 0 }] })
   })
 
   test('is not the same when one of its letters is drawn in another way', async () => {

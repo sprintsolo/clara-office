@@ -1,4 +1,12 @@
-import { PDFDict, PDFName, PDFNumber, type PDFDocument, type PDFObject } from 'pdf-lib'
+import {
+  PDFArray,
+  PDFDict,
+  PDFName,
+  PDFNumber,
+  PDFPageLeaf,
+  type PDFDocument,
+  type PDFObject,
+} from 'pdf-lib'
 import {
   at,
   dictAt,
@@ -84,13 +92,37 @@ export function knownPlacesIn(document: PDFDocument): Map<PDFDict, RedactedPlace
   return places
 }
 
+const LEADS_BACK = ['Parent', 'P'].map(name)
+
+export function pagesThatUse(
+  document: PDFDocument,
+  parts: ReadonlySet<PDFObject>,
+): RedactedPlace[] {
+  const usesOne = (page: PDFPageLeaf) => {
+    const seen = new Set<PDFObject>()
+    const left: PDFObject[] = [page]
+    while (left.length > 0) {
+      const next = document.context.lookup(left.pop())
+      if (!next || seen.has(next) || (next instanceof PDFPageLeaf && next !== page)) continue
+      if (parts.has(next)) return true
+      seen.add(next)
+      if (next instanceof PDFArray) left.push(...next.asArray())
+      for (const [key, value] of dictOf(next)?.entries() ?? [])
+        if (!LEADS_BACK.includes(key)) left.push(value)
+    }
+    return false
+  }
+  return document.getPages().flatMap(({ node }, page) => (usesOne(node) ? { page } : []))
+}
+
 export function placeFinderOf(document: PDFDocument): (place: Place) => RedactedPlace[] {
   const known = knownPlacesIn(document)
   const properties = propertiesOf(document)
   return ({ dict, top, at }) => {
     const place = known.get(dict) ?? known.get(top)
     if (place) return [place]
-    return dict === properties && at instanceof PDFName ? [{ property: at.decodeText() }] : []
+    if (dict === properties && at instanceof PDFName) return [{ property: at.decodeText() }]
+    return pagesThatUse(document, new Set([dict]))
   }
 }
 
