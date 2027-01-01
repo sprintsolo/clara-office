@@ -1,4 +1,5 @@
 import { MACINTOSH_GLYPHS } from './names'
+import { byNewNumber, type Numbers } from './numbers'
 import { u16, u16s, u32, u32s } from './sfnt'
 
 export type GlyphMap = {
@@ -116,9 +117,16 @@ const WRITERS = new Map<number, (glyphs: GlyphMap['glyphs']) => Buffer>([
   ],
 ])
 
-export function writtenGlyphMaps(maps: readonly GlyphMap[], kept: ReadonlySet<number>): Buffer {
+export function writtenGlyphMaps(maps: readonly GlyphMap[], kept: Numbers): Buffer {
   const written = maps.map(({ format, glyphs }) =>
-    WRITERS.get(format)!(new Map([...glyphs].filter(([, glyph]) => kept.has(glyph)))),
+    WRITERS.get(format)!(
+      new Map(
+        Array.from(glyphs).flatMap(([code, glyph]) => {
+          const now = kept.get(glyph)
+          return now === undefined ? [] : [[code, now]]
+        }),
+      ),
+    ),
   )
   let start = 4 + 8 * maps.length
   const records = maps.map(({ platform, encoding }, index) => {
@@ -148,17 +156,18 @@ export function glyphNamesIn(table: Buffer | undefined): readonly string[] {
 
 export function writtenGlyphNames(
   table: Buffer,
-  names: readonly string[],
-  kept: ReadonlySet<number>,
+  nameOf: (old: number) => string,
+  kept: Numbers,
   count: number,
 ): Buffer {
   const own: string[] = []
-  const indexes = Array.from({ length: count }, (_, glyph) => {
-    const name = kept.has(glyph) && names[glyph]
-    if (!name) return 0
+  const indexes = Array<number>(count).fill(0)
+  for (const [old, glyph] of byNewNumber(kept)) {
+    const name = nameOf(old)
+    if (!name) continue
     const known = MACINTOSH_GLYPHS.indexOf(name)
-    return known < 0 ? MACINTOSH_GLYPHS.length + own.push(name) - 1 : known
-  })
+    indexes[glyph] = known < 0 ? MACINTOSH_GLYPHS.length + own.push(name) - 1 : known
+  }
   return Buffer.concat([
     u32s(OWN_NAMES),
     table.subarray(4, HEADER),

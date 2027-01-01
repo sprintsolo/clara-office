@@ -4,7 +4,10 @@ export type Letter = {
   unicode: number
   width: number
   box: readonly [left: number, bottom: number, width: number, height: number]
+  parts?: readonly number[]
 }
+
+export const TAGGED = 'AAAAAA+Letters'
 
 const u8 = (...values: number[]) => Buffer.from(values)
 const u16 = (...values: number[]) => {
@@ -61,9 +64,9 @@ export function type1Of(letters: readonly Letter[]): Buffer {
     const bytes = coded(Buffer.concat(code), KEY_OF_GLYPH)
     return Buffer.concat([Buffer.from(`/${name} ${bytes.length} RD `), bytes, Buffer.from(' ND\n')])
   })
-  const clear = `%!PS-AdobeFont-1.0: Letters
+  const clear = `%!PS-AdobeFont-1.0: ${TAGGED}
 11 dict begin
-/FontName /Letters def
+/FontName /${TAGGED} def
 /PaintType 0 def
 /FontType 1 def
 /FontMatrix [0.001 0 0 0.001 0 0] readonly def
@@ -114,7 +117,7 @@ export function cffOf(letters: readonly Letter[]): Buffer {
   const charset = Buffer.concat([u8(0), u16(...letters.map((_, at) => FIRST_OWN_STRING + at))])
   const encoding = u8(0, letters.length, ...letters.map(({ code }) => code))
   const names = index(letters.map(({ name }) => Buffer.from(name)))
-  const head = Buffer.concat([u8(1, 0, 4, 4), index([Buffer.from('Letters')])])
+  const head = Buffer.concat([u8(1, 0, 4, 4), index([Buffer.from(TAGGED)])])
   const top = (start: number) => {
     const [charsetAt, encodingAt, outlinesAt, privateAt] = endsOf(
       [charset, encoding, outlines],
@@ -149,7 +152,7 @@ export function cffByNumberOf(letters: readonly Letter[]): Buffer {
   const charset = Buffer.concat([u8(0), u16(...letters.map((_, at) => at + 1))])
   const select = u8(0, 0, ...letters.map(() => 1))
   const names = index(Buffer.from('Adobe'), Buffer.from('Identity'))
-  const head = Buffer.concat([u8(1, 0, 4, 4), index(Buffer.from('Letters'))])
+  const head = Buffer.concat([u8(1, 0, 4, 4), index(Buffer.from(TAGGED))])
   const restFrom = (start: number) => {
     const [charsetAt, selectAt, outlinesAt, dictsAt] = endsOf([charset, select, outlines], start)
     const dictsOf = (privateAt: number) =>
@@ -167,24 +170,39 @@ export function cffByNumberOf(letters: readonly Letter[]): Buffer {
   return Buffer.concat([head, top, names, u16(0), ...rest])
 }
 
-export function trueTypeOf(letters: readonly Letter[]): Buffer {
+const [ARE_PLACES, MORE_FOLLOW] = [2, 0x20]
+const partOf = (glyph: number, index: number, all: readonly number[]) =>
+  u16(ARE_PLACES | (index < all.length - 1 ? MORE_FOLLOW : 0), glyph, 0)
+
+type Box = Letter['box']
+const NOTHING: Box = [0, 0, 0, 0]
+export function trueTypeOf(letters: readonly Letter[], unknown = NOTHING): Buffer {
   const count = letters.length + 1
-  const outlines = [
-    Buffer.alloc(0),
-    ...letters.map(({ box: [x, y, w, h] }) =>
-      Buffer.concat([
-        u16(1, x, y, x + w, y + h, 3, 0),
-        u8(1, 1, 1, 1),
-        ...[u16(x, 0, w, 0), u16(y, h, 0, -h)],
-      ]),
-    ),
-  ]
-  const first = Math.min(...letters.map(({ unicode }) => unicode))
+  const outlineOf = ([x, y, w, h]: Box, parts?: readonly number[]) => {
+    const size = [x, y, x + w, y + h]
+    if (parts) return Buffer.concat([u16(-1, ...size), ...parts.map(partOf)])
+    if (!w && !h) return Buffer.alloc(0)
+    return Buffer.concat([
+      u16(1, ...size, 3, 0),
+      u8(1, 1, 1, 1),
+      ...[u16(x, 0, w, 0), u16(y, h, 0, -h)],
+    ])
+  }
+  const outlines = [outlineOf(unknown), ...letters.map(({ box, parts }) => outlineOf(box, parts))]
   const ofMacintosh = Buffer.alloc(256)
   letters.forEach(({ code }, at) => (ofMacintosh[code] = at + 1))
+  const byUnicode = letters
+    .map(({ unicode }, at) => ({ unicode, glyph: at + 1 }))
+    .sort((a, b) => a.unicode - b.unicode)
+  const segments = [...byUnicode, { unicode: 0xffff, glyph: 0x10000 }]
+  const [ends, steps] = [
+    segments.map(({ unicode }) => unicode),
+    segments.map(({ unicode, glyph }) => glyph - unicode),
+  ]
+  const size = 16 + 8 * segments.length
   const ofWindows = [
-    u16(4, 32, 0, 4, 4, 1, 0),
-    ...[u16(first + letters.length - 1, 0xffff, 0), u16(first, 0xffff), u16(1 - first, 1, 0, 0)],
+    u16(4, size, 0, 2 * segments.length, 0, 0, 0, ...ends, 0, ...ends, ...steps),
+    u16(...segments.map(() => 0)),
   ]
   const tables: [string, Buffer][] = [
     [
@@ -206,6 +224,7 @@ export function trueTypeOf(letters: readonly Letter[]): Buffer {
     ['hmtx', u16(500, 0, ...letters.flatMap(({ width, box: [x] }) => [width, x]))],
     ['loca', u32(...endsOf(outlines))],
     ['maxp', Buffer.concat([u32(0x00010000), u16(count, 4, 1, 0, 0, 2), Buffer.alloc(16)])],
+    ['name', Buffer.concat([u16(0, 1, 18, 1, 0, 0, 6, TAGGED.length, 0), Buffer.from(TAGGED)])],
     [
       'post',
       Buffer.concat([

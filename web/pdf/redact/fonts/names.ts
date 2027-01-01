@@ -108,11 +108,11 @@ export const ENCODINGS: ReadonlyMap<string, NameOfCode> = new Map([
 
 const macintosh = new TextDecoder('macintosh')
 const LETTERS = new Map<string, number>([
-  ...Array.from({ length: 224 }, (_, index): [string, number] => [
-    macintoshName(index + 32) ?? '',
-    macintosh.decode(Uint8Array.of(index + 32)).codePointAt(0)!,
-  ]),
-  ...Object.values(Encodings)
+  ...Array.from({ length: 224 }, (_, index) => index + 32).flatMap((code): [string, number][] => {
+    const called = macintoshName(code)
+    return called ? [[called, macintosh.decode(Uint8Array.of(code)).codePointAt(0)!]] : []
+  }),
+  ...[Encodings.WinAnsi, Encodings.Symbol]
     .flatMap(lettersIn)
     .map(({ name, letter }): [string, number] => [name, letter]),
   ['space', 0x20],
@@ -128,6 +128,9 @@ const ACCENTS = new Map<string, number>([
   ['dotaccent', 0x307], ['dot', 0x307], ['dieresis', 0x308], ['ring', 0x30a], ['hungarumlaut', 0x30b],
   ['caron', 0x30c], ['commaaccent', 0x327], ['cedilla', 0x327], ['ogonek', 0x328],
 ])
+
+export const isNumberOfLetter = (name: string): boolean =>
+  /^(?:afii\d{3,5}|SF\d{6}|H\d{5})$/.test(name)
 
 export function letterNamed(called: string): number | undefined {
   const name = called.replace(/(?<=.)\..*/, '')

@@ -1,13 +1,12 @@
 import { PDFArray, PDFDict, PDFName, PDFRawStream, type PDFDocument } from 'pdf-lib'
 import { at, dictAt, dictsIn, isText, name } from '../compose/objects'
 import { LeftoverError } from './area'
-import { fill, unpacked } from './content'
 import { drop } from './drop'
 import { knownPlacesIn, pagesThatUse } from './file-places'
 import type { Finder } from './finder'
 import { PROGRAMS } from './fonts'
-import { withoutWordsInNames } from './fonts/names-in-program'
-import { descendantOf } from './fonts/open-type'
+import { changeNames } from './fonts/names-in-program'
+import { descendantOf } from './fonts/order'
 import { pictureWithoutNotes } from './picture-notes'
 import { saidByName } from './said'
 import type { Changed } from './scrub'
@@ -44,6 +43,14 @@ const certificatesIn = (signature: PDFDict) =>
 export const textsOfSignatures = (document: PDFDocument): string[] =>
   [...dictsIn(document)].filter(isSigned).flatMap(certificatesIn).flatMap(readingsAmid)
 
+const withoutWords = (finder: Finder) => (text: string) =>
+  finder
+    .find(text)
+    .reduce(
+      (left, { start, end }) => left.slice(0, start) + 'x'.repeat(end - start) + left.slice(end),
+      text,
+    )
+
 export function dropNotes(
   document: PDFDocument,
   finder: Finder,
@@ -76,13 +83,7 @@ export function dropNotes(
   )
   for (const program of programs) {
     if (!(program instanceof PDFRawStream)) continue
-    const bytes = Buffer.from(unpacked(program))
-    const left = withoutWordsInNames(bytes, finder, isUnwanted)
-    if (left.equals(bytes)) continue
-    fill(program, left)
-    if (program.dict.has(name('Length1')) && left.length !== bytes.length)
-      program.dict.set(name('Length1'), context.obj(left.length))
-    count++
+    if (changeNames(program, withoutWords(finder), isUnwanted)) count++
   }
   return { count, changed }
 }

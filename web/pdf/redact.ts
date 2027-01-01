@@ -229,7 +229,10 @@ export async function redactForGood(
   if (!(await drawTheSame(cut, finished, fonts)))
     throw new LeftoverError(
       'A font cannot be cleaned of the removed letters without changing the others',
-      pagesThatUse(document, new Set(fonts.map((font) => document.context.lookup(font)!))),
+      pagesThatUse(
+        document,
+        new Set(Array.from(fonts.keys(), (font) => document.context.lookup(font)!)),
+      ),
     )
   return {
     bytes: finished,
