@@ -65,7 +65,7 @@ import {
 } from './saved-files'
 import { untilSavesEndInPage } from './saves-in-page'
 import { hideWhatIsTakenAway, showWhatIsGivenBack } from './shown'
-import { extractVideoPoster, type VideoPosterRequest } from './video-poster'
+import type { VideoPosterRequest } from './video-poster'
 import { lockDocument, unlockDocument } from './viewing'
 
 const LABELS = {
@@ -350,7 +350,8 @@ async function openPage(
       async external(options) {
         window.open((options as { url: string }).url, '_blank', 'noopener,noreferrer')
       },
-      'video-poster': (options) => extractVideoPoster(options as VideoPosterRequest),
+      'video-poster': async (options) =>
+        (await import('./video-poster')).extractVideoPoster(options as VideoPosterRequest),
       async keep(options) {
         const { name, value } = options as { name: string; value: string | Uint8Array | null }
         try {
