@@ -107,6 +107,7 @@ function letterAt(pdfium: Pdfium, text: number, index: number): string | undefin
 }
 
 type Drawn = readonly { text: number; index: number }[]
+type Place = Omit<Glyph, 'text' | 'style'>
 
 /**
  * PDFium shares the room of the first letters out evenly among those of a text that the file gives
@@ -146,6 +147,7 @@ function* glyphsOf(
 ): Generator<Glyph | 'end' | 'space'> {
   const styleOf = readerOfStyles(pdfium, text, room)
   const count = pdfium.FPDFText_CountChars(text)
+  let last: { drawn: Drawn; by: Measured; glyph?: Place } | undefined
   for (let index = 0; index < count; index++) {
     const isHyphen = HYPHENS_AT_THE_END.includes(unsignedCodeOf(pdfium, text, index))
     const letter = letterAt(pdfium, text, index)
@@ -158,20 +160,30 @@ function* glyphsOf(
       yield 'space'
       continue
     }
-    const measured = styleOf(index)
-    const all = drawnAt(index).flatMap((each) => measure(pdfium, each, measured, room) ?? [])
-    const [first] = all
-    if (!first) continue
-    yield {
-      ...first,
-      text: letter,
-      style: measured.style,
+    const [drawn, by] = [drawnAt(index), styleOf(index)]
+    if (last?.drawn !== drawn || last.by !== by)
+      last = { drawn, by, glyph: measureTogether(pdfium, drawn, by, room) }
+    if (!last.glyph) continue
+    yield { ...last.glyph, text: letter, style: by.style }
+    if (isHyphen) yield 'end'
+  }
+}
+
+function measureTogether(
+  pdfium: Pdfium,
+  drawn: Drawn,
+  measured: Measured,
+  room: number,
+): Place | undefined {
+  const all = drawn.flatMap((each) => measure(pdfium, each, measured, room) ?? [])
+  return (
+    all[0] && {
+      ...all[0],
       rect: around(all.map(({ rect }) => rect)),
       start: Math.min(...all.map(({ start }) => start)),
       end: Math.max(...all.map(({ end }) => end)),
     }
-    if (isHyphen) yield 'end'
-  }
+  )
 }
 
 function measure(
@@ -179,7 +191,7 @@ function measure(
   { text, index }: Drawn[number],
   { style, isTurnedByItsSize }: Measured,
   room: number,
-): Omit<Glyph, 'text' | 'style'> | undefined {
+): Place | undefined {
   const doubleAt = (index: number) => pdfium.memory.HEAPF64[(room >> 3) + index]!
   const advance = rectFrom(pdfium, (start) => pdfium.FPDFText_GetLooseCharBox(text, index, start))
   if (!advance) return
