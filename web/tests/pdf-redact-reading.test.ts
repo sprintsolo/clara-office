@@ -29,6 +29,20 @@ describe('letters at the edge of an area', () => {
     expect(await textOf(bytes)).toBe('zero, now')
   })
 
+  test('do not reach into what is drawn black when they are of the next line', async () => {
+    const file = pdfOf([{ drawing: `${text(NAME, 100, 110)}${text('Oliver', 100, 97)}` }])
+    const { bytes, areas } = await redactForGood(
+      file,
+      [{ page: 0, rect: [98, 105, 202, 122] }],
+      REFUSE,
+    )
+    expect(await textOf(bytes)).toBe('Oliver')
+    const [left, bottom, right, top] = areas[0]!.rect
+    expect([left, right, top]).toEqual([98, 202, 122])
+    expect(bottom).toBeGreaterThan(105)
+    expect(bottom).toBeLessThan(108)
+  })
+
   const inKorean = (words: string, x: number, y: number) =>
     `BT /K 40 Tf ${x} ${y} Td <${Buffer.from(words, 'utf16le').swap16().toString('hex')}> Tj ET\n`
   const korean = (drawing: string) =>
@@ -60,6 +74,15 @@ describe('letters at the edge of an area', () => {
     expect(message).toBe('Letters that stand outside of the areas would change as well')
     expect(places).toEqual([{ page: 0, rect: expect.any(Array) as Area['rect'] }])
   })
+})
+
+test('a name is found that a small letter above the line follows', async () => {
+  const note = 'BT /F 7 Tf 118 24 Td (a) Tj ET\n'
+  const file = pdfOf([
+    { drawing: text(NAME, 100, 200) },
+    { drawing: `${text(NAME, 20, 20)}${note}` },
+  ])
+  expect((await refusalOf(file, [ON_FIRST_PAGE])).places).toHaveLength(1)
 })
 
 test('letters of Arabic that are drawn as one are read in their order', async () => {
@@ -234,6 +257,7 @@ describe('letters that the file does not name, outside of the areas', () => {
 
   test.each([
     ['as many as the word has', beside(signs('ABCDEFG'))],
+    ['each in a cell of its own', beside(signs('ABCDEFG').replace('12 Tf', '12 Tf 8 Tc'))],
     ['one inside of the word', griffith],
     [
       'in a pattern',

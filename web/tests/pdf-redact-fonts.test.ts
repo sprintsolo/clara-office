@@ -9,11 +9,21 @@ import {
 import { describe, expect, test } from 'vitest'
 import { chainPdfium, loadPdfium, withDocument } from '../../apps/pdf/src/main/text-edit'
 import { pdfOf, stream } from '../library/files/tests/pdfs'
+import { redactForGood } from '../pdf/redact'
 import { LeftoverError } from '../pdf/redact/area'
 import { drawnCodesOf } from '../pdf/redact/drawn-codes'
 import { drawnFontsOf, drawTheSame, emptyFonts } from '../pdf/redact/fonts'
 import { pixelsOf } from '../pdf/redact/pixels'
-import { cffByNumberOf, cffOf, decodedType1, trueTypeOf, type1Of, type Letter } from './small-fonts'
+import { everythingIn, glyphFont, inGlyphs, NAME, ON_FIRST_PAGE, REFUSE } from './redacted-pdfs'
+import {
+  cffByNumberOf,
+  cffOf,
+  decodedType1,
+  FIRST_OWN_STRING,
+  trueTypeOf,
+  type1Of,
+  type Letter,
+} from './small-fonts'
 
 const [ALPHA, BETA, GAMMA, DELTA] = [65, 66, 67, 68]
 const LETTERS: readonly Letter[] = [
@@ -190,6 +200,55 @@ describe.each(
     const left = unpacked(programIn(document).stream)!
     for (const width of [613, 811])
       expect(left.includes(Buffer.of(width >> 8, width & 0xff))).toBe(false)
+  })
+})
+
+test.each([
+  ['a CFF font', FIRST_OWN_STRING],
+  ['a CFF font with nothing for the letters that it left out', 1],
+])('the program of %s does not keep the list of names that HarfBuzz wrote', async (kind, first) => {
+  const { document } = await emptied(fileOf(KINDS[kind]!, STILL_DRAWN), fileOf(KINDS[kind]!, ALL))
+  const alphaToGamma = Buffer.of(1, first >> 8, first & 0xff, 2)
+  expect(unpacked(programIn(document).stream)!.includes(alphaToGamma)).toBe(false)
+})
+
+describe('the letters of a removed name are in no font', () => {
+  const [HEADER, H_OF_HARRIET] = ['beginbfchar', /<0048>/]
+  const removedFrom = async (file: Uint8Array) => {
+    const { bytes } = await redactForGood(file, [ON_FIRST_PAGE], REFUSE)
+    const left = await load(bytes)
+    return { maps: await everythingIn(bytes), program: unpacked(programIn(left).stream)! }
+  }
+  const letter = pdfOf(
+    [{ drawing: inGlyphs(NAME, 100, 200) + inGlyphs('May', 20, 20), fonts: '/G 100 0 R' }],
+    glyphFont(100),
+  )
+
+  test('when another page draws with the same program in a font of its own', async () => {
+    const font = glyphFont(100)
+    const file = pdfOf(
+      [
+        { drawing: inGlyphs(NAME, 100, 200), fonts: '/G 100 0 R' },
+        { drawing: inGlyphs('May', 20, 20), fonts: '/G 105 0 R' },
+      ],
+      [...font, font[0]!],
+    )
+    const [alone, shared] = [await removedFrom(letter), await removedFrom(file)]
+    expect(shared.program).toEqual(alone.program)
+    expect(shared.maps).toContain(HEADER)
+    expect(shared.maps).not.toMatch(H_OF_HARRIET)
+  })
+
+  test('when the file wrote the font a second time under its number', async () => {
+    const again = Buffer.from(letter)
+      .toString('latin1')
+      .replace(/\b(10[0-4]) 0 (obj|R)/g, '$1 1 $2')
+    const [once, twice] = [
+      await removedFrom(letter),
+      await removedFrom(Buffer.from(again, 'latin1')),
+    ]
+    expect(twice.program).toEqual(once.program)
+    expect(twice.maps).not.toMatch(H_OF_HARRIET)
   })
 })
 
