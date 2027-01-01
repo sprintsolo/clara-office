@@ -58,7 +58,7 @@ export function releaseVersion(tag, packageVersion) {
 
 const libraryRows = (
   version,
-) => `| \`clara-office-files-${version}.tgz\` | For Node.js programs: reads, edits and joins Word, Excel and PowerPoint files, and reads PDFs |
+) => `| \`clara-office-files-${version}.tgz\` | For Node.js programs: reads, edits and joins Word, Excel, PowerPoint and PDF files |
 | \`clara-office-render-${version}.tgz\` | For Node.js programs: makes PDFs and pictures of them, with a Chromium on the server, and pictures of PDFs without one |
 `
 
