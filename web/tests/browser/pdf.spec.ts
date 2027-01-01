@@ -238,6 +238,6 @@ test('a scanned page is shown as it is, and nothing starts by itself', async ({ 
   await draw(page, page, 'Rectangle', [0.4, 0.4], [0.6, 0.6])
   await expect(page.getByText('Unsaved', { exact: true })).toBeVisible()
   await expect(page.getByText(/recogni|OCR/i)).toHaveCount(0)
-  expect(requests.filter((path) => /pdfium|harfbuzz|ocr|tesseract/i.test(path))).toEqual([])
+  expect(requests.filter((path) => /pdfium|harfbuzz|recogni|onnx|ort-wasm/i.test(path))).toEqual([])
   expect(problems).toEqual([])
 })

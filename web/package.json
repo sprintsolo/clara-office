@@ -38,6 +38,7 @@
     "events": "^3.3.0",
     "fflate": "^0.8.4",
     "hunspell-wasm": "^0.3.0",
+    "onnxruntime-web": "^1.31.1",
     "path-browserify": "^1.0.1"
   },
   "devDependencies": {

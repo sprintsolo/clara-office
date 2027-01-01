@@ -191,6 +191,7 @@ test('a scanned page becomes a picture, and the person is told', async ({ page }
   await openPdf(page, sample('scanned.pdf'), 'scanned.pdf')
   await isReady(page)
   await convert(page, 'Word')
+  await press(page, 'Keep as pictures')
   await expect.poll(() => downloads.length).toBe(1)
   expect(officeFile(await downloads[0]!.bytes).pictures).toBe(1)
   await expect(dialog(page)).toContainText('Scanned document detected')

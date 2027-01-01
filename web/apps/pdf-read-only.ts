@@ -8,6 +8,7 @@ import {
   MAY_EXPORT_PICTURES,
   MAY_OPEN_AGAIN,
   MAY_PRINT,
+  MAY_RECOGNIZE,
   SAVE_TO_APPLICATION,
 } from '../runtime/pdf-channels'
 import { shownPdf } from './pdf-document'
@@ -34,6 +35,7 @@ const REQUESTS_THAT_READ: string[] = [
   PDF_CHANNELS.listSignatures,
   PDF_CHANNELS.surveyPages,
   PDF_CHANNELS.collectGarbage,
+  PDF_CHANNELS.ocrPage,
   PDF_CHANNELS.pageImagePng,
   PDF_CHANNELS.pagePreviewPng,
   PDF_CHANNELS.savedStampPicture,
@@ -60,6 +62,7 @@ const REQUESTS_THAT_READ: string[] = [
   MAY_EXPORT_PICTURES,
   MAY_OPEN_AGAIN,
   MAY_PRINT,
+  MAY_RECOGNIZE,
 ]
 const REFUSAL = 'the document is open for viewing only, so it cannot be changed or saved'
 

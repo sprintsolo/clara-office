@@ -344,8 +344,7 @@ test('PDF: no ribbon tab, right-click menu or bar beside a selection offers a bu
   test.setTimeout(120_000)
   const problems = await open(page, 'pdf', 'guide.pdf')
   await isReady(page)
-  const expectNoBuiltInAi = (place: string) =>
-    expectNoTraceOf(/AI|번역|요약|텍스트 인식|OCR|Genspark/, page, place)
+  const expectNoBuiltInAi = (place: string) => expectNoTraceOf(/AI|번역|요약|Genspark/, page, place)
   const { walked, walkNewTabs } = ribbonWalk(page, page.locator('.ribbon-tab'), expectNoBuiltInAi)
   await walkNewTabs('홈')
   expect(walked.join(' · ')).toBe('홈 · 주석 · 편집 · 페이지 · 보기 · Fill Form · Form Design')
