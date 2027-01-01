@@ -79,10 +79,10 @@ export async function redacted(
   fills: Fills = [],
 ): Promise<Uint8Array> {
   const { LeftoverError, redactForGood } = await import('../pdf/redact')
-  const areas = regions.map(({ pageIndex, rect }) => ({ page: pageIndex, rect }))
+  const wanted = regions.map(({ pageIndex, rect }) => ({ page: pageIndex, rect }))
   try {
     const unsigned = await withoutSignatures(file)
-    const { bytes, stillShown, unread, changed } = await redactForGood(unsigned, areas, {
+    const { bytes, areas, stillShown, unread, changed } = await redactForGood(unsigned, wanted, {
       elsewhere: 'keep',
       unreadableFiles: 'refuse',
     })

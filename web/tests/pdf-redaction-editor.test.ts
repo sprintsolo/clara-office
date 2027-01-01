@@ -200,6 +200,13 @@ test.each([
   expect(takeRedactionReport()).toEqual({ ...NOTHING_TO_TELL, seen: [1] })
 })
 
+test('an area that touches the next line leaves that line as it was', async () => {
+  const file = pdfOf([{ drawing: `${withName.drawing}${text('Gripping story', 100, 215)}` }])
+  const redacted = await redact(file, [{ pageIndex: 0, rect: [98, 196, 202, 214] }])
+  expect((await partsOf(redacted)).texts).toEqual(['Gripping story'])
+  expect(takeRedactionReport()).toEqual(NOTHING_TO_TELL)
+})
+
 test('a page that is drawn in another way outside of the areas is found', async () => {
   const rule = (y: number) => `2 w 20 ${y} m 380 ${y} l S`
   const before = pdfOf([{ drawing: `${withName.drawing} ${rule(50)}` }, withName])
