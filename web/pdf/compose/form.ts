@@ -264,6 +264,25 @@ export function addForm({ catalog, context }: PDFDocument, added: PDFDict | unde
   }
 }
 
+export const hasXfa = (document: PDFDocument): boolean =>
+  formOf(document)?.has(name('XFA')) ?? false
+
+export const arePagesMadeByXfa = (document: PDFDocument): boolean =>
+  at(document.catalog, 'NeedsRendering') === PDFBool.True && hasXfa(document)
+
+/** A signature holds for the bytes of the file that was signed (ISO 32000-2, 12.8.1). */
+export function dropSignatures(document: PDFDocument): boolean {
+  let isSigned = false
+  for (const field of dictsIn(document)) {
+    if (!field.has(name('V')) || typeOf(field) !== name('Sig')) continue
+    isSigned ||= at(field, 'V') instanceof PDFDict
+    field.delete(name('V'))
+  }
+  for (const key of ['Perms', 'DSS']) document.catalog.delete(name(key))
+  formOf(document)?.delete(name('SigFlags'))
+  return isSigned
+}
+
 /** The other way in which a form can be written. It describes all pages of the file together. */
 export function dropXfa(document: PDFDocument): boolean {
   document.catalog.delete(name('NeedsRendering'))

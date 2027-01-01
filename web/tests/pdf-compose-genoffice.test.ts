@@ -103,6 +103,13 @@ describe('GenOffice alone deletes a page', () => {
   })
 })
 
+test('GenOffice alone takes pages without the form that makes them, and says nothing', async () => {
+  const bytes = await extractPagesBytes(withXfa({ makesPages: true }), [0])
+  const { texts } = await partsOf(bytes)
+  expect(texts).toEqual(['A form'])
+  expect(Buffer.from(bytes).includes('/XFA')).toBe(false)
+})
+
 test('GenOffice alone gives a page that it moves the label of another', async () => {
   const { bytes } = await applySaveRequest(contract, edited({ markups: [], pageOrder: [2, 0, 1] }))
   const { texts, labels } = await partsOf(bytes)

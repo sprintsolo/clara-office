@@ -1,12 +1,21 @@
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { PDFName, decodePDFRawStream } from 'pdf-lib'
 import { expect, test, vi } from 'vitest'
 import { decryptDocument, encryptDocument } from '../../apps/pdf/src/main/pdf-crypt'
 import { readPdfText } from '../../apps/pdf/src/main/read-text'
 import {
   applySaveRequest,
+  cropPagesIn,
+  editPdfFile,
   extractPagesBytes,
   mergePagesBytes,
+  mergePdfBytes,
+  setPageSizeIn,
   splitPagesBytes,
+  splitPdfBytes,
 } from '../../apps/pdf/src/main/save-pdf'
 import { listPageImages } from '../../apps/pdf/src/main/image-edit'
 import {
@@ -70,8 +79,28 @@ test('GenOffice makes no new file from the pages of a locked PDF', async () => {
   const file = sample('form-locked.pdf')
   const sheets = { perSheet: 2, direction: 'horizontal', separator: false } as const
   await expect(extractPagesBytes(file, [0])).rejects.toThrow('encrypted')
+  await expect(splitPdfBytes(file, 1)).rejects.toThrow('encrypted')
+  await expect(mergePdfBytes(file, [sample('form.pdf')])).rejects.toThrow('encrypted')
   await expect(mergePagesBytes(file, sheets)).rejects.toThrow('encrypted')
   await expect(splitPagesBytes(file, 2)).rejects.toThrow('encrypted')
+})
+
+test('GenOffice changes no page of a locked PDF at once', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'pdf-lock-'))
+  const path = join(folder, 'locked.pdf')
+  copyFileSync(fileURLToPath(new URL('samples/form-locked.pdf', import.meta.url)), path)
+  try {
+    await expect(editPdfFile(path, (pdf) => setPageSizeIn(pdf, 420, 595))).rejects.toThrow(
+      'encrypted',
+    )
+    const half = { l: 0, t: 0, r: 1, b: 0.5 }
+    await expect(editPdfFile(path, (pdf) => cropPagesIn(pdf, [0], half))).rejects.toThrow(
+      'encrypted',
+    )
+    expect(new Uint8Array(readFileSync(path))).toEqual(sample('form-locked.pdf'))
+  } finally {
+    rmSync(folder, { recursive: true })
+  }
 })
 
 test('GenOffice cannot compare with a locked PDF', async () => {

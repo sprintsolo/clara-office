@@ -292,5 +292,5 @@ export async function lockAgain(
 ): Promise<Uint8Array> {
   const document = await PDFDocument.load(bytes, { updateMetadata: false })
   encryptDocumentWithOriginalProtection(document, protection)
-  return document.save({ useObjectStreams: false })
+  return document.save({ useObjectStreams: false, updateFieldAppearances: false })
 }

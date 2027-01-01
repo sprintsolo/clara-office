@@ -11,25 +11,25 @@ let panel: Panel | null = null
 let ribbon: PdfRibbonHost | null = null
 let whenDrawn: (() => void)[] = []
 
+const listeners = new Set<() => void>()
+export function onPanelShown(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
 export function showPanel(shown: Panel): () => void {
   panel = shown
+  listeners.forEach((listener) => listener())
   return () => {
     panel = null
     whenDrawn.forEach((tell) => tell())
     whenDrawn = []
   }
 }
-type Document = NonNullable<ReturnType<PdfAppDeps['doc']>>
-let protection: { of: Document; willBeLocked: boolean } | null = null
-export function noteProtection(willBeLocked: boolean): void {
-  const of = panel?.api.doc()
-  if (of) protection = { of, willBeLocked }
-}
-/** GenOffice opens the file again after a save, so what is noted for this document is not in the file yet. */
-export async function isLockedOnceSaved(): Promise<boolean> {
-  const shown = present().api.doc()!
-  if (protection?.of === shown) return protection.willBeLocked
-  return (await shown.getPermissions()) !== null
+export function hasPagesNotSaved(): boolean {
+  const pagesInFile = panel?.api.doc()?.numPages
+  if (!panel || pagesInFile === undefined) return false
+  const order = panel.api.pageOrder()
+  return order.length !== pagesInFile || order.some((page, position) => page !== position)
 }
 export const showRibbon = (shown: PdfRibbonHost): void => void (ribbon = shown)
 

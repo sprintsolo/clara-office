@@ -1,6 +1,6 @@
 import { PDFName } from 'pdf-lib'
 import { writeDestinations } from './compose/destinations'
-import { asksForNewLooks, dropXfa, formOf, hasLooks } from './compose/form'
+import { asksForNewLooks, dropSignatures, dropXfa, formOf, hasLooks } from './compose/form'
 import { join } from './compose/join'
 import { writeLabels } from './compose/labels'
 import { at, cutReferencesTo, name } from './compose/objects'
@@ -8,15 +8,24 @@ import { insertBookmarks, movedTo, withoutPages, writeOutline } from './compose/
 import { readFillRecords, writeFillRecords } from './compose/fill-records'
 import { keepInheritedOn, writePages } from './compose/pages'
 import { reduce } from './compose/reduce'
-import { numberFromOne } from './compose/renumber'
-import { openSource, type LostPart, type LostPlace, type Source } from './compose/source'
+import { hasTooHighNumbers, numberFromOne } from './compose/renumber'
+import {
+  hasXfaForm,
+  openInput,
+  PagesMadeByXfa,
+  sourceOf,
+  type LostPart,
+  type LostPlace,
+  type Source,
+} from './compose/source'
 import './names'
 import { dropWhatNothingRefersTo } from './unreferenced'
 import { hasPackedObjects, versionOf, writeLike } from './write'
 
-export type { LostPart }
+export { hasXfaForm, PagesMadeByXfa, type LostPart }
 
 export type PagePick = { input: number; page: number }
+export type ChoosePages = (pagesIn: readonly number[]) => readonly PagePick[]
 export type Renamed = {
   input: number
   what: 'field' | 'attachment' | 'destination'
@@ -38,25 +47,27 @@ const highestVersion = (sources: readonly Source[]): string | undefined =>
 
 export async function composePdf(
   inputs: readonly Uint8Array[],
-  picks: readonly PagePick[],
+  chosen: readonly PagePick[] | ChoosePages,
 ): Promise<Composed> {
+  const opened = await Promise.all(inputs.map(openInput))
+  const picks =
+    typeof chosen === 'function' ? chosen(opened.map(({ pages }) => pages.length)) : chosen
   if (!picks.length) throw new RangeError('A PDF has at least one page.')
   if (new Set(picks.map(({ input, page }) => `${input} ${page}`)).size < picks.length)
     throw new RangeError('A page can be chosen once.')
   const renamed: Renamed[] = []
   const lost: Lost[] = []
-  const sources = await Promise.all(
-    inputs.map((bytes, input) => {
-      const pages = picks.flatMap((pick) => (pick.input === input ? pick.page : []))
-      return openSource(bytes, new Set(pages), (what, places = []) => {
-        if (!lost.some((other) => other.input === input && other.what === what))
-          lost.push({ input, what, places })
-      })
-    }),
-  )
+  const sources = opened.map((each, input) => {
+    const pages = picks.flatMap((pick) => (pick.input === input ? pick.page : []))
+    return sourceOf(each, new Set(pages), (what, places = []) => {
+      if (!lost.some((other) => other.input === input && other.what === what))
+        lost.push({ input, what, places })
+    })
+  })
   const version = highestVersion(sources)
   const fills = sources.map(({ document }) => readFillRecords(document))
   for (const source of sources) {
+    if (dropSignatures(source.document)) source.lose('signatures')
     keepInheritedOn(source.document, source.chosen)
     reduce(source)
     if (dropXfa(source.document)) source.lose('xfa')
@@ -100,7 +111,9 @@ export async function composePdf(
   document.catalog.delete(name('Version'))
   cutReferencesTo(document, base.gone)
   dropWhatNothingRefersTo(document)
-  numberFromOne(document)
   const like = inputs.find(hasPackedObjects) ?? inputs[0]!
+  const written = await writeLike(like, document, version)
+  if (!hasTooHighNumbers(document, written)) return { bytes: written, renamed, lost }
+  numberFromOne(document)
   return { bytes: await writeLike(like, document, version), renamed, lost }
 }

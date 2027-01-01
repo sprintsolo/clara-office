@@ -5,6 +5,7 @@ import { drawPageOnce } from '../../apps/pdf/src/renderer/render-turns'
 import { ipcRenderer } from '../runtime/electron-renderer'
 import { MAY_RECOGNIZE } from '../runtime/pdf-channels'
 import { goOn, isSaveUnderWay, passBegins, wasSavedDuringPass } from './interrupted-pass'
+import { noteUnsavedWords } from './recognized-words'
 
 export * from '../../apps/pdf/src/renderer/ocr-layer'
 
@@ -93,6 +94,7 @@ export const runAutoOcr: typeof original.runAutoOcr = async (pass) => {
       },
       onPage(index, page) {
         read.add(index)
+        if (page.words.length) noteUnsavedWords(doc)
         pass.onPage(index, page)
       },
       onProgress: (done, total) => pass.onProgress(readBefore + done, readBefore + total),

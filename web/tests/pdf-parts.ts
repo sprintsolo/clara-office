@@ -65,8 +65,8 @@ type Bookmark = { title: string; dest: Target; items: readonly Bookmark[] }
 type Annotation = { subtype: string; dest?: Target }
 type FieldPlace = { type: string; page: number; value?: string }
 
-export async function partsOf(file: Uint8Array) {
-  const loading = getDocument({ data: new Uint8Array(file), verbosity: 0 })
+export async function partsOf(file: Uint8Array, password?: string) {
+  const loading = getDocument({ data: new Uint8Array(file), password, verbosity: 0 })
   const pdf = await loading.promise
   const pageOf = async (target: Target | undefined): Promise<number> => {
     const found = typeof target === 'string' ? await pdf.getDestination(target) : target
