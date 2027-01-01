@@ -350,8 +350,15 @@ async function openPage(
       async external(options) {
         window.open((options as { url: string }).url, '_blank', 'noopener,noreferrer')
       },
-      'video-poster': async (options) =>
-        (await import('./video-poster')).extractVideoPoster(options as VideoPosterRequest),
+      async 'video-poster'(options) {
+        try {
+          const { extractVideoPoster } = await import('./video-poster')
+          return await extractVideoPoster(options as VideoPosterRequest)
+        } catch (error) {
+          console.error(error)
+          return null
+        }
+      },
       async keep(options) {
         const { name, value } = options as { name: string; value: string | Uint8Array | null }
         try {

@@ -1,6 +1,6 @@
 import { PDFDict, PDFDocument, PDFName, PDFNull, PDFStream } from 'pdf-lib'
 import { hasXfa } from './compose/form'
-import { arrayAt, at, dictAt, dictsIn, entriesOf, name, textAt } from './compose/objects'
+import { arrayAt, at, dictAt, dictsIn, entriesOf, itemsAt, name, textAt } from './compose/objects'
 import { dropWhatNothingRefersTo } from './unreferenced'
 
 const ALWAYS_NEW = ['Creator', 'Producer', 'CreationDate', 'ModDate', 'Trapped']
@@ -28,7 +28,7 @@ const inPages = (document: PDFDocument, ...keys: string[]) =>
 const FINDERS = {
   tags({ catalog }) {
     const tree = dictAt(catalog, 'StructTreeRoot')
-    return inFile(arrayAt(tree, 'K') !== undefined || dictAt(tree, 'K') !== undefined)
+    return inFile(itemsAt(tree, 'K').length > 0 || dictAt(tree, 'K') !== undefined)
   },
   /** pdf-lib copies the scripts of a page along with it, and not those of the file. */
   scripts: (document) => [

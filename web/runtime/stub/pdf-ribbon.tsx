@@ -230,7 +230,7 @@ export function PdfRibbon({ h }: { h: Host }) {
         <StillThere t={h.t} />
         <PartsLeftOut t={h.t} />
         {(hasNewPages || isWrittenAnew) && h.digitalSignatures.length > 0 && (
-          <SignatureWillGo t={h.t} withPages={hasNewPages} />
+          <SignatureWillGo key={String(hasNewPages)} t={h.t} withPages={hasNewPages} />
         )}
         {isRefused && <SaveFailure t={h.t} reason={error} />}
         {refusal && <Notice t={h.t} text={refusal} onRead={() => setRefusal(null)} />}

@@ -299,6 +299,7 @@ describe.each<Edit>([
 
   test('and nothing that the file did not have', async () => {
     expect(await lostBy(twoPages)).toEqual([])
+    expect(await lostBy(withEntries('/StructTreeRoot << /K [] >>'))).toEqual([])
     const says =
       '/PageMode /UseNone /PageLayout /SinglePage /ViewerPreferences << >> /OpenAction null'
     expect(
