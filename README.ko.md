@@ -303,7 +303,7 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 Firefox와 Safari는 지원하지 않습니다. Firefox 153과 Safari의 엔진인 WebKit 26.5에서 확인한 것은 이렇습니다.
 
 - 워드(Linux에서 한 번): 둘 다 문서를 열고 고치고 저장했습니다. 거기 WebKit에서는 새 문서가 열리지 않았지만, macOS의 WebKit에서는 열렸습니다.
-- PDF(macOS에서 한 번): Firefox에서는 메모, 그리기, 양식, 글, 그림, 찾기, 저장이 Chrome과 같이 되었고, 인쇄도 브라우저의 인쇄 창 앞까지 같았습니다. WebKit에서도 같은 것이 되었습니다. 다만 첨부 파일 목록에 크기만 나오고 이름이 안 보일 때가 있습니다. 글자 인식은 둘 다 되었습니다. 한 쪽에 WebKit은 Chrome처럼 5초쯤, Firefox는 1분 넘게 걸렸습니다.
+- PDF(macOS에서 한 번): Firefox에서는 메모, 그리기, 양식, 글, 그림, 쪽 편집, 마스킹, 찾기, 저장이 Chrome과 같이 되었고, 인쇄도 브라우저의 인쇄 창 앞까지 같았습니다. WebKit에서도 같은 것이 되었습니다. 다만 첨부 파일 목록에 크기만 나오고 이름이 안 보일 때가 있습니다. 글자 인식은 둘 다 되었습니다. 한 쪽에 WebKit은 Chrome처럼 5초쯤, Firefox는 1분 넘게 걸렸습니다.
 - 엑셀과 파워포인트는 거기서 해 보지 않았습니다.
 
 ## 속도와 메모리
@@ -320,7 +320,7 @@ Firefox와 Safari는 지원하지 않습니다. Firefox 153과 Safari의 엔진�
 | PDF, 글 1,000쪽, 10MB       | 0.7 / 0.6초 | 0.66 / 0.13초 | 570 / 580MB   |
 | PDF, 사진 100장, 113MB      | 1.6 / 0.4초 | 2.0 / 0.10초  | 1,091 / 534MB |
 
-프로세서가 M4이고 메모리가 16GB인 맥의 Chrome 159에서 창 크기를 같게 하고 GenOffice v0.15.893과 함께 두세 번 잰 값의 중앙값입니다. 메모리는 탭의 값이고, 데스크톱은 창과 메인 프로세스를 더한 값입니다. PDF는 저장한 뒤의 값입니다. 처음 열 때 워드는 4.5MB, 엑셀은 9.5MB, 파워포인트는 5.8MB, PDF는 1.8MB를 내려받습니다. 워드 · 엑셀 · 파워포인트를 다시 재는 방법은 [CONTRIBUTING.md](CONTRIBUTING.md#the-page-beside-the-desktop-application)(영어)에 있습니다.
+프로세서가 M4이고 메모리가 16GB인 맥의 Chrome 159에서 창 크기를 같게 하고 GenOffice v0.15.893과 함께 두세 번 잰 값의 중앙값입니다. 메모리는 탭의 값이고, 데스크톱은 창과 메인 프로세스를 더한 값입니다. PDF는 저장한 뒤의 값입니다. 처음 열 때 워드는 4.5MB, 엑셀은 9.5MB, 파워포인트는 5.8MB, PDF는 1.9MB를 내려받습니다. 워드 · 엑셀 · 파워포인트를 다시 재는 방법은 [CONTRIBUTING.md](CONTRIBUTING.md#the-page-beside-the-desktop-application)(영어)에 있습니다.
 
 ## 아직 안 되는 것
 

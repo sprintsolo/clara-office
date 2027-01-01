@@ -304,7 +304,7 @@ Chrome and Edge on a computer. The tests run in Chrome on macOS and in Chromium 
 Firefox and Safari are not supported. What happened in Firefox 153 and in WebKit 26.5, the engine of Safari:
 
 - Word, in one check on Linux: both opened, changed and saved a document. A new document did not open in WebKit there. It did in the WebKit of macOS.
-- PDF, in one check on macOS: in Firefox, the comments, drawings, forms, text, pictures, search and saving worked as in Chrome, and so did printing as far as the browser's print dialog. In WebKit the same worked. The list of attachments shows their size there, but not always their name. Text recognition worked in both, and a page took about 5 seconds in WebKit, as in Chrome, and more than a minute in Firefox.
+- PDF, in one check on macOS: in Firefox, the comments, drawings, forms, text, pictures, changes of pages, redaction, search and saving worked as in Chrome, and so did printing as far as the browser's print dialog. In WebKit the same worked. The list of attachments shows their size there, but not always their name. Text recognition worked in both, and a page took about 5 seconds in WebKit, as in Chrome, and more than a minute in Firefox.
 - Excel and PowerPoint have not been tried there.
 
 ## Speed and memory
@@ -321,7 +321,7 @@ Each cell has the browser first and GenOffice's desktop application second:
 | PDF, 1,000 pages of text, 10 MB          | 0.7 / 0.6 s | 0.66 / 0.13 s | 570 / 580 MB   |
 | PDF, 100 photos, 113 MB                  | 1.6 / 0.4 s | 2.0 / 0.10 s  | 1,091 / 534 MB |
 
-These are medians of two or three runs in Chrome 159 on a Mac with an M4 processor and 16 GB of memory, in windows of the same size, with GenOffice v0.15.893. Memory is that of the tab, and of the window and the main process on the desktop. For PDF it is the memory after saving. The first visit downloads 4.5 MB for Word, 9.5 MB for Excel, 5.8 MB for PowerPoint and 1.8 MB for PDF. [CONTRIBUTING.md](CONTRIBUTING.md#the-page-beside-the-desktop-application) says how to measure Word, Excel and PowerPoint again.
+These are medians of two or three runs in Chrome 159 on a Mac with an M4 processor and 16 GB of memory, in windows of the same size, with GenOffice v0.15.893. Memory is that of the tab, and of the window and the main process on the desktop. For PDF it is the memory after saving. The first visit downloads 4.5 MB for Word, 9.5 MB for Excel, 5.8 MB for PowerPoint and 1.9 MB for PDF. [CONTRIBUTING.md](CONTRIBUTING.md#the-page-beside-the-desktop-application) says how to measure Word, Excel and PowerPoint again.
 
 ## Not working yet
 
