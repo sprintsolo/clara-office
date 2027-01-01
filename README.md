@@ -51,7 +51,7 @@ Open `http://localhost:5181` in Chrome. The demo is a folder of static files, `w
 npm run package
 ```
 
-`web/release/clara-office-0.4.0.tgz` then holds the four editors, the function that embeds them, and the command line. It is 59 MB, and 153 MB once installed. Beside it are the editors alone and the demo, each as a `.zip` file. Nothing is published.
+`web/release/clara-office-0.4.0.tgz` then holds the four editors, the function that embeds them, and the command line. It is 62 MB, and 158 MB once installed. Beside it are the editors alone and the demo, each as a `.zip` file. Nothing is published.
 
 ## Put an editor on your page
 
@@ -321,7 +321,7 @@ Each cell has the browser first and GenOffice's desktop application second:
 | PDF, 1,000 pages of text, 10 MB          | 0.7 / 0.6 s | 0.66 / 0.13 s | 570 / 580 MB   |
 | PDF, 100 photos, 113 MB                  | 1.6 / 0.4 s | 2.0 / 0.10 s  | 1,091 / 534 MB |
 
-These are medians of two or three runs in Chrome 159 on a Mac with an M4 processor and 16 GB of memory, in windows of the same size, with GenOffice v0.15.893. Memory is that of the tab, and of the window and the main process on the desktop. For PDF it is the memory after saving. The first visit downloads 4.5 MB for Word, 9.5 MB for Excel, 5.8 MB for PowerPoint and 1.9 MB for PDF, when the server compresses the files. In a PDF, the first search or the first change of text or pictures downloads 2.8 MB more. [CONTRIBUTING.md](CONTRIBUTING.md#the-page-beside-the-desktop-application) says how to measure Word, Excel and PowerPoint again.
+These are medians of two or three runs in Chrome 159 on a Mac with an M4 processor and 16 GB of memory, in windows of the same size, with GenOffice v0.15.893. Memory is that of the tab, and of the window and the main process on the desktop. For PDF it is the memory after saving. The first visit downloads 5.1 MB for Word, 9.6 MB for Excel, 5.7 MB for PowerPoint and 1.8 MB for PDF, when the server compresses the files. In a PDF, the first search or the first change of text or pictures downloads 2.8 MB more. [CONTRIBUTING.md](CONTRIBUTING.md#the-page-beside-the-desktop-application) says how to measure Word, Excel and PowerPoint again.
 
 ## Not working yet
 

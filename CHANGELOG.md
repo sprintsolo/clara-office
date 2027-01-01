@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.
+
 ### Added
 
 - PDF editor. `pdf.html` opens, edits and saves PDF files in the browser: comments, highlights, drawings, shapes, stamps, form fields and their values, new text and corrections of text. A save adds the changes behind the bytes of the file, and writes a file with a password anew. The first search, or the first change of text or pictures, downloads 6.7 MB more from the same site as the editor, or 2.8 MB when the server compresses it. Most of it is PDFium. [The README](README.md#not-working-yet) lists what does not work yet.
