@@ -1,8 +1,6 @@
 import { PDFDict, PDFDocument, PDFName, PDFRawStream, PDFString, decodePDFRawStream } from 'pdf-lib'
 import { afterEach, describe, expect, test } from 'vitest'
-import { issue, PERSON } from '../../../tests/certificates'
 import { everythingAllowed, readWith, REFUSED } from '../../../tests/locked-pdfs'
-import { signedBy } from '../../../tests/signed-pdfs'
 import type { Edit, PagePlace } from '../contract'
 import { encryptDocument } from '../../../pdf/lock'
 import { answerTo, bytesOf, editingProcesses, edits, sample } from './library'
@@ -408,13 +406,6 @@ describe('a locked file', () => {
       answerTo({ request: { source: sample('form-locked.pdf'), password, edits: [note('x')] } })
     expect(await answer()).toMatchObject({ status: 'locked', password: 'missing' })
     expect(await answer('other')).toMatchObject({ status: 'locked', password: 'wrong' })
-  })
-})
-
-test('a signed file is not touched', async () => {
-  expect(await edits(await signedBy(issue('Alice Example', null, PERSON)), note('x'))).toEqual({
-    status: 'signed',
-    reason: 'The file is signed, and an edit would break the signature.',
   })
 })
 

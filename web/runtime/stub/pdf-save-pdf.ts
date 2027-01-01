@@ -1,9 +1,11 @@
-import { PDFArray, PDFDocument, PDFName } from 'pdf-lib'
-import { flattenPrintableAnnotations } from '../../../apps/pdf/src/main/print-imposition'
+import { getUiLang } from '@genoffice/i18n'
+import { PDFDocument } from 'pdf-lib'
 import * as original from '../../../apps/pdf/src/main/save-pdf'
 import { lockedAsBefore } from '../../apps/pdf-locked-again'
+import { PDF_MENU_LABELS } from '../../apps/pdf-menu-labels'
 import { loadPdfium } from '../../apps/pdf-pdfium'
-import { drawPresentValues } from '../../pdf/draw-fields'
+import { withDrawnAnnotations } from '../../pdf/drawn-annotations'
+import { hasHiddenLayers } from '../../pdf/layers'
 import { assertOpensWith } from '../../pdf/lock'
 import { readFile, rename, rm } from '../node/fs-promises'
 
@@ -28,26 +30,20 @@ export const savePdfToPath: typeof original.savePdfToPath = async (source, targe
 export const extractPagesBytes: typeof original.extractPagesBytes = (file, pages) =>
   lockedAsBefore(file, (unlocked) => original.extractPagesBytes(unlocked, pages))
 
-export const splitPagesBytes: typeof original.splitPagesBytes = (file, perPage) =>
-  lockedAsBefore(file, (unlocked) => original.splitPagesBytes(unlocked, perPage))
-
-/** GenOffice adds the drawing to the list of contents, which pages can share. */
-function giveEachPageItsContents(document: PDFDocument): void {
-  for (const { node } of document.getPages()) {
-    const contents = node.Contents()
-    if (contents instanceof PDFArray) node.set(PDFName.Contents, contents.clone())
-  }
-}
-
-async function withDrawnAnnotations(file: Uint8Array): Promise<Uint8Array> {
+async function withoutHiddenLayers(file: Uint8Array): Promise<PDFDocument> {
   const document = await PDFDocument.load(file, { updateMetadata: false })
-  await drawPresentValues(document)
-  giveEachPageItsContents(document)
-  flattenPrintableAnnotations(document)
-  return document.save({ useObjectStreams: false, updateFieldAppearances: false })
+  if (hasHiddenLayers(document)) throw new Error(PDF_MENU_LABELS[getUiLang()].hiddenLayers)
+  return document
 }
+
+export const splitPagesBytes: typeof original.splitPagesBytes = (file, perPage) =>
+  lockedAsBefore(file, async (unlocked) => {
+    await withoutHiddenLayers(unlocked)
+    return original.splitPagesBytes(unlocked, perPage)
+  })
 
 export const mergePagesBytes: typeof original.mergePagesBytes = (file, options) =>
-  lockedAsBefore(file, async (unlocked) =>
-    original.mergePagesBytes(await withDrawnAnnotations(unlocked), options),
-  )
+  lockedAsBefore(file, async (unlocked) => {
+    const document = await withoutHiddenLayers(unlocked)
+    return original.mergePagesBytes(await withDrawnAnnotations(document), options)
+  })

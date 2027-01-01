@@ -23,6 +23,7 @@
     "ocr/ocr-bake.ts",
     "pdf/lock.ts",
     "pdf/draw-fields.ts",
+    "pdf/drawn-annotations.ts",
     "pdf/field-font.ts",
     "runtime/stub/auto-save.ts",
     "runtime/stub/doc2docx-lazy.ts",

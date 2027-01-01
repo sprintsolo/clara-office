@@ -316,7 +316,11 @@ test('the list of edits says which are possible, and the others say why not', as
   const { pdf } = answer as unknown as {
     pdf: { op: string; supported: boolean; reason?: string }[]
   }
-  const inPanels = ['addSeal', 'setOutline', 'addAttachment', 'removeAttachment']
+  const inPanels = [
+    ...['addSeal', 'setOutline', 'addAttachment', 'removeAttachment'],
+    ...['cropPages', 'setPageSize', 'mergePages', 'splitPages', 'reduceFileSize'],
+    ...['setProtection', 'removeProtection'],
+  ]
   expect(pdf.map(({ op }) => op)).toEqual([...Object.keys(OP_DOCS), ...inPanels])
   expect(pdf.filter(({ supported }) => supported).map(({ op }) => op)).toEqual([
     'addMarkup',

@@ -34,14 +34,16 @@ export function ownCopyOf({
   password,
   edits,
   allowStaleFormulas,
+  allowChangeAfterSigning,
 }: EditRequest): EditRequest {
   assertFile({ source, password })
   if (!Array.isArray(edits)) throw new TypeError('"edits" must be an array')
-  if (allowStaleFormulas !== undefined && typeof allowStaleFormulas !== 'boolean')
-    throw new TypeError('"allowStaleFormulas" must be true or false')
+  for (const [name, value] of Object.entries({ allowStaleFormulas, allowChangeAfterSigning }))
+    if (value !== undefined && typeof value !== 'boolean')
+      throw new TypeError(`"${name}" must be true or false`)
   const own = structuredClone(edits)
   JSON.stringify(own, (_, value) => (isUint8Array(value) ? null : value))
-  return { source, password, edits: own, allowStaleFormulas }
+  return { source, password, edits: own, allowStaleFormulas, allowChangeAfterSigning }
 }
 
 export const filesToAppend = (edits: EditRequest['edits']): Uint8Array[] =>

@@ -51,6 +51,7 @@ import {
   type PdfRule,
 } from './rule'
 import { FORM_EDITS } from './form-edits'
+import { FILE_EDITS } from './file-edits'
 import { OUTSIDE_EDITS } from './outside-edits'
 import { isFlat, NO_ROOM, PICTURE_EDITS } from './picture-edits'
 import { pixelsOf, pngOf } from './pixels'
@@ -526,6 +527,7 @@ const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
   ...PICTURE_EDITS,
   ...STAMP_EDITS,
   ...OUTSIDE_EDITS,
+  ...FILE_EDITS,
 }
 
 const UNSAVED = 'It changes an edit that is not saved yet. Pass the edit as it is meant to be.'
