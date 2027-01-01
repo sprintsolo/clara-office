@@ -56,6 +56,7 @@ import { OUTSIDE_EDITS } from './outside-edits'
 import { PAGE_EDITS } from './page-edits'
 import { isFlat, NO_ROOM, PICTURE_EDITS } from './picture-edits'
 import { pixelsOf, pngOf } from './pixels'
+import { REDACTION } from './redaction'
 import { STAMP_EDITS } from './stamp-edits'
 
 const LARGEST_FONT = 1_000
@@ -117,7 +118,7 @@ function assertFree(
     )
 }
 
-function withAnswers(annotations: readonly PdfAnnotation[], first: number): number[] {
+export function withAnswers(annotations: readonly PdfAnnotation[], first: number): number[] {
   const all = new Set([first])
   for (const index of all)
     annotations.forEach(({ answerTo }, answer) => answerTo === index && all.add(answer))
@@ -530,6 +531,7 @@ const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
   ...OUTSIDE_EDITS,
   ...FILE_EDITS,
   ...PAGE_EDITS,
+  ...REDACTION,
 }
 
 const UNSAVED = 'It changes an edit that is not saved yet. Pass the edit as it is meant to be.'

@@ -52,7 +52,8 @@ export type PagePlace = { page: number; rect?: PdfRect }
 export type PdfPartPlace =
   | { field: string }
   | { attachment: string }
-  | { property: 'title' | 'author' | 'subject' | 'keywords' }
+  /** As `read` calls it, such as `title`. One that `read` does not give has its name in the file. */
+  | { property: string }
   /** The way down the tree: `[2, 0]` is the first bookmark under the third. */
   | { bookmark: readonly number[] }
 
@@ -197,6 +198,11 @@ export type Done = {
   renamed?: readonly Renamed[]
   /** PDF: the signatures of the new file, when it has one. Each was made before the edits. */
   signatures?: readonly PdfSignature[]
+  /**
+   * PDF: words that `redact` removed and that the pages still show, because `elsewhere` is `keep`.
+   * The text is null where the file does not name the letters, so that such words can be among them.
+   */
+  stillShown?: readonly { text: string | null; places: readonly PagePlace[] }[]
 }
 
 /** The library does not know how to do this, and the file was not touched. Another tool may. */
@@ -216,7 +222,10 @@ export type Failed = {
   /** The edit before this one that is in its way. Null when none is. */
   earlierEdit: number | null
   reason: string
-  /** In the file as it was passed in. With the step `recalculate`, in the file after the edits. */
+  /**
+   * In the file as it was passed in. With the step `recalculate`, in the file after the edits. Of
+   * `redact` with the step `apply`, where something is left that can not go or has to be named.
+   */
   places: readonly Place[]
 }
 
