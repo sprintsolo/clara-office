@@ -51,6 +51,7 @@ import {
   type PdfRule,
 } from './rule'
 import { FORM_EDITS } from './form-edits'
+import { FILE_EDITS } from './file-edits'
 import { OUTSIDE_EDITS } from './outside-edits'
 import { PAGE_EDITS } from './page-edits'
 import { isFlat, NO_ROOM, PICTURE_EDITS } from './picture-edits'
@@ -527,6 +528,7 @@ const PDF_EDITS: Readonly<Record<string, PdfRule>> = {
   ...PICTURE_EDITS,
   ...STAMP_EDITS,
   ...OUTSIDE_EDITS,
+  ...FILE_EDITS,
   ...PAGE_EDITS,
 }
 

@@ -4,7 +4,7 @@ Reads and edits Office files and PDFs from a Node.js program, with no screen and
 
 This is a port of [GenOffice](https://github.com/genspark-ai/genoffice), the open-source office suite by Genspark (Mainfunc, Inc.). It changes files with the same code as the clara-office editors. It is an independent project and is not affiliated with or endorsed by Genspark.
 
-It reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind: a deck to a deck, a document to a document, and a workbook to a workbook. In a PDF it replaces and adds text, fills in and changes forms, changes comments, drawings, pictures, stamps, bookmarks, attached files and properties, and adds headers, footers, page numbers and watermarks. It also joins PDFs, and takes out, turns and sorts their pages.
+It reads and edits PowerPoint, Word and Excel files, and appends a second file of the same kind: a deck to a deck, a document to a document, and a workbook to a workbook. In a PDF it replaces and adds text, fills in and changes forms, changes comments, drawings, pictures, stamps, bookmarks, attached files and properties, and adds headers, footers, page numbers and watermarks. It also joins PDFs, takes out, turns, sorts, crops, resizes and combines their pages, makes the file smaller, sets its password, and adds to a signed file without breaking the signature.
 
 It needs Node.js 26 or later, on macOS or Linux, and refuses to load on an earlier version. Node.js 26 is the first long-term version that can keep a process off the network. Nobody has tried it on Windows, where memory would have to be measured in another way.
 
@@ -126,8 +126,9 @@ for (const { text, places } of matches) console.log(text, places[0].page, places
 
 - **`pages`**, each with its `lines` of text, its `annotations`, its `links`, its `pictures`, its `box`, how far it is turned, and the `label` that a viewer shows for it. A line has its text, font, size and color. Of a picture it gives the place.
 - **`hasText`** of a page is `false` when no text is on it, as on a scan or an empty page. Nothing reads the words of a picture. A scan that a program has put its words behind has text.
-- **`fields`** of a form: text, checkboxes, radio buttons, choices and signatures, with the value, the options and where each stands. Checkboxes that share a name and stand for different things are read like radio buttons. A field that stands on no page is not listed. The value of a signature is always `null`, and nothing says whether it is valid. `dateFormat`, `takesOtherText` and `readOnly` say what a field takes, and `isCalculated` that a script works its value out. Each of its `widgets` has a `widgetId`, by which `editFormWidget` finds it.
+- **`fields`** of a form: text, checkboxes, radio buttons, choices and signatures, with the value, the options and where each stands. Checkboxes that share a name and stand for different things are read like radio buttons. A field that stands on no page is not listed. The value of a signature is always `null`: `signatures` says more about it. `dateFormat`, `takesOtherText` and `readOnly` say what a field takes, and `isCalculated` that a script works its value out. Each of its `widgets` has a `widgetId`, by which `editFormWidget` finds it.
 - **`bookmarks`**, **`properties`** and **`attachments`**. A bookmark has the page that it opens and, as `top`, the height on that page when the file gives one. Of an attached file it gives the name and the size, and not the content. A file that is attached to a place on a page is with the `annotations`, as `file`.
+- **`signatures`**: who signed the file, and whether it is still as it was signed. [Edit a signed PDF](#edit-a-signed-pdf) says what the fields mean.
 - **`allowed`**: what the file permits with the password that you passed. The package only tells you. Your program decides whether it keeps to that.
 - **`hasTags`** and **`hasXfa`**: whether the file says what its text is, for a screen reader, and whether it has a form of the older kind XFA. `fields` can lack a part of such a form.
 - **`matches`**, only when you pass `find`: one entry for each time that a text stands on a page, in the order of the pages. A text that goes on in the next line has a place for each line. Upper and lower case are the same, and a space also stands for the end of a line. A word that is parted by a hyphen at the end of a line is found. A text that goes on on the next page is not, and neither is one whose lines stand more than three lines apart.
@@ -208,8 +209,8 @@ else console.error(answer.status, answer.reason)
 - **Some pages can not be corrected.** GenOffice writes a page again when its text changes, and with some pages it moves the new text or other letters, or changes a color or a picture. This also happens to columns that are one piece of text with spaces between them. The library compares the pages and answers `failed`. Leave the text as it is then, and say the change in a comment: a comment, a link or a drawing does not touch the page. Of 586 public test files for PDF programs, many of them made to be difficult, 493 took a corrected line, 18 needed another font for it, 23 were refused for this reason, and in 26 GenOffice did not find the line.
 - **Two things are not seen in a corrected text.** In Arabic and Hebrew, letters in another order than you asked for, and in tilted text, a space that went lost. Look at the page with `clara-office-render` there.
 - **Tags for screen readers can go lost.** GenOffice takes them from many a text that it corrects, and in some files from the text beside it. The answer is `done` then, with `lost`, which names the pages. A text that `addTextInsert` adds has no tags either, and neither has a picture, a watermark, a header or a footer. That takes nothing away, so `lost` does not name it.
-- **A signed PDF is `signed`** and is not changed. An edit would break the signature.
-- **The new file holds nothing that an edit replaced or deleted.** It is written as a whole and does not carry its former version with it. One thing can stay: words that the tags of the file give to a screen reader in the place of a text (`/ActualText`). `lost` names the page then.
+- **A signed PDF is `signed`** and is not changed, unless you allow it. [Edit a signed PDF](#edit-a-signed-pdf) says how.
+- **The new file holds nothing that an edit replaced or deleted**, unless it is a [signed one](#edit-a-signed-pdf). It is written as a whole and does not carry its former version with it. What you [crop or cut](#change-the-pages-the-size-or-the-password-of-a-pdf) is only hidden. One thing can stay: words that the tags of the file give to a screen reader in the place of a text (`/ActualText`). `lost` names the page then.
 
 `lost` is a list. Its entry with `what: 'tags'` says that a screen reader is no longer told what the text on the pages in `places` is, such as a heading. The text itself is there. One with `what: 'calculation'` names the fields of a form that a script works out from others, and that still show what they did before. The field is only in the answer when something is lost. Everything else is still there, or the answer is not `done`.
 
@@ -336,8 +337,8 @@ if (answer.status === 'done') {
 - **Attached files belong to the whole PDF** and not to a page. Those of both files are in the new one, and each part of a file that you split has all of them. Look at `attachments` before you pass a part on.
 - **A name that both files use gets a number in the second one**: the field `name` becomes `name_2`, and the attached file `prices.csv` becomes `prices (2).csv`. `renamed` of the answer lists each of them, with the number of the edit in `edit`, so that your program finds the values again. It also has the names of places in the file, `destination`, to which links and addresses with `#nameddest=` lead. A field with the same name in both files would be one field with one value.
 - **What only the pages had that you take out is not in the new file**: their text, pictures, comments, bookmarks and form fields. A picture or a font that a page you keep uses as well stays. A form field on several pages stays with the pages that are left, and a group of buttons has none chosen when the chosen one was on a page that you take out. The title and the other properties stay, and an attached file or a bookmark that leads to a page you keep can still say something about the others.
-- **The properties, the lock and the settings for viewers are those of the first file.** Those of the second one stay behind.
-- **A second file that has a password or a signature is `unsupported`**, and so is one whose pages are a form of the older kind XFA. A first file that is signed is `signed`. The owner of a locked PDF has to permit changes, as for every other edit.
+- **The properties, the lock and the settings for viewers are those of the first file.** Those of the second one stay behind. With `setProtection` or `removeProtection` in the same list, the new file has the lock that this edit says.
+- **A second file that has a password or a signature is `unsupported`**, and so is one whose pages are a form of the older kind XFA. A first file that is signed is `signed`. You can [allow](#edit-a-signed-pdf) only `rotatePages` there, because the others write the file anew. The owner of a locked PDF has to permit changes, as for every other edit.
 
 `lost` names what could not go along. An entry with `edit` is about the second file of that edit, and one without about yours. `places` has the links that lead nowhere now, and is empty for everything else.
 
@@ -352,6 +353,70 @@ if (answer.status === 'done') {
 | `templates`       | Hidden pages from which scripts make new ones                                                                                                                             |
 | `colorProfile`    | The color profile that the pages of a second file were meant to be printed with. Their colors can look slightly different                                                 |
 | `applicationData` | What a program kept for itself of the pages that it made                                                                                                                  |
+
+## Change the pages, the size or the password of a PDF
+
+```js
+const answer = await edit({
+  source: await readFile('report.pdf'),
+  edits: [
+    { op: 'cropPages', rect: [40, 60, 555, 780], pages: [0, 1] },
+    {
+      op: 'setProtection',
+      userPassword: process.env.READERS_PASSWORD,
+      ownerPassword: process.env.OWNERS_PASSWORD,
+      permissions: { copying: false },
+    },
+  ],
+})
+```
+
+| Edit               | What it does                                                                                                                                                                                                      |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cropPages`        | Shows only `rect` of the pages in `pages`, or of every page                                                                                                                                                       |
+| `setPageSize`      | Makes every page upright paper of the `size` `A3`, `A4`, `A5`, `Letter` or `Legal`, with everything on it larger or smaller. Alone in its list                                                                    |
+| `mergePages`       | Puts 2 to 16 pages on each sheet (`perSheet`), in rows or with `direction: 'vertical'` in columns. `separator: true` draws lines between them. Alone in its list                                                  |
+| `splitPages`       | Makes 2, 4 or 9 pages of each (`perPage`). Alone in its list                                                                                                                                                      |
+| `reduceFileSize`   | Makes the file smaller. What is in it is packed better, what nothing uses goes, and pictures of more than 2,480 pixels in width or height get fewer. Photos in JPEG stay as they are. Alone in its list           |
+| `setProtection`    | Sets or changes the passwords. `userPassword` opens the file. `ownerPassword` also lifts the limits of `permissions`: `printing`, `modifying`, `annotating` and `copying`, each permitted unless you pass `false` |
+| `removeProtection` | Removes the passwords                                                                                                                                                                                             |
+
+- **Cropping and cutting hide, and do not remove.** What is outside of `rect`, and what is on the other parts of a page that `splitPages` cut, stays in the file. Other programs can show it, search it and copy it, and so does `read` for the text. Do not use them to take something out of a page.
+- **What was cropped or cut can come back.** `setPageSize` and `mergePages` show the whole page again, as GenOffice does, and also what a part has beyond its edges. A page that has the new size already stays as it is.
+- **On paper of another size, bookmarks and links still lead to their page**, but not always to the same place on it, as in GenOffice.
+- **Some edits stand alone.** They make the file anew, so a place that `read` gave would mean nothing for the other edits. With another edit in the same list the answer is `failed`, with the step `address`. Pass the others first, and then the new file with this one. `changes` says which page became which.
+- **A page is cropped, or its text or pictures change**, and not both in one call. The answer is `failed` otherwise.
+- **Sheets and parts are a new file.** Bookmarks, attached files, properties, page labels, links, the form and the tags for screen readers do not come along, and `lost` names each that your file had. Parts keep links to addresses. On a sheet, the comments and the values of fields are drawn on the page as they are printed. A note is then only its sign, and what is not meant for printing, or what the file holds no picture of, is left out. Pages with a layer that is switched off are `unsupported`, because what it hides would be seen.
+- **A smaller file keeps its text, links, form values and bookmarks.** When the file would not become smaller, the answer is `failed`, and you keep the one that you have. That happens more often to a file with a password, which can not be packed as tightly.
+- **Only the owner changes or removes a password.** Pass the password of the owner as `password` of the request. With the one that only opens the file, the answer is `locked` with `password: 'owner'`.
+- **A password that would lock everybody out is `failed`**: an empty one, one of more than 127 bytes in UTF-8, which are 42 Korean letters, and one with letters that a person can not type again, such as an invisible one or a Korean syllable in parts (NFD). `reason` names the kind of letter, and never the password. Limits without an `ownerPassword` of its own are `failed` as well, because everybody who opens the file could lift them.
+- **Whoever has the password can still take the limits away** with a program that does not keep to them. They are a request, and not a lock.
+
+## Edit a signed PDF
+
+`read` gives the `signatures` of a PDF. Each has the `signer`, the time in `signedAt`, and a `state`:
+
+| `state`   | What it means                                                                                                                                       |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `intact`  | The file is, byte for byte, the one that was signed                                                                                                 |
+| `addedTo` | What was signed is as it was, and something was added behind it: a comment, or another signature                                                    |
+| `broken`  | What was signed was changed, or the signature is damaged                                                                                            |
+| `unknown` | It was made in a way that is not checked here, such as RSA-PSS. `problems` says `document-changed-after-signing` when something was added behind it |
+
+`trusted` says whether an issuer on the list that Mozilla keeps for signed mail stands for the name. The list lacks many issuers that a country or a company trusts, so `false` does not mean that a signature is forged. Nobody asks whether a certificate was called back. `certifies` is there when the signer limited what others may do: `1` nothing, `2` filling in the form, `3` comments as well.
+
+An edit of a signed file is `signed`, and no file comes back. `signatures` in the answer lists who signed. `canBeAllowed` says whether the same edits are done when you allow them:
+
+```js
+const request = { source: await readFile('signed.pdf'), edits }
+let answer = await edit(request)
+if (answer.status === 'signed' && answer.canBeAllowed && (await personAgrees(answer.signatures)))
+  answer = await edit({ ...request, allowChangeAfterSigning: true })
+```
+
+- **The edits are added behind the bytes that were signed.** The new file begins with every byte of the old one, so the signature still holds for these. `signatures` of the answer is then `addedTo`, or `unknown` with `document-changed-after-signing`, and whoever checks the file can see that something was added after signing. A person has to decide whether the change is acceptable.
+- **The old content stays in the file.** A text that you replace, a comment that you delete and a title that you change can still be read out of a signed file. Do not use an edit to take something out of it.
+- **Some edits are refused all the same**, with `canBeAllowed: false`. They are those that write the whole file anew (`mergePages`, `splitPages`, `reduceFileSize`, `setProtection`, and all that add, take out or sort pages), every edit of a file that also has a password, a change that the signer forbade, such as a new text in a file with `certifies` or an edit of a field that is locked, and files to which nothing can be added in a way that the signature survives. `reason` says which it is.
 
 ## Open a file that has a password
 
@@ -375,7 +440,7 @@ if (answer.status === 'done') await writeFile('salaries-2.xlsx', answer.bytes)
 else console.error(answer.status, answer.reason)
 ```
 
-- **The new file has the same password.** It is opened with it once more before you get it. No option gives you the edited file without its password.
+- **The new file has the same password.** It is opened with it once more before you get it. Only the owner gets another one with `setProtection`, or none with `removeProtection`.
 - **`locked` is the answer when the password does not open the file.** Its field `password` is `missing` when the request has none or an empty one, and `wrong` when it has another one. Do not look for these words in `reason`.
 - **A password for a file that has none changes nothing.** The file is read and edited, and the new one has no password either.
 - **The password is taken as it is**, with its spaces and capitals. It is not trimmed or normalized. When a PDF does not open with it, it is tried again in the ways in which older locks write letters such as `€`, and other programs those with accents.
@@ -488,14 +553,14 @@ Every file that comes back also asks the program that opens it to calculate it a
 
 [The guide](https://github.com/sprintsolo/clara-office/blob/main/docs/library.md#what-each-answer-means) says what each status means and what to do about it.
 
-| `status`      | What it carries                                                                                                                                                                                                                                                                                               |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `done`        | `bytes`, `format`, and `changes`: each place that changed, with the number of its edit, `before` in your file and `after` in the new one. `lost` for a PDF that [lost something](#correct-a-pdf), and `renamed` for one that got [the pages of another](#change-the-pages-of-a-pdf). `read` carries `content` |
-| `unsupported` | `edit`: the number of the edit, or `null` for the file itself. `reason`                                                                                                                                                                                                                                       |
-| `failed`      | `edit`, `step`, `reason`, `places`: the places in your file that were meant, and `earlierEdit`: the edit that is in the way, or `null`                                                                                                                                                                        |
-| `tooLarge`    | `limit`: `size`, `time` or `memory`. `reason`                                                                                                                                                                                                                                                                 |
-| `locked`      | `password`: `missing`, `wrong` or `owner`. `reason`. [Open a file that has a password](#open-a-file-that-has-a-password) says more                                                                                                                                                                            |
-| `signed`      | `reason`. Only for an edit of a PDF that somebody signed                                                                                                                                                                                                                                                      |
+| `status`      | What it carries                                                                                                                                                                                                                                                                                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `done`        | `bytes`, `format`, and `changes`: each place that changed, with the number of its edit, `before` in your file and `after` in the new one. `lost` for a PDF that [lost something](#correct-a-pdf), `renamed` for one that got [the pages of another](#change-the-pages-of-a-pdf), and `signatures` for one that [is signed](#edit-a-signed-pdf). `read` carries `content` |
+| `unsupported` | `edit`: the number of the edit, or `null` for the file itself. `reason`                                                                                                                                                                                                                                                                                                  |
+| `failed`      | `edit`, `step`, `reason`, `places`: the places in your file that were meant, and `earlierEdit`: the edit that is in the way, or `null`                                                                                                                                                                                                                                   |
+| `tooLarge`    | `limit`: `size`, `time` or `memory`. `reason`                                                                                                                                                                                                                                                                                                                            |
+| `locked`      | `password`: `missing`, `wrong` or `owner`. `reason`. [Open a file that has a password](#open-a-file-that-has-a-password) says more                                                                                                                                                                                                                                       |
+| `signed`      | `signatures`, `canBeAllowed`, `reason`. Only for an edit of a PDF that somebody signed. [Edit a signed PDF](#edit-a-signed-pdf) says more                                                                                                                                                                                                                                |
 
 Only `done` carries bytes, and the types do not let you take them from another answer. Either every edit is in the file, or no file comes back. Edits are counted from 0.
 
@@ -729,13 +794,15 @@ For a workbook:
 
 For a PDF:
 
-- The new file is locked when yours was, opens with the same password, and not without it when yours did not.
+- The new file is locked when yours was, opens with the same password, and not without it when yours did not. After `setProtection` it opens with the new one, and limits what you asked for.
+- A signed file begins with every byte of yours, and has the same signatures.
 - Every page has its size, its text, letter by letter at its place, its links, its comments and drawings, and as many pictures, except for what the edits name. Only the comments that an edit names are changed, new or gone.
 - A page whose text or pictures an edit changes is drawn before and after, and both drawings are the same outside of the old and the new text or picture.
 - The new text is on the page, inside its edges, in the place of the old one, and with its spaces. A new comment, drawing, picture or stamp is on the page as well, at its place.
 - Each field that an edit fills in, adds, moves or removes is as the edit says, in what `read` gives for the new file. So are the bookmarks and the attached files that an edit names.
 - All other fields with their values, the bookmarks, the attached files, the properties, what the file permits with your password, and whether it has accessibility tags and a form of the older kind XFA are the same. Tags that a page has lost are in `lost`.
 - When pages were added, taken out, turned or sorted, each page of the new file is compared in this way with the one that it comes from, in either file. Every field, bookmark and attached file of both files that belongs there is there, and each page has its label.
+- After `setPageSize`, every page has the new size, or had it before, and says what it did. After `mergePages` and `splitPages`, every sheet has the text of its pages, and the parts of a page together show all of it.
 
 If any of this is not so, the answer is `failed` with the step `check`, and no file comes back.
 

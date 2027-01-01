@@ -1,4 +1,5 @@
 import { deflateSync } from 'node:zlib'
+import { PDFDocument } from 'pdf-lib'
 
 type PageGiven = {
   drawing?: string | Buffer
@@ -183,3 +184,38 @@ export const withPageNumberInParts = () =>
       drawing: `BT /F 10 Tf 1 0 0 1 493.9 200 Tm (Page ) Tj 1 0 0 1 520 200 Tm (1) Tj ET\n${text('Page', 60, 50)}`,
     },
   ])
+
+export const withGradientFromBlackToWhite = () =>
+  pdfOf([
+    {
+      drawing: '/Pattern cs /Fade scn 20 100 360 100 re f\n',
+      resources:
+        '/Pattern << /Fade << /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceGray /Coords [20 0 380 0] /Extend [true true] /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> >> >> >>',
+    },
+  ])
+
+type Layers = { onPage?: string; shown?: string; called?: string; usage?: string; entries?: string }
+export const withLayers = ({
+  onPage = '100 0 R',
+  shown = '/OFF [100 0 R]',
+  called = 'Own',
+  usage = '',
+  entries = '',
+}: Layers = {}) =>
+  pdfOf(
+    [
+      {
+        drawing: `${text('Seen', 20, 200)}/OC /${called} BDC ${text('Hidden', 20, 100)}EMC\n`,
+        resources: `/Properties << /${called} ${onPage} >>`,
+        entries,
+      },
+    ],
+    [`<< /Type /OCG /Name (Answers) ${usage} >>`, '<< /Type /OCG /Name (Questions) >>'],
+    `/OCProperties << /OCGs [100 0 R 101 0 R] /D << /Order [100 0 R 101 0 R] ${shown} >> >>`,
+  )
+
+export async function blackPageWithCornerAt500And100(): Promise<Uint8Array> {
+  const document = await PDFDocument.load(pdfOf([{ drawing: '0 g 500 100 400 300 re f' }]))
+  document.getPage(0).setMediaBox(500, 100, 400, 300)
+  return document.save({ useObjectStreams: false })
+}

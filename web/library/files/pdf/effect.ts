@@ -1,3 +1,4 @@
+import type { PdfProtection } from '../../../../apps/pdf/src/main/pdf-crypt'
 import type { MetadataInput } from '../../../../apps/pdf/src/shared/ipc'
 import type { PdfBookmark, PdfField, PdfRect, PdfTarget } from '../contract'
 
@@ -54,6 +55,12 @@ export type Effect =
       after: number | null | 'last'
       replaces: readonly number[]
     }
+  | { kind: 'crop'; page: number; box: PdfRect }
+  | { kind: 'size'; width: number; height: number }
+  | { kind: 'sheets'; perSheet: number }
+  | { kind: 'parts'; perPage: number }
+  | { kind: 'smaller' }
+  | { kind: 'protection'; protection: PdfProtection | null }
 
 export type EffectOf<Kind extends Effect['kind']> = Extract<Effect, { kind: Kind }>
 export type Expected<Kind extends Effect['kind'] = Effect['kind']> = {
