@@ -1,4 +1,4 @@
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, PDFRawStream } from 'pdf-lib'
 import { describe, expect, test } from 'vitest'
 import { pdfOf, stream, text } from '../library/files/tests/pdfs'
 import { redactForGood, type Area } from '../pdf/redact'
@@ -366,6 +366,16 @@ describe('a file that is not whole', () => {
     const refusal = await refusalOf(written(named(), from, to), [ON_FIRST_PAGE])
     expect(refusal.message).toBe('The file is damaged, and not all of it can be read')
     expect(refusal.cause).toBeInstanceOf(Error)
+  })
+
+  test('is read when a part of a page is packed and has nothing in it', async () => {
+    const file = await changedWith(named(), (document) => {
+      const packed = document.context.obj({ Filter: 'FlateDecode' })
+      const empty = PDFRawStream.of(packed, new Uint8Array())
+      document.getPage(0).node.addContentStream(document.context.register(empty))
+    })
+    const { bytes } = await redactForGood(file, [ON_FIRST_PAGE], REFUSE)
+    expect(await everythingIn(bytes)).not.toContain('Harriet')
   })
 
   test('is told from one with a password', async () => {
