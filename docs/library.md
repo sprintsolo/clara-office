@@ -250,7 +250,7 @@ for (const { page, bytes } of drawn.files) await writeFile(`page-${page + 1}.png
 
 - **Nothing else on the page moves.** A longer text runs on to the right, over what stands there. Look at the picture before you pass the file on.
 - **`failed` can mean that this page can not be corrected** without harm to the rest of it. `reason` says so. A comment is always possible then.
-- **`lost` names what is gone without an edit asking for it**: the tags that a screen reader uses, and a sum of a form that no script works out again.
+- **`lost` names what is gone without an edit asking for it**: the tags that a screen reader uses, a sum of a form that no script works out again, and what does not come along when pages are added, taken out or put on sheets, such as bookmarks, links or scripts.
 - **Links, shapes, drawings, answers to comments and the properties of the file** are edits as well. [The package describes them](../web/library/files/README.md#correct-a-pdf).
 - **[Forms are filled in and changed](../web/library/files/README.md#fill-in-a-form)**, and [pictures, seals, headers, page numbers and watermarks](../web/library/files/README.md#pictures-headers-and-watermarks) are added.
 - **Pages** are added from another PDF, extracted, deleted, sorted and turned. Bookmarks, links, form fields with their values, layers and page labels go with them, and nothing of a page that was left out is in the new file. An attached file belongs to the whole PDF, so each part of a file that you split has all of them. [The package describes it](../web/library/files/README.md#change-the-pages-of-a-pdf).

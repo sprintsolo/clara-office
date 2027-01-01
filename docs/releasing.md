@@ -8,7 +8,7 @@ Maintainers make a release from `main`. Every commit there has passed CI.
    node web/scripts/trusted-roots.mjs && git diff web/pdf/trusted-roots.ts
    ```
 
-2. Open a pull request that sets `version` in `web/package.json`, renames `## [Unreleased]` in `CHANGELOG.md` to `## [<version>] - <date>`, and adds a new empty `## [Unreleased]`. Versions follow [Semantic Versioning](https://semver.org). A change that breaks an application embedding the editors raises the major version and says in the changelog how to migrate.
+2. Open a pull request that sets `version` in `web/package.json`, renames `## [Unreleased]` in `CHANGELOG.md` to `## [<version>] - <date>`, and adds a new empty `## [Unreleased]`. Name the GenOffice version below the heading, as `web/upstream.json` has it, and put the new version into the file names in `README.md` and `README.ko.md`, because a test follows their steps. Versions follow [Semantic Versioning](https://semver.org). A change that breaks an application embedding the editors raises the major version and says in the changelog how to migrate.
 3. After it is merged, tag the merge commit and push that one tag. Never push GenOffice's tags.
 
    ```bash
@@ -26,8 +26,6 @@ Maintainers make a release from `main`. Every commit there has passed CI.
    ```
 
 7. Deploy the demo archive: run the **Demo** workflow (`.github/workflows/pages.yml`) to publish it to GitHub Pages, or unpack `clara-office-demo-<version>.zip` on your own site.
-
-The first release also changes the READMEs: their status, and the commands that install the package from a local file.
 
 | File                                 | Content                                                                           |
 | ------------------------------------ | --------------------------------------------------------------------------------- |

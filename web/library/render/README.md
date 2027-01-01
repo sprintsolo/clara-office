@@ -96,7 +96,7 @@ When the password does not open the file, the answer is `locked`. Its field `pas
 
 Of the two passwords that a PDF can have, each one draws it. A PDF that is locked with a certificate has no password and is `unsupported`. One of which only the attached files are locked is drawn without a password. When the lock leaves out the texts of fields and comments, which is rare, the answer is `wrong` for the right password, too.
 
-A presentation with a password is `unsupported`. A locked file does not show what it is, so it is `locked` until you pass its password. A file is `unsupported`, and never `wrong`, when it is locked in a way that GenOffice does not open, such as with RC4 or by the rights management of a company.
+A presentation with a password is `unsupported`. A locked file does not show what it is, so it is `locked` until you pass its password. A Word or Excel file is `unsupported`, and never `wrong`, when it is locked in a way that GenOffice does not open, such as with RC4 or by the rights management of a company.
 
 ## The answers
 
