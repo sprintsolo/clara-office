@@ -1,30 +1,69 @@
 import { byNewNumber, type Numbers } from './numbers'
 import { u16, u16s, u32, u32s, type Tables } from './sfnt'
 
-const [IS_LONG, GLYPHS, METRICS] = [50, 4, 34]
+const [FORM_OF_PLACES, GLYPHS, METRICS] = [50, 4, 34]
+const [SHORT, LONG] = [0, 1]
 
-export function outlinesInGlyf(tables: Tables): Buffer[] {
+function placesIn(tables: Tables): number[] {
   const [glyphs, places, head] = ['glyf', 'loca', 'head'].map((tag) => tables.get(tag))
   if (!glyphs || !places || !head) return []
-  const isLong = u16(head, IS_LONG) !== 0
-  const count = places.length / (isLong ? 4 : 2) - 1
-  const placeOf = (glyph: number) => (isLong ? u32(places, 4 * glyph) : 2 * u16(places, 2 * glyph))
-  return Array.from({ length: Math.max(0, Math.floor(count)) }, (_, glyph) =>
-    glyphs.subarray(placeOf(glyph), placeOf(glyph + 1)),
+  const isLong = u16(head, FORM_OF_PLACES) !== SHORT
+  return Array.from({ length: Math.floor(places.length / (isLong ? 4 : 2)) }, (_, index) =>
+    isLong ? u32(places, 4 * index) : 2 * u16(places, 2 * index),
   )
+}
+
+export function outlinesInGlyf(tables: Tables): Buffer[] {
+  const places = placesIn(tables)
+  return places.slice(1).map((end, glyph) => tables.get('glyf')!.subarray(places[glyph], end))
+}
+
+function setOutlines(tables: Tables, outlines: readonly Buffer[]): void {
+  const padded = outlines.map((outline) =>
+    Buffer.concat([outline, Buffer.alloc(-outline.length & 3)]),
+  )
+  let end = 0
+  tables.set('glyf', padded.some(({ length }) => length) ? Buffer.concat(padded) : Buffer.alloc(1))
+  tables.set('loca', u32s(0, ...padded.map(({ length }) => (end += length))))
+  tables.set('head', withNumberAt(tables.get('head')!, FORM_OF_PLACES, LONG))
+}
+
+/**
+ * Viewers draw a glyph to the end of the table when the place of the next one is wrong, and take every form of the places
+ * but 0 for the long one. HarfBuzz draws nothing then.
+ */
+export function repairPlaces(tables: Tables): void {
+  const [glyphs, head, places] = [tables.get('glyf'), tables.get('head'), placesIn(tables)]
+  if (!glyphs || !head || !places.length) return
+  const isWrong = (place: number, index: number) =>
+    place > glyphs.length || place < (places[index - 1] ?? 0)
+  if (u16(head, FORM_OF_PLACES) <= LONG && !places.some(isWrong)) return
+  const outlines = places.slice(1).map((end, glyph) => {
+    const start = places[glyph]!
+    return glyphs.subarray(start, end < start ? glyphs.length : end)
+  })
+  setOutlines(tables, outlines)
 }
 
 const [HEADER, WIDE, ONE_SCALE, TWO_SCALES, FOUR_SCALES, MORE] = [10, 1, 8, 0x40, 0x80, 0x20]
 /** A glyph can be made of others, which it names by their numbers (OpenType 1.9.1, glyf). */
-function withPartsAt(outline: Buffer, numbers: Numbers): Buffer {
-  if (outline.length < HEADER || outline.readInt16BE(0) >= 0) return outline
-  const own = Buffer.from(outline)
-  for (let at = HEADER, flags = MORE; flags & MORE && at + 4 <= own.length;) {
-    flags = u16(own, at)
-    own.writeUInt16BE(numbers.get(u16(own, at + 2)) ?? 0, at + 2)
+function* placesOfParts(outline: Buffer): Generator<number> {
+  if (outline.length < HEADER || outline.readInt16BE(0) >= 0) return
+  for (let at = HEADER, flags = MORE; flags & MORE && at + 4 <= outline.length;) {
+    flags = u16(outline, at)
+    yield at + 2
     at += 4 + (flags & WIDE ? 4 : 2)
     at += flags & ONE_SCALE ? 2 : flags & TWO_SCALES ? 4 : flags & FOUR_SCALES ? 8 : 0
   }
+}
+
+export const partsOf = (outline: Buffer): number[] =>
+  Array.from(placesOfParts(outline), (place) => u16(outline, place))
+
+function withPartsAt(outline: Buffer, numbers: Numbers): Buffer {
+  const own = Buffer.from(outline)
+  for (const place of placesOfParts(outline))
+    own.writeUInt16BE(numbers.get(u16(own, place))!, place)
   return own
 }
 
@@ -52,12 +91,8 @@ export function renumberGlyphs(tables: Tables, numbers: Numbers): void {
   tables.set('hhea', withNumberAt(tables.get('hhea')!, METRICS, inOrder.length))
   tables.set('maxp', withNumberAt(tables.get('maxp')!, GLYPHS, inOrder.length))
   if (!outlines.length) return
-  const moved = inOrder.map((old) => {
-    const outline = withPartsAt(outlines[old] ?? Buffer.alloc(0), numbers)
-    return Buffer.concat([outline, Buffer.alloc(-outline.length & 3)])
-  })
-  let end = 0
-  tables.set('glyf', moved.some(({ length }) => length) ? Buffer.concat(moved) : Buffer.alloc(1))
-  tables.set('loca', u32s(0, ...moved.map(({ length }) => (end += length))))
-  tables.set('head', withNumberAt(tables.get('head')!, IS_LONG, 1))
+  setOutlines(
+    tables,
+    inOrder.map((old) => withPartsAt(outlines[old] ?? Buffer.alloc(0), numbers)),
+  )
 }

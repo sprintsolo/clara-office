@@ -129,6 +129,10 @@ const ACCENTS = new Map<string, number>([
   ['caron', 0x30c], ['commaaccent', 0x327], ['cedilla', 0x327], ['ogonek', 0x328],
 ])
 
+/** The names of the Adobe Glyph List that end in a number, which is the same in every font. */
+export const isNumberOfLetter = (name: string): boolean =>
+  /^(?:afii\d{3,5}|SF\d{6}|H\d{5})$/.test(name)
+
 export function letterNamed(called: string): number | undefined {
   const name = called.replace(/(?<=.)\..*/, '')
   const known = LETTERS.get(name)

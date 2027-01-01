@@ -11,13 +11,13 @@ import {
   writtenGlyphNames,
   type GlyphMap,
 } from './glyph-map'
-import { outlinesInGlyf, renumberGlyphs } from './glyf'
+import { outlinesInGlyf, partsOf, renumberGlyphs, repairPlaces } from './glyf'
 import { withGlyphs } from './harfbuzz'
 import { letterNamed, MACINTOSH_GLYPHS } from './names'
-import { nameOfCodes, wayToGlyphsOf } from './names-of-codes'
+import { baseEncodingOf, nameOfCodes, wayToGlyphsOf } from './names-of-codes'
 import { asTheyAre, type Numbers } from './numbers'
-import { descendantOf, type DrawnFont, type Glyphs, type NewOrder } from './order'
-import { fontOf, tablesAround, tablesOf, u16, u16s, u32, u32s, type Tables } from './sfnt'
+import { descendantOf, endsWithNumber, type DrawnFont, type Glyphs, type NewOrder } from './order'
+import { fontOf, tablesAround, tablesOf, u16, type Tables } from './sfnt'
 
 const DRAWN_WITH = ['CFF ', 'cvt ', 'fpgm', 'glyf', 'head', 'hhea', 'hmtx', 'loca', 'maxp', 'prep']
 /** Where a symbol font of Windows has its codes. */
@@ -129,31 +129,6 @@ const macintoshCodeOf = (name: string): number | undefined => {
   return index < 3 || index > 225 ? undefined : index + (index < 98 ? 29 : 30)
 }
 
-/**
- * Viewers draw a glyph to the end of the table when the place of the next one is wrong, and take every form of the places
- * but 0 for the long one. HarfBuzz draws nothing then.
- */
-function repairPlaces(tables: Tables): void {
-  const [glyphs, places, head] = ['glyf', 'loca', 'head'].map((tag) => tables.get(tag))
-  if (!glyphs || !places || !head) return
-  const format = u16(head, 50)
-  const isLong = format !== 0
-  const listed = Array.from({ length: places.length / (isLong ? 4 : 2) }, (_, index) =>
-    isLong ? u32(places, 4 * index) : 2 * u16(places, 2 * index),
-  )
-  const isWrong = (place: number, index: number) =>
-    place > glyphs.length || place < (listed[index - 1] ?? 0)
-  if (format < 2 && !listed.some(isWrong)) return
-  const outlines = listed.slice(0, -1).map((start, index) => {
-    const end = listed[index + 1]!
-    return glyphs.subarray(start, end < start ? glyphs.length : end)
-  })
-  let end = 0
-  tables.set('glyf', Buffer.concat(outlines))
-  tables.set('loca', u32s(0, ...outlines.map((outline) => (end += outline.length))))
-  tables.set('head', Buffer.concat([head.subarray(0, 50), u16s(1, 0)]))
-}
-
 const MOST_IN_BYTES = 255
 /** A symbol font has its glyphs at its codes (ISO 32000-2, 9.6.5.4). */
 function mapsOfCodes(glyphOf: Numbers, glyphs: Numbers): GlyphMap[] {
@@ -171,20 +146,58 @@ const standsForLetters = ({ platform, encoding }: GlyphMap) =>
 const areOfOtherOrder = (font: PDFDict) =>
   textAt(dictAt(descendantOf(font), 'CIDSystemInfo'), 'Ordering') !== 'Identity'
 
+/** All that can lead to the glyph of a code. */
+const keysIn = (map: GlyphMap, code: number, name = '', letter?: number) => {
+  if (standsForLetters(map)) return [letterNamed(name), letter]
+  return map.platform === MACINTOSH
+    ? [macintoshCodeOf(name), code]
+    : SYMBOLS.map((symbols) => symbols + code)
+}
+
+/** The maps have nothing left but what leads to the glyphs of the new codes. */
+function movedMaps(program: Program, fonts: readonly PDFDict[], order: NewOrder): GlyphMap[] {
+  const drawn = fonts.flatMap((font) => {
+    const [nameOf, base] = [nameOfCodes(font, program.cff?.nameOfCode), baseEncodingOf(font)]
+    const [names, letterOf, glyphsOf] = [
+      order.namesOf(font),
+      letterOfCode(font),
+      glyphsIn(program, font),
+    ]
+    return Array.from(order.codesOf(font), ([old, code]) => ({
+      glyph: glyphsOf(old)[0],
+      before: [old, nameOf(old), letterOf(old)] as const,
+      now: [code, names.get(old) ?? base?.(code), letterOf(old)] as const,
+    }))
+  })
+  return program.glyphMaps.map((map) => {
+    const moved = drawn.flatMap(({ glyph, before, now }) => {
+      const keys = keysIn(map, ...now)
+      return keysIn(map, ...before).flatMap((key, index) => {
+        const isTheWay = key !== undefined && map.glyphs.get(key) === glyph
+        return isTheWay && keys[index] !== undefined ? [[keys[index]!, glyph!] as const] : []
+      })
+    })
+    return { ...map, glyphs: new Map(moved.reverse()) }
+  })
+}
+
 function newGlyphMaps(
-  { glyphMaps }: Program,
+  program: Program,
   drawn: readonly DrawnFont[],
   glyphs: Numbers,
+  order: NewOrder,
   glyphOfCode: Numbers | undefined,
 ): GlyphMap[] {
-  const simple = drawn.filter(({ font }) => !descendantOf(font))
+  const { glyphMaps } = program
+  const simple = drawn.flatMap(({ font }) => (descendantOf(font) ? [] : font))
   if (!simple.length)
     return drawn.some(({ font }) => areOfOtherOrder(font)) ? glyphMaps.filter(standsForLetters) : []
-  const ways = simple.map(({ font }) => wayToGlyphsOf(font))
+  const moved = movedMaps(program, simple, order)
+  const ways = simple.map(wayToGlyphsOf)
   const isByCode = ways.some(({ isNamed, isUnclear }) => !isNamed || isUnclear)
-  if (!glyphOfCode || !isByCode) return [...glyphMaps]
+  if (!glyphOfCode || !isByCode) return moved
   const isByName = ways.some(({ isNamed, isUnclear }) => isNamed || isUnclear)
-  const ofLetters = isByName ? glyphMaps.filter(standsForLetters) : []
+  const ofLetters = isByName ? moved.filter(standsForLetters) : []
   return [...ofLetters, ...mapsOfCodes(glyphOfCode, glyphs)].sort(
     (a, b) => a.platform - b.platform || a.encoding - b.encoding,
   )
@@ -250,7 +263,10 @@ async function emptied(
   const left = await subsetOf(about, kept)
   const outlines = cff ? outlinesIn(left.get('CFF ')!) : outlinesInGlyf(left)
   const hasOutline = (glyph: number) => outlines[glyph]!.length > (cff ? 1 : 0)
-  const others = [...outlines.keys()].filter((glyph) => kept.has(glyph) || hasOutline(glyph))
+  const parts = new Set(cff ? [] : outlines.flatMap(partsOf))
+  const others = [...outlines.keys()].filter(
+    (glyph) => kept.has(glyph) || parts.has(glyph) || hasOutline(glyph),
+  )
   const glyphs = order ? inNewOrder(order, others, outlines) : asTheyAre(others)
   const count = order ? glyphs.size : outlines.length
 
@@ -266,8 +282,9 @@ async function emptied(
         )
       : undefined
   const nameOf = (names: readonly string[]) => (old: number) => {
-    if (order && !simple.length) return `g${glyphs.get(old)}`
-    return order ? order.nameNow(names[old] ?? '') : (names[old] ?? '')
+    const called = names[old] ?? ''
+    if (!order) return called
+    return simple.length || !endsWithNumber(called) ? order.nameNow(called) : `g${glyphs.get(old)}`
   }
   if (cff) {
     const now = { glyphs, count, nameOf: nameOf(cff.names), haveNewCids: !!order?.haveNewCids }
@@ -276,7 +293,7 @@ async function emptied(
   if (isBare) return { program: left.get('CFF ')!, glyphs }
 
   if (order) renumberGlyphs(left, glyphs)
-  const maps = order ? newGlyphMaps(about, drawn, glyphs, glyphOfCode) : glyphMaps
+  const maps = order ? newGlyphMaps(about, drawn, glyphs, order, glyphOfCode) : glyphMaps
   if (maps.length) left.set('cmap', writtenGlyphMaps(maps, glyphs))
   if (glyphNames.length && simple.length)
     left.set('post', writtenGlyphNames(tables.get('post')!, nameOf(glyphNames), glyphs, count))

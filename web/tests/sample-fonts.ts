@@ -53,6 +53,12 @@ export function kindsOf(letters: readonly Letter[], mapOfTexts: MapOfTexts) {
     'a Type 1 font with its own codes': simple('Type1', '', 'FontFile', stream(type1Of(letters))),
     'a CFF font': simple('Type1', '', 'FontFile3', stream(cffOf(letters), '/Subtype /Type1C')),
     'a TrueType font': simple('TrueType', '', 'FontFile2', stream(trueTypeOf(letters))),
+    'a TrueType font whose codes have names': simple(
+      'TrueType',
+      ofNames,
+      'FontFile2',
+      stream(trueTypeOf(letters)),
+    ),
     'a TrueType font for glyphs by number': byNumber(
       'CIDFontType2',
       'FontFile2',

@@ -12,7 +12,7 @@ import { chainPdfium, loadPdfium, withDocument } from '../../apps/pdf/src/main/t
 import { pdfOf, stream } from '../library/files/tests/pdfs'
 import { redactForGood } from '../pdf/redact'
 import { LeftoverError } from '../pdf/redact/area'
-import { drawnCodesOf } from '../pdf/redact/drawn-codes'
+import { drawnIn } from '../pdf/redact/drawn-codes'
 import { drawnFontsOf, drawTheSame, emptyFonts } from '../pdf/redact/fonts'
 import { asTheyAre } from '../pdf/redact/fonts/numbers'
 import { pixelsOf } from '../pdf/redact/pixels'
@@ -269,7 +269,7 @@ describe('a font of a cleared file', () => {
     const other = withProgram(trueType, stream(trueTypeOf(taller)))
     const file = fileOf(trueType, STILL_DRAWN)
     const fonts = Array.from(
-      drawnCodesOf(await load(file)),
+      drawnIn(await load(file)).codes,
       ([font, codes]) => [font as PDFRef, asTheyAre(codes)] as const,
     )
     expect(await drawTheSame(file, fileOf(other, STILL_DRAWN), new Map(fonts))).toBe(false)

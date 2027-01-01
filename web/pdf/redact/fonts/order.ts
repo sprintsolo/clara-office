@@ -1,8 +1,8 @@
 import { PDFDict, PDFName, PDFStream } from 'pdf-lib'
-import { arrayAt, at, dictAt } from '../../compose/objects'
+import { arrayAt, at } from '../../compose/objects'
 import { LeftoverError } from '../area'
 import { characterMapIn, codesOfFont, textIn } from './character-map'
-import { letterNamed, standardName } from './names'
+import { isNumberOfLetter, letterNamed, standardName } from './names'
 import {
   baseEncodingOf,
   differencesIn,
@@ -17,7 +17,6 @@ export type DrawnFont = {
   codes: ReadonlySet<number>
   /** With the codes that are gone, in the order in which the file first drew them. */
   firstDrawn: readonly number[]
-  hasLostText: boolean
   isSpacedByWords: boolean
 }
 
@@ -49,7 +48,7 @@ export type NewOrder = {
   /** Those that are drawn, from the new number 1 on. */
   glyphs: readonly number[]
   nameNow(old: string): string
-  /** The new name of each old code. */
+  /** The new name of each old code. A code without one has the name that the encoding of the font gives it. */
   namesOf(font: PDFDict): ReadonlyMap<number, string>
 }
 
@@ -70,6 +69,10 @@ type Reading = DrawnFont & {
   letterOf(code: number): string
   /** Whether the file says the letter with another code as well. Programs take the code itself for a letter otherwise. */
   isSaid(code: number): boolean
+  /** Whether the code stands for the letter that it stands for everywhere, which says nothing of the order. */
+  isUsual(code: number): boolean
+  /** Whether the name belongs to the letter, and not to the code in an encoding that says nothing true of it. */
+  isNameOfLetter(code: number): boolean
 }
 
 const NO_TEXT = new Uint8Array()
@@ -77,7 +80,12 @@ const textOf = (bytes: Uint8Array) =>
   Buffer.from(bytes.subarray(0, bytes.length & ~1))
     .swap16()
     .toString('utf16le')
-    .replace(/[\0\uffff]/g, '')
+    .replace(/[\0\ufffd\uffff]/g, '')
+
+const letterIn = (name = ''): string => {
+  const letter = letterNamed(name)
+  return letter === undefined ? '' : String.fromCodePoint(letter)
+}
 
 const isReadByNames = (font: PDFDict): boolean => {
   const subtype = at(font, 'Subtype')
@@ -97,14 +105,22 @@ function readingOf(drawn: DrawnFont, glyphs: Glyphs): Reading | undefined {
     const glyph = glyphsIn(code)[0] ?? 0
     return glyph < glyphs.count ? glyph : 0
   }
-  const builtIn = (code: number) => {
-    if (glyphs !== WITHOUT_PROGRAM) return glyphs.nameOf(glyphOf(code)) ?? NOTHING
-    return isSymbol(font) ? undefined : (standardName(code) ?? NOTHING)
-  }
+  const standardIn = (code: number) => (isSymbol(font) ? undefined : standardName(code))
+  const builtIn = (code: number) =>
+    glyphs === WITHOUT_PROGRAM && isSymbol(font)
+      ? undefined
+      : glyphs.nameOf(glyphOf(code)) || standardIn(code) || NOTHING
   const saidName = (code: number) => differences.get(code)?.decodeText() ?? base?.(code)
   const nameOf = (code: number) => (descendant ? undefined : (saidName(code) ?? builtIn(code)))
   const textFor = (code: number) => textOf((texts && textIn(texts, code)?.text) ?? NO_TEXT)
   const isNamed = !descendant && isReadByNames(font)
+  const letterOf = (code: number) => textFor(code) || letterIn(nameOf(code))
+  const isUsual = (code: number) => {
+    const [letter, name] = [letterOf(code), base?.(code)]
+    if (letter === String.fromCharCode(code)) return true
+    if (differences.has(code)) return letter !== '' && letter === letterIn(name)
+    return name ? letter === letterIn(name) : glyphs === WITHOUT_PROGRAM
+  }
   return {
     ...drawn,
     isComposite: !!descendant,
@@ -113,19 +129,20 @@ function readingOf(drawn: DrawnFont, glyphs: Glyphs): Reading | undefined {
     glyphOf,
     cidOf: (code) => cidOf?.(code) ?? 0,
     nameOf,
-    letterOf: (code) => {
-      const named = letterNamed(nameOf(code) ?? '')
-      return textFor(code) || (named === undefined ? '' : String.fromCodePoint(named))
-    },
-    isSaid: (code) =>
-      textFor(code) !== '' || (isNamed && letterNamed(saidName(code) ?? '') !== undefined),
+    letterOf,
+    isSaid: (code) => textFor(code) !== '' || (isNamed && letterIn(nameOf(code)) !== ''),
+    isUsual,
+    isNameOfLetter: (code) => differences.has(code) || !base?.(code) || isUsual(code),
   }
 }
 
 const numberAtEndOf = (name = ''): number | undefined => {
   const [digits] = /\d+$/.exec(name) ?? []
-  return digits && letterNamed(name) === undefined ? Number(digits) : undefined
+  return digits && !isNumberOfLetter(name) && letterNamed(name) === undefined
+    ? Number(digits)
+    : undefined
 }
+export const endsWithNumber = (name: string) => numberAtEndOf(name) !== undefined
 
 type Judgement = (numbered: readonly Numbered[]) => boolean
 /** Asks for the numbers of a code, of which those of no letter at all say nothing. */
@@ -142,15 +159,6 @@ const isTold = (
     })
     return tells(numbered)
   })
-
-/** A code that stands for the letter that it stands for everywhere says nothing of the order. */
-function chosenCodeOf({ font, letterOf }: Reading, glyphs: Glyphs) {
-  const [base, differences] = [baseEncodingOf(font), differencesIn(font)]
-  const isChosen = (code: number) =>
-    differences.has(code) || (!base?.(code) && glyphs !== WITHOUT_PROGRAM)
-  return (code: number) =>
-    isChosen(code) && letterOf(code) !== String.fromCharCode(code) ? code : undefined
-}
 
 type Key = { letter: string; outline: Uint8Array }
 /** Letters without a name are told apart by how they look, which does not follow the order of use either. */
@@ -175,7 +183,7 @@ function inOrder(
   return [...keys].sort(([, a], [, b]) => byLetter(a, b)).map(([number]) => number)
 }
 
-const numbered = (numbers: readonly number[], first: number): Numbers =>
+const numberedFrom = (first: number, numbers: readonly number[]): Numbers =>
   new Map(numbers.map((number, index) => [number, first + index]))
 
 const SPACE = 32
@@ -194,9 +202,8 @@ function newCodesOf(fonts: readonly Reading[], glyphs: Glyphs): Numbers {
   const places = [...all].filter(canMove).sort((a, b) => a - b)
   const ordered = inOrder(fonts, glyphs, (_, code) => code)
   const moved = ordered.filter(canMove).map((code, index) => [code, places[index]!] as const)
-  return new Map([...moved, ...ordered.filter((code) => !canMove(code)).map(toItself)])
+  return new Map([...moved, ...asTheyAre(ordered.filter((code) => !canMove(code)))])
 }
-const toItself = (code: number) => [code, code] as const
 
 function newCidsOf(font: Reading, glyphs: Glyphs, placeOf: Numbers): Numbers {
   const cids = new Set(Array.from(font.codes, font.cidOf))
@@ -206,13 +213,14 @@ function newCidsOf(font: Reading, glyphs: Glyphs, placeOf: Numbers): Numbers {
   )
   const ordered = inOrder([font], glyphs, (_, code) => font.cidOf(code))
   const drawn = font.hasGlyphMap
-    ? numbered(
-        ordered.filter((cid) => cid && glyphOfCid.has(cid)),
+    ? numberedFrom(
         1,
+        ordered.filter((cid) => cid && glyphOfCid.has(cid)),
       )
     : new Map(Array.from(glyphOfCid, ([cid, glyph]) => [cid, placeOf.get(glyph)!]))
   const without = [...cids].filter((cid) => cid && !glyphOfCid.has(cid))
-  return new Map([[0, 0], ...drawn, ...numbered(without, glyphs.count)])
+  const free = Math.max(glyphs.count, drawn.size + 1)
+  return new Map([[0, 0], ...drawn, ...numberedFrom(free, without)])
 }
 
 /** The codes of a map can have other lengths, and each stays as long as it is. */
@@ -256,7 +264,13 @@ function chosenIn(fonts: readonly Reading[], glyphs: Glyphs, { inText, inProgram
   }
   const glyphDrawn = (font: Reading) => (code: number) => font.glyphOf(code) || undefined
   return {
-    codes: isTold(simple, inText, (font) => chosenCodeOf(font, glyphs)),
+    codes: isTold(
+      simple,
+      inText,
+      ({ isUsual }) =>
+        (code) =>
+          isUsual(code) ? undefined : code,
+    ),
     names: isTold(simple, inText, numberInName),
     cids: isTold(composite, inText, ({ cidOf }) => cidOf),
     glyphs: isTold(fonts, inProgram, glyphDrawn),
@@ -266,7 +280,6 @@ function chosenIn(fonts: readonly Reading[], glyphs: Glyphs, { inText, inProgram
 
 /** New numbers for fonts that have them in the order in which their letters were first used. */
 export function newOrderOf(drawn: readonly DrawnFont[], glyphs: Glyphs): NewOrder | undefined {
-  if (!drawn.some(({ hasLostText }) => hasLostText)) return undefined
   const fonts = drawn.flatMap((each) => readingOf(each, glyphs) ?? [])
   if (fonts.length < drawn.length) return undefined
   const simple = fonts.filter(({ isComposite }) => !isComposite)
@@ -285,7 +298,7 @@ export function newOrderOf(drawn: readonly DrawnFont[], glyphs: Glyphs): NewOrde
     throw new LeftoverError('The order of the letters in a font tells of the removed text', [])
 
   const ordered = inOrder(fonts, glyphs, ({ glyphOf }, code) => glyphOf(code)).filter(Boolean)
-  const placeOf = numbered(ordered, 1)
+  const placeOf = numberedFrom(1, ordered)
   const codes = chosen.codes ? newCodesOf(simple, glyphs) : undefined
   const readingFor = new Map(fonts.map((font) => [font.font, font]))
   const cidsFor = new Map(
@@ -318,11 +331,11 @@ export function newOrderOf(drawn: readonly DrawnFont[], glyphs: Glyphs): NewOrde
     glyphs: ordered,
     nameNow,
     namesOf: (font) => {
-      const { codes, nameOf } = readingFor.get(font)!
+      const { codes, nameOf, isNameOfLetter } = readingFor.get(font)!
       return new Map(
         Array.from(codes).flatMap((code): [number, string][] => {
           const called = nameOf(code)
-          return called === undefined ? [] : [[code, nameNow(called)]]
+          return called === undefined || !isNameOfLetter(code) ? [] : [[code, nameNow(called)]]
         }),
       )
     },

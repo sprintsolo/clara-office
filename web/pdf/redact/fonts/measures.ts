@@ -2,7 +2,8 @@ import { PDFArray, PDFDict, PDFName, PDFNumber, PDFStream, type PDFObject } from
 import { at, dictAt, itemsAt, name } from '../../compose/objects'
 import { characterMapIn, codesOfFont, textIn, writtenMap, type Codes } from './character-map'
 import { differencesIn } from './names-of-codes'
-import { byNewNumber, type Numbers } from './numbers'
+import { byNewNumber, followUse, type Numbers } from './numbers'
+import { descendantOf } from './order'
 
 const numbersAt = (font: PDFDict, key: string): number[] =>
   itemsAt(font, key).map((item) => {
@@ -85,6 +86,39 @@ export const areOfWholeAlphabets = (font: PDFDict): boolean =>
     ({ first, last }) => last - first >= LETTERS_OF_AN_ALPHABET,
   )
 
+type Range = { first: number; last: number }
+const rangesIn = (font: PDFDict, key: 'ToUnicode' | 'Encoding'): Range[] => {
+  const stream = at(font, key)
+  if (!(stream instanceof PDFStream)) return []
+  const { texts, cids } = characterMapIn(stream)
+  return [...texts, ...cids].map(({ low, high }) => ({ first: low, last: high }))
+}
+
+/** Programs list what they say of the letters as the text uses them, also when the numbers of the letters tell nothing. */
+export function isListedByUse(font: PDFDict, firstDrawn: readonly number[]): boolean {
+  const { cidOf } = codesOfFont(font)
+  const descendant = descendantOf(font)
+  const named = Array.from(differencesIn(font).keys(), (code) => ({ first: code, last: code }))
+  const ofCodes = [rangesIn(font, 'ToUnicode'), rangesIn(font, 'Encoding'), named]
+  const ofCids = descendant && cidOf ? [listedIn(descendant, 'W'), listedIn(descendant, 'W2')] : []
+  const isByUse = (list: readonly Range[], numbers: readonly (number | undefined)[]) => {
+    const places = numbers.map((number = -1) =>
+      list.findLastIndex(({ first, last }) => number >= first && number <= last),
+    )
+    const isInOrder = list.every(({ first }, index) => !index || first >= list[index - 1]!.first)
+    return !isInOrder && followUse(places.filter((place) => place >= 0))
+  }
+  return (
+    ofCodes.some((list) => isByUse(list, firstDrawn)) ||
+    ofCids.some((list) =>
+      isByUse(
+        list,
+        firstDrawn.map((code) => cidOf?.(code)),
+      ),
+    )
+  )
+}
+
 export function keepGlyphsOfCids(
   font: PDFDict,
   glyphOf: (cid: number) => number,
@@ -146,6 +180,7 @@ export function setNames(
     const glyph = nameOf(old)
     return glyph ? [PDFNumber.of(code), glyph] : []
   })
+  if (!named.length && !(given instanceof PDFDict)) return
   own.set(name('Differences'), font.context.obj(named))
   font.set(name('Encoding'), own)
 }

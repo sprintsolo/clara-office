@@ -173,26 +173,35 @@ const [ARE_PLACES, MORE_FOLLOW] = [2, 0x20]
 const partOf = (glyph: number, index: number, all: readonly number[]) =>
   u16(ARE_PLACES | (index < all.length - 1 ? MORE_FOLLOW : 0), glyph, 0)
 
-export function trueTypeOf(letters: readonly Letter[]): Buffer {
+type Box = Letter['box']
+const NOTHING: Box = [0, 0, 0, 0]
+export function trueTypeOf(letters: readonly Letter[], unknown = NOTHING): Buffer {
   const count = letters.length + 1
-  const outlines = [
-    Buffer.alloc(0),
-    ...letters.map(({ box: [x, y, w, h], parts }) =>
-      parts
-        ? Buffer.concat([u16(-1, x, y, x + w, y + h), ...parts.map(partOf)])
-        : Buffer.concat([
-            u16(1, x, y, x + w, y + h, 3, 0),
-            u8(1, 1, 1, 1),
-            ...[u16(x, 0, w, 0), u16(y, h, 0, -h)],
-          ]),
-    ),
-  ]
-  const first = Math.min(...letters.map(({ unicode }) => unicode))
+  const outlineOf = ([x, y, w, h]: Box, parts?: readonly number[]) => {
+    const size = [x, y, x + w, y + h]
+    if (parts) return Buffer.concat([u16(-1, ...size), ...parts.map(partOf)])
+    if (!w && !h) return Buffer.alloc(0)
+    return Buffer.concat([
+      u16(1, ...size, 3, 0),
+      u8(1, 1, 1, 1),
+      ...[u16(x, 0, w, 0), u16(y, h, 0, -h)],
+    ])
+  }
+  const outlines = [outlineOf(unknown), ...letters.map(({ box, parts }) => outlineOf(box, parts))]
   const ofMacintosh = Buffer.alloc(256)
   letters.forEach(({ code }, at) => (ofMacintosh[code] = at + 1))
+  const byUnicode = letters
+    .map(({ unicode }, at) => ({ unicode, glyph: at + 1 }))
+    .sort((a, b) => a.unicode - b.unicode)
+  const segments = [...byUnicode, { unicode: 0xffff, glyph: 0x10000 }]
+  const [ends, steps] = [
+    segments.map(({ unicode }) => unicode),
+    segments.map(({ unicode, glyph }) => glyph - unicode),
+  ]
+  const size = 16 + 8 * segments.length
   const ofWindows = [
-    u16(4, 32, 0, 4, 4, 1, 0),
-    ...[u16(first + letters.length - 1, 0xffff, 0), u16(first, 0xffff), u16(1 - first, 1, 0, 0)],
+    u16(4, size, 0, 2 * segments.length, 0, 0, 0, ...ends, 0, ...ends, ...steps),
+    u16(...segments.map(() => 0)),
   ]
   const tables: [string, Buffer][] = [
     [

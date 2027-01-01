@@ -24,11 +24,10 @@ import { codesOfFont, numberIn, type CodesOfFont } from './fonts/character-map'
 import { nameOfCodes } from './fonts/names-of-codes'
 import type { Numbers } from './fonts/numbers'
 
-export type FontKey = PDFRef | PDFDict
 /** The codes of each font, in the order in which the file first draws them. */
-export type DrawnCodes = ReadonlyMap<FontKey, ReadonlySet<number>>
-export type LetterCounts = ReadonlyMap<FontKey, number>
-export type DrawnText = { owner: PDFPageLeaf | PDFStream; font: FontKey; text: ContentText }
+export type DrawnCodes = ReadonlyMap<PDFRef, ReadonlySet<number>>
+export type LetterCounts = ReadonlyMap<PDFRef, number>
+export type DrawnText = { owner: PDFPageLeaf | PDFStream; font: PDFRef; text: ContentText }
 
 const SHOWS = new Set(['Tj', 'TJ', "'", '"'])
 
@@ -47,9 +46,9 @@ export function* reachedIn({ context }: PDFDocument): Generator<PDFDict | PDFStr
   }
 }
 
-type TextState = { font?: FontKey; isSpaced: boolean }
+type TextState = { font?: PDFRef; isSpaced: boolean }
 const AT_FIRST: TextState = { isSpaced: false }
-type Content = { letters: Map<FontKey, number>; holds: Content[] }
+type Content = { letters: Map<PDFRef, number>; holds: Content[] }
 
 const looksOf = (page: PDFPageLeaf): PDFObject[] =>
   itemsAt(page, 'Annots').flatMap((annotation) => {
@@ -73,14 +72,14 @@ function lettersIn(contents: readonly Content[]): LetterCounts {
 }
 
 function added(counts: readonly LetterCounts[]): LetterCounts {
-  const sum = new Map<FontKey, number>()
+  const sum = new Map<PDFRef, number>()
   for (const each of counts)
     for (const [font, count] of each) sum.set(font, (sum.get(font) ?? 0) + count)
   return sum
 }
 
-function codesOfFontsIn({ context }: PDFDocument): (font: FontKey) => CodesOfFont {
-  const known = new Map<FontKey, CodesOfFont>()
+function codesOfFontsIn({ context }: PDFDocument): (font: PDFRef) => CodesOfFont {
+  const known = new Map<PDFRef, CodesOfFont>()
   return (font) => {
     const dict = context.lookupMaybe(font, PDFDict)
     const codes = known.get(font) ?? codesOfFont(dict ?? context.obj({}))
@@ -89,15 +88,13 @@ function codesOfFontsIn({ context }: PDFDocument): (font: FontKey) => CodesOfFon
   }
 }
 
-export const drawnCodesOf = (document: PDFDocument): DrawnCodes => drawnIn(document).codes
-
 export function drawnIn(
   document: PDFDocument,
   onText: (drawn: DrawnText) => void = () => {},
-): { codes: DrawnCodes; onPages: readonly LetterCounts[]; spacedByWords: ReadonlySet<FontKey> } {
+): { codes: DrawnCodes; onPages: readonly LetterCounts[]; spacedByWords: ReadonlySet<PDFRef> } {
   const { context } = document
-  const drawn = new Map<FontKey, Set<number>>()
-  const spacedByWords = new Set<FontKey>()
+  const drawn = new Map<PDFRef, Set<number>>()
+  const spacedByWords = new Set<PDFRef>()
   const codesOf = codesOfFontsIn(document)
 
   type Read = TextState & { resources?: PDFDict; content: Content }
@@ -136,7 +133,7 @@ export function drawnIn(
       if (operator === 'q') kept.push(state)
       else if (operator === 'Q') state = kept.pop() ?? state
       else if (operator === 'Tf' && named)
-        state = { ...state, font: dictAt(resources, 'Font')?.get(named) as FontKey | undefined }
+        state = { ...state, font: dictAt(resources, 'Font')?.get(named) as PDFRef | undefined }
       else if (operator === 'Do' && named)
         holds.push(...readOnce(dictAt(resources, 'XObject')?.lookup(named), resources, state))
       else if (operator === 'gs' && named) {
@@ -197,7 +194,7 @@ export function drawnIn(
   return { codes: drawn, onPages, spacedByWords }
 }
 
-export function codesIn(bytes: Uint8Array, { lengthAt }: CodesOfFont): number[] {
+function codesIn(bytes: Uint8Array, { lengthAt }: CodesOfFont): number[] {
   const codes: number[] = []
   for (let index = 0; index < bytes.length;) {
     const length = lengthAt(bytes, index)
@@ -208,7 +205,7 @@ export function codesIn(bytes: Uint8Array, { lengthAt }: CodesOfFont): number[] 
 }
 
 /** Writes the texts of the file with the new codes of their fonts. */
-export function writeCodes(document: PDFDocument, codesNow: ReadonlyMap<FontKey, Numbers>): void {
+export function writeCodes(document: PDFDocument, codesNow: ReadonlyMap<PDFRef, Numbers>): void {
   if (!codesNow.size) return
   const codesOf = codesOfFontsIn(document)
   type Text = { start: number; end: number; by?: string }

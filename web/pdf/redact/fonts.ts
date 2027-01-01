@@ -10,17 +10,12 @@ import {
 import { at, dictAt, name } from '../compose/objects'
 import { LeftoverError } from './area'
 import { unpacked } from './content'
-import {
-  drawnIn,
-  writeCodes,
-  type DrawnCodes,
-  type FontKey,
-  type LetterCounts,
-} from './drawn-codes'
+import { drawnIn, writeCodes, type DrawnCodes, type LetterCounts } from './drawn-codes'
 import { pagesThatUse } from './file-places'
 import { codesOfFont } from './fonts/character-map'
 import {
   areOfWholeAlphabets,
+  isListedByUse,
   keepCodes,
   keepGlyphsOfCids,
   keepNames,
@@ -69,16 +64,11 @@ function fontsToTypeWith({ catalog, context }: PDFDocument): Set<PDFDict> {
   ) as Set<PDFDict>
 }
 
-function emptyDict(
-  document: PDFDocument,
-  font: PDFDict,
-  drawn: ReadonlySet<number>,
-  order?: NewOrder,
-  glyphs?: Numbers,
-): void {
+function emptyDict(document: PDFDocument, found: Found, order?: NewOrder, glyphs?: Numbers): void {
+  const { font, codes: drawn } = found
   const codes = order?.codesOf(font) ?? asTheyAre(drawn)
   const descendant = descendantOf(font)
-  if (descendant) emptyComposite(document, font, descendant, { codes, order, glyphs })
+  if (descendant) emptyComposite(document, found, descendant, { codes, order, glyphs })
   else {
     if (font.has(name('CharProcs'))) emptyType3(document, font, drawn, order)
     keepWidths(font, codes, programOf(font) !== undefined)
@@ -92,13 +82,14 @@ function emptyDict(
 
 function emptyComposite(
   document: PDFDocument,
-  font: PDFDict,
+  { font, hasLostLetters }: Found,
   descendant: PDFDict,
   { codes, order, glyphs }: { codes: Numbers; order?: NewOrder; glyphs?: Numbers },
 ): void {
   const { cidOf } = codesOfFont(font)
   if (!cidOf) {
-    if (!areOfWholeAlphabets(descendant)) throw new LeftoverError(UNTOLD_ORDER, [])
+    if (hasLostLetters && !areOfWholeAlphabets(descendant))
+      throw new LeftoverError(UNTOLD_ORDER, [])
     return
   }
   const cids =
@@ -169,17 +160,17 @@ async function namingPages<T>(
 }
 
 /** PDFium writes an object under the number that it had, and always with the generation 0. */
-const afterPdfium = <Key>(key: Key) => (key instanceof PDFRef ? PDFRef.of(key.objectNumber) : key)
+const afterPdfium = ({ objectNumber }: PDFRef) => PDFRef.of(objectNumber)
 
 export type DrawnFonts = {
   codes: DrawnCodes
   onPages: readonly LetterCounts[]
-  fonts: ReadonlyMap<FontKey, PDFDict>
+  fonts: ReadonlyMap<PDFRef, PDFDict>
 }
 
 export function drawnFontsOf(document: PDFDocument): DrawnFonts {
   const { codes, onPages } = drawnIn(document)
-  const keysAfter = <Value>(map: ReadonlyMap<FontKey, Value>) =>
+  const keysAfter = <Value>(map: ReadonlyMap<PDFRef, Value>) =>
     new Map(Array.from(map, ([key, value]) => [afterPdfium(key), value]))
   const fonts = Array.from(codes.keys()).flatMap((key) => {
     const font = document.context.lookup(key)
@@ -195,26 +186,29 @@ export function drawnFontsOf(document: PDFDocument): DrawnFonts {
 /** The new code of each old one, for the fonts that were written again. */
 export type EmptiedFonts = ReadonlyMap<PDFRef, Numbers>
 
-type Found = DrawnFont & { key: FontKey; isGone: boolean; isLost: boolean; program?: PDFObject }
+type Found = DrawnFont & {
+  key: PDFRef
+  isGone: boolean
+  hasLostLetters: boolean
+  hasLostText: boolean
+  program?: PDFObject
+}
 
 function fontsIn(document: PDFDocument, source: DrawnFonts): Found[] {
   const { context } = document
   const now = drawnIn(document)
   const keys = new Set([...source.codes.keys(), ...now.codes.keys()])
   return [...keys].flatMap((key): Found[] => {
-    const isOwn = !(key instanceof PDFRef)
-    const left = context.lookup(isOwn && !now.codes.has(key) ? undefined : key)
-    const before = isOwn ? undefined : source.fonts.get(key)
-    const font = left instanceof PDFDict ? left : before
+    const left = context.lookup(key)
+    const font = left instanceof PDFDict ? left : source.fonts.get(key)
     if (!font) return []
     const codes = now.codes.get(key) ?? new Set<number>()
-    const firstDrawn = [...(source.codes.get(key) ?? codes)]
-    const isLost = isOwn || firstDrawn.some((code) => !codes.has(code))
+    const before = source.codes.get(key)
+    const firstDrawn = [...(before ?? codes)]
+    const hasLostLetters = !before || firstDrawn.some((code) => !codes.has(code))
     const hasFewerLetters = source.onPages.some(
       (letters, page) => (letters.get(key) ?? 0) > (now.onPages[page]?.get(key) ?? 0),
     )
-    const isSpacedByWords = now.spacedByWords.has(key)
-    const about = { isGone: font !== left, isLost, hasLostText: isLost || hasFewerLetters }
     const program = programOf(font)
     return [
       {
@@ -222,15 +216,18 @@ function fontsIn(document: PDFDocument, source: DrawnFonts): Found[] {
         font,
         codes,
         firstDrawn,
-        isSpacedByWords,
-        ...about,
-        program: program && afterPdfium(program),
+        isSpacedByWords: now.spacedByWords.has(key),
+        isGone: font !== left,
+        hasLostLetters,
+        hasLostText: hasLostLetters || hasFewerLetters,
+        program: program instanceof PDFRef ? afterPdfium(program) : program,
       },
     ]
   })
 }
 
-type Group = { fonts: Found[]; program?: PDFObject; written?: Program; order?: NewOrder }
+/** The program is there when it has to be written again. */
+type Group = { fonts: Found[]; program?: Program; order?: NewOrder }
 
 async function groupsToWrite(document: PDFDocument, source: DrawnFonts): Promise<Group[]> {
   const typedWith = fontsToTypeWith(document)
@@ -241,20 +238,24 @@ async function groupsToWrite(document: PDFDocument, source: DrawnFonts): Promise
     const key = each.program ?? each.font
     shared.set(key, [...(shared.get(key) ?? []), each])
   }
-  const groups = Array.from(shared, async ([key, all]): Promise<Group[]> => {
+  const groups = Array.from(shared.values(), async (all): Promise<Group> => {
     const fonts = all.filter(({ isGone }) => !isGone)
-    const isLost = all.some((each) => each.isLost)
-    if (!fonts.length || !all.some(({ hasLostText }) => hasLostText)) return []
-    const [{ font, program }] = fonts as [Found]
-    if (program && typedPrograms.has(program)) return isLost ? [{ fonts }] : []
+    const [first] = fonts
+    if (!first || !all.some(({ hasLostText }) => hasLostText)) return { fonts: [] }
+    const { font, program } = first
+    const isLost = all.some(({ hasLostLetters }) => hasLostLetters)
+    const withNewLists = fonts.filter(
+      ({ font, firstDrawn }) => isLost || isListedByUse(font, firstDrawn),
+    )
+    if (program && typedPrograms.has(program)) return { fonts: withNewLists }
     return namingPages(document, fonts, () => {
-      const written = program && programIn(document, program)
+      const whole = program && programIn(document, program)
       const drawings = font.has(name('CharProcs')) ? type3In(font) : undefined
-      const order = newOrderOf(all, written?.glyphs ?? drawings ?? WITHOUT_PROGRAM)
-      return isLost || order ? [{ fonts, program, written, order }] : []
+      const order = newOrderOf(all, whole?.glyphs ?? drawings ?? WITHOUT_PROGRAM)
+      return isLost || order ? { fonts, program: whole, order } : { fonts: withNewLists }
     })
   })
-  return (await Promise.all(groups)).flat()
+  return (await Promise.all(groups)).filter(({ fonts }) => fonts.length)
 }
 
 export async function emptyFonts(document: PDFDocument, source: DrawnFonts): Promise<EmptiedFonts> {
@@ -265,22 +266,20 @@ export async function emptyFonts(document: PDFDocument, source: DrawnFonts): Pro
     ),
   )
   writeCodes(document, codes)
-  for (const { fonts, program, written, order } of groups)
+  for (const { fonts, program, order } of groups)
     await namingPages(document, fonts, async () => {
-      const left = await written?.emptied(fonts, order)
+      const left = await program?.emptied(fonts, order)
       const descriptors = new Set(fonts.map(({ font }) => describedIn(font)))
       for (const descriptor of descriptors) {
         for (const list of LISTS_THAT_NO_VIEWER_NEEDS) descriptor?.delete(list)
-        for (const key of PROGRAMS)
-          if (left && descriptor?.get(key) === program) descriptor!.set(key, left.program)
+        const key = PROGRAMS.find((key) => descriptor?.has(key))
+        if (left && key) descriptor!.set(key, left.program)
       }
-      for (const { font, codes } of fonts) emptyDict(document, font, codes, order, left?.glyphs)
+      for (const font of fonts) emptyDict(document, font, order, left?.glyphs)
     })
   return new Map(
     groups.flatMap(({ fonts }) =>
-      fonts.flatMap(({ key, codes: drawn }) =>
-        key instanceof PDFRef ? [[key, codes.get(key) ?? asTheyAre(drawn)] as const] : [],
-      ),
+      fonts.map(({ key, codes: drawn }) => [key, codes.get(key) ?? asTheyAre(drawn)] as const),
     ),
   )
 }

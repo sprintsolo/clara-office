@@ -24,7 +24,7 @@ function shareOfNeighbors(all: readonly Used[], isSo: (one: Used, next: Used) =>
   return pairs.filter(([one, next]) => isSo(one, next)).length / Math.max(1, pairs.length)
 }
 /** Programs that number letters as they come do it forwards or backwards. */
-const followUse = (ordered: readonly Used[]) =>
+const areByUse = (ordered: readonly Used[]) =>
   [1, -1].some(
     (way) => shareOfNeighbors(ordered, (one, next) => way * (next.use - one.use) > 0) >= MOST,
   )
@@ -34,8 +34,8 @@ export function mayTellOfText(numbered: readonly Numbered[]): boolean {
   const ordered = byNumber(numbered)
   const known = ordered.filter(({ letter }) => letter)
   const rising = shareOfNeighbors(known, (one, next) => next.letter > one.letter)
-  if (known.length < 2) return followUse(ordered)
-  return (rising < 1 || known.length < ordered.length) && (rising < MOST || followUse(ordered))
+  if (known.length < 2) return areByUse(ordered)
+  return (rising < 1 || known.length < ordered.length) && (rising < MOST || areByUse(ordered))
 }
 
 const FEW = 4
@@ -44,5 +44,9 @@ export function followText(numbered: readonly Numbered[]): boolean {
   const ordered = byNumber(numbered)
   if (ordered.length <= FEW) return false
   const places = ordered.at(-1)!.number - ordered[0]!.number + 1
-  return ordered.length / places >= MOST && followUse(ordered)
+  return ordered.length / places >= MOST && areByUse(ordered)
 }
+
+/** Takes the numbers in the order in which the text uses their letters. */
+export const followUse = (numbers: readonly number[]): boolean =>
+  areByUse(byNumber(numbers.map((number) => ({ number, letter: '' }))))
