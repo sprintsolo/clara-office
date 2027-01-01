@@ -1,3 +1,4 @@
+import { pdfExceptions } from './pdf-exceptions'
 import { sheetsExceptions } from './sheets-exceptions'
 import { slidesExceptions } from './slides-exceptions'
 
@@ -522,4 +523,5 @@ export const exceptions: ExceptionGroup[] = [
   },
   ...sheetsExceptions,
   ...slidesExceptions,
+  ...pdfExceptions,
 ]

@@ -31,6 +31,7 @@ import {
   type ToPage,
   type ToWorker,
 } from '../../runtime/protocol'
+import { IS_AHEAD_OF_APPLICATION } from '../../runtime/pdf-channels'
 import type { LaunchedApp, launchShell as launchDesktop } from '../../../e2e/helpers'
 
 export {
@@ -43,7 +44,7 @@ export {
 } from '../../../e2e/helpers'
 export type { LaunchedApp }
 
-type Editor = 'docs' | 'sheets' | 'slides'
+type Editor = 'docs' | 'sheets' | 'slides' | 'pdf'
 type DialogKind = 'save' | 'message' | 'open'
 
 interface DialogStubs {
@@ -115,11 +116,13 @@ interface AppSession {
   syntheticPages: WeakSet<Page>
 }
 
-const EDITORS: readonly Editor[] = ['docs', 'sheets', 'slides']
+const EDITORS: readonly Editor[] = ['docs', 'sheets', 'slides', 'pdf']
 const TAB_BAR = 40
 const WINDOW = { width: 1360, height: 900 }
 const SHEETS_WINDOW = { width: 1440, height: 900 }
 const SLIDES_STANDALONE_WINDOW = { width: 1280, height: 840 }
+/** The desktop shows its AI pane, 360 px wide, beside the document, and the tests click where a page of that width is. */
+const PDF_WINDOW = { width: WINDOW.width - 360, height: WINDOW.height }
 
 let browser: Promise<Browser> | undefined
 const connected = () => (browser ??= chromium.connect(process.env.CLARA_OFFICE_BROWSER!))
@@ -220,6 +223,7 @@ function editorForFile(file: string | undefined, fallback: Editor): Editor {
   if (/\.(?:xlsx|xlsm|xls|csv|tsv|ods)$/i.test(file)) return 'sheets'
   if (/\.(?:pptx|ppt|odp|otp|potx|ppsx|pptm)$/i.test(file)) return 'slides'
   if (/\.(?:docx|doc|rtf)$/i.test(file)) return 'docs'
+  if (/\.pdf$/i.test(file)) return 'pdf'
   return fallback
 }
 
@@ -247,7 +251,9 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
     ? SLIDES_STANDALONE_WINDOW
     : editor === 'sheets'
       ? SHEETS_WINDOW
-      : WINDOW
+      : editor === 'pdf'
+        ? PDF_WINDOW
+        : WINDOW
   const tabBar = standalone ? 0 : TAB_BAR
   const context = await (
     await connected()
@@ -266,7 +272,7 @@ async function launchEditor(options: LaunchEditorOptions): Promise<LaunchedApp> 
   const file = options.openFile
   const saveTargets = new Map<string, string>()
   let saved = Promise.resolve()
-  const toAppUrl = (url: string) => url.replace(/^.*\/(docs|sheets|slides)\.html/, 'app://$1/')
+  const toAppUrl = (url: string) => url.replace(/^.*\/(docs|sheets|slides|pdf)\.html/, 'app://$1/')
 
   const targetPath = (name: string) => {
     const folder = (options.settings?.defaultSaveDir as string | undefined) ?? userDataDir
@@ -539,7 +545,7 @@ async function installWorkerHook(
     }
   }
   await context.addInitScript(
-    ({ files, syncSaved, set }) => {
+    ({ files, syncSaved, set, isAheadOfApplication }) => {
       type StubFlags = Partial<Record<DialogKind, boolean>>
       type ShellFlags = { openExternal?: boolean }
       type UpstreamWindow = Window & {
@@ -551,6 +557,10 @@ async function installWorkerHook(
         __upstreamSaved?: (name: string, base64: string) => Promise<void>
         __upstreamNewDoc?: () => Promise<void>
         aiOffice?: { newDoc(): Promise<void>; setTheme(theme: string): void }
+        pdfApi?: {
+          consumePending(): Promise<string>
+          readFile(path: string): Promise<Uint8Array>
+        }
       }
       const host = window as UpstreamWindow
       const nativeOpen = window.open.bind(window)
@@ -584,14 +594,21 @@ async function installWorkerHook(
           chunks.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)))
         return btoa(chunks.join(''))
       }
+      /** GenOffice writes some edits of a PDF to the disk at once. The page keeps them until a save. */
+      const writeToDisk = async () => {
+        const path = await host.pdfApi!.consumePending()
+        const bytes = await host.pdfApi!.readFile(path)
+        await host.__upstreamSaved!(path.split('/').pop()!, toBase64(new Uint8Array(bytes)))
+      }
       window.Worker = class extends Worker {
         constructor(...args: ConstructorParameters<typeof Worker>) {
           super(...args)
-          if (!/(?:docs|sheets|slides)\.worker/.test(String(args[0]))) return
+          if (!/(?:docs|sheets|slides|pdf)\.worker(?!\.min)/.test(String(args[0]))) return
           const host = window as UpstreamWindow
           host.__upstreamWorker = this
           let pendingSaved: Promise<void> | null = null
           const flushed = new WeakSet<Event>()
+          let wasAhead = false
           this.addEventListener('message', (event: MessageEvent<ToPage>) => {
             if (flushed.has(event)) return
             const { data } = event
@@ -603,6 +620,10 @@ async function installWorkerHook(
                   file: new File([text], name),
                 } satisfies ToWorker)
             if (data.type === 'opened') document.documentElement.dataset.opened = ''
+            if (data.type === 'event' && data.channel === isAheadOfApplication) {
+              if (data.args[0] || wasAhead) void writeToDisk()
+              wasAhead = Boolean(data.args[0])
+            }
             if (syncSaved && data.type === 'saved' && !('files' in data) && host.__upstreamSaved) {
               event.stopImmediatePropagation()
               const done = (pendingSaved ?? Promise.resolve())
@@ -710,7 +731,12 @@ async function installWorkerHook(
         }
       }
     },
-    { files: settings, syncSaved: interceptSaved, set: SET },
+    {
+      files: settings,
+      syncSaved: interceptSaved,
+      set: SET,
+      isAheadOfApplication: IS_AHEAD_OF_APPLICATION,
+    },
   )
 }
 
@@ -749,9 +775,11 @@ const tellWorker = (worker: Worker, message: ToWorker): Promise<unknown> =>
   )
 
 async function openedWorker(page: Page): Promise<Worker | undefined> {
-  if (!/\/(?:docs|sheets|slides)\.html/.test(page.mainFrame().url())) return undefined
+  if (!/\/(?:docs|sheets|slides|pdf)\.html/.test(page.mainFrame().url())) return undefined
   await page.locator('html[data-opened]').waitFor({ state: 'attached' })
-  return page.workers().find((worker) => /(?:docs|sheets|slides)\.worker/.test(worker.url()))
+  return page
+    .workers()
+    .find((worker) => /(?:docs|sheets|slides|pdf)\.worker(?!\.min)/.test(worker.url()))
 }
 
 function electronMenuOf(
@@ -1197,7 +1225,7 @@ async function waitForDocsSpellReady(page: Page): Promise<void> {
 
 export async function waitForPageWithUrl(app: ElectronApplication, part: string): Promise<Page> {
   const session = sessions.get(app)
-  const editorMatch = /^:\/\/(docs|sheets|slides)\/$/.exec(part)
+  const editorMatch = /^:\/\/(docs|sheets|slides|pdf)\/$/.exec(part)
   if (editorMatch) {
     const target = editorMatch[1]!
     if (session?.editor === 'docs' && target !== 'docs') absent(`window at ${part}`)
