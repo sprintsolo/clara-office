@@ -92,12 +92,46 @@ export function knownPlacesIn(document: PDFDocument): Map<PDFDict, RedactedPlace
   return places
 }
 
+const LEADS_ELSEWHERE = new Set(
+  ['P', 'Parent', 'Popup', 'IRT', 'Dest', 'AP', 'OC', 'Kids', 'StructParent'].map(name),
+)
+
+/** Each of the known parts of the file that a dictionary belongs to. */
+export function ownersIn(
+  document: PDFDocument,
+  known: ReadonlyMap<PDFDict, RedactedPlace>,
+): Map<PDFDict, PDFDict[]> {
+  const owners = new Map<PDFDict, PDFDict[]>()
+  const isOther = (dict: PDFDict) => known.has(dict) && !('attachment' in known.get(dict)!)
+  for (const owner of known.keys()) {
+    const seen = new Set<PDFObject>()
+    const left: PDFObject[] = [owner]
+    while (left.length > 0) {
+      const next = left.pop()!
+      const dict = dictOf(next)
+      if (seen.has(next) || next instanceof PDFPageLeaf) continue
+      if (dict && dict !== owner && isOther(dict)) continue
+      seen.add(next)
+      const its = dict && owners.get(dict)
+      if (its) its.push(owner)
+      else if (dict) owners.set(dict, [owner])
+      const parts = dict
+        ? dict.entries().flatMap(([key, value]) => (LEADS_ELSEWHERE.has(key) ? [] : value))
+        : next instanceof PDFArray
+          ? next.asArray()
+          : []
+      left.push(...parts.flatMap((part) => document.context.lookup(part) ?? []))
+    }
+  }
+  return owners
+}
+
 const LEADS_BACK = ['Parent', 'P'].map(name)
 
 export function pagesThatUse(
   document: PDFDocument,
   parts: ReadonlySet<PDFObject>,
-): RedactedPlace[] {
+): { page: number }[] {
   const usesOne = (page: PDFPageLeaf) => {
     const seen = new Set<PDFObject>()
     const left: PDFObject[] = [page]
@@ -117,10 +151,11 @@ export function pagesThatUse(
 
 export function placeFinderOf(document: PDFDocument): (place: Place) => RedactedPlace[] {
   const known = knownPlacesIn(document)
+  const owners = ownersIn(document, known)
   const properties = propertiesOf(document)
-  return ({ dict, top, at }) => {
-    const place = known.get(dict) ?? known.get(top)
-    if (place) return [place]
+  return ({ dict, at }) => {
+    const places = owners.get(dict)?.map((owner) => known.get(owner)!)
+    if (places) return places
     if (dict === properties && at instanceof PDFName) return [{ property: at.decodeText() }]
     return pagesThatUse(document, new Set([dict]))
   }

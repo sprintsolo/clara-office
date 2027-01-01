@@ -42,7 +42,9 @@ const inCodeOfPdf = (bytes: Uint8Array) => {
 const isAscii = (bytes: Uint8Array) => bytes.every((byte) => byte > 0 && byte < 0x80)
 export const OLD_CODES = [
   ...['windows-1252', 'euc-kr', 'shift_jis', 'gbk', 'big5'],
-  ...['windows-1250', 'windows-1251', 'macintosh'],
+  ...['windows-1250', 'windows-1251', 'macintosh', 'euc-jp', 'windows-1253', 'windows-1254'],
+  ...['windows-1255', 'windows-1256', 'windows-1257', 'windows-1258', 'windows-874', 'koi8-r'],
+  ...['koi8-u', 'ibm866', 'iso-8859-2', 'iso-8859-5', 'iso-8859-6', 'iso-8859-7', 'iso-8859-8'],
 ]
 const UTF_16 = ['utf-16be', 'utf-16le']
 const CODES_WITHOUT_MARK = ['utf-8', ...OLD_CODES, ...UTF_16]

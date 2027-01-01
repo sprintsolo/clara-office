@@ -1,70 +1,48 @@
-import { PDFArray, PDFDict, PDFStream, type PDFDocument, type PDFObject } from 'pdf-lib'
-import { at, dictAt, dictOf, dictsIn, name } from '../compose/objects'
+import { PDFDict, PDFStream, type PDFDocument, type PDFObject } from 'pdf-lib'
+import { dictAt, dictOf, dictsIn, name } from '../compose/objects'
 import { dropActions } from '../compose/destinations'
 import { LeftoverError, type RedactedPlace } from './area'
 import { drop, dropComments } from './drop'
-import { annotationsOf, knownPlacesIn, nameOfFile, type Annotation } from './file-places'
+import { annotationsOf, knownPlacesIn, nameOfFile, ownersIn, type Annotation } from './file-places'
 import { textsOfFile } from './file-texts'
 import type { Finder } from './finder'
-import { kindOfStream, placesIn } from './said'
+import { HOLD_FILES, kindOfStream, placesIn } from './said'
 import type { Changed } from './scrub'
 import { unpackedIfPossible } from './text-bytes'
 
 type Attached = {
   holder: PDFDict | PDFStream
   files: PDFStream[]
-  place?: RedactedPlace
-  comment?: Annotation
-}
-
-const NOT_ITS_OWN = new Set(
-  ['P', 'Parent', 'Popup', 'IRT', 'Dest', 'AP', 'OC', 'Kids', 'StructParent'].map(name),
-)
-
-function* objectsOf(annotation: PDFDict): Generator<PDFObject> {
-  const seen = new Set<PDFObject>()
-  const left: PDFObject[] = [annotation]
-  while (left.length > 0) {
-    const next = left.pop()!
-    if (seen.has(next)) continue
-    seen.add(next)
-    yield next
-    const dict = dictOf(next)
-    const parts = dict
-      ? dict.keys().flatMap((key) => (NOT_ITS_OWN.has(key) ? [] : dict.lookup(key)))
-      : next instanceof PDFArray
-        ? next.asArray().map((_, index) => next.lookup(index))
-        : []
-    for (const part of parts) if (part && at(dictOf(part), 'Type') !== name('Page')) left.push(part)
-  }
+  places: RedactedPlace[]
+  comments: Annotation[]
 }
 
 function attachedTo(document: PDFDocument): Attached[] {
   const holders = new Map<PDFDict, PDFDict>()
   for (const dict of dictsIn(document)) {
-    const files = dictAt(dict, 'EF')
-    if (files) holders.set(files, dict)
+    for (const key of HOLD_FILES) {
+      const files = dictAt(dict, key)
+      if (files) holders.set(files, dict)
+    }
   }
   const found = new Map<PDFDict | PDFStream, Attached>()
   for (const place of placesIn(document)) {
     const { value, dict } = place
     if (!(value instanceof PDFStream) || kindOfStream(place, value) !== 'attached') continue
     const holder = holders.get(dict) ?? value
-    const attached = found.get(holder) ?? { holder, files: [] }
+    const attached = found.get(holder) ?? { holder, files: [], places: [], comments: [] }
     found.set(holder, attached)
     if (!attached.files.includes(value)) attached.files.push(value)
   }
   if (!found.size) return []
   const known = knownPlacesIn(document)
-  for (const comment of annotationsOf(document))
-    for (const object of objectsOf(comment.dict)) {
-      const attached = found.get(object as PDFDict | PDFStream)
-      if (attached) Object.assign(attached, { comment, place: known.get(comment.dict) })
-    }
+  const owners = ownersIn(document, known)
+  const commentOf = new Map(annotationsOf(document).map((comment) => [comment.dict, comment]))
   for (const attached of found.values()) {
-    const { holder } = attached
-    const ofFile = holder instanceof PDFDict ? known.get(holder) : undefined
-    attached.place = ofFile ?? attached.place ?? { attachment: nameOfFile(dictOf(holder)!) }
+    const ofFile = owners.get(dictOf(attached.holder)!) ?? []
+    attached.comments = ofFile.flatMap((owner) => commentOf.get(owner) ?? [])
+    attached.places = ofFile.map((owner) => known.get(owner)!)
+    if (!ofFile.length) attached.places.push({ attachment: nameOfFile(dictOf(attached.holder)!) })
   }
   return [...found.values()]
 }
@@ -96,8 +74,10 @@ function dropFiles(document: PDFDocument, files: readonly Attached[]): void {
   dropActions(document, (action) =>
     action.keys().some((key) => key !== name('Next') && holders.has(action.lookup(key)!)),
   )
-  const alone = files.flatMap(({ comment }) =>
-    comment && !comment.dict.has(name('A')) && !comment.dict.has(name('FT')) ? comment.written : [],
+  const alone = files.flatMap(({ comments }) =>
+    comments.flatMap(({ dict, written }) =>
+      dict.has(name('A')) || dict.has(name('FT')) ? [] : written,
+    ),
   )
   drop(document, [...holders, ...written])
   dropComments(document, alone)
@@ -115,9 +95,9 @@ export async function cleanFiles(
   if (unreadable.length && unreadableFiles === 'refuse')
     throw new LeftoverError(
       'What was removed can also be in attached files that cannot be read',
-      unreadable.flatMap(({ place }) => place ?? []),
+      unreadable.flatMap(({ places }) => places),
     )
   const dropped = [...of('has a word'), ...(unreadableFiles === 'drop' ? unreadable : [])]
   if (dropped.length) dropFiles(document, dropped)
-  return dropped.map(({ place }) => ({ before: place!, after: null }))
+  return dropped.flatMap(({ places }) => places.map((before) => ({ before, after: null })))
 }

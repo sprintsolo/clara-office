@@ -34,21 +34,22 @@ export type Redacted = {
 
 const named = ({ page, rect }: Area) => `The area ${rect.join(', ')} of page ${page}`
 
-function assertIsPlace(file: PdfContent, area: Area): void {
-  const [left, bottom, right, top] = area.rect
-  const corners = [
-    [left, bottom],
-    [right, top],
-  ]
+function namingIt(area: Area, assert: () => void): void {
   try {
-    const itsPage = pageOf(file, area.page)
-    if (isTurnedOver(area.rect)) throw new WrongPlace(`${named(area)}: ${WRONG_WAY}`)
-    assertOnPage(itsPage, corners, named(area))
+    assert()
   } catch (error) {
     if (!(error instanceof WrongPlace)) throw error
     throw new WrongPlace(error.message, error.earlierEdit, [area])
   }
 }
+
+const assertIsPlace = (file: PdfContent, area: Area): void =>
+  namingIt(area, () => {
+    const [left, bottom, right, top] = area.rect
+    pageOf(file, area.page)
+    if (isTurnedOver(area.rect)) throw new WrongPlace(`${named(area)}: ${WRONG_WAY}`)
+    if (left === right || bottom === top) throw new WrongPlace(`${named(area)} has no size.`)
+  })
 
 export const REDACTION: Readonly<Record<string, PdfRule>> = {
   redact: rule<Given>(
@@ -76,20 +77,33 @@ export const REDACTION: Readonly<Record<string, PdfRule>> = {
 }
 
 export function assertHoldSomething(
-  { content, widgets, closely }: Look,
+  { content, widgets, pictures, closely }: Look,
   areas: readonly Area[],
 ): void {
   for (const area of areas) {
-    const { annotations, links } = content.pages[area.page]!
+    const itsPage = content.pages[area.page]!
+    const { annotations, links } = itsPage
     const { drawnLetters, unreadable, picture } = closely.get(area.page)!
     const places = [...annotations, ...links, ...widgets.map(({ widget }) => widget)]
     const rects: PdfRect[] = [
       ...unreadable,
+      ...pictures[area.page]!,
       ...drawnLetters.map(({ rect }) => rect),
       ...places.flatMap(({ place }) => (place.page === area.page ? [place.rect] : [])),
     ]
-    if (!rects.some((each) => meet(each, area.rect)) && isOfOneColor(picture, area.rect))
-      throw new WrongPlace(`${named(area)} holds nothing.`, null, [area])
+    if (rects.some((each) => meet(each, area.rect)) || !isOfOneColor(picture, area.rect)) continue
+    const [left, bottom, right, top] = area.rect
+    namingIt(area, () => {
+      assertOnPage(
+        itsPage,
+        [
+          [left, bottom],
+          [right, top],
+        ],
+        named(area),
+      )
+      throw new WrongPlace(`${named(area)} holds nothing.`)
+    })
   }
 }
 
@@ -117,7 +131,7 @@ export async function redacted(
       text,
       places: places.map((place) => placeOf(place) as PagePlace),
     }))
-    return { ...made, areas, changed: changes, stillShown }
+    return { ...made, changed: changes, stillShown }
   } catch (error) {
     if (!(error instanceof LeftoverError)) throw error
     throw new EditFailure('apply', edit, `${error.message}.`, null, error.places.map(placeOf))

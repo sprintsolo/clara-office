@@ -1,7 +1,8 @@
 import { PDFArray, PDFStream, type PDFDocument, type PDFObject } from 'pdf-lib'
-import { dictOf, name } from '../compose/objects'
-import type { RedactedPlace } from './area'
+import { dictAt, dictOf, name } from '../compose/objects'
+import { LeftoverError, type Area, type RedactedPlace } from './area'
 import { annotationsOf, knownPlacesIn } from './file-places'
+import { meet } from './rects'
 import { isPicture } from './said'
 
 export type Picture = Uint8Array
@@ -25,6 +26,30 @@ function reaches(start: PDFObject | undefined, wanted: ReadonlySet<PDFObject>): 
       left.push(...next.asArray().flatMap((_, index) => next.lookup(index) ?? []))
   }
   return false
+}
+
+/** PDFium paints into a picture itself, wherever else the file shows it. */
+export function refuseSharedPictures(
+  pictures: readonly PDFStream[],
+  document: PDFDocument,
+  areas: readonly Area[],
+): void {
+  const wanted = new Set<PDFObject>(pictures)
+  const known = knownPlacesIn(document)
+  const inComments = annotationsOf(document).flatMap(({ dict, page, rect }) => {
+    const isCovered = areas.some((area) => area.page === page && meet(area.rect, rect))
+    return !isCovered && reaches(dict.lookup(LOOKS), wanted) ? (known.get(dict) ?? []) : []
+  })
+  const behindShapes = document.getPages().flatMap(({ node }, page) => {
+    const behind = ['Pattern', 'ExtGState'].map((kind) => dictAt(node.Resources(), kind))
+    return behind.some((list) => reaches(list, wanted)) ? { page } : []
+  })
+  const places = [...inComments, ...behindShapes]
+  if (places.length)
+    throw new LeftoverError(
+      'An area covers a picture that the file shows in more than one place, and nothing of it can be taken out',
+      places,
+    )
 }
 
 export function copiesOf(

@@ -211,6 +211,83 @@ test('a choice that the removed words name stays the one that is chosen', async 
   expect(answer.changes).toContainEqual({ edit: 0, before: payee, after: payee })
 })
 
+test('a field of which one place is under an area, and whose text for readers has the words, keeps the other', async () => {
+  const place = (bottom: number) =>
+    `<< /Type /Annot /Subtype /Widget /Parent 100 0 R /Rect [20 ${bottom} 40 ${bottom + 20}] /P 3 0 R /F 4 /AS /Off /AP << /N << /Yes 103 0 R /Off 103 0 R >> >> >>`
+  const source = pdfOf(
+    [{ drawing: text(NAME, 20, 200), entries: '/Annots [101 0 R 102 0 R]' }],
+    [
+      `<< /FT /Btn /Ff 49152 /T (payee) /TU (Payee ${NAME}) /Kids [101 0 R 102 0 R] >>`,
+      ...[place(100), place(60)],
+      stream('0 0 20 20 re S', '/Type /XObject /Subtype /Form /BBox [0 0 20 20]'),
+    ],
+    '/AcroForm << /Fields [100 0 R] >>',
+  )
+  const { places } = (await find(source, NAME))[0]!
+  const answer = done(await edits(source, redact([...places, area(0, 20, 60, 40, 80)])))
+  const [payee] = (await read(answer.bytes)).fields
+  expect(payee!.widgets.map((widget) => widget.place)).toEqual([area(0, 20, 100, 40, 120)])
+})
+
+test('a link and a note are told from what starts at the same corner', async () => {
+  const at = (rect: string, more: string) => `<< /Type /Annot /Rect [${rect}] /F 4 ${more} >>`
+  const source = pdfOf(
+    [{ drawing: text(NAME, 20, 200), entries: '/Annots [100 0 R 101 0 R 102 0 R]' }],
+    [
+      at('20 20 120 90', '/Subtype /Square /Contents (A box)'),
+      at('20 20 60 32', '/Subtype /Link /A << /S /URI /URI (https://a.example/harriet) >>'),
+      at('200 20 240 60', `/Subtype /Text /Contents (Ask ${NAME})`),
+    ],
+  )
+  const { places } = (await find(source, NAME))[0]!
+  const answer = done(await edits(source, redact(places)))
+  const [page] = (await read(answer.bytes)).pages
+  expect(page!.links).toEqual([])
+  expect(page!.annotations.map((annotation) => annotation.text)).toEqual(['A box', 'Ask ■■■'])
+})
+
+test('a file that is attached twice goes from the list and from the page', async () => {
+  const source = pdfOf(
+    [{ drawing: text(NAME, 20, 200), entries: '/Annots [101 0 R 102 0 R]' }],
+    [
+      '<< /Type /Filespec /F (note.txt) /UF (note.txt) /EF << /F 103 0 R >> >>',
+      ...[20, 60].map(
+        (left) =>
+          `<< /Type /Annot /Subtype /FileAttachment /Rect [${left} 20 ${left + 20} 40] /F 4 /FS 100 0 R >>`,
+      ),
+      stream(`For ${NAME}`, '/Type /EmbeddedFile'),
+    ],
+    '/Names << /EmbeddedFiles << /Names [(note.txt) 100 0 R] >> >>',
+  )
+  const { places } = (await find(source, NAME))[0]!
+  const { bytes, changes } = done(await edits(source, redact(places)))
+  const { attachments, pages } = await read(bytes)
+  expect([attachments, pages[0]!.annotations]).toEqual([[], []])
+  expect(changes.filter(({ after }) => !after)).toHaveLength(3)
+})
+
+test('attached files whose names have the words get names that tell them apart', async () => {
+  const names = ['blackwood.csv', 'harriet.csv']
+  const source = pdfOf(
+    [{ drawing: text(NAME, 20, 200) }],
+    [
+      ...names.map(
+        (name, index) =>
+          `<< /Type /Filespec /F (${name}) /UF (${name}) /EF << /F ${102 + index} 0 R >> >>`,
+      ),
+      ...names.map((_, index) => stream(`file ${index}`, '/Type /EmbeddedFile')),
+    ],
+    `/Names << /EmbeddedFiles << /Names [(${names[0]}) 100 0 R (${names[1]}) 101 0 R] >> >>`,
+  )
+  const { places } = (await find(source, NAME))[0]!
+  const { bytes } = done(await edits(source, redact(places)))
+  const { attachments } = await read(bytes)
+  expect(attachments.map(({ place }) => place.attachment).sort()).toEqual([
+    '■■■ (2).csv',
+    '■■■.csv',
+  ])
+})
+
 test('an attached file goes with the comment that holds it, and with the answers to that', async () => {
   const comment = (kind: string, left: number, more: string) =>
     `<< /Type /Annot /Subtype /${kind} /Rect [${left} 20 ${left + 20} 40] /F 4 ${more} >>`

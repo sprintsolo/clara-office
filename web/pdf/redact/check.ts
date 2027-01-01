@@ -8,7 +8,7 @@ import { unpacked } from './content'
 import { copiesOf, type Picture } from './copies'
 import { cutDrawings } from './drawings'
 import { placeFinderOf } from './file-places'
-import { isKept, isShownAt, keptIn, type ShownPlace } from './kept'
+import { keptIn, type ShownPlace } from './kept'
 import { open, versionsOf } from './open'
 import { pagesOutsideOf } from './outside-pages'
 import { dropNotes } from './notes'
@@ -42,7 +42,9 @@ function checkAreas(pages: readonly PageText[], areas: readonly Area[]): void {
 }
 
 function checkShown(found: ShownWords, { shown }: Expected): void {
-  const more = found.places.filter((place) => !shown.isAt(place))
+  const more = found.all.flatMap(({ text, places }) =>
+    places.filter((place) => !shown.isAt(text, place)),
+  )
   if (more.length) fail('the pages show what was removed', more)
 }
 
@@ -58,41 +60,44 @@ async function checkRest(
 ): Promise<void> {
   const { words, shown } = expected
   const { hidden } = words
-  const kept = keptIn(document, shown.places)
+  const unseen = await readUnseen(document)
+  const kept = keptIn(document, words, shown, unseen)
   const placesOf = placeFinderOf(document)
-  for (const { place, texts } of saidIn(document)) {
-    if (isKept(kept, place)) continue
-    if (texts.some((text) => hidden.isIn(text)))
+  for (const { place, texts, spokenIn } of saidIn(document)) {
+    const finder = kept.finderAt(place)
+    if (texts.some((text) => finder.isIn(text) && !(spokenIn && kept.isShownBy(spokenIn, text))))
       fail(`what was removed is still written in the file (${place.under})`, placesOf(place))
   }
   if (pagesOutsideOf(document).length) fail('it has a page that is not in the list of its pages')
-  for (const unseen of await readUnseen(document)) {
-    const { pages, look, place } = unseen
-    if (hidesText(unseen))
+  for (const each of unseen) {
+    const { pages, look, place } = each
+    if (hidesText(each))
       fail(
         `nobody can tell what a part of it says that no page shows (${place?.under ?? 'AP'})`,
         place ? placesOf(place) : look?.at && [look.at],
       )
-    if (isUnreadOnPages(unseen, words))
+    if (isUnreadOnPages(each, words))
       checkUnread(
         Array.from(pages, (page) => ({ page })),
         expected,
       )
-    const said = wordsIn(unseen, words)
-    if (!said.length || isShownAt(shown.places, look?.at)) continue
+    const said = wordsIn(each, words)
+    if (look?.at && look.isShown && shown.areOnPage(said, look.at.page)) continue
+    if (!said.length) continue
     if (place)
       fail(
         `what was removed is still in a drawing that no page shows (${place.under})`,
         placesOf(place),
       )
     const places = Array.from(pages, (page) => ({ page }))
-    if (look || !places.length || !places.every((place) => shown.isAt(place)))
+    const isShown = (place: ShownPlace) => said.every((word) => shown.isAt(word, place))
+    if (look || !places.length || !places.every(isShown))
       fail('what was removed is still in a drawing', places)
-    for (const place of places) for (const each of said) found.add(each, place)
+    for (const place of places) for (const word of said) found.add(word, place)
   }
   for (const { attached, verdict } of await lookIntoFiles(document, hidden))
     if (verdict === 'has a word' || (verdict !== 'clean' && !expected.mayHaveUnreadableFiles))
-      fail('what was removed can still be in an attached file', attached.place && [attached.place])
+      fail('what was removed can still be in an attached file', attached.places)
 }
 
 type Bytes = { bytes: Uint8Array; hasNames: boolean; place: Place }

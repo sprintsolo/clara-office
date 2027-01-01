@@ -206,7 +206,8 @@ export function emptiedType1(
     parts.push(Buffer.from(`dup ${number} ${nothing.length} ${word} `), nothing)
     done = end
   }
-  const count = /\/CharStrings\s+\d+/.exec(text)!
+  const count = /\/CharStrings\s+\d+/.exec(text)
+  if (!count) throw refusal()
   copyTo(count.index)
   parts.push(Buffer.from(`/CharStrings ${usedGlyphs.size}`))
   done += count[0].length

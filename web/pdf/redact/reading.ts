@@ -7,6 +7,8 @@ export type Letter = {
   ink: Rect
   isReadable: boolean
   isOver?: boolean
+  /** Of visible letters that stand straight: the side on which the next line is. */
+  nextLineOn?: 0 | 1 | undefined
 }
 type Part = Range & { letters: readonly Letter[]; isSpoken?: boolean }
 export type Reading = { text: string; parts: readonly Part[] }
@@ -75,6 +77,30 @@ export function isSeenIn(letter: Letter, area: Rect): boolean {
   return meet(area, [left + TOUCHES, bottom + TOUCHES, right - TOUCHES, top - TOUCHES])
 }
 
+const [MOST_GRAZED, ROOM] = [0.25, 0.05]
+/** Lines stand so close that an area around one of them also touches letters of the next. */
+export function withoutNextLines(area: Rect, letters: readonly Letter[]): Rect {
+  const seen = letters.filter((letter) => !letter.isOver && isSeenIn(letter, area))
+  const side = seen[0]?.nextLineOn
+  if (side === undefined || seen.some(({ nextLineOn }) => nextLineOn !== side)) return area
+  const [from, to] = [area[side], area[side + 2]!]
+  const middleOf = ({ rect }: Letter) => (rect[side] + rect[side + 2]!) / 2
+  const inside = seen.filter((letter) => middleOf(letter) > from && middleOf(letter) < to)
+  if (!inside.length) return area
+  const isGrazed = ({ rect, ink }: Letter) =>
+    Math.min(to, ink[side + 2]!) - Math.max(from, ink[side]) <
+    MOST_GRAZED * (rect[side + 2]! - rect[side])
+  const beside = seen.filter((letter) => !inside.includes(letter) && isGrazed(letter))
+  const below = beside.filter((letter) => middleOf(letter) <= from)
+  const above = beside.filter((letter) => middleOf(letter) >= to)
+  const start = Math.max(from, ...below.map(({ ink }) => ink[side + 2]! + ROOM))
+  const end = Math.min(to, ...above.map(({ ink }) => ink[side] - ROOM))
+  const trimmed = [...area] as [number, number, number, number]
+  if (inside.every(({ ink }) => ink[side] >= start)) trimmed[side] = start
+  if (inside.every(({ ink }) => ink[side + 2]! <= end)) trimmed[side + 2] = end
+  return trimmed
+}
+
 export type Difference = {
   removed: ReadonlySet<Letter>
   gone: Gone[]
@@ -93,8 +119,12 @@ function areApart(one: Letter, other: Letter, isNextLine: boolean): boolean {
 
 const isAlone = ({ text, parts }: Reading, index: number): boolean => {
   const [last, { start, end }, next] = [parts[index - 1], parts[index]!, parts[index + 1]]
-  const hasGap = (from: number, to: number) => /\s/.test(text.slice(from, to))
-  return (!last || hasGap(last.end, start)) && (!next || hasGap(end, next.start))
+  const isApart = (beside: Part | undefined, from: number, to: number) => {
+    const gap = text.slice(from, to)
+    if (!beside || gap.includes('\n')) return true
+    return /\s/.test(gap) && beside.letters.every(({ isReadable }) => isReadable)
+  }
+  return isApart(last, last?.end ?? 0, start) && isApart(next, end, next?.start ?? end)
 }
 
 function goneFrom(
@@ -128,8 +158,9 @@ export function compare(before: PageText, after: PageText, areas: readonly Rect[
   const removed = new Set(before.letters.filter((letter) => !stands(letter)))
   const unread = new Set([...removed].filter(({ isReadable }) => !isReadable))
   for (const reading of before.readings)
-    reading.parts.forEach(({ letters }, index) => {
-      const isTold = letters.length > 1 && letters.every((letter) => removed.has(letter))
+    reading.parts.forEach(({ letters, isSpoken }, index) => {
+      const isTold =
+        isSpoken && letters.length > 1 && letters.every((letter) => removed.has(letter))
       if (isTold || isAlone(reading, index)) for (const letter of letters) unread.delete(letter)
     })
   const gone = before.readings.map((reading) => goneFrom(reading, removed, areas))

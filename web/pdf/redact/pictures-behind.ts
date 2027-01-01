@@ -8,9 +8,10 @@ import { pixelsOf } from './pixels'
 
 export type Goes = (point: Point) => boolean
 
+/** A pattern is the same wherever it is painted, so what one of its shapes shows outside of the areas stays. */
 export function onlySeenIn(
   areas: readonly Box[],
-  bounds: Box,
+  shapes: readonly Box[],
   [a, b, c, d]: Matrix,
   [across, up]: Point,
 ): Goes {
@@ -18,27 +19,30 @@ export function onlySeenIn(
   const size = steps[0] * steps[3] - steps[1] * steps[2]
   const inSteps = ([x, y]: Point): Point =>
     size ? [(x * steps[3] - y * steps[2]) / size, (y * steps[0] - x * steps[1]) / size] : [0, 0]
-  const [left, bottom, right, top] = bounds
-  const corners = [left, right].flatMap((x) => [bottom, top].map((y) => inSteps([x, y])))
-  const range = (side: 0 | 1, from: number) => {
-    if (!size) return [0]
-    const sides = corners.map((corner) => corner[side] - from)
-    const first = Math.ceil(Math.min(...sides))
-    return Array.from({ length: Math.floor(Math.max(...sides)) - first + 1 }, (_, i) => first + i)
-  }
+  const all = shapes.map((shape) => {
+    const [left, bottom, right, top] = shape
+    const corners = [left, right].flatMap((x) => [bottom, top].map((y) => inSteps([x, y])))
+    return { shape, corners }
+  })
   return (point) => {
-    const [first, second] = inSteps(point)
+    const inPoint = inSteps(point)
     let isCovered = false
-    for (const i of range(0, first))
-      for (const j of range(1, second)) {
-        const copy: Point = [
-          point[0] + i * steps[0] + j * steps[2],
-          point[1] + i * steps[1] + j * steps[3],
-        ]
-        if (!isInside(copy, bounds)) continue
-        if (!areas.some((area) => isInside(copy, area))) return false
-        isCovered = true
-      }
+    for (const { shape, corners } of all) {
+      const [across, up] = ([0, 1] as const).map((side) => {
+        const sides = corners.map((corner) => corner[side] - inPoint[side])
+        return size ? [Math.ceil(Math.min(...sides)), Math.floor(Math.max(...sides))] : [0, 0]
+      }) as [[number, number], [number, number]]
+      for (let i = across[0]; i <= across[1]; i++)
+        for (let j = up[0]; j <= up[1]; j++) {
+          const copy: Point = [
+            point[0] + i * steps[0] + j * steps[2],
+            point[1] + i * steps[1] + j * steps[3],
+          ]
+          if (!isInside(copy, shape)) continue
+          if (!areas.some((area) => isInside(copy, area))) return false
+          isCovered = true
+        }
+    }
     return isCovered
   }
 }
@@ -58,8 +62,9 @@ async function colorsOf(
   document: PDFDocument,
   picture: PDFStream,
   size: readonly [width: number, height: number],
+  behind: 'white' | 'black' = 'white',
 ): Promise<Uint8Array> {
-  const drawing = `${size[0]} 0 0 ${size[1]} 0 0 cm /Picture Do`
+  const drawing = `${behind === 'white' ? 1 : 0} g 0 0 ${size.join(' ')} re f ${size[0]} 0 0 ${size[1]} 0 0 cm /Picture Do`
   const file = await asPages(document, [
     (into) => ({
       contents: into.stream(drawing),
@@ -101,9 +106,11 @@ export async function pictureWithout(
   }) as [number, number]
   const dots = dotsThatGo(width, height, matrix, goes)
   if (!dots.length) return 'as it is'
+  const looksThrough = LOOKS_THROUGH.some((key) => picture.dict.has(key))
   const colors = await colorsOf(document, picture, [width, height])
-  if (areOneColor(colors, dots)) return 'as it is'
-  if (LOOKS_THROUGH.some((key) => picture.dict.has(key))) return 'cannot be written'
+  const onBlack = looksThrough && (await colorsOf(document, picture, [width, height], 'black'))
+  if (areOneColor(colors, dots) && (!onBlack || areOneColor(onBlack, dots))) return 'as it is'
+  if (looksThrough) return 'cannot be written'
 
   for (const dot of dots) colors.fill(0, dot * IN_BGRX, (dot + 1) * IN_BGRX)
   const inRgb = new Uint8Array(width * height * 3)

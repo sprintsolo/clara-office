@@ -7,6 +7,7 @@ export type Pattern = {
   edges: 'either' | { start: boolean; end: boolean }
   canBeInLogin?: boolean
   needsCapital?: true
+  isOneWord?: true
 }
 
 export const MASK = '■■■'
@@ -38,11 +39,20 @@ const BEFORE = /[^\s"'<>(),;]*$/
 const BEHIND = /^[^\s"'<>(),;]*/
 const OF_PATHS = /[\\/_=]|\p{L}\.\p{L}/u
 
-function isInLogin({ letters, canBeInLogin }: Pattern, text: string, { start, end }: Range) {
-  if (!canBeInLogin || letters.length < FEWEST_IN_LOGIN) return false
+function withWhatTouches(text: string, { start, end }: Range): string {
   const [before] = BEFORE.exec(text.slice(Math.max(0, start - MOST_IN_LOGIN), start))!
   const [behind] = BEHIND.exec(text.slice(end, end + MOST_IN_LOGIN))!
-  const whole = before + text.slice(start, end) + behind
+  return before + text.slice(start, end) + behind
+}
+
+export function isPartOfAddress(text: string, range: Range): boolean {
+  const whole = withWhatTouches(text, range)
+  return whole.includes('@') || OF_PATHS.test(whole)
+}
+
+function isInLogin({ letters, canBeInLogin }: Pattern, text: string, range: Range) {
+  if (!canBeInLogin || letters.length < FEWEST_IN_LOGIN) return false
+  const whole = withWhatTouches(text, range)
   if (whole.includes('@') || (whole === text.trim() && whole === whole.toLowerCase())) return true
   return letters.length >= FEWEST_IN_PATH && OF_PATHS.test(whole)
 }
@@ -61,7 +71,8 @@ const START = 2
 const CAPITAL = /^\p{Lu}/u
 
 export class Finder {
-  readonly #byStart = new Map<string, Pattern[]>()
+  #byStart = new Map<string, Pattern[]>()
+  #allowed: ReadonlySet<string> = new Set()
 
   constructor(patterns: readonly Pattern[]) {
     const seen = new Set<string>()
@@ -76,6 +87,13 @@ export class Finder {
     }
   }
 
+  except(letters: ReadonlySet<string>): Finder {
+    const finder = new Finder([])
+    finder.#byStart = this.#byStart
+    finder.#allowed = letters
+    return finder
+  }
+
   get wanted(): string[] {
     return [...this.#byStart.values()].flat().map(({ letters }) => letters)
   }
@@ -88,10 +106,12 @@ export class Finder {
         if (!letters.startsWith(pattern.letters, at)) continue
         const next = at + pattern.letters.length
         const range = { start: from[at]!, end: to[next - 1]! }
-        if (pattern.needsCapital && !CAPITAL.test(text.slice(range.start, range.end))) continue
+        const written = text.slice(range.start, range.end)
+        const isLogin = () => isInLogin(pattern, text, range)
+        if (pattern.needsCapital && !CAPITAL.test(written) && !isLogin()) continue
+        if (pattern.isOneWord && /\s/.test(written)) continue
         const hasEdge = isEdge[at] || isEdge[next]
-        if (standsRight(pattern, isEdge, at) || (hasEdge && isInLogin(pattern, text, range)))
-          found.push(range)
+        if (standsRight(pattern, isEdge, at) || (hasEdge && isLogin())) found.push(range)
       }
     return found
   }
@@ -103,7 +123,9 @@ export class Finder {
     if (decoded && decoded.text !== text)
       for (const { start, end } of this.find(decoded.text))
         found.push({ start: decoded.from[start]!, end: decoded.to[end - 1]! })
-    return joined(found)
+    const isAllowed = ({ start, end }: Range) =>
+      this.#allowed.has(fold(text.slice(start, end)).letters)
+    return joined(found).filter((range) => !isAllowed(range))
   }
 
   isIn(text: string): boolean {

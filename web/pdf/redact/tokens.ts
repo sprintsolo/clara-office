@@ -2,7 +2,13 @@ import { PDFName } from 'pdf-lib'
 import { name } from '../compose/objects'
 import '../names'
 
-export type ContentText = { bytes: Uint8Array; start: number; end: number }
+export type ContentText = {
+  bytes: Uint8Array
+  start: number
+  end: number
+  isComment?: true
+  isSpoken?: true
+}
 export type Operand =
   number | boolean | null | PDFName | ContentText | Operand[] | Map<string, Operand>
 export const isContentText = (operand: Operand | undefined): operand is ContentText =>
@@ -47,16 +53,23 @@ function operatorAtStartOf(word: string): string {
 
 export class Reader {
   at = 0
+  readonly comments: ContentText[] = []
 
   constructor(readonly content: Uint8Array) {}
 
   private skipSpaces(): void {
     for (; this.at < this.content.length; this.at++) {
       const byte = this.content[this.at]!
-      if (byte === code('%'))
-        while (this.at < this.content.length && !this.isLineEnd(this.at)) this.at++
+      if (byte === code('%')) this.skipComment()
       else if (!SPACES.has(byte)) return
     }
+  }
+
+  private skipComment(): void {
+    const start = this.at
+    while (this.at < this.content.length && !this.isLineEnd(this.at)) this.at++
+    const bytes = this.content.subarray(start, this.at)
+    this.comments.push({ bytes, start, end: this.at, isComment: true })
   }
 
   private isLineEnd(at: number): boolean {

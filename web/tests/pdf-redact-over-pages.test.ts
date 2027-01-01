@@ -148,3 +148,111 @@ describe('what a viewer writes itself', () => {
     expect((await refusalOf(file, [ON_FIRST_PAGE], KEEP)).message).toContain('cannot be unpacked')
   })
 })
+
+describe('of two removed names, a place keeps only the one that it shows', () => {
+  const BOTH: Area[] = [
+    { page: 0, rect: [98, 196, 140, 212] },
+    { page: 0, rect: [98, 146, 140, 162] },
+  ]
+  const ofAlice = ({ entries, looks = [lookOf('Alice')] }: Given, more: readonly string[] = []) =>
+    pdfOf(
+      [
+        { drawing: text('Alice', 100, 200) + text('Bob', 100, 150) },
+        { drawing: text('Second page', 20, 200), entries: '/Annots [100 0 R]' },
+      ],
+      [
+        `<< /Type /Annot /F 4 /Rect [${RECT.join(' ')}] ${entries} >>`,
+        ...looks,
+        ...Array<string>(8 - looks.length).fill('null'),
+        HELVETICA,
+        ...more,
+      ],
+      `/AcroForm << /Fields [${entries.includes('/Parent') ? '110 0 R' : entries.includes('/Widget') ? '100 0 R' : ''}] >>`,
+    )
+  const LOOK = '/AP << /N 101 0 R >>'
+  const DROPDOWN = `/Subtype /Widget /FT /Ch /Ff 131072 /T (owner) ${LOOK}`
+
+  test.each<[string, Given, string[]?]>([
+    [
+      'the other choices of a dropdown',
+      { entries: `${DROPDOWN} /V (Alice) /Opt [(Alice) (Bob) (Alice, Bob)]` },
+    ],
+    [
+      'the value behind the name of a choice',
+      { entries: `${DROPDOWN} /V (Bob) /Opt [[(Bob) (Alice)] [(c) (Carol)]]` },
+    ],
+    [
+      'a longer value than the look has',
+      { entries: `/Subtype /Widget /FT /Tx /T (owner) ${LOOK} /V (Alice\\nBob) /RV (<p>Bob</p>)` },
+    ],
+    [
+      'the value of the field above',
+      { entries: `/Subtype /Widget /Parent 110 0 R ${LOOK}` },
+      ['<< /FT /Tx /T (owner) /V (Alice, Bob) /RV (<p>Alice</p><p>Bob</p>) /Kids [100 0 R] >>'],
+    ],
+    [
+      'a longer text than the look of a comment has',
+      { entries: `/Subtype /FreeText ${LOOK} /Contents (Alice, Bob) /RC (<p>Alice, Bob</p>)` },
+    ],
+    [
+      'the look for the mouse',
+      {
+        entries: '/Subtype /FreeText /Contents (Alice) /AP << /N 101 0 R /R 102 0 R /D 102 0 R >>',
+        looks: [lookOf('Alice'), lookOf('Bob')],
+      },
+    ],
+    [
+      'the other texts of a button',
+      {
+        entries: `/Subtype /Widget /FT /Btn /Ff 65536 /T (owner) ${LOOK} /MK << /CA (Alice) /AC (Bob) /RC (Bob) >>`,
+      },
+    ],
+    [
+      'the texts that no page shows',
+      { entries: `${DROPDOWN} /V (Alice) /TU (Bob) /DV (Bob) /TM (Bob) /Contents (Bob)` },
+    ],
+  ])('and not %s', async (_, given, more) => {
+    const { bytes, stillShown } = await redactForGood(ofAlice(given, more), BOTH, KEEP)
+    expect(stillShown).toEqual([
+      { text: 'Alice', places: [{ page: 1, rect: expect.any(Array) as Area['rect'] }] },
+    ])
+    const said = await everythingIn(bytes)
+    expect(said).toContain('Alice')
+    expect(said).not.toContain('Bob')
+  })
+
+  test('and the chosen one of a dropdown stays chosen', async () => {
+    const file = ofAlice({ entries: `${DROPDOWN} /V (Alice) /Opt [(Alice) (Bob) (Carol)]` })
+    const { bytes } = await redactForGood(file, BOTH, KEEP)
+    const owner = (await PDFDocument.load(bytes)).getForm().getDropdown('owner')
+    expect([owner.getSelected(), owner.getOptions()]).toEqual([
+      ['Alice'],
+      ['Alice', '■■■', 'Carol'],
+    ])
+  })
+
+  test('and a name of the page beside a field is none that the field shows', async () => {
+    const document = await PDFDocument.load(
+      ofAlice({ entries: `${DROPDOWN} /V (Alice) /Opt [(Alice) (Bob)]` }),
+    )
+    const [, second] = document.getPages()
+    second!.node.addContentStream(
+      document.context.register(document.context.flateStream(text('Bob', 22, 96))),
+    )
+    const { bytes, stillShown } = await redactForGood(await document.save(), BOTH, KEEP)
+    expect(stillShown.map((each) => each.text).sort()).toEqual(['Alice', 'Bob'])
+    const owner = (await PDFDocument.load(bytes)).getForm().getDropdown('owner')
+    expect(owner.getOptions()).toEqual(['Alice', '■■■'])
+  })
+
+  test('and the state of a button has the name that its looks have', async () => {
+    const file = ofAlice({
+      entries:
+        '/Subtype /Widget /FT /Btn /T (owner) /V /Alice /AS /Alice /AP << /N << /Alice 101 0 R /Off 102 0 R >> >>',
+      looks: [lookOf('Alice'), lookOf('')],
+    })
+    const { bytes } = await redactForGood(file, BOTH, KEEP)
+    const owner = (await PDFDocument.load(bytes)).getForm().getCheckBox('owner')
+    expect([owner.isChecked(), String(owner.acroField.getValue())]).toEqual([true, '/***'])
+  })
+})

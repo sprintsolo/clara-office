@@ -53,6 +53,23 @@ describe('what was signed', () => {
     })
   })
 
+  test('a signature that says where it ends and not how long it is counts as well', async () => {
+    const start = signed.indexOf('/Contents <') + '/Contents <'.length
+    const der = /^3082(.{4})/.exec(signed.toString('latin1', start, start + 8))!
+    const end = start + 8 + 2 * parseInt(der[1]!, 16)
+    const pdf = Buffer.concat([
+      signed.subarray(0, start),
+      Buffer.from('3080'),
+      signed.subarray(start + 8, end),
+      Buffer.from('0000'),
+      signed.subarray(end),
+    ])
+    expect(await judged(pdf)).toMatchObject({ ...VALID, signer: { commonName: 'Alice Example' } })
+    const more = Buffer.from(pdf)
+    more.write('0101', end, 'latin1')
+    expect(await judged(more)).toMatchObject(DAMAGED)
+  })
+
   test('a second signature leaves the first one unbroken', async () => {
     expect(await readPdfSignatures(signedTwice)).toMatchObject([
       {

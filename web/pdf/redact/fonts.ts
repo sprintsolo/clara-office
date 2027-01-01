@@ -108,10 +108,26 @@ async function namingPages<T>(
   }
 }
 
-/** PDFium writes each object under the number that it had, so the fonts of `before` are found in `document`. */
-export async function emptyFonts(document: PDFDocument, before: DrawnCodes): Promise<PDFRef[]> {
+/** PDFium writes an object under the number that it had, and always with the generation 0. */
+const afterPdfium = <Key>(key: Key) => (key instanceof PDFRef ? PDFRef.of(key.objectNumber) : key)
+
+export type DrawnFonts = { codes: DrawnCodes; programs: ReadonlyMap<PDFRef | PDFDict, PDFObject> }
+
+export function drawnFontsOf(document: PDFDocument): DrawnFonts {
+  const codes = new Map<PDFRef | PDFDict, ReadonlySet<number>>()
+  const programs = new Map<PDFRef | PDFDict, PDFObject>()
+  for (const [key, drawn] of drawnCodesOf(document)) {
+    const font = document.context.lookup(key)
+    const program = font instanceof PDFDict && programOf(font)
+    codes.set(afterPdfium(key), drawn)
+    if (program) programs.set(afterPdfium(key), afterPdfium(program))
+  }
+  return { codes, programs }
+}
+
+export async function emptyFonts(document: PDFDocument, source: DrawnFonts): Promise<PDFRef[]> {
   const { context } = document
-  const now = drawnCodesOf(document)
+  const [before, now] = [source.codes, drawnCodesOf(document)]
   const kept = fontsToTypeWith(document)
   const drawnBefore = [...before.keys()].filter((key) => key instanceof PDFRef)
   const all = [...new Set([...drawnBefore, ...now.keys()])].flatMap((key) => {
@@ -122,7 +138,13 @@ export async function emptyFonts(document: PDFDocument, before: DrawnCodes): Pro
       !(key instanceof PDFRef) || [...(before.get(key) ?? [])].some((code) => !codes.has(code))
     return [{ key, font, codes, isLost, program: programOf(font) }]
   })
-  const lost = new Set(all.flatMap(({ isLost, program }) => (isLost && program ? [program] : [])))
+  const ofGoneFonts = drawnBefore.flatMap((key) =>
+    context.lookup(key) ? [] : (source.programs.get(key) ?? []),
+  )
+  const lost = new Set([
+    ...all.flatMap(({ isLost, program }) => (isLost && program ? [program] : [])),
+    ...ofGoneFonts.filter((program) => context.lookup(program)),
+  ])
   const toEmpty = all.filter(({ isLost, program }) => isLost || (program && lost.has(program)))
   const isTypedWith = new Set([...kept].map(programOf))
 

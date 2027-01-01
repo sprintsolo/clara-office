@@ -27,10 +27,10 @@ function partsOf(object: PDFObject | undefined): PDFObject[] {
 
 type IsGone = (ref: PDFRef, object: PDFObject | undefined) => boolean
 
-export function dropWhatNothingRefersTo(
+export function partsThatNothingRefersTo(
   { context }: PDFDocument,
   isGone: IsGone = () => false,
-): void {
+): PDFRef[] {
   const found = new Set<PDFRef>()
   const left: (PDFObject | undefined)[] = Object.values(context.trailerInfo)
   while (left.length > 0) {
@@ -45,5 +45,9 @@ export function dropWhatNothingRefersTo(
     found.add(next)
     left.push(object)
   }
-  for (const [ref] of context.enumerateIndirectObjects()) if (!found.has(ref)) context.delete(ref)
+  return context.enumerateIndirectObjects().flatMap(([ref]) => (found.has(ref) ? [] : ref))
+}
+
+export function dropWhatNothingRefersTo(document: PDFDocument, isGone?: IsGone): void {
+  for (const ref of partsThatNothingRefersTo(document, isGone)) document.context.delete(ref)
 }

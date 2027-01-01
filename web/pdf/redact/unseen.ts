@@ -22,6 +22,7 @@ type Owner = PDFDict | PDFStream
 type Content = { owner: Owner; resources: PDFDict | undefined }
 
 type Look = {
+  of?: PDFDict
   at?: { page: number; rect: Rect }
   isShown: boolean
   remove(): void
@@ -31,7 +32,7 @@ type Found = Content & {
   look?: Look
   place?: Place
 }
-type Unseen = Omit<Found, keyof Content> & { text: PageText; hasFonts: boolean }
+export type Unseen = Omit<Found, keyof Content> & { text: PageText; hasFonts: boolean }
 
 const drawsText = ({ operator, operands }: Operation): boolean =>
   operator === 'TJ'
@@ -74,7 +75,8 @@ function looksOf(dict: PDFDict, at?: Look['at'], shown?: PDFStream): Found[] {
     if (!(owner instanceof PDFStream) || isPicture(owner)) return []
     const remove = () => void list.delete(key)
     const resources = dictAt(owner.dict, 'Resources')
-    return [{ owner, resources, pages: new Set(), look: { at, isShown: owner === shown, remove } }]
+    const look = { of: dict, at, isShown: owner === shown, remove }
+    return [{ owner, resources, pages: new Set(), look }]
   }
   return looks ? looks.keys().flatMap((key) => lookIn(looks, key)) : []
 }
@@ -163,7 +165,11 @@ export async function readUnseen(document: PDFDocument): Promise<Unseen[]> {
     !within.includes(content.owner) &&
     (hasText(content) ||
       partsIn(content).drawn.some((part) => saysSomething(part, [...within, content.owner])))
-  const hasFonts = (content: Content): boolean => {
+  const hasFonts = (content: Content, within: readonly Owner[] = []): boolean =>
+    within.includes(content.owner) ||
+    (hasOwnFonts(content) &&
+      partsIn(content).drawn.every((part) => hasFonts(part, [...within, content.owner])))
+  const hasOwnFonts = (content: Content): boolean => {
     if (!hasText(content)) return true
     const named = usedIn(document, contentOf(document, content.owner), content.resources).get(
       'Font',

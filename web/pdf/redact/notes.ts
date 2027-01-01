@@ -38,6 +38,12 @@ const bytesAt = (dict: PDFDict, key: string): Uint8Array[] => {
   })
 }
 
+const isSigned = (dict: PDFDict) => dict.has(name('ByteRange'))
+const certificatesIn = (signature: PDFDict) =>
+  ['Contents', 'Cert'].flatMap((key) => bytesAt(signature, key))
+export const textsOfSignatures = (document: PDFDocument): string[] =>
+  [...dictsIn(document)].filter(isSigned).flatMap(certificatesIn).flatMap(readingsAmid)
+
 export function dropNotes(
   document: PDFDocument,
   finder: Finder,
@@ -47,9 +53,7 @@ export function dropNotes(
   refuseFontsThatAreOnlyNamed(document, finder)
 
   const signatures = [...dictsIn(document)].filter(
-    (dict) =>
-      dict.has(name('ByteRange')) &&
-      [...bytesAt(dict, 'Contents'), ...bytesAt(dict, 'Cert')].some(isUnwanted),
+    (dict) => isSigned(dict) && certificatesIn(dict).some(isUnwanted),
   )
   const changed = [...knownPlacesIn(document)].flatMap(([dict, place]) =>
     signatures.includes(dictAt(dict, 'V')!) ? { before: place, after: place } : [],

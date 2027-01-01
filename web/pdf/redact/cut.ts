@@ -49,6 +49,20 @@ function levelsAt(piece: Piece, t: number): Piece[] {
 }
 const pointAt = (piece: Piece, t: number): Point => levelsAt(piece, t).at(-1)![0]!
 
+const MOST_POINTS = 200
+export function* pointsAlong(
+  { start, pieces, isClosed }: Subpath,
+  matrix: Matrix,
+): Generator<Point> {
+  const end = pieces.at(-1)?.at(-1) ?? start
+  for (const piece of isClosed ? [...pieces, [end, start]] : pieces) {
+    const points = piece.map((point) => moved(point, matrix))
+    const [left, bottom, right, top] = boxOf(points)
+    const count = Math.min(MOST_POINTS, Math.ceil(right - left + top - bottom) + 1)
+    for (let index = 0; index <= count; index++) yield pointAt(points, index / count)
+  }
+}
+
 function between(piece: Piece, from: number, to: number): Piece {
   const head = to < 1 ? levelsAt(piece, to).map((level) => level[0]!) : piece
   if (from <= 0) return head

@@ -32,16 +32,22 @@ const coveredBy =
   ({ page, rect }) =>
     areas.some((area) => area.page === page && !!rect && meet(area.rect, rect))
 
+const areClose = (sides: readonly number[], a: PdfRect, b: PdfRect) =>
+  sides.every((side) => Math.abs(a[side]! - b[side]!) < POINTS_LOST_IN_WRITING)
 /** PDFium gives a note without a look the size of its icon, so its other corner is another one than in the file. */
-const isAtSameCorner = (a: PdfRect, b: PdfRect) =>
-  [0, 1].every((side) => Math.abs(a[side]! - b[side]!) < POINTS_LOST_IN_WRITING)
+const [LOWER_CORNER, BOTH_CORNERS] = [
+  [0, 1],
+  [0, 1, 2, 3],
+]
 
 function asRead(place: Place | null, { pages }: PdfContent): Place | null {
   if (!place || !('page' in place) || !place.rect) return place
   const { page, rect } = place as Required<PagePlace>
   const { annotations, links } = pages[page]!
   const all: readonly { place: Required<PagePlace> }[] = [...annotations, ...links]
-  return all.find((each) => isAtSameCorner(each.place.rect, rect))?.place ?? place
+  const findBy = (sides: readonly number[]) =>
+    all.find((each) => areClose(sides, each.place.rect, rect))?.place
+  return findBy(BOTH_CORNERS) ?? findBy(LOWER_CORNER) ?? place
 }
 
 class Rest {
@@ -111,7 +117,7 @@ class Rest {
     return {
       ...{ kind, required, readOnly, options: [], value: null },
       place: change.before as Widget['place'],
-      widget: { place: its.place },
+      widget: { place: its.place, widgetId: its.widgetId },
     }
   }
 }

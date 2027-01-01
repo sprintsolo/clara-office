@@ -26,6 +26,7 @@ import {
   linesOutside,
   longestBy,
   moved,
+  pointsAlong,
   surfaceOutside,
   times,
   type Box,
@@ -100,13 +101,23 @@ const boundsOf = (path: Path, matrix: Matrix): Box =>
   boxOf(path.flatMap(({ start, pieces }) => [start, ...pieces.flat()]).map((p) => moved(p, matrix)))
 
 type Content = { content: Uint8Array; resources: PDFDict | undefined }
-type Within = { forms: readonly PDFObject[]; goes?: Goes }
+type Within = { forms: readonly PDFObject[]; goes?: Goes; linesGo?: Goes }
+
+type Painted = { pattern: PDFStream; matrix: Matrix; shapes: Box[] }
+const EDGE_OF_SHAPE = 0.5
+const withoutEdge = ([left, bottom, right, top]: Box): Box => [
+  left + EDGE_OF_SHAPE,
+  bottom + EDGE_OF_SHAPE,
+  right - EDGE_OF_SHAPE,
+  top - EDGE_OF_SHAPE,
+]
 
 type Wanted = 'on pages' | 'behind shapes'
 
 class Cutter {
   count = 0
   readonly pictures = new Set<PDFStream>()
+  private readonly painted = new Map<string, Painted>()
   private readonly lettersIn = new Map<PDFStream, readonly Letter[]>()
 
   constructor(
@@ -165,7 +176,10 @@ class Cutter {
         ]
         if (this.wanted === 'behind shapes')
           for (const pattern of patterns)
-            if (pattern) await this.refuseCutPattern(pattern, outside.matrix, bounds)
+            if (pattern) this.notePattern(pattern, outside.matrix, bounds)
+        if (within.linesGo && (painting.fill || painting.strokes))
+          for (const point of path.flatMap((each) => [...pointsAlong(each, state.matrix)]))
+            if (isInside(point, state.clip) && within.linesGo(point)) this.refuseBehind('a drawing')
         const isWanted = this.wanted === 'on pages' || within.goes
         const by = isWanted ? this.outside(path, painting, clip, state) : undefined
         if (by !== undefined) {
@@ -260,16 +274,35 @@ class Cutter {
     return ref
   }
 
-  private async refuseCutPattern(pattern: PDFStream, matrix: Matrix, bounds: Box): Promise<void> {
-    const isGone = this.areas.some((area) => common(area, bounds).every((x, i) => x === bounds[i]))
-    if (isGone || !this.areas.some((area) => meet(area, bounds))) return
+  private notePattern(pattern: PDFStream, matrix: Matrix, shape: Box): void {
+    const key = `${this.document.context.getObjectRef(pattern)} ${matrix.join(' ')}`
+    const painted = this.painted.get(key) ?? { pattern, matrix, shapes: [] }
+    this.painted.set(key, painted)
+    painted.shapes.push(shape)
+  }
+
+  async refuseCutPatterns(): Promise<void> {
+    const isGone = (shape: Box) =>
+      this.areas.some((area) => common(area, shape).every((x, i) => x === shape[i]))
+    for (const { pattern, matrix, shapes } of this.painted.values()) {
+      const cut = shapes.filter((shape) => this.areas.some((area) => meet(area, shape)))
+      if (cut.length && !shapes.every(isGone))
+        await this.refuseCutPattern({ pattern, matrix, shapes }, cut[0]!)
+    }
+  }
+
+  private async refuseCutPattern(painted: Painted, rect: Box): Promise<void> {
+    const { pattern, matrix, shapes } = painted
     const [across = 0] = numbersIn([at(pattern.dict, 'XStep') ?? this.document.context.obj(null)])
     const [up = 0] = numbersIn([at(pattern.dict, 'YStep') ?? this.document.context.obj(null)])
-    const goes = onlySeenIn(this.areas, bounds, times(matrixOf(pattern), matrix), [across, up])
-    await this.refuseTextThatGoes(pattern, undefined, matrix, goes, bounds)
+    const inSteps = [times(matrixOf(pattern), matrix), [across, up]] as const
+    const goes = onlySeenIn(this.areas, shapes, ...inSteps)
+    const linesGo = onlySeenIn(this.areas, shapes.map(withoutEdge), ...inSteps)
+    await this.refuseTextThatGoes(pattern, undefined, matrix, goes, rect)
     const inside = new Cutter(this.document, this.page, [], this.wanted)
-    if (await inside.formWithout(pattern, undefined, { ...START, matrix }, { forms: [], goes }))
-      this.refuseBehind('a picture', bounds)
+    const within = { forms: [], goes, linesGo }
+    if (await inside.formWithout(pattern, undefined, { ...START, matrix }, within))
+      this.refuseBehind('a picture', rect)
   }
 
   private async refuseTextThatGoes(
@@ -294,7 +327,7 @@ class Cutter {
     return read.flatMap(({ letters }) => letters)
   }
 
-  private refuseBehind(what: 'text' | 'a picture', rect?: Box): never {
+  private refuseBehind(what: 'text' | 'a picture' | 'a drawing', rect?: Box): never {
     throw new LeftoverError(
       `An area covers ${what} that a shape is filled with or seen through, and nothing of it can be taken out`,
       [{ page: this.page, ...(rect && { rect }) }],
@@ -354,6 +387,7 @@ async function cutAll(document: PDFDocument, areas: readonly Area[], wanted: Wan
       START,
       { forms: [] },
     )
+    await cutter.refuseCutPatterns()
     all.count += cutter.count
     all.pictures.push(...cutter.pictures)
     if (!cut) continue

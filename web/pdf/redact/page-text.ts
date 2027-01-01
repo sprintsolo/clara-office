@@ -22,6 +22,7 @@ type Pdfium = PdfiumOfGenOffice & {
   _FPDFText_IsHyphen(text: number, index: number): number
   _FPDFText_HasUnicodeMapError(text: number, index: number): number
   _FPDFTextObj_GetFont(object: number): number
+  _FPDFText_GetCharAngle(text: number, index: number): number
   _FPDFPageObj_CountMarks(object: number): number
   _FPDFPageObj_GetMark(object: number, index: number): number
   _FPDFPageObjMark_RemoveParam(object: number, mark: number, key: number): number
@@ -91,6 +92,21 @@ function takeSpoken(m: Pdfium, page: number, key: number, room: number) {
   return byObject
 }
 
+const INVISIBLE = 3
+const QUARTER = Math.PI / 2
+const NEARLY = 0.01
+function sideOfNextLine(
+  m: Pdfium,
+  words: number,
+  index: number,
+  object: number,
+): 0 | 1 | undefined {
+  if (m._FPDFTextObj_GetTextRenderMode(object) === INVISIBLE) return undefined
+  const turns = m._FPDFText_GetCharAngle(words, index) / QUARTER
+  if (Math.abs(turns - Math.round(turns)) > NEARLY) return undefined
+  return Math.round(turns) % 2 ? 0 : 1
+}
+
 type Piece = { said: string; letter?: Letter; spoken?: Spoken; font?: number }
 
 function withLettersPutRight(pieces: readonly Piece[]): Piece[] {
@@ -144,8 +160,10 @@ function* piecesOf(
     } as const
     m._FPDFText_GetCharOrigin(words, index, room, room + DOUBLE)
     const [x, y] = m.HEAPF64.subarray(room / DOUBLE, room / DOUBLE + 2)
-    const letter = hasInk(drawn) ? drawn : ({ ...drawn, ink: [x!, y!, x!, y!] } as const)
     const object = m._FPDFText_GetTextObject(words, index)
+    const nextLineOn = sideOfNextLine(m, words, index, object)
+    const ink = hasInk(drawn) ? drawn.ink : ([x!, y!, x!, y!] as const)
+    const letter = { ...drawn, ink, nextLineOn }
     yield { said, letter, spoken: spokenFor.get(object), font: m._FPDFTextObj_GetFont(object) }
   }
 }
@@ -167,6 +185,18 @@ function withJoinedTurned(pieces: readonly Piece[]): Piece[] | undefined {
   }
   if (groups.length === pieces.length) return undefined
   return groups.flatMap((group) => group.reverse())
+}
+
+const MUCH_SMALLER = 0.8
+/** PDFium reads the raised sign of a footnote as the last letter of the word before it. */
+function withRaisedApart(pieces: readonly Piece[]): Piece[] | undefined {
+  const heightOf = ({ rect, nextLineOn: side = 1 }: Letter) => rect[side + 2]! - rect[side]
+  const parted = pieces.flatMap((piece, index): Piece[] => {
+    const [letter, last] = [piece.letter, pieces[index - 1]?.letter]
+    const isRaised = letter && last && heightOf(letter) < MUCH_SMALLER * heightOf(last)
+    return isRaised ? [{ said: ' ' }, piece] : [piece]
+  })
+  return parted.length > pieces.length ? parted : undefined
 }
 
 function byLetters(pieces: readonly Piece[]): Reading {
@@ -215,6 +245,8 @@ function readPage(m: Pdfium, page: number, key: number, room: number): PageText 
   if (pieces.some(({ spoken }) => spoken)) readings.push(asSpoken(pieces))
   const turned = withJoinedTurned(pieces)
   if (turned) readings.push(byLetters(turned))
+  const parted = withRaisedApart(pieces)
+  if (parted) readings.push(byLetters(parted))
   const closed = closedUp(pieces)
   if (closed) readings.push(closed)
   return { letters: pieces.flatMap(({ letter }) => letter ?? []), readings }

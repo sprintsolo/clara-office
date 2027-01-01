@@ -31,7 +31,7 @@ function notesOfJpeg(file: Buffer): Range[] {
 
 /** ISO/IEC 15444-1, annex I. */
 const [SIZE_OF_HEADER, HAS_LARGE_SIZE] = [8, 1]
-const NOTES = new Set(['xml ', 'uuid', 'uinf'])
+const NOTES = new Set(['xml ', 'uuid', 'uinf', 'ipr ', 'asoc'])
 
 function notesOfJpeg2000(file: Buffer): Range[] {
   const notes: Range[] = []
