@@ -20,7 +20,12 @@ import { linesOn, scanOf, tablesIn, type DrawnWord } from './scans'
 
 vi.mock('../../apps/pdf/src/main/font-locate', () => import('../runtime/stub/pdf-font-locate'))
 vi.mock('../runtime/fetch-sync', () => ({
-  fetchSync: (url: string) => readFileSync(new URL(`..${url}`, import.meta.url)),
+  fetchSync: (url: string) =>
+    readFileSync(
+      url.startsWith('/@fs/')
+        ? new URL(`file://${url.slice('/@fs'.length)}`)
+        : new URL(`..${url}`, import.meta.url),
+    ),
 }))
 
 /** Without a canvas, GenOffice takes half of the font size for the width of a letter. */
