@@ -4,6 +4,7 @@ import type { LostPart } from '../pdf/compose'
 interface PageEditLabels {
   leftOut: string
   signatureWillGo: string
+  signatureWillGoWithSave: string
   locked: string
   madeByXfa: string
   parts: Record<LostPart, string>
@@ -13,6 +14,7 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
   zh: {
     leftOut: '无法保留：{parts}。',
     signatureWillGo: '保存这些页面更改会移除数字签名。撤销更改即可保留签名。',
+    signatureWillGoWithSave: '保存这些更改会移除数字签名。如需保留签名，请不要保存。',
     locked: '无法添加有密码的 PDF。请先移除它的密码。',
     madeByXfa: '此 PDF 的页面由 XFA 表单生成，因此无法增减、移动或合并其页面。',
     parts: {
@@ -32,6 +34,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'Could not be kept: {parts}.',
     signatureWillGo:
       'Saving these page changes removes the digital signature. Undo them to keep it.',
+    signatureWillGoWithSave:
+      'Saving these changes removes the digital signature. To keep it, do not save them.',
     locked: 'A PDF with a password cannot be added. Remove its password first.',
     madeByXfa:
       'The pages of this PDF are made by an XFA form, so they cannot be added, removed, moved or combined.',
@@ -51,6 +55,7 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
   vi: {
     leftOut: 'Không thể giữ lại: {parts}.',
     signatureWillGo: 'Lưu các thay đổi trang này sẽ xóa chữ ký số. Hãy hoàn tác để giữ chữ ký.',
+    signatureWillGoWithSave: 'Lưu các thay đổi này sẽ xóa chữ ký số. Để giữ chữ ký, đừng lưu.',
     locked: 'Không thể thêm PDF có mật khẩu. Trước tiên hãy xóa mật khẩu của tệp đó.',
     madeByXfa:
       'Các trang của PDF này do biểu mẫu XFA tạo ra nên không thể thêm, xóa, di chuyển hoặc ghép chúng.',
@@ -71,6 +76,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'Korunamadı: {parts}.',
     signatureWillGo:
       'Bu sayfa değişikliklerini kaydetmek dijital imzayı kaldırır. İmzayı korumak için değişiklikleri geri alın.',
+    signatureWillGoWithSave:
+      'Bu değişiklikleri kaydetmek dijital imzayı kaldırır. İmzayı korumak için kaydetmeyin.',
     locked: 'Parolası olan bir PDF eklenemez. Önce parolasını kaldırın.',
     madeByXfa:
       'Bu PDF’nin sayfalarını bir XFA formu oluşturuyor; bu yüzden sayfaları eklenemez, kaldırılamaz, taşınamaz veya birleştirilemez.',
@@ -91,6 +98,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'Nem sikerült megőrizni: {parts}.',
     signatureWillGo:
       'Ezeknek az oldalmódosításoknak a mentése eltávolítja a digitális aláírást. Vonja vissza őket, ha meg szeretné tartani.',
+    signatureWillGoWithSave:
+      'Ezeknek a módosításoknak a mentése eltávolítja a digitális aláírást. Ha meg szeretné tartani, ne mentse őket.',
     locked: 'Jelszóval védett PDF nem adható hozzá. Előbb távolítsa el a jelszavát.',
     madeByXfa:
       'Ennek a PDF-nek az oldalait egy XFA-űrlap állítja elő, ezért nem lehet hozzáadni, eltávolítani, áthelyezni vagy egyesíteni őket.',
@@ -111,6 +120,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: '保持できなかったもの: {parts}。',
     signatureWillGo:
       'このページの変更を保存すると電子署名が削除されます。署名を残すには変更を元に戻してください。',
+    signatureWillGoWithSave:
+      'この変更を保存すると電子署名が削除されます。署名を残すには保存しないでください。',
     locked: 'パスワード付きの PDF は追加できません。先にパスワードを解除してください。',
     madeByXfa:
       'この PDF のページは XFA フォームで作られているため、追加、削除、移動、結合はできません。',
@@ -131,6 +142,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: '유지하지 못한 항목: {parts}.',
     signatureWillGo:
       '이 페이지 변경을 저장하면 디지털 서명이 없어집니다. 서명을 남기려면 실행을 취소하세요.',
+    signatureWillGoWithSave:
+      '이 변경을 저장하면 디지털 서명이 없어집니다. 서명을 남기려면 저장하지 마세요.',
     locked: '암호가 있는 PDF는 추가할 수 없습니다. 먼저 그 파일의 암호를 제거하세요.',
     madeByXfa:
       '이 PDF의 페이지는 XFA 양식이 만들기 때문에 추가하거나 빼거나 옮기거나 합칠 수 없습니다.',
@@ -151,6 +164,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'Éléments non conservés : {parts}.',
     signatureWillGo:
       'L’enregistrement de ces modifications de pages supprime la signature numérique. Annulez-les pour la conserver.',
+    signatureWillGoWithSave:
+      'L’enregistrement de ces modifications supprime la signature numérique. Pour la conserver, ne les enregistrez pas.',
     locked: 'Impossible d’ajouter un PDF avec mot de passe. Supprimez d’abord son mot de passe.',
     madeByXfa:
       'Les pages de ce PDF sont produites par un formulaire XFA ; elles ne peuvent être ni ajoutées, ni supprimées, ni déplacées, ni combinées.',
@@ -171,6 +186,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'Nicht erhalten geblieben: {parts}.',
     signatureWillGo:
       'Beim Speichern dieser Seitenänderungen wird die digitale Signatur entfernt. Machen Sie sie rückgängig, um die Signatur zu behalten.',
+    signatureWillGoWithSave:
+      'Beim Speichern dieser Änderungen wird die digitale Signatur entfernt. Speichern Sie nicht, um die Signatur zu behalten.',
     locked:
       'Eine PDF-Datei mit Kennwort kann nicht hinzugefügt werden. Entfernen Sie zuerst das Kennwort.',
     madeByXfa:
@@ -192,6 +209,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'No se pudo conservar: {parts}.',
     signatureWillGo:
       'Al guardar estos cambios de páginas se elimina la firma digital. Deshágalos para conservarla.',
+    signatureWillGoWithSave:
+      'Al guardar estos cambios se elimina la firma digital. Para conservarla, no los guarde.',
     locked: 'No se puede añadir un PDF con contraseña. Quite antes su contraseña.',
     madeByXfa:
       'Las páginas de este PDF las genera un formulario XFA, por lo que no se pueden añadir, quitar, mover ni combinar.',
@@ -212,6 +231,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'เก็บไว้ไม่ได้: {parts}',
     signatureWillGo:
       'การบันทึกการเปลี่ยนแปลงหน้าเหล่านี้จะลบลายเซ็นดิจิทัล เลิกทำเพื่อเก็บลายเซ็นไว้',
+    signatureWillGoWithSave:
+      'การบันทึกการเปลี่ยนแปลงเหล่านี้จะลบลายเซ็นดิจิทัล หากต้องการเก็บลายเซ็นไว้ โปรดอย่าบันทึก',
     locked: 'ไม่สามารถเพิ่ม PDF ที่มีรหัสผ่านได้ โปรดลบรหัสผ่านของไฟล์นั้นก่อน',
     madeByXfa: 'หน้าของ PDF นี้สร้างจากฟอร์ม XFA จึงเพิ่ม ลบ ย้าย หรือรวมหน้าไม่ได้',
     parts: {
@@ -231,6 +252,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'Tidak dapat dipertahankan: {parts}.',
     signatureWillGo:
       'Menyimpan perubahan halaman ini akan menghapus tanda tangan digital. Urungkan untuk mempertahankannya.',
+    signatureWillGoWithSave:
+      'Menyimpan perubahan ini akan menghapus tanda tangan digital. Untuk mempertahankannya, jangan simpan.',
     locked: 'PDF dengan kata sandi tidak dapat ditambahkan. Hapus dahulu kata sandinya.',
     madeByXfa:
       'Halaman PDF ini dibuat oleh formulir XFA, sehingga tidak dapat ditambah, dihapus, dipindahkan, atau digabungkan.',
@@ -251,6 +274,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'Не удалось сохранить: {parts}.',
     signatureWillGo:
       'При сохранении этих изменений страниц цифровая подпись будет удалена. Отмените их, чтобы сохранить её.',
+    signatureWillGoWithSave:
+      'При сохранении этих изменений цифровая подпись будет удалена. Чтобы сохранить её, не сохраняйте изменения.',
     locked: 'Нельзя добавить PDF с паролем. Сначала снимите с него пароль.',
     madeByXfa:
       'Страницы этого PDF создаются формой XFA, поэтому их нельзя добавлять, удалять, перемещать или объединять.',
@@ -271,6 +296,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'تعذّر الاحتفاظ بما يلي: {parts}.',
     signatureWillGo:
       'يؤدي حفظ تغييرات الصفحات هذه إلى إزالة التوقيع الرقمي. تراجع عنها للاحتفاظ به.',
+    signatureWillGoWithSave:
+      'يؤدي حفظ هذه التغييرات إلى إزالة التوقيع الرقمي. للاحتفاظ به، لا تحفظها.',
     locked: 'لا يمكن إضافة ملف PDF له كلمة مرور. أزل كلمة المرور أولاً.',
     madeByXfa:
       'صفحات ملف PDF هذا ينشئها نموذج XFA، لذلك لا يمكن إضافتها أو إزالتها أو نقلها أو دمجها.',
@@ -291,6 +318,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'Não foi possível manter: {parts}.',
     signatureWillGo:
       'Salvar estas alterações de páginas remove a assinatura digital. Desfaça-as para mantê-la.',
+    signatureWillGoWithSave:
+      'Salvar estas alterações remove a assinatura digital. Para mantê-la, não as salve.',
     locked: 'Não é possível adicionar um PDF com senha. Remova antes a senha dele.',
     madeByXfa:
       'As páginas deste PDF são geradas por um formulário XFA e, por isso, não podem ser adicionadas, removidas, movidas nem combinadas.',
@@ -311,6 +340,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'Non è stato possibile mantenere: {parts}.',
     signatureWillGo:
       'Il salvataggio di queste modifiche alle pagine rimuove la firma digitale. Annullale per mantenerla.',
+    signatureWillGoWithSave:
+      'Il salvataggio di queste modifiche rimuove la firma digitale. Per mantenerla, non salvarle.',
     locked: 'Non è possibile aggiungere un PDF con password. Rimuovi prima la password.',
     madeByXfa:
       'Le pagine di questo PDF sono generate da un modulo XFA, quindi non possono essere aggiunte, rimosse, spostate o unite.',
@@ -331,6 +362,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'Nie udało się zachować: {parts}.',
     signatureWillGo:
       'Zapisanie tych zmian stron usunie podpis cyfrowy. Cofnij je, aby go zachować.',
+    signatureWillGoWithSave:
+      'Zapisanie tych zmian usunie podpis cyfrowy. Aby go zachować, nie zapisuj ich.',
     locked: 'Nie można dodać pliku PDF z hasłem. Najpierw usuń jego hasło.',
     madeByXfa:
       'Strony tego pliku PDF tworzy formularz XFA, więc nie można ich dodawać, usuwać, przenosić ani łączyć.',
@@ -351,6 +384,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'Nepodařilo se zachovat: {parts}.',
     signatureWillGo:
       'Uložením těchto změn stránek se odstraní digitální podpis. Chcete-li jej zachovat, vraťte změny zpět.',
+    signatureWillGoWithSave:
+      'Uložením těchto změn se odstraní digitální podpis. Chcete-li jej zachovat, změny neukládejte.',
     locked: 'PDF s heslem nelze přidat. Nejprve odstraňte jeho heslo.',
     madeByXfa:
       'Stránky tohoto PDF vytváří formulář XFA, proto je nelze přidávat, odebírat, přesouvat ani slučovat.',
@@ -371,6 +406,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'Kon niet worden behouden: {parts}.',
     signatureWillGo:
       'Als u deze paginawijzigingen opslaat, wordt de digitale handtekening verwijderd. Maak ze ongedaan om die te behouden.',
+    signatureWillGoWithSave:
+      'Als u deze wijzigingen opslaat, wordt de digitale handtekening verwijderd. Sla ze niet op om die te behouden.',
     locked:
       'Een pdf met een wachtwoord kan niet worden toegevoegd. Verwijder eerst het wachtwoord.',
     madeByXfa:
@@ -392,6 +429,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'Tidak dapat dikekalkan: {parts}.',
     signatureWillGo:
       'Menyimpan perubahan halaman ini akan mengalih keluar tandatangan digital. Buat asal untuk mengekalkannya.',
+    signatureWillGoWithSave:
+      'Menyimpan perubahan ini akan mengalih keluar tandatangan digital. Untuk mengekalkannya, jangan simpan.',
     locked:
       'PDF yang mempunyai kata laluan tidak boleh ditambah. Alih keluar kata laluannya dahulu.',
     madeByXfa:
@@ -413,6 +452,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'לא ניתן היה לשמור: {parts}.',
     signatureWillGo:
       'שמירת שינויי העמודים האלה מסירה את החתימה הדיגיטלית. בטלו אותם כדי לשמור עליה.',
+    signatureWillGoWithSave:
+      'שמירת השינויים האלה מסירה את החתימה הדיגיטלית. כדי לשמור עליה, אל תשמרו אותם.',
     locked: 'לא ניתן להוסיף קובץ PDF עם סיסמה. הסירו תחילה את הסיסמה שלו.',
     madeByXfa:
       'העמודים של קובץ ה-PDF הזה נוצרים על ידי טופס XFA, ולכן לא ניתן להוסיף, להסיר, להעביר או למזג אותם.',
@@ -433,6 +474,8 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
     leftOut: 'इन्हें रखा नहीं जा सका: {parts}।',
     signatureWillGo:
       'पेजों के ये बदलाव सहेजने से डिजिटल हस्ताक्षर हट जाता है। उसे रखने के लिए बदलाव पूर्ववत करें।',
+    signatureWillGoWithSave:
+      'ये बदलाव सहेजने से डिजिटल हस्ताक्षर हट जाता है। उसे रखने के लिए इन्हें न सहेजें।',
     locked: 'पासवर्ड वाली PDF नहीं जोड़ी जा सकती। पहले उसका पासवर्ड हटाएँ।',
     madeByXfa:
       'इस PDF के पेज XFA फ़ॉर्म से बनते हैं, इसलिए उन्हें जोड़ा, हटाया, खिसकाया या मिलाया नहीं जा सकता।',
@@ -452,6 +495,7 @@ export const PAGE_EDIT_LABELS: Record<Lang, PageEditLabels> = {
   'zh-TW': {
     leftOut: '無法保留：{parts}。',
     signatureWillGo: '儲存這些頁面變更會移除數位簽章。復原變更即可保留簽章。',
+    signatureWillGoWithSave: '儲存這些變更會移除數位簽章。若要保留簽章，請不要儲存。',
     locked: '無法加入有密碼的 PDF。請先移除它的密碼。',
     madeByXfa: '此 PDF 的頁面由 XFA 表單產生，因此無法增減、移動或合併其頁面。',
     parts: {

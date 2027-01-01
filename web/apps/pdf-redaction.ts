@@ -2,11 +2,10 @@ import { getUiLang } from '@genoffice/i18n'
 import { PDFDocument } from 'pdf-lib'
 import type { SavePdfRequest } from '../../apps/pdf/src/shared/ipc'
 import { readFillRecords } from '../pdf/compose/fill-records'
-import { dropSignatures } from '../pdf/compose/form'
 import type { RedactedPlace } from '../pdf/redact'
 import { meet } from '../pdf/redact/rects'
 import { pagesByWhatIsSeen, pagesThatLookOtherwise } from './pdf-redaction-look'
-import { notePartLeftOut } from './pdf-pages'
+import { withoutSignatures } from './pdf-pages'
 import { REDACTION_LABELS } from './pdf-redaction-labels'
 import type { RedactionReport } from './pdf-redaction-report'
 
@@ -66,13 +65,6 @@ async function pagesOfFillsThatShow(
     .map(({ pageIndex }) => pageIndex)
 }
 
-async function withoutSignatures(file: Uint8Array): Promise<Uint8Array> {
-  const document = await PDFDocument.load(file, { updateMetadata: false })
-  if (!dropSignatures(document)) return file
-  notePartLeftOut('save', 'signatures')
-  return document.save({ useObjectStreams: false, updateFieldAppearances: false })
-}
-
 export async function redacted(
   file: Uint8Array,
   regions: Regions,
@@ -81,7 +73,7 @@ export async function redacted(
   const { LeftoverError, redactForGood } = await import('../pdf/redact')
   const wanted = regions.map(({ pageIndex, rect }) => ({ page: pageIndex, rect }))
   try {
-    const unsigned = await withoutSignatures(file)
+    const unsigned = await withoutSignatures('save', file)
     const { bytes, areas, stillShown, unread, changed } = await redactForGood(unsigned, wanted, {
       elsewhere: 'keep',
       unreadableFiles: 'refuse',

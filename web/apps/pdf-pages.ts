@@ -9,12 +9,15 @@ import {
   type LostPart,
   type PagePick,
 } from '../pdf/compose'
+import { dropSignatures } from '../pdf/compose/form'
 import { isLocked } from '../pdf/lock'
+import { dropWhatNothingRefersTo } from '../pdf/unreferenced'
 import { PAGE_EDIT_LABELS } from './pdf-page-edit-labels'
 
 export const PAGE_EDITS = [
   ...(['save', 'insertPdf', 'replacePages'] as const),
-  ...(['extractPages', 'splitPdf', 'mergePdf'] as const),
+  ...(['cropPages', 'setPageSize'] as const),
+  ...(['extractPages', 'splitPdf', 'mergePdf', 'reduceFileSize'] as const),
 ]
 export type PageEdit = (typeof PAGE_EDITS)[number]
 
@@ -28,6 +31,23 @@ export function takePartsLeftOut(edit: PageEdit): LostPart[] {
 
 export const notePartLeftOut = (edit: PageEdit, part: LostPart): void =>
   void leftOutBy.get(edit)!.add(part)
+
+/** A signature holds for the bytes of the file that was signed, and shows as broken in one that is written anew. */
+export function removeSignatures(document: PDFDocument): boolean {
+  const isSigned = dropSignatures(document)
+  if (isSigned) dropWhatNothingRefersTo(document)
+  return isSigned
+}
+export function leaveSignaturesOut(edit: PageEdit, document: PDFDocument): boolean {
+  const isSigned = removeSignatures(document)
+  if (isSigned) notePartLeftOut(edit, 'signatures')
+  return isSigned
+}
+export async function withoutSignatures(edit: PageEdit, file: Uint8Array): Promise<Uint8Array> {
+  const document = await PDFDocument.load(file, { updateMetadata: false })
+  if (!leaveSignaturesOut(edit, document)) return file
+  return document.save({ useObjectStreams: false, updateFieldAppearances: false })
+}
 
 const between = (from: number, to: number): number[] =>
   Array.from({ length: to - from }, (_, index) => from + index)

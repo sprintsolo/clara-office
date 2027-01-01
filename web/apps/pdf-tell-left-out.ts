@@ -12,7 +12,12 @@ import { takeRedactionReport } from './pdf-redaction'
 type Event = { sender: object }
 type Answer = { ok: boolean; canceled?: boolean }
 
-const WRITE_INTO_THE_OPEN_FILE: PageEdit[] = ['insertPdf', 'replacePages']
+const WRITE_INTO_THE_OPEN_FILE: PageEdit[] = [
+  'insertPdf',
+  'replacePages',
+  'cropPages',
+  'setPageSize',
+]
 
 const tell = (gone: readonly LostPart[], back: readonly LostPart[] = []): void =>
   post({ type: 'event', channel: PARTS_LEFT_OUT, args: [gone, back] })

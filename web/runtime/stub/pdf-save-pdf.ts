@@ -10,17 +10,21 @@ import {
   fileOf,
   insertInto,
   joined,
+  leaveSignaturesOut,
   noteXfaFormThatSavingDrops,
   replaceIn,
   splitInto,
   standInFor,
+  withoutSignatures,
   withPagesOf,
 } from '../../apps/pdf-pages'
 import { loadPdfium } from '../../apps/pdf-pdfium'
 import { fillsBeside, redacted } from '../../apps/pdf-redaction'
 import { withDrawnAnnotations } from '../../pdf/drawn-annotations'
+import { willBeAppended } from '../../pdf/appended'
 import { hasHiddenLayers } from '../../pdf/layers'
 import { assertOpensWith } from '../../pdf/lock'
+import { mayCarrySignature } from '../../pdf/signatures'
 import { readFile, rename, rm, writeFile } from '../node/fs-promises'
 import { decryptDocument } from './pdf-crypt'
 
@@ -60,7 +64,8 @@ export const savePdfToPath: typeof original.savePdfToPath = async (source, targe
   const { deletedPages: _, pageOrder: __, redactions, ...others } = request
   if (redactions) others.staticFormFills = fillsBeside(others.staticFormFills, redactions)
   const isMadeAnew = redactions || changesPages(request)
-  if (!encryption && !isMadeAnew) return original.savePdfToPath(source, target, others)
+  if (!encryption && !decryption && !isMadeAnew)
+    return original.savePdfToPath(source, target, others)
   const keepsItsLock = protectionDirty === false && decryption
   const password = (keepsItsLock ? decryption : encryption)?.userPassword ?? ''
   return writeUnlessChanged(source, target, async (file, beside) => {
@@ -69,11 +74,11 @@ export const savePdfToPath: typeof original.savePdfToPath = async (source, targe
       await noteXfaFormThatSavingDrops((await decryptDocument(file, passwordOfSource)).bytes)
     }
     const skips = await original.savePdfToPath(source, beside, others)
-    if (isMadeAnew) {
-      const make = (unlocked: Uint8Array) =>
-        redactions
-          ? redacted(unlocked, redactions, request.staticFormFills)
-          : withPagesOf(unlocked, request)
+    if (isMadeAnew || mayCarrySignature(await read(beside))) {
+      const make = (unlocked: Uint8Array) => {
+        if (redactions) return redacted(unlocked, redactions, request.staticFormFills)
+        return isMadeAnew ? withPagesOf(unlocked, request) : withoutSignatures('save', unlocked)
+      }
       await writeFile(beside, await lockedAsBefore(await read(beside), make, password))
     }
     if (encryption) await assertOpensWith(password, await read(beside), loadPdfium)
@@ -100,6 +105,15 @@ export const mergePdfBytes: typeof original.mergePdfBytes = async (first, others
 export const loadPdfFile: typeof original.loadPdfFile = async (path) => addedFile(await read(path))
 export const insertPdfIn: typeof original.insertPdfIn = insertInto
 export const replacePagesIn: typeof original.replacePagesIn = replaceIn
+
+export const cropPagesIn: typeof original.cropPagesIn = (document, ...areas) => {
+  if (!willBeAppended(document)) leaveSignaturesOut('cropPages', document)
+  original.cropPagesIn(document, ...areas)
+}
+export const setPageSizeIn: typeof original.setPageSizeIn = (document, ...size) => {
+  if (!willBeAppended(document)) leaveSignaturesOut('setPageSize', document)
+  original.setPageSizeIn(document, ...size)
+}
 
 export const editPdfFile: typeof original.editPdfFile = <T>(
   path: string,

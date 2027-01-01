@@ -29,6 +29,11 @@ import {
 import { PAGE_EDIT_LABELS } from '../../apps/pdf-page-edit-labels'
 import type { MayExportPictures } from '../../apps/pdf-pictures'
 import {
+  isProtectionChanged,
+  noteProtectionChange,
+  onProtectionChange,
+} from '../../apps/pdf-protection-change'
+import {
   forgetRedactionReport,
   onRedactionReport,
   redactionReport,
@@ -109,12 +114,29 @@ function StillThere({ t }: { t: Host['t'] }) {
   return <Notice t={t} text={sentences.join('\n')} onRead={forgetRedactionReport} />
 }
 
-function SignatureWillGo({ t }: { t: Host['t'] }) {
+function SignatureWillGo({ t, withPages }: { t: Host['t']; withPages: boolean }) {
   const { lang } = useI18n()
   const [isRead, setRead] = useState(false)
   if (isRead) return null
-  const text = PAGE_EDIT_LABELS[lang].signatureWillGo
+  const { signatureWillGo, signatureWillGoWithSave } = PAGE_EDIT_LABELS[lang]
+  const text = withPages ? signatureWillGo : signatureWillGoWithSave
   return <Notice t={t} text={text} onRead={() => setRead(true)} />
+}
+
+/** A PDF with a password is written anew with each save, and so is one that gets or loses its password. */
+function useIsWrittenAnew({ doc, dirty }: Host): boolean {
+  const isChanged = useSyncExternalStore(onProtectionChange, isProtectionChanged)
+  const [locked, setLocked] = useState<Host['doc']>(null)
+  useEffect(() => {
+    noteProtectionChange(false)
+    void doc?.getMetadata().then(
+      ({ info }) => {
+        if ((info as { EncryptFilterName?: string | null }).EncryptFilterName) setLocked(doc)
+      },
+      () => {},
+    )
+  }, [doc])
+  return isChanged || (dirty && doc !== null && doc === locked)
 }
 
 interface NewFile {
@@ -170,6 +192,7 @@ export function PdfRibbon({ h }: { h: Host }) {
   const isRefused = latest === 'error' && !isOfEditor
   useAutoSave(dirty, saveState === 'saving')
   const hasNewPages = useSyncExternalStore(onPanelShown, hasPagesNotSaved)
+  const isWrittenAnew = useIsWrittenAnew(h)
   const [refusal, setRefusal] = useState<string | null>(null)
   const makeFileWithEdits = useFileWithEdits(h, setRefusal)
   return (
@@ -206,7 +229,9 @@ export function PdfRibbon({ h }: { h: Host }) {
       <NoticesBelowThoseOfGenOffice>
         <StillThere t={h.t} />
         <PartsLeftOut t={h.t} />
-        {hasNewPages && h.digitalSignatures.length > 0 && <SignatureWillGo t={h.t} />}
+        {(hasNewPages || isWrittenAnew) && h.digitalSignatures.length > 0 && (
+          <SignatureWillGo t={h.t} withPages={hasNewPages} />
+        )}
         {isRefused && <SaveFailure t={h.t} reason={error} />}
         {refusal && <Notice t={h.t} text={refusal} onRead={() => setRefusal(null)} />}
       </NoticesBelowThoseOfGenOffice>

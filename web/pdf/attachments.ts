@@ -10,18 +10,13 @@ import {
 import { applyAttachments as changeAttachments } from '../../apps/pdf/src/main/pdf-attachments'
 import { UnsupportedPdfStructure } from '../../apps/pdf/src/main/pdf-file-reader'
 import type { PdfAttachmentOps } from '../../apps/pdf/src/shared/ipc'
+import { willBeAppended } from './appended'
 import { collectSignatureFields } from './signatures'
 import { dropWhatNothingRefersTo } from './unreferenced'
 
 const isSigned = (pdf: PDFDocument): boolean =>
   pdf.catalog.has(PDFName.of('Perms')) ||
   collectSignatureFields(pdf).some(({ value }) => value.has(PDFName.of('ByteRange')))
-
-/** GenOffice appends what changed to a file that it reads object by object. */
-const willBeAppended = ({ context }: PDFDocument): boolean => {
-  const { indirectObjects } = context as unknown as { indirectObjects: Map<PDFRef, PDFObject> }
-  return Object.getPrototypeOf(indirectObjects) !== Map.prototype
-}
 
 const attached = ({ catalog }: PDFDocument): PDFObject[] =>
   catalog
