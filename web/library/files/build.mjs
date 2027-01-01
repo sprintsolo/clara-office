@@ -60,6 +60,7 @@ const pdfsInMemory = () => [
     new Map([
       ['node:fs', '../../runtime/node/fs.ts'],
       ['node:fs/promises', '../../runtime/node/fs-promises.ts'],
+      ['node:tls', '../../runtime/pdf-node/tls.ts'],
       ['electron', 'pdf/electron.ts'],
     ]),
   ),

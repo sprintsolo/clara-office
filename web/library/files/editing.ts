@@ -6,6 +6,7 @@ import type {
   Failed,
   Format,
   Loss,
+  PdfSignature,
   Place,
   Refusal,
 } from './contract'
@@ -46,6 +47,7 @@ export type Editing = {
   problemIn(saved: Uint8Array): Promise<Problem | undefined>
   changes(): Change[]
   lost?(): Loss[]
+  signatures?(): readonly PdfSignature[]
   close?(): void
 }
 
@@ -98,9 +100,11 @@ export async function editFile(
     const problem = await editing.problemIn(bytes)
     if (problem) return { status: 'failed', step, earlierEdit: null, ...problem }
     const lost = editing.lost?.()
+    const signatures = editing.signatures?.()
     return {
       ...{ status: 'done', format, bytes, changes: editing.changes() },
       ...(lost?.length && { lost }),
+      ...(signatures?.length && { signatures }),
     }
   } catch (error) {
     if (error instanceof EditRefused) return error.answer

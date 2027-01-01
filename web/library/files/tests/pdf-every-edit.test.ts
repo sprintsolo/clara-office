@@ -1,10 +1,19 @@
-import { afterEach, expect, test } from 'vitest'
+import type { PDFDocument } from 'pdf-lib'
+import { afterEach, expect, test, vi } from 'vitest'
+import { collectSignatureFields } from '../../../pdf/signatures'
+import { issue, PERSON } from '../../../tests/certificates'
+import { signedBy } from '../../../tests/signed-pdfs'
 import type { Edit, PdfContent } from '../contract'
 import { addField, changePlace, fill } from './forms'
 import { answerTo, editingProcesses, edits, sample } from './library'
 import { done, read } from './pdf-edits'
 import { withXfa } from './pdfs'
 import { pngOf, RED } from './pictures'
+
+vi.mock('../../../../apps/pdf/src/main/pdf-signatures', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  collectSignatureFields: (pdf: PDFDocument) => collectSignatureFields(pdf),
+}))
 
 afterEach(() => expect(editingProcesses()).toEqual([]))
 
@@ -67,6 +76,18 @@ test.each(EDITS)('%s is for the owner of a file that forbids changes', async (_,
   expect(await answerTo({ request: { source, password, edits: [make(content)] } })).toMatchObject({
     ...{ status: 'locked', password: 'owner' },
   })
+})
+
+test.each(EDITS)('%s is added behind a signature with permission alone', async (_, make) => {
+  const signer = issue('Alice Example', null, PERSON)
+  const source = await signedBy(signer, Promise.resolve(sample('form.pdf')))
+  const request = { source, edits: [make(await read(source))] }
+  expect(await answerTo({ request })).toMatchObject({ status: 'signed', canBeAllowed: true })
+  const { bytes, signatures } = done(
+    await answerTo({ request: { ...request, allowChangeAfterSigning: true } }),
+  )
+  expect(signatures).toMatchObject([{ signer: 'Alice Example', state: 'addedTo' }])
+  expect(Buffer.compare(bytes.subarray(0, source.length), source)).toBe(0)
 })
 
 test.each(EDITS)('%s is in no file when an edit after it fails', async (_, make) => {

@@ -1,5 +1,9 @@
 import { PDFDocument, type PDFImage } from 'pdf-lib'
-import { savePdfToPath, type SavePdfSkips } from '../../../../apps/pdf/src/main/save-pdf'
+import {
+  editPdfFile,
+  savePdfToPath,
+  type SavePdfSkips,
+} from '../../../../apps/pdf/src/main/save-pdf'
 import type {
   DrawingInput,
   SavePdfRequest,
@@ -8,7 +12,7 @@ import type {
 import { readFileSync, rmSync, writeFileSync } from '../../../runtime/node/fs'
 import { EditFailure } from '../editing'
 import type { Request } from './rule'
-import { writtenWhole } from './whole-file'
+import { finishWhatGenOfficeLeaves, writtenWhole } from './whole-file'
 
 const AUTHOR = 'Clara Office'
 const GENOFFICE_VERIFY_FAILURE =
@@ -44,15 +48,26 @@ function combined(requests: readonly Request[]): Omit<SavePdfRequest, 'path'> {
   }
 }
 
-async function saved(file: Uint8Array, request: Omit<SavePdfRequest, 'path'>) {
+async function inMemory(
+  file: Uint8Array,
+  change: (path: string) => Promise<void>,
+): Promise<Uint8Array> {
   const path = `/edited-${++saves}.pdf`
   writeFileSync(path, file)
   try {
-    const skipped = await savePdfToPath(path, path, { path, ...request })
-    return { skipped, bytes: new Uint8Array(readFileSync(path) as Buffer) }
+    await change(path)
+    return new Uint8Array(readFileSync(path) as Buffer)
   } finally {
     rmSync(path, { force: true })
   }
+}
+
+async function saved(file: Uint8Array, request: Omit<SavePdfRequest, 'path'>) {
+  let skipped!: SavePdfSkips
+  const bytes = await inMemory(file, async (path) => {
+    skipped = await savePdfToPath(path, path, { path, ...request })
+  })
+  return { skipped, bytes }
 }
 
 const { embedPng } = PDFDocument.prototype
@@ -141,13 +156,19 @@ function lostWords(error: unknown, requests: readonly Request[]): EditFailure | 
 export async function savedByGenOffice(
   file: Uint8Array,
   requests: readonly Request[],
+  { whole }: { whole: boolean },
 ): Promise<Uint8Array> {
+  const remake = requests.find((request) => request.remake)?.remake
+  if (remake) return remake(file)
   const request = combined(requests)
   try {
     const { skipped, bytes } = await saved(file, request)
     const failure = await failureIn(skipped, requests, file)
     if (failure) throw failure
-    return await writtenWhole(bytes, request, requests)
+    if (whole) return await writtenWhole(bytes, request, requests)
+    return await inMemory(bytes, (path) =>
+      editPdfFile(path, (document) => void finishWhatGenOfficeLeaves(document, request, requests)),
+    )
   } catch (error) {
     throw lostWords(error, requests) ?? error
   }

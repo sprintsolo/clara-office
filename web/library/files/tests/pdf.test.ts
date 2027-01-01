@@ -103,6 +103,7 @@ test('a contract is read with its places', async () => {
   const { pages: _, ...rest } = content
   expect(rest).toEqual({
     fields: [],
+    signatures: [],
     bookmarks: [
       {
         place: { bookmark: [0] },

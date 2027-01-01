@@ -100,6 +100,13 @@ export type EditRequest = FileRequest & {
    * none, because they could not be calculated. `staleFormulas` of the answer lists them.
    */
   allowStaleFormulas?: boolean
+  /**
+   * PDF: take a file that somebody signed and that is changed after that. The edits are added behind
+   * the bytes that were signed, so the signature still holds for these, and everything that the
+   * edits replace or delete stays in the file, where other programs can read it. `signatures` of
+   * the answer says how each one is now. Whoever checks the signature sees that something was added.
+   */
+  allowChangeAfterSigning?: boolean
 }
 
 export type Limits = {
@@ -129,8 +136,19 @@ export type Loss = {
    * `tags`: what the text is, for a screen reader, such as a heading. The text itself is there.
    * `calculation`: the value of a form field that a script works out from other fields. An edit filled
    * in another field, no script runs, and the field shows what it did before.
+   * The others: what a file of sheets or of parts does not have any more. Fields and most
+   * comments are still seen on it, as a part of the page.
    */
-  what: 'tags' | 'calculation'
+  what:
+    | 'tags'
+    | 'calculation'
+    | 'bookmarks'
+    | 'links'
+    | 'attachments'
+    | 'properties'
+    | 'fields'
+    | 'comments'
+    | 'labels'
   reason: string
   /** In the file as it was passed in. */
   places: readonly Place[]
@@ -146,6 +164,8 @@ export type Done = {
   staleFormulas?: readonly SheetPlace[]
   /** PDF: what the edits could not keep, when there is something. Everything else is still there. */
   lost?: readonly Loss[]
+  /** PDF: the signatures of the new file, when it has one. Each was made before the edits. */
+  signatures?: readonly PdfSignature[]
 }
 
 /** The library does not know how to do this, and the file was not touched. Another tool may. */
@@ -177,8 +197,15 @@ export type Locked = { status: 'locked'; password: 'missing' | 'wrong'; reason: 
 /** The PDF opens, and forbids changes to everyone but its owner, whose password the edit needs. */
 export type LockedForEdits = { status: 'locked'; password: 'owner'; reason: string }
 
-/** A PDF that somebody signed. An edit would break the signature, and the file was not touched. */
-export type Signed = { status: 'signed'; reason: string }
+/** A PDF that somebody signed. The file was not touched. */
+export type Signed = {
+  status: 'signed'
+  reason: string
+  /** Empty when only what readers may do with the file is signed. */
+  signatures: readonly PdfSignature[]
+  /** Whether the same edits are done with `allowChangeAfterSigning`. */
+  canBeAllowed: boolean
+}
 
 export type Refusal = Unsupported | Failed | TooLarge | Locked
 export type EditRefusal = Refusal | LockedForEdits | Signed
@@ -523,6 +550,36 @@ export type PdfBookmark = {
   top?: number
   children: readonly PdfBookmark[]
 }
+export type PdfSignature = {
+  /** In a file with a password its number, such as `Signature 1`, because its name is locked. */
+  place: { field: string }
+  /** Where it is seen. Absent when it is on no page. */
+  page?: number
+  /** A `timestamp` says when the file was there, and not who signed it. */
+  kind: 'signature' | 'timestamp'
+  /**
+   * `intact`: every byte of the file is as it was signed.
+   * `addedTo`: the signed bytes are as they were, and something was added behind them, such as another
+   * signature, a comment or a change.
+   * `broken`: the signed bytes are others now, or the signature is damaged.
+   * `unknown`: it was made in a way that is not checked here. When something was added behind it,
+   * `problems` says `document-changed-after-signing`.
+   */
+  state: 'intact' | 'addedTo' | 'broken' | 'unknown'
+  /**
+   * Whether an issuer on Mozilla's list for signed mail stands for the signer. The list lacks many issuers
+   * that a country or a company trusts, and nobody asked whether the certificate was called back.
+   */
+  trusted: boolean
+  /** Why it is not to be relied on, in GenOffice's words, such as `certificate-expired`. */
+  problems: readonly string[]
+  /** The name in the certificate. */
+  signer?: string
+  /** ISO 8601. The clock of the signer, unless a timestamp says it. */
+  signedAt?: string
+  /** What the signer permits: 1 nothing, 2 filling in the form, 3 comments as well. Absent when the signature does not say. */
+  certifies?: 1 | 2 | 3
+}
 /** What a PDF holds, with its places. */
 export type PdfContent = {
   pages: readonly PdfPage[]
@@ -539,6 +596,7 @@ export type PdfContent = {
   hasTags: boolean
   /** Whether it has a form of the older kind XFA, of which `fields` can lack a part. */
   hasXfa: boolean
+  signatures: readonly PdfSignature[]
   /**
    * With `find` only: one entry for each time that one of the texts stands on a page, with one
    * place for each line that it is on.
@@ -612,6 +670,8 @@ export type FieldShape = {
   sheet?: string
   enum?: readonly (string | number | boolean)[]
   pattern?: string
+  /** A text that is in no answer. */
+  format?: 'password'
   minimum?: number
   maximum?: number
   items?: FieldShape

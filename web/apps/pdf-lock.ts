@@ -3,7 +3,8 @@ import { createPdfView } from '../../apps/pdf/src/main/pdf-main'
 import { PDF_CHANNELS } from '../../apps/pdf/src/shared/ipc'
 import { dialog, ipcMain, wrapHandler } from '../runtime/electron-main'
 import { placeFile, readFileSync, rmSync, statSync } from '../runtime/node/fs'
-import { MAY_PRINT, PASSWORD_IS_TOO_LONG } from '../runtime/pdf-channels'
+import type { ProtectionProblem } from '../pdf/protection-problem'
+import { MAY_PRINT, PROTECTION_IS_REFUSED } from '../runtime/pdf-channels'
 import { decryptDocument } from '../runtime/stub/pdf-crypt'
 import { shownPdf, type PdfView } from './pdf-document'
 import { PDF_MENU_LABELS } from './pdf-menu-labels'
@@ -17,9 +18,12 @@ export function followLockChecks(): void {
   })
 }
 
-ipcMain.on(PASSWORD_IS_TOO_LONG, () => {
-  const { passwordTooLong, passwordTooLongDetail } = PDF_MENU_LABELS[getUiLang()]
-  dialog.showErrorBox(passwordTooLong, passwordTooLongDetail)
+ipcMain.on(PROTECTION_IS_REFUSED, (_event, kind: ProtectionProblem['kind']) => {
+  const labels = PDF_MENU_LABELS[getUiLang()]
+  if (kind === 'tooLong') dialog.showErrorBox(labels.passwordTooLong, labels.passwordTooLongDetail)
+  else if (kind === 'limitsNobody')
+    dialog.showErrorBox(labels.limitsNobody, labels.limitsNobodyDetail)
+  else dialog.showErrorBox(labels.passwordNotTyped, labels.passwordNotTypedDetail)
 })
 
 ipcMain.handle(MAY_PRINT, () => {

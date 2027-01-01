@@ -1,3 +1,4 @@
+import type { PDFDocument } from 'pdf-lib'
 import type { SavePdfRequest } from '../../../../apps/pdf/src/shared/ipc'
 import type { Edit, PdfContent, PdfPage, PdfRect, Place } from '../contract'
 import { WrongPlace } from '../editing'
@@ -5,13 +6,17 @@ import { exactly, integer, number, object, text } from '../fields'
 import { place, type Fields, type Rule } from '../rules'
 import type { Effect, Expected } from './effect'
 
-export type Request = Partial<Omit<SavePdfRequest, 'path'>>
+export type Request = Partial<Omit<SavePdfRequest, 'path'>> & {
+  changeDocument?(document: PDFDocument): void
+  remake?(file: Uint8Array): Promise<Uint8Array>
+}
 export type PdfRule<Given = Edit> = Omit<Rule, 'problem'> & {
   usage?: string
   problem?(edit: Given): string | false | undefined
   /** GenOffice writes the content of the page again, and can harm what no edit names. */
   rewritesPage?: true
   annotates?: true
+  standsAlone?: true
   changesForm?: true
   placesOf(edit: Given): Place[]
   prepare?(edit: Given, file: PdfContent): Given | Promise<Given>

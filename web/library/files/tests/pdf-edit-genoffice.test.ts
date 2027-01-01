@@ -4,14 +4,21 @@ import { join } from 'node:path'
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { afterAll, describe, expect, test } from 'vitest'
-import { savePdfToPath } from '../../../../apps/pdf/src/main/save-pdf'
-import { loadPdfium, withDocument } from '../../../../apps/pdf/src/main/text-edit'
+import {
+  cropPagesBytes,
+  mergePagesBytes,
+  savePdfToPath,
+  setPageSizeBytes,
+} from '../../../../apps/pdf/src/main/save-pdf'
 import type { DrawingInput, SavePdfRequest } from '../../../../apps/pdf/src/shared/ipc'
+import { drawn } from './drawn'
 import { sample } from './library'
 import {
+  blackPageWithCornerAt500And100,
   onCalibratedGrey,
   pdfOf,
   rowOfCells,
+  withGradientFromBlackToWhite,
   withPageNumberInParts,
   withSmallDigitInName,
   withTags,
@@ -23,6 +30,7 @@ afterAll(() => rmSync(folder, { recursive: true }))
 
 const contract = sample('contract.pdf')
 let files = 0
+const IN_PAIRS = { perSheet: 2, direction: 'horizontal', separator: false } as const
 
 async function savedAlone(source: Uint8Array, change: Partial<SavePdfRequest>) {
   const path = join(folder, `${++files}.pdf`)
@@ -193,21 +201,6 @@ test('GenOffice leaves the old title in the metadata', async () => {
   expect(textOf(metadata)).toContain('>Old<')
 })
 
-/** Each pixel is a point of the page, from white, 255, to black, 0. */
-async function drawn(file: Uint8Array) {
-  const [width, height] = [400, 300]
-  const pdfium = await loadPdfium()
-  const pixels = await withDocument(pdfium, file, async (document) => {
-    const page = pdfium._FPDF_LoadPage(document, 0)
-    const bitmap = pdfium._FPDFBitmap_CreateEx(width, height, 4, 0, 0)
-    pdfium._FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xffffffff)
-    pdfium._FPDF_RenderPageBitmap(bitmap, page, 0, 0, width, height, 0, 0)
-    const start = pdfium._FPDFBitmap_GetBuffer(bitmap)
-    return pdfium.HEAPU8.slice(start, start + width * height * 4)
-  })
-  return (x: number, y: number) => pixels[((height - y) * width + x) * 4]!
-}
-
 test('GenOffice changes the colours of a page with a changed text', async () => {
   const { skipped, bytes } = await savedAlone(
     onCalibratedGrey(),
@@ -294,6 +287,27 @@ test('GenOffice puts the end of a changed text where its space was', async () =>
   )
   expect(skipped).toEqual([])
   expect(await wordsOf(bytes)).toContain('Page2')
+})
+
+test('GenOffice leaves a gradient where it was on a page of another size', async () => {
+  const twiceAsLarge = await setPageSizeBytes(withGradientFromBlackToWhite(), 800, 600)
+  const isAtItsMiddle = expect.closeTo(128, -1)
+  expect((await drawn(withGradientFromBlackToWhite()))(200, 150)).toEqual(isAtItsMiddle)
+  expect((await drawn(twiceAsLarge, [800, 600]))(400, 300)).toBeGreaterThan(250)
+})
+
+test('GenOffice leaves a page out of its sheet whose corner is not at 0, 0', async () => {
+  const source = await blackPageWithCornerAt500And100()
+  expect((await drawn(source))(200, 150)).toBe(0)
+  const sheet = await mergePagesBytes(source, IN_PAIRS)
+  expect((await drawn(sheet, [300, 400]))(75, 200)).toBe(255)
+})
+
+test('GenOffice crops no page that is not there, and says nothing', async () => {
+  const seenOf = async (file: Uint8Array) =>
+    (await PDFDocument.load(file)).getPages().map((page) => page.getCropBox())
+  const cropped = await cropPagesBytes(contract, [9], { l: 0.1, t: 0.1, r: 0.9, b: 0.9 })
+  expect(await seenOf(cropped)).toEqual(await seenOf(contract))
 })
 
 async function wordsOf(file: Uint8Array): Promise<string> {
