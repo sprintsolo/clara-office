@@ -133,8 +133,10 @@ export async function replaceIn(
 }
 
 type PageChanges = Pick<SavePdfRequest, 'blankPages' | 'deletedPages' | 'pageOrder'>
+const movesPages = (order: readonly number[] = []): boolean =>
+  order.some((page, position) => page !== position)
 export const changesPages = ({ blankPages, deletedPages, pageOrder }: PageChanges): boolean =>
-  Boolean(blankPages?.length || deletedPages?.length || pageOrder?.length)
+  Boolean(blankPages?.length || deletedPages?.length) || movesPages(pageOrder)
 
 export function withPagesOf(
   file: Uint8Array,

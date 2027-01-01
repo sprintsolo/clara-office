@@ -1,6 +1,5 @@
 import { getUiLang } from '@genoffice/i18n'
 import { PDFDocument } from 'pdf-lib'
-import { writePdfAtomically } from '../../../apps/pdf/src/main/atomic-write'
 import * as original from '../../../apps/pdf/src/main/save-pdf'
 import { allLockedAsBefore, lockedAsBefore } from '../../apps/pdf-locked-again'
 import { PDF_MENU_LABELS } from '../../apps/pdf-menu-labels'
@@ -28,30 +27,44 @@ export * from '../../../apps/pdf/src/main/save-pdf'
 
 const read = async (path: string) => (await readFile(path)) as Uint8Array
 
+async function writeUnlessChanged<T>(
+  source: string,
+  target: string,
+  write: (file: Uint8Array, beside: string) => Promise<T>,
+): Promise<T> {
+  const file = await read(source)
+  const beside = `${target}.${crypto.randomUUID()}.tmp`
+  try {
+    const result = await write(file, beside)
+    if (Buffer.compare(file, await read(source)) !== 0)
+      throw new Error('The file was changed while it was being saved.')
+    await rename(beside, target)
+    return result
+  } finally {
+    await rm(beside, { force: true })
+  }
+}
+
 export const savePdfToPath: typeof original.savePdfToPath = async (source, target, request) => {
   const { encryption, decryption, protectionDirty } = request
   const hasNewPages = changesPages(request)
-  if (!encryption && !hasNewPages) return original.savePdfToPath(source, target, request)
+  const { deletedPages: _, pageOrder: __, ...withoutPages } = request
+  if (!encryption && !hasNewPages) return original.savePdfToPath(source, target, withoutPages)
   const keepsItsLock = protectionDirty === false && decryption
   const password = (keepsItsLock ? decryption : encryption)?.userPassword ?? ''
-  if (hasNewPages) {
-    const passwordOfSource = (decryption ?? encryption)?.userPassword ?? ''
-    await noteXfaFormOf((await decryptDocument(await read(source), passwordOfSource)).bytes)
-  }
-  const beside = `${target}.${crypto.randomUUID()}.tmp`
-  try {
-    const { deletedPages: _, pageOrder: __, ...withoutPages } = request
+  return writeUnlessChanged(source, target, async (file, beside) => {
+    if (hasNewPages) {
+      const passwordOfSource = (decryption ?? encryption)?.userPassword ?? ''
+      await noteXfaFormOf((await decryptDocument(file, passwordOfSource)).bytes)
+    }
     const skips = await original.savePdfToPath(source, beside, withoutPages)
     if (hasNewPages) {
       const withPages = (unlocked: Uint8Array) => withPagesOf(unlocked, request)
       await writeFile(beside, await lockedAsBefore(await read(beside), withPages, password))
     }
     if (encryption) await assertOpensWith(password, await read(beside), loadPdfium)
-    await rename(beside, target)
     return skips
-  } finally {
-    await rm(beside, { force: true })
-  }
+  })
 }
 
 export const extractPagesBytes: typeof original.extractPagesBytes = (file, pages) =>
@@ -74,25 +87,24 @@ export const loadPdfFile: typeof original.loadPdfFile = async (path) => addedFil
 export const insertPdfIn: typeof original.insertPdfIn = insertInto
 export const replacePagesIn: typeof original.replacePagesIn = replaceIn
 
-export const editPdfFile: typeof original.editPdfFile = async <T>(
+export const editPdfFile: typeof original.editPdfFile = <T>(
   path: string,
   edit: (document: PDFDocument) => T | Promise<T>,
-) => {
-  const file = await read(path)
-  let value: T
-  const made = await lockedAsBefore(file, async (unlocked) => {
-    const standIn = await standInFor(unlocked)
-    value = await edit(standIn)
-    const isWritten = fileOf(standIn) !== unlocked
-    if (isWritten || unlocked === file) return fileOf(standIn)
-    const document = await PDFDocument.load(unlocked, { updateMetadata: false })
-    value = await edit(document)
-    return document.save({ useObjectStreams: false, updateFieldAppearances: false })
+) =>
+  writeUnlessChanged(path, path, async (file, beside) => {
+    let value: T
+    const made = await lockedAsBefore(file, async (unlocked) => {
+      const standIn = await standInFor(unlocked)
+      value = await edit(standIn)
+      const isWritten = fileOf(standIn) !== unlocked
+      if (isWritten || unlocked === file) return fileOf(standIn)
+      const document = await PDFDocument.load(unlocked, { updateMetadata: false })
+      value = await edit(document)
+      return document.save({ useObjectStreams: false, updateFieldAppearances: false })
+    })
+    await writeFile(beside, made)
+    return made === file ? original.editPdfFile(beside, edit) : value!
   })
-  if (made === file) return original.editPdfFile(path, edit)
-  await writePdfAtomically(path, made)
-  return value!
-}
 
 async function withoutHiddenLayers(file: Uint8Array): Promise<PDFDocument> {
   const document = await PDFDocument.load(file, { updateMetadata: false })

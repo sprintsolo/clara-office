@@ -228,6 +228,38 @@ test('an edit that fails leaves the file and the folder as they were', async () 
   expect(await readdir(folder)).toEqual(['open.pdf', 'other.pdf'])
 })
 
+test('pages are not put into a file that was saved in the meantime', async () => {
+  show(contract)
+  const added = await loadPdfFile(other)
+  const inserting = editPdfFile(open, async (document) => {
+    await save({ rotations: [{ pageIndex: 0, delta: 90 }] })
+    return insertPdfIn(document, added, 0)
+  })
+  await expect(inserting).rejects.toThrow('changed')
+  const [first] = (await PDFDocument.load(inOpen())).getPages()
+  expect(first!.getRotation().angle).toBe(90)
+  expect(await readdir(folder)).toEqual(['open.pdf', 'other.pdf'])
+})
+
+test.each([undefined, 'open'])(
+  'what was done is in the file when two edits meet (password: %s)',
+  async (password) => {
+    show(password ? await locked(contract) : contract, password)
+    const keepsLock = password && {
+      ...{ decryption: PASSWORDS, protectionDirty: false },
+      encryption: { ...PASSWORDS, permissions: everythingAllowed },
+    }
+    const [inserted, deleted] = await Promise.allSettled([
+      insert(0),
+      save({ deletedPages: [2], ...keepsLock }),
+    ])
+    const { texts } = await partsOf(inOpen(), password)
+    const pages =
+      3 + (inserted.status === 'fulfilled' ? 3 : 0) - (deleted.status === 'fulfilled' ? 1 : 0)
+    expect(texts).toHaveLength(pages)
+  },
+)
+
 test('a new password and deleted pages go into one save', async () => {
   show(contract)
   const encryption = {
@@ -330,6 +362,15 @@ test('a signature goes with the first change of the pages, and is named', async 
   await save({ deletedPages: [1] })
   expect(await readPdfSignatures(inOpen())).toEqual([])
   expect(takePartsLeftOut()).toEqual(['signatures'])
+})
+
+test('a signature stays when all pages are back at their place', async () => {
+  const signer = issue('Alice', issue('Root', null, AUTHORITY), PERSON)
+  const signed = await signedBy(signer, pdfOf([{}, {}, {}]))
+  show(signed)
+  await save({ pageOrder: [0, 1, 2], rotations: [{ pageIndex: 0, delta: 90 }] })
+  expect(Buffer.from(inOpen()).subarray(0, signed.length).equals(signed)).toBe(true)
+  expect(takePartsLeftOut()).toEqual([])
 })
 
 test('a file of many pages is split in the order of its pages', async () => {

@@ -48,8 +48,9 @@ export async function afterEarlierChanges(run: () => Promise<Done>): Promise<Don
   } catch (error) {
     const { message } = error as Error
     const isToldAlready = message.includes('became part of the document')
-    const before =
-      (written as SavePdfResult | null)?.ok && !isToldAlready ? ` ${WRITTEN_BEFORE}` : ''
-    throw new Error(message + before + alsoLost(), { cause: error })
+    const isWritten = (written as SavePdfResult | null)?.ok
+    const before = isWritten && !isToldAlready ? ` ${WRITTEN_BEFORE}` : ''
+    const notKept = isWritten ? ` ${toldOfPartsLeftOut()}`.trimEnd() : ''
+    throw new Error(message + before + notKept + alsoLost(), { cause: error })
   }
 }
