@@ -368,6 +368,7 @@ What it does not find or hide:
 - **Words in pictures.** Nothing reads a picture or a scan. Its part under an area is taken out, but nobody knows which words that were, so they are not looked for in the rest of the file. The same words in a picture that no area covers stay.
 - **Words that the file names wrongly.** The letters are those that the file gives for its text. A file can show other letters than it gives. Compare what `read` gives with a picture of the page when you do not know where a file comes from.
 - **How long the text was.** The black area is as wide as the area that you name. Name a wider one to hide it.
+- **Clues for someone who tries one name after the other.** The length of the text is one. A gap among the letters that are left in a font can be another.
 - **Words of another form**, such as initials, a translation, another spelling, or a web address that writes letters like `ü` as `xn--`.
 - **A name that begins on one page and ends on the next.** It is looked for by each of its words, and not as a whole.
 
