@@ -211,7 +211,7 @@ export function type1In(program: Buffer): Type1 | undefined {
   const end = written.includes('cleartomark') ? ZEROS : ''
   return {
     count: names.length,
-    haveCids: false,
+    isCidKeyed: false,
     glyphsOf: (font) => {
       const nameOf = nameOfCodes(font, builtIn)
       return (code) => [glyphOf.get(nameOf(code)) ?? 0]

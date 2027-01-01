@@ -5,7 +5,6 @@ export type Kind = {
   codeOf?: (code: number) => string
   objects: readonly (string | Buffer)[]
 }
-/** The texts of the codes, each of which has this many hexadecimal digits. */
 export type MapOfTexts = (codes: readonly number[], digits: number) => Buffer
 
 export const hex = (value: number, digits: number) => value.toString(16).padStart(digits, '0')

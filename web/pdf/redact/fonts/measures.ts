@@ -94,7 +94,6 @@ const rangesIn = (font: PDFDict, key: 'ToUnicode' | 'Encoding'): Range[] => {
   return [...texts, ...cids].map(({ low, high }) => ({ first: low, last: high }))
 }
 
-/** Programs list what they say of the letters as the text uses them, also when the numbers of the letters tell nothing. */
 export function isListedByUse(font: PDFDict, firstDrawn: readonly number[]): boolean {
   const { cidOf } = codesOfFont(font)
   const descendant = descendantOf(font)

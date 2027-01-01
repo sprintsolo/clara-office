@@ -24,7 +24,6 @@ import { codesOfFont, numberIn, type CodesOfFont } from './fonts/character-map'
 import { nameOfCodes } from './fonts/names-of-codes'
 import type { Numbers } from './fonts/numbers'
 
-/** The codes of each font, in the order in which the file first draws them. */
 export type DrawnCodes = ReadonlyMap<PDFRef, ReadonlySet<number>>
 export type LetterCounts = ReadonlyMap<PDFRef, number>
 export type DrawnText = { owner: PDFPageLeaf | PDFStream; font: PDFRef; text: ContentText }
@@ -204,7 +203,6 @@ function codesIn(bytes: Uint8Array, { lengthAt }: CodesOfFont): number[] {
   return codes
 }
 
-/** Writes the texts of the file with the new codes of their fonts. */
 export function writeCodes(document: PDFDocument, codesNow: ReadonlyMap<PDFRef, Numbers>): void {
   if (!codesNow.size) return
   const codesOf = codesOfFontsIn(document)

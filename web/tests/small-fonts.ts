@@ -4,7 +4,6 @@ export type Letter = {
   unicode: number
   width: number
   box: readonly [left: number, bottom: number, width: number, height: number]
-  /** The glyphs that a TrueType font puts together instead of drawing the box. */
   parts?: readonly number[]
 }
 

@@ -245,10 +245,8 @@ export type KeptInCff = {
   glyphs: Numbers
   count: number
   nameOf: (old: number) => string
-  /** Whether the numbers that stand in the place of names are now those of the glyphs. */
   haveNewCids: boolean
-  /** The old glyph of each new code, when the codes are others now. */
-  glyphOfCode?: Numbers
+  oldGlyphOfNewCode?: Numbers
 }
 
 const NOTHING = Buffer.of(END)
@@ -297,7 +295,7 @@ export function withOnly(cff: Buffer, kept: KeptInCff): Buffer {
   while (said.length && said.at(-1) === undefined) said.pop()
   const stringsNow = writtenIndex(said.map((item) => item ?? Buffer.alloc(0)))
 
-  const codes = [...(kept.glyphOfCode ?? encoding ?? [])]
+  const codes = [...(kept.oldGlyphOfNewCode ?? encoding ?? [])]
     .flatMap(([code, glyph]) => {
       const now = kept.glyphs.get(glyph)
       return now ? [{ code, sid: listed[now]! }] : []

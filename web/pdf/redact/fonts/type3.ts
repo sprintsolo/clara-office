@@ -22,7 +22,7 @@ export function type3In(font: PDFDict): Glyphs {
   const nameOf = nameOfCodes(font)
   return {
     count: drawings.length,
-    haveCids: false,
+    isCidKeyed: false,
     glyphsOf: () => (code) => [glyphOf.get(nameOf(code)) ?? 0],
     outlineOf: (glyph) => contentIn(font, drawings[glyph]?.object),
     nameOf: (glyph) => drawings[glyph]?.called,

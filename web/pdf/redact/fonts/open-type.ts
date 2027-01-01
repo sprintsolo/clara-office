@@ -146,7 +146,6 @@ const standsForLetters = ({ platform, encoding }: GlyphMap) =>
 const areOfOtherOrder = (font: PDFDict) =>
   textAt(dictAt(descendantOf(font), 'CIDSystemInfo'), 'Ordering') !== 'Identity'
 
-/** All that can lead to the glyph of a code. */
 const keysIn = (map: GlyphMap, code: number, name = '', letter?: number) => {
   if (standsForLetters(map)) return [letterNamed(name), letter]
   return map.platform === MACINTOSH
@@ -154,7 +153,6 @@ const keysIn = (map: GlyphMap, code: number, name = '', letter?: number) => {
     : SYMBOLS.map((symbols) => symbols + code)
 }
 
-/** The maps have nothing left but what leads to the glyphs of the new codes. */
 function movedMaps(program: Program, fonts: readonly PDFDict[], order: NewOrder): GlyphMap[] {
   const drawn = fonts.flatMap((font) => {
     const [nameOf, base] = [nameOfCodes(font, program.cff?.nameOfCode), baseEncodingOf(font)]
@@ -186,7 +184,7 @@ function newGlyphMaps(
   drawn: readonly DrawnFont[],
   glyphs: Numbers,
   order: NewOrder,
-  glyphOfCode: Numbers | undefined,
+  oldGlyphOfNewCode: Numbers | undefined,
 ): GlyphMap[] {
   const { glyphMaps } = program
   const simple = drawn.flatMap(({ font }) => (descendantOf(font) ? [] : font))
@@ -195,10 +193,10 @@ function newGlyphMaps(
   const moved = movedMaps(program, simple, order)
   const ways = simple.map(wayToGlyphsOf)
   const isByCode = ways.some(({ isNamed, isUnclear }) => !isNamed || isUnclear)
-  if (!glyphOfCode || !isByCode) return moved
+  if (!oldGlyphOfNewCode || !isByCode) return moved
   const isByName = ways.some(({ isNamed, isUnclear }) => isNamed || isUnclear)
   const ofLetters = isByName ? moved.filter(standsForLetters) : []
-  return [...ofLetters, ...mapsOfCodes(glyphOfCode, glyphs)].sort(
+  return [...ofLetters, ...mapsOfCodes(oldGlyphOfNewCode, glyphs)].sort(
     (a, b) => a.platform - b.platform || a.encoding - b.encoding,
   )
 }
@@ -230,7 +228,7 @@ export function openTypeIn(program: Buffer): OpenType | undefined {
   const names = cff?.names.length ? cff.names : about.glyphNames
   return {
     count: outlines.length,
-    haveCids: !!cff?.isCidKeyed,
+    isCidKeyed: !!cff?.isCidKeyed,
     glyphsOf: (font) => glyphsIn(about, font),
     outlineOf: (glyph) => outlines[glyph] ?? new Uint8Array(),
     nameOf: (glyph) => names[glyph],
@@ -271,7 +269,7 @@ async function emptied(
   const count = order ? glyphs.size : outlines.length
 
   const simple = drawn.filter(({ font }) => !descendantOf(font))
-  const glyphOfCode =
+  const oldGlyphOfNewCode =
     order && (order.haveNewCodes || !simple.length)
       ? new Map(
           simple.flatMap(({ font }) =>
@@ -288,12 +286,12 @@ async function emptied(
   }
   if (cff) {
     const now = { glyphs, count, nameOf: nameOf(cff.names), haveNewCids: !!order?.haveNewCids }
-    left.set('CFF ', withOnly(left.get('CFF ')!, { ...now, glyphOfCode }))
+    left.set('CFF ', withOnly(left.get('CFF ')!, { ...now, oldGlyphOfNewCode }))
   }
   if (isBare) return { program: left.get('CFF ')!, glyphs }
 
   if (order) renumberGlyphs(left, glyphs)
-  const maps = order ? newGlyphMaps(about, drawn, glyphs, order, glyphOfCode) : glyphMaps
+  const maps = order ? newGlyphMaps(about, drawn, glyphs, order, oldGlyphOfNewCode) : glyphMaps
   if (maps.length) left.set('cmap', writtenGlyphMaps(maps, glyphs))
   if (glyphNames.length && simple.length)
     left.set('post', writtenGlyphNames(tables.get('post')!, nameOf(glyphNames), glyphs, count))

@@ -16,7 +16,6 @@ const REST = 'Paid to you in May, for the work of a week and the print of a book
 const ON_THE_NAME: Area = { page: 0, rect: [0, 190, 400, 220] }
 
 const unique = (text: string) => [...new Set(text)]
-/** Each letter has a width and a drawing that no other one has. */
 const letterOf = (sign: string, code: number, name: string, unicode: number): Letter => {
   const own = sign.charCodeAt(0)
   const box = [20 + own, 3 * own, 100 + 2 * own, 150 + own] as const
@@ -34,7 +33,6 @@ type Numbering = {
   firstInUnicode?: number
   nameOf?: (sign: string, index: number) => string
 }
-/** The letters have numbers in the order in which the text first uses them, as many programs give them. */
 const inOrderOfUse = (
   text: string,
   {
@@ -133,7 +131,6 @@ const SIGNS = new Map([
   ['.', 'period'],
 ])
 const nameOf = (sign: string) => SIGNS.get(sign) ?? sign
-/** The codes are those of everybody, and only the glyphs in the program have numbers in the order of use. */
 const withCodesOfWindows =
   (file: string, programOf: (letters: readonly Letter[]) => Buffer, subtype = 'Type1'): FontOf =>
   (text) => {
@@ -204,7 +201,6 @@ const FONTS: Record<string, FontOf> = {
   ),
 }
 
-/** Some programs work the tag of a font out from the order in which the text uses its letters. */
 const taggedByUse =
   (fontOf: FontOf): FontOf =>
   (text) => {
@@ -221,18 +217,18 @@ const taggedByUse =
     return { ...font, kind: { ...kind, objects } }
   }
 
-/** The second ones have all their letters in the rest of the page as well. */
-const PAIRS = [
-  [NAME, 'Timothy Quince'],
-  ['Pia Moreth', 'Mia Photer'],
-]
+const WITH_LETTERS_OF_THEIR_OWN = [NAME, 'Timothy Quince']
+const WITH_LETTERS_OF_THE_REST = ['Pia Moreth', 'Mia Photer']
 
 describe.each(Object.entries(FONTS))('%s', (_, fontOf) => {
-  test.each(PAIRS)('does not tell whether %s or %s was in the file', async (...names) => {
-    const files = names.map((name) => letterTo(taggedByUse(fontOf)(name + REST), name))
-    const [first, second] = await Promise.all(files.map(redacted))
-    expect(Buffer.compare(first!, second!)).toBe(0)
-  })
+  test.each([WITH_LETTERS_OF_THEIR_OWN, WITH_LETTERS_OF_THE_REST])(
+    'does not tell whether %s or %s was in the file',
+    async (...names) => {
+      const files = names.map((name) => letterTo(taggedByUse(fontOf)(name + REST), name))
+      const [first, second] = await Promise.all(files.map(redacted))
+      expect(Buffer.compare(first!, second!)).toBe(0)
+    },
+  )
 
   test('draws the other letters as before', async () => {
     const file = letterTo(fontOf(NAME + REST), NAME)
@@ -242,7 +238,7 @@ describe.each(Object.entries(FONTS))('%s', (_, fontOf) => {
 
 test('the lists of a font do not tell of the text when its numbers do not', async () => {
   const [first, second] = await Promise.all(
-    PAIRS[1]!.map(async (name) => {
+    WITH_LETTERS_OF_THE_REST.map(async (name) => {
       const use = unique(name + REST)
       const text = use.toSorted().join('')
       const byNumber = numbered('a TrueType font for glyphs by number', { listed: use.join('') })

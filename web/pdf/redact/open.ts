@@ -18,7 +18,7 @@ async function parsed(bytes: Uint8Array): Promise<PDFDocument> {
   }
 }
 
-/** PDFium writes a font without a number again under a new one, which nobody can tell from a new font. */
+/** PDFium writes a font without a number again under a new one. */
 function numberFonts(document: PDFDocument): void {
   for (const dict of dictsIn(document)) {
     const fonts = dictAt(dict, 'Font')
@@ -27,7 +27,6 @@ function numberFonts(document: PDFDocument): void {
   }
 }
 
-/** The same bytes always give the same numbers. */
 export async function open(bytes: Uint8Array): Promise<PDFDocument> {
   const document = await parsed(bytes)
   if (document.isEncrypted) throw new EncryptedPDFError()

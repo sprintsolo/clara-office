@@ -82,7 +82,6 @@ function metricsIn(tables: Tables): (glyph: number) => Buffer {
 const withNumberAt = (table: Buffer, at: number, number: number) =>
   Buffer.concat([table.subarray(0, at), u16s(number), table.subarray(at + 2)])
 
-/** Gives the glyphs of a font other numbers, from 0 on without a gap. What names them by their letters is not changed. */
 export function renumberGlyphs(tables: Tables, numbers: Numbers): void {
   const inOrder = byNewNumber(numbers).map(([old]) => old)
   const metricsOf = metricsIn(tables)

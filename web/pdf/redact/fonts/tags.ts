@@ -21,7 +21,7 @@ const tagOf = (count: number): string =>
 
 /**
  * Each subset of a font has a tag of its own in front of its name (ISO 32000-2, 9.9.2). Programs work it out from the
- * letters that the text uses, and a guess at the text can be tried against it.
+ * letters that the text uses.
  */
 export function* freeTags({ context }: PDFDocument): Generator<string, never> {
   const objects = context.enumerateIndirectObjects()
@@ -39,9 +39,10 @@ export function setTag(dict: PDFDict, tag: string): void {
   }
 }
 
-export const setTagInProgram = (program: PDFRawStream, tag: string): boolean =>
+export const setTagInProgram = (program: PDFRawStream, tag: string): void => {
   changeNames(
     program,
     (text) => text.replace(TAGS, tag),
     (table) => TAG_IN_BYTES.test(Buffer.from(table).toString('latin1')),
   )
+}

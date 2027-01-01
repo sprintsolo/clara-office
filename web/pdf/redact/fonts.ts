@@ -183,8 +183,7 @@ export function drawnFontsOf(document: PDFDocument): DrawnFonts {
   }
 }
 
-/** The new code of each old one, for the fonts that were written again. */
-export type EmptiedFonts = ReadonlyMap<PDFRef, Numbers>
+export type NewCodesOfFonts = ReadonlyMap<PDFRef, Numbers>
 
 type Found = DrawnFont & {
   key: PDFRef
@@ -226,7 +225,6 @@ function fontsIn(document: PDFDocument, source: DrawnFonts): Found[] {
   })
 }
 
-/** The program is there when it has to be written again, and then all the lists have to be. */
 type Group = { fonts: Found[]; withNewLists: Found[]; program?: Program; order?: NewOrder }
 
 async function groupsToWrite(document: PDFDocument, source: DrawnFonts): Promise<Group[]> {
@@ -269,7 +267,10 @@ function giveTag({ context }: PDFDocument, fonts: readonly Found[], tag: string)
   }
 }
 
-export async function emptyFonts(document: PDFDocument, source: DrawnFonts): Promise<EmptiedFonts> {
+export async function emptyFonts(
+  document: PDFDocument,
+  source: DrawnFonts,
+): Promise<NewCodesOfFonts> {
   const groups = await groupsToWrite(document, source)
   const codes = new Map(
     groups.flatMap(({ fonts, order }) =>

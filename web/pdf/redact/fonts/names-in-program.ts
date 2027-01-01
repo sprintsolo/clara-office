@@ -8,10 +8,9 @@ import { fontOf, tablesOf } from './sfnt'
 const COMMENTS_STRINGS_AND_NAME = /%[^\r\n]*|\((?:[^()\\]|\\[^])*\)|\/FontName\s*\/\S+/g
 const [FIRST_OF_CFF, FIRST_OF_SEGMENT, SIZE_OF_SEGMENT_HEADER] = [1, 0x80, 6]
 
-/** Keeps the length of a text. */
-type Change = (text: string) => string
+type ChangeOfSameLength = (text: string) => string
 
-function changedAt(program: Buffer, texts: readonly Range[], change: Change): Buffer {
+function changedAt(program: Buffer, texts: readonly Range[], change: ChangeOfSameLength): Buffer {
   const left = Buffer.from(program)
   for (const { start, end } of texts)
     left.write(change(program.toString('latin1', start, end)), start, 'latin1')
@@ -20,7 +19,7 @@ function changedAt(program: Buffer, texts: readonly Range[], change: Change): Bu
 
 function changedIn(
   program: Buffer,
-  change: Change,
+  change: ChangeOfSameLength,
   isUnwanted: (table: Uint8Array) => boolean,
 ): Buffer {
   const changedCff = (cff: Buffer) => changedAt(cff, textsIn(cff), change)
@@ -47,10 +46,9 @@ function changedIn(
   return changedAt(program, texts, change)
 }
 
-/** Answers whether anything was changed. */
 export function changeNames(
   program: PDFRawStream,
-  change: Change,
+  change: ChangeOfSameLength,
   isUnwanted: (table: Uint8Array) => boolean,
 ): boolean {
   const bytes = Buffer.from(unpacked(program))
