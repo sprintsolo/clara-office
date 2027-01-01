@@ -25,6 +25,7 @@ const {
   replacePagesIn,
   savePdfToPath,
   setPageSizeIn,
+  splitPagesBytes,
   splitPdfBytes,
 } = await import('../runtime/stub/pdf-save-pdf')
 const { checkedLock, forgetLock } = await import('../apps/pdf-password')
@@ -378,6 +379,89 @@ test('a signature stays when all pages are back at their place', async () => {
   show(signed)
   await save({ pageOrder: [0, 1, 2], rotations: [{ pageIndex: 0, delta: 90 }] })
   expect(Buffer.from(inOpen()).subarray(0, signed.length).equals(signed)).toBe(true)
+  expect(takeAllLeftOut()).toEqual([])
+})
+
+const signedContract = () =>
+  signedBy(issue('Alice', issue('Root', null, AUTHORITY), PERSON), pdfOf([{}, {}]))
+const UNLOCKED = { protectionDirty: true, decryption: { userPassword: 'open' } }
+const AS_BEFORE = {
+  protectionDirty: false,
+  decryption: { userPassword: 'open' },
+  encryption: { ...PASSWORDS, permissions: everythingAllowed },
+}
+
+test('a signature goes when the PDF gets a password, and is named', async () => {
+  const signed = await signedContract()
+  show(signed)
+  await save({
+    protectionDirty: true,
+    encryption: { ...PASSWORDS, permissions: everythingAllowed },
+  })
+  expect(Buffer.from(inOpen()).includes('/ByteRange')).toBe(false)
+  expect(await isPasswordOfOwner(inOpen(), 'owner')).toBe(true)
+  await decryptDocument(inOpen(), 'open')
+  expect(takeAllLeftOut()).toEqual(['signatures'])
+})
+
+test.each([
+  ['loses its password', UNLOCKED, false],
+  ['is saved with the password that it has', AS_BEFORE, true],
+])('a signature goes when a locked PDF %s, and is named', async (_, protection, staysLocked) => {
+  show(await locked(await signedContract()), 'open')
+  await save({ ...protection, rotations: [{ pageIndex: 0, delta: 90 }] })
+  expect(Buffer.from(inOpen()).includes('/ByteRange')).toBe(false)
+  expect(await isLocked(inOpen())).toBe(staysLocked)
+  expect(takeAllLeftOut()).toEqual(['signatures'])
+})
+
+test.each([
+  ['cropped', (pdf: PDFDocument) => cropPagesIn(pdf, [0], { l: 0, t: 0, r: 0.5, b: 0.5 })],
+  ['resized', (pdf: PDFDocument) => setPageSizeIn(pdf, 200, 150)],
+])('a signature stays when pages are %s, and goes when the PDF is locked', async (_, edit) => {
+  const signed = await signedContract()
+  show(signed)
+  await editPdfFile(open, edit)
+  expect(Buffer.from(inOpen()).subarray(0, signed.length).equals(signed)).toBe(true)
+  expect(takeAllLeftOut()).toEqual([])
+  show(await locked(signed), 'open')
+  await editPdfFile(open, edit)
+  expect(Buffer.from(inOpen()).includes('/ByteRange')).toBe(false)
+  expect(takeAllLeftOut()).toEqual(['signatures'])
+})
+
+test('a signature goes when GenOffice can not append to the file, and is named', async () => {
+  const signed = await signedContract()
+  show(Buffer.concat([Buffer.from('\n\n'), signed]))
+  await save({ rotations: [{ pageIndex: 0, delta: 90 }] })
+  expect(Buffer.from(inOpen()).includes('/ByteRange')).toBe(false)
+  expect(takeAllLeftOut()).toEqual(['signatures'])
+})
+
+test('what a program permits itself by a signature goes as well, and nobody misses it', async () => {
+  const rights = '/Perms << /UR3 << /Type /Sig /ByteRange [0 1 2 3] /Contents <00> >> >>'
+  const file = pdfOf([{ drawing: text('Kept', 20, 20) }], [], rights)
+  show(file)
+  await save({
+    protectionDirty: true,
+    encryption: { ...PASSWORDS, permissions: everythingAllowed },
+  })
+  expect(Buffer.from(inOpen()).includes('/ByteRange')).toBe(false)
+  const { bytes } = await decryptDocument(inOpen(), 'open')
+  expect(await partsOf(bytes)).toEqual(await partsOf(file))
+  expect(takeAllLeftOut()).toEqual([])
+})
+
+test('the parts of a signed page hold no signature', async () => {
+  const parts = await splitPagesBytes(await signedContract(), 2)
+  expect(Buffer.from(parts).includes('/ByteRange')).toBe(false)
+  expect(takeAllLeftOut()).toEqual(['signatures'])
+})
+
+test('a locked PDF without a signature loses nothing with its password', async () => {
+  show(await locked(contract), 'open')
+  await save(UNLOCKED)
+  expect(await partsOf(inOpen())).toEqual(await partsOf(contract))
   expect(takeAllLeftOut()).toEqual([])
 })
 

@@ -18,7 +18,7 @@ function namedInBytesOf(object: PDFInvalidObject): PDFRef[] {
   )
 }
 
-function partsOf(object: PDFObject | undefined): PDFObject[] {
+function partsOf(object: PDFObject): PDFObject[] {
   if (object instanceof PDFInvalidObject) return namedInBytesOf(object)
   if (object instanceof PDFStream) return object.dict.values()
   if (object instanceof PDFDict) return object.values()
@@ -27,25 +27,30 @@ function partsOf(object: PDFObject | undefined): PDFObject[] {
 
 type IsGone = (ref: PDFRef, object: PDFObject | undefined) => boolean
 
-export function partsThatNothingRefersTo(
+export function* partsInUse(
   { context }: PDFDocument,
   isGone: IsGone = () => false,
-): PDFRef[] {
+): Generator<PDFObject> {
   const found = new Set<PDFRef>()
   const left: (PDFObject | undefined)[] = Object.values(context.trailerInfo)
   while (left.length > 0) {
     const next = left.pop()
-    if (!(next instanceof PDFRef)) {
-      for (const part of partsOf(next)) left.push(part)
-      continue
-    }
-    if (found.has(next)) continue
-    const object = context.lookup(next)
-    if (isGone(next, object)) continue
-    found.add(next)
-    left.push(object)
+    if (!next) continue
+    if (next instanceof PDFRef) {
+      if (found.has(next)) continue
+      const object = context.lookup(next)
+      if (isGone(next, object)) continue
+      found.add(next)
+      left.push(object)
+    } else for (const part of partsOf(next)) left.push(part)
+    yield next
   }
-  return context.enumerateIndirectObjects().flatMap(([ref]) => (found.has(ref) ? [] : ref))
+}
+
+export function partsThatNothingRefersTo(document: PDFDocument, isGone?: IsGone): PDFRef[] {
+  const found = new Set<PDFRef>()
+  for (const part of partsInUse(document, isGone)) if (part instanceof PDFRef) found.add(part)
+  return document.context.enumerateIndirectObjects().flatMap(([ref]) => (found.has(ref) ? [] : ref))
 }
 
 export function dropWhatNothingRefersTo(document: PDFDocument, isGone?: IsGone): void {

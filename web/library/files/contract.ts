@@ -140,7 +140,7 @@ export type Loss = {
    *
    * The others are of files whose pages were added or taken out:
    * `links`: a link on `places` leads to a page that is not in the new file. It is there, and leads nowhere.
-   * In a file of sheets or of parts, no link is there any more.
+   * In a file of sheets or of parts, it is gone or leads nowhere.
    * `scripts`: scripts that act on the form or on the whole file.
    * `xfa`: the form in its older kind XFA. The fields and their values are there.
    * `articles`: the order in which a viewer leads a reader through columns.
@@ -151,7 +151,12 @@ export type Loss = {
    * `signatures`: digital signatures. What they look like on the page is there.
    *
    * The rest: what a file of sheets or of parts does not have any more. Fields and most
-   * comments are still seen on it, as a part of the page.
+   * comments are still seen on it, as a part of the page. So is what the layers show.
+   * `viewerSettings`: how a viewer opens the file, such as the page or the zoom that it begins with.
+   * `language`: the language of the text, for a screen reader.
+   *
+   * `tags`, `scripts`, `xfa`, `articles`, `templates`, `applicationData` and `colorProfile` can be gone from
+   * such a file as well. What a page has of its own, such as a script, can still be in its parts.
    */
   what:
     | 'tags'
@@ -171,6 +176,9 @@ export type Loss = {
     | 'fields'
     | 'comments'
     | 'labels'
+    | 'layers'
+    | 'viewerSettings'
+    | 'language'
   reason: string
   /** The edit whose second file lost it. Absent for the file that was passed in. */
   edit?: number

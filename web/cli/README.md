@@ -1,6 +1,6 @@
 # clara-office
 
-Reads, changes and checks Word, Excel and PowerPoint files from the command line. It needs Node.js 22.12 or later and nothing else: no office application, no account, no server. It makes no network request. Only `clara-office connect` opens a connection, inside your computer, to a document that you connect in the browser.
+Reads, changes and checks Word, Excel and PowerPoint files from the command line. It also reads the text of a PDF, and turns a PDF into a Word, Excel, PowerPoint or Markdown file. It needs Node.js 22.12 or later and nothing else: no office application, no account, no server. It makes no network request. Only `clara-office connect` opens a connection, inside your computer, to a document that you connect in the browser.
 
 This is a port of the command line of [GenOffice](https://github.com/genspark-ai/genoffice), the open-source office suite by Genspark (Mainfunc, Inc.). It writes files with the same code as the clara-office editors. It is an independent project and is not affiliated with or endorsed by Genspark.
 
@@ -21,7 +21,7 @@ There are two ways to use it with an agent such as Claude Code:
 | ---------------------------- | ----------------------- | --------------------------------------- |
 | Works on                     | files on the disk       | documents that are open in your browser |
 | You see each change          | when you open the file  | at once, and you can undo it            |
-| "Hide the selection from AI" | gives out what it marks | does not give it out                    |
+| "Hide the selection from AI" | gives out what it marks | does not give it out. PDF has no marks  |
 
 ## Use it from Claude Code
 

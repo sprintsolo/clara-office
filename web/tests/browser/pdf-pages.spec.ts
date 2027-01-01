@@ -1,13 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
-import { PDFDocument } from 'pdf-lib'
+import { decodePDFRawStream, PDFDocument, PDFRawStream } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import { pdfOf, withXfa } from '../../library/files/tests/pdfs'
+import { pdfOf, stream, withXfa } from '../../library/files/tests/pdfs'
 import { encryptDocument, isPasswordOfOwner } from '../../pdf/lock'
 import { AUTHORITY, issue, PERSON } from '../certificates'
 import { fileWithParts, partsOf } from '../pdf-parts'
 import { signedBy } from '../signed-pdfs'
 import { collectDownloads, open } from './editor'
-import { goTo, isReady, saver, tab, tool } from './pdf'
+import { draw, goTo, isReady, saver, tab, tool, withRoomToShrink } from './pdf'
 
 const PASSWORDS = { userPassword: 'open', ownerPassword: 'owner' }
 const contract = fileWithParts({
@@ -245,6 +245,174 @@ test('a signature goes only with a save of new pages, and the person can still u
   expect(saved.includes('/ByteRange')).toBe(false)
   await expect(notice(page)).toContainText('Could not be kept: digital signatures.')
   await expect(page.locator('.pdf-sig-banner')).toHaveCount(0)
+})
+
+const signedContract = () =>
+  signedBy(issue('Alice', issue('Root', null, AUTHORITY), PERSON), pdfOf([{}, {}]))
+const WILL_GO = 'Saving these changes removes the digital signature'
+const signatures = (page: Page) => page.locator('.pdf-sig-banner')
+
+test('a signature goes with a save that sets a password, and the person is told before', async ({
+  page,
+}) => {
+  await start(page, await signedContract())
+  const save = saver(page)
+  await expect(signatures(page)).toBeVisible()
+  await expect(notice(page)).toHaveCount(0)
+  await tab(page, 'Annotate')
+  await tool(page, 'Protect')
+  const passwords = page.locator('.pdf-protect-dialog input[type=password]')
+  await passwords.nth(0).fill('open')
+  await passwords.nth(1).fill('open')
+  await page.locator('.pdf-protect-dialog').getByRole('button', { name: 'Apply' }).click()
+  await expect(notice(page)).toContainText(WILL_GO)
+  const saved = await save()
+  expect(saved.includes('/ByteRange')).toBe(false)
+  expect((await partsOf(saved, 'open')).texts).toHaveLength(2)
+  await expect(notice(page)).toContainText('Could not be kept: digital signatures.')
+  await expect(signatures(page)).toHaveCount(0)
+})
+
+test('a signature stays when the password is taken back before the save, and nobody says otherwise', async ({
+  page,
+}) => {
+  const signed = await signedContract()
+  await start(page, signed)
+  const save = saver(page)
+  await tab(page, 'Annotate')
+  await tool(page, 'Protect')
+  const dialog = page.locator('.pdf-protect-dialog')
+  await dialog.locator('input[type=password]').nth(0).fill('open')
+  await dialog.locator('input[type=password]').nth(1).fill('open')
+  await dialog.getByRole('button', { name: 'Apply' }).click()
+  await expect(notice(page)).toContainText(WILL_GO)
+  await tool(page, 'Protect')
+  await dialog.getByRole('button', { name: /Remove/ }).click()
+  await expect(notice(page)).toHaveCount(0)
+  await draw(page, page, 'Rectangle', [0.6, 0.6], [0.8, 0.7])
+  await expect(notice(page)).toHaveCount(0)
+  const saved = await save()
+  expect(saved.subarray(0, signed.length).equals(signed)).toBe(true)
+  await expect(signatures(page)).toBeVisible()
+  await expect(notice(page)).toHaveCount(0)
+})
+
+test('a signature in a PDF with a password goes with the first save, and the person is told before', async ({
+  page,
+}) => {
+  await start(page, await locked(await signedContract()), 'open')
+  const save = saver(page)
+  await expect(signatures(page)).toBeVisible()
+  await expect(notice(page)).toHaveCount(0)
+  await draw(page, page, 'Rectangle', [0.6, 0.6], [0.8, 0.7])
+  await expect(notice(page)).toContainText(WILL_GO)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(notice(page)).toHaveCount(0)
+  await draw(page, page, 'Rectangle', [0.6, 0.6], [0.8, 0.7])
+  const saved = await save()
+  expect(saved.includes('/ByteRange')).toBe(false)
+  await partsBehindLock(saved)
+  await expect(notice(page)).toContainText('Could not be kept: digital signatures.')
+  await expect(signatures(page)).toHaveCount(0)
+})
+
+async function streamsIn(file: Uint8Array): Promise<string> {
+  const { context } = await PDFDocument.load(file, { updateMetadata: false })
+  return context
+    .enumerateIndirectObjects()
+    .map(([, object]) =>
+      object instanceof PDFRawStream
+        ? Buffer.from(decodePDFRawStream(object).decode()).toString('latin1')
+        : '',
+    )
+    .join('\n')
+}
+const ATTACHED = 'three million won'
+const signedWithAssociatedFile = () =>
+  signedBy(
+    issue('Alice', issue('Root', null, AUTHORITY), PERSON),
+    pdfOf(
+      [{ entries: '/Annots [102 0 R]' }, {}],
+      [
+        '<< /Type /Filespec /F (quote.txt) /UF (quote.txt) /AFRelationship /Data /EF << /F 101 0 R >> >>',
+        stream(ATTACHED, '/Type /EmbeddedFile'),
+        '<< /Type /Annot /Subtype /Square /Rect [20 20 40 40] /C [1 0 0] /AF [100 0 R] >>',
+      ],
+      '/Names << /EmbeddedFiles << /Names [(quote.txt) 100 0 R] >> >> /AF [100 0 R]',
+    ),
+  )
+async function removeAttachment(page: Page) {
+  await tab(page, 'View')
+  await tool(page, 'Attachments')
+  await page.locator('.pdf-attachment').getByRole('button', { name: 'Remove' }).click()
+}
+
+test('a removed attachment leaves a signed PDF when a page goes with it', async ({ page }) => {
+  const signed = await signedWithAssociatedFile()
+  expect(await streamsIn(signed)).toContain(ATTACHED)
+  await start(page, signed)
+  const save = saver(page)
+  await goTo(page, 2)
+  await tool(page, 'Delete page')
+  await removeAttachment(page)
+  expect(await streamsIn(await save())).not.toContain(ATTACHED)
+})
+
+test('a removed attachment leaves a signed PDF also when the signature goes with a later save', async ({
+  page,
+}) => {
+  const signed = await signedWithAssociatedFile()
+  await start(page, signed)
+  const save = saver(page)
+  await removeAttachment(page)
+  const stillSigned = await save()
+  expect(stillSigned.subarray(0, signed.length).equals(signed)).toBe(true)
+  expect(await streamsIn(stillSigned)).toContain(ATTACHED)
+  await tool(page, 'Thumbnails')
+  await goTo(page, 2)
+  await tab(page, 'Pages')
+  await tool(page, 'Delete page')
+  expect(await streamsIn(await save())).not.toContain(ATTACHED)
+})
+
+test('a removed attachment leaves a signed PDF when its password goes with it', async ({
+  page,
+}) => {
+  await start(page, await locked(await signedWithAssociatedFile()), 'owner')
+  const save = saver(page)
+  await tab(page, 'Annotate')
+  await tool(page, 'Protect')
+  await page
+    .locator('.pdf-protect-dialog')
+    .getByRole('button', { name: /Remove/ })
+    .click()
+  await removeAttachment(page)
+  expect(await streamsIn(await save())).not.toContain(ATTACHED)
+})
+
+test('a smaller copy of a signed PDF has no signature, and the open PDF keeps its own', async ({
+  page,
+}) => {
+  const large = await (await withRoomToShrink(pdfOf([{}, {}]))).save({ useObjectStreams: false })
+  const signer = issue('Alice', issue('Root', null, AUTHORITY), PERSON)
+  const signed = await signedBy(signer, large)
+  await start(page, signed)
+  const downloads = collectDownloads(page)
+  await expect(signatures(page)).toBeVisible()
+  await tool(page, 'Reduce file size')
+  await page.locator('.co-dialog').getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => downloads.length).toBe(1)
+  const copy = await downloads[0]!.bytes
+  expect(copy.length).toBeLessThan(signed.length)
+  expect(copy.includes('/ByteRange')).toBe(false)
+  await expect(
+    notice(page).filter({ hasText: 'Could not be kept: digital signatures.' }),
+  ).toBeVisible()
+  await expect(signatures(page)).toBeVisible()
+  const save = saver(page)
+  await draw(page, page, 'Rectangle', [0.6, 0.6], [0.8, 0.7])
+  const saved = await save()
+  expect(saved.subarray(0, signed.length).equals(signed)).toBe(true)
 })
 
 test('a file that can not be added is refused in words, and the open one stays as it is', async ({

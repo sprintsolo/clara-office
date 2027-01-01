@@ -1,4 +1,4 @@
-import { PDFDocument } from 'pdf-lib'
+import { PDFDict, PDFDocument, PDFHexString, PDFName } from 'pdf-lib'
 import { afterEach, describe, expect, test } from 'vitest'
 import type { Edit, PdfContent, PdfRect } from '../contract'
 import { drawn } from './drawn'
@@ -12,6 +12,7 @@ import {
   text,
   withGradientFromBlackToWhite,
   withLayers,
+  withXfa,
 } from './pdfs'
 
 const contract = sample('contract.pdf')
@@ -226,6 +227,87 @@ test.each([
     await edits(withLayers(layers), { op: 'splitPages', perPage: 2 }),
   ]
   expect([answer.status, parts.status]).toEqual(['done', 'done'])
+})
+
+describe.each<Edit>([
+  { op: 'mergePages', perSheet: 2 },
+  { op: 'splitPages', perPage: 2 },
+])('$op names what belongs to the whole file', (edit) => {
+  const lostBy = async (file: Uint8Array) =>
+    (done(await edits(file, edit)).lost ?? []).map(({ what, places }) => ({ what, places }))
+  const withEntries = (entries: string, ...objects: string[]) =>
+    pdfOf([{ drawing: text('Seen', 20, 200) }], objects, entries)
+
+  test.each([
+    ['viewerSettings', '/ViewerPreferences << /DisplayDocTitle true >>'],
+    ['viewerSettings', '/PageLayout /TwoColumnLeft'],
+    ['viewerSettings', '/PageMode /UseThumbs'],
+    ['viewerSettings', '/OpenAction [3 0 R /Fit]'],
+    ['viewerSettings', '/Collection << /View /D >>'],
+    ['language', '/Lang (ko-KR)'],
+    ['layers', '/OCProperties << /OCGs [100 0 R] /D << >> >>', '<< /Type /OCG /Name (Own) >>'],
+    ['articles', '/Threads [100 0 R]', '<< /Type /Thread >>'],
+    ['colorProfile', '/OutputIntents [100 0 R]', '<< /Type /OutputIntent /S /GTS_PDFX >>'],
+    ['applicationData', '/PieceInfo << /Own << /Private 1 >> >>'],
+    ['applicationData', '/SpiderInfo << /V 1.0 >>'],
+    ['applicationData', '/DPartRoot << /Type /DPartRoot >>'],
+    ['templates', '/Names << /Templates << /Names [(One) 100 0 R] >> >>', '<< /Type /Template >>'],
+    [
+      'scripts',
+      '/Names << /JavaScript << /Names [(One) 100 0 R] >> >>',
+      '<< /S /JavaScript /JS (app.beep\\(\\)) >>',
+    ],
+    ['scripts', '/OpenAction 100 0 R', '<< /S /JavaScript /JS (app.beep\\(\\)) >>'],
+    ['scripts', '/AA << /WS 100 0 R >>', '<< /S /JavaScript /JS (app.beep\\(\\)) >>'],
+  ])('%s, as in %s', async (what, entries, ...objects) => {
+    expect(await lostBy(withEntries(entries, ...objects))).toEqual([{ what, places: [] }])
+  })
+
+  test('the scripts of the file, also when a page keeps its own', async () => {
+    const withBoth = pdfOf(
+      [{ entries: '/AA << /O 100 0 R >>' }],
+      ['<< /S /JavaScript /JS (same) >>', '<< /S /JavaScript /JS (same) >>'],
+      '/Names << /JavaScript << /Names [(One) 101 0 R] >> >>',
+    )
+    expect(await lostBy(withBoth)).toEqual([{ what: 'scripts', places: [] }])
+  })
+
+  test('the tags, also when the file does not say that it has them', async () => {
+    const tagged = withEntries('/StructTreeRoot << /Type /StructTreeRoot /K [<< /S /P >>] >>')
+    expect(await lostBy(tagged)).toEqual([{ what: 'tags', places: [{ page: 0 }] }])
+  })
+
+  test('the properties with names of their own, beside the others', async () => {
+    const document = await PDFDocument.load(twoPages)
+    document.setTitle('Lease')
+    document.setCreator('Writer')
+    const properties = document.context.lookup(document.context.trailerInfo.Info, PDFDict)
+    properties.set(PDFName.of('Client'), PDFHexString.fromText('한빛'))
+    properties.set(PDFName.of('#EA#B3#A0#EA#B0#9D'), PDFHexString.fromText('한빛'))
+    expect(await lostBy(await document.save())).toEqual([
+      {
+        what: 'properties',
+        places: [{ property: 'title' }, { property: 'Client' }, { property: '고객' }],
+      },
+    ])
+  })
+
+  test('the older form of the kind XFA, beside the fields', async () => {
+    expect(await lostBy(withXfa())).toEqual([
+      { what: 'fields', places: [{ field: 'name' }] },
+      { what: 'xfa', places: [] },
+    ])
+  })
+
+  test('and nothing that the file did not have', async () => {
+    expect(await lostBy(twoPages)).toEqual([])
+    expect(await lostBy(withEntries('/StructTreeRoot << /K [] >>'))).toEqual([])
+    const says =
+      '/PageMode /UseNone /PageLayout /SinglePage /ViewerPreferences << >> /OpenAction null'
+    expect(
+      await lostBy(withEntries(`${says} /PieceInfo << >> /Names << /Templates << /Names [] >> >>`)),
+    ).toEqual([])
+  })
 })
 
 describe('a page is cut into parts', () => {

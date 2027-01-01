@@ -26,7 +26,7 @@ import {
   saveCopiesUnderTheirName,
 } from './pdf-save'
 import { isSignedCopy, signWithCertificateFiles } from './pdf-sign'
-import { makeLockedPdfsSmaller } from './pdf-smaller'
+import { makeLockedAndSignedPdfsSmaller } from './pdf-smaller'
 import { tellWhatPageEditsLeaveOut } from './pdf-tell-left-out'
 
 const folderOfNewFiles = configuredDefaultSaveDir(app)
@@ -44,8 +44,8 @@ serve({
   async open(path) {
     const view = showPdf(path ?? (await newPdf()))
     saveCopiesUnderTheirName()
+    makeLockedAndSignedPdfsSmaller()
     tellWhatPageEditsLeaveOut()
-    makeLockedPdfsSmaller()
     exportBesideTheDocument()
     handOverPicturesTogether()
     compareWithLockedPdfs()

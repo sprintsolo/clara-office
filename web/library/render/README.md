@@ -94,13 +94,13 @@ if (answer.status === 'locked') console.error(`The password is ${answer.password
 
 When the password does not open the file, the answer is `locked`. Its field `password` is `missing` when the request has none or an empty one, and `wrong` when it has another one. A password for a file that has none changes nothing. The password is in no answer, no error, no file, and no argument or variable of a process.
 
-Of the two passwords that a PDF can have, each one draws it. A PDF that is locked with a certificate has no password and is `unsupported`.
+Of the two passwords that a PDF can have, each one draws it. A PDF that is locked with a certificate has no password and is `unsupported`. One of which only the attached files are locked is drawn without a password. When the lock leaves out the texts of fields and comments, which is rare, the answer is `wrong` for the right password, too.
 
-A presentation with a password is `unsupported`. A locked file does not show what it is, so it is `locked` until you pass its password. A file is `unsupported`, and never `wrong`, when it is locked in a way that GenOffice does not open, such as with RC4 or by the rights management of a company.
+A presentation with a password is `unsupported`. A locked file does not show what it is, so it is `locked` until you pass its password. A Word or Excel file is `unsupported`, and never `wrong`, when it is locked in a way that GenOffice does not open, such as with RC4 or by the rights management of a company.
 
 ## The answers
 
-[The guide](https://github.com/sprintsolo/clara-office/blob/main/docs/library.md#what-each-answer-means) says what each status means and what to do about it. It also shows how to use this package together with `clara-office-files`, which edits files and gives the same five answers. Neither package needs the other.
+[The guide](https://github.com/sprintsolo/clara-office/blob/main/docs/library.md#what-each-answer-means) says what each status means and what to do about it. It also shows how to use this package together with `clara-office-files`, which edits files and gives the same five answers, and `signed` for a PDF that somebody signed. Neither package needs the other.
 
 | `status`      | What it carries                                                                                                 |
 | ------------- | --------------------------------------------------------------------------------------------------------------- |

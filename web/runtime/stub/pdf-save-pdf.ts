@@ -10,17 +10,21 @@ import {
   fileOf,
   insertInto,
   joined,
+  leaveSignaturesOut,
   noteXfaFormThatSavingDrops,
   replaceIn,
   splitInto,
   standInFor,
+  withoutSignatures,
   withPagesOf,
 } from '../../apps/pdf-pages'
 import { loadPdfium } from '../../apps/pdf-pdfium'
 import { fillsBeside, redacted } from '../../apps/pdf-redaction'
 import { withDrawnAnnotations } from '../../pdf/drawn-annotations'
+import { willBeAppended } from '../../pdf/appended'
 import { hasHiddenLayers } from '../../pdf/layers'
 import { assertOpensWith } from '../../pdf/lock'
+import { mayCarrySignature } from '../../pdf/signatures'
 import { readFile, rename, rm, writeFile } from '../node/fs-promises'
 import { decryptDocument } from './pdf-crypt'
 
@@ -60,7 +64,9 @@ export const savePdfToPath: typeof original.savePdfToPath = async (source, targe
   const { deletedPages: _, pageOrder: __, redactions, ...others } = request
   if (redactions) others.staticFormFills = fillsBeside(others.staticFormFills, redactions)
   const isMadeAnew = redactions || changesPages(request)
-  if (!encryption && !isMadeAnew) return original.savePdfToPath(source, target, others)
+  const mayBeAppended = !encryption && !decryption && !isMadeAnew
+  if (mayBeAppended && !mayCarrySignature(await read(source)))
+    return original.savePdfToPath(source, target, others)
   const keepsItsLock = protectionDirty === false && decryption
   const password = (keepsItsLock ? decryption : encryption)?.userPassword ?? ''
   return writeUnlessChanged(source, target, async (file, beside) => {
@@ -68,7 +74,19 @@ export const savePdfToPath: typeof original.savePdfToPath = async (source, targe
       const passwordOfSource = (decryption ?? encryption)?.userPassword ?? ''
       await noteXfaFormThatSavingDrops((await decryptDocument(file, passwordOfSource)).bytes)
     }
-    const skips = await original.savePdfToPath(source, beside, others)
+    const write = (from: string) => original.savePdfToPath(from, beside, others)
+    const writeUnsigned = async () => {
+      const unsign = (unlocked: Uint8Array) => withoutSignatures('save', unlocked)
+      await writeFile(beside, await lockedAsBefore(file, unsign, decryption?.userPassword))
+      return write(beside)
+    }
+    const isSigned = mayCarrySignature(file)
+    let skips = await (isSigned && !mayBeAppended ? writeUnsigned() : write(source))
+    if (isSigned && mayBeAppended) {
+      const written = await read(beside)
+      const isAppended = Buffer.compare(written.subarray(0, file.length), file) === 0
+      if (!isAppended) skips = await writeUnsigned()
+    }
     if (isMadeAnew) {
       const make = (unlocked: Uint8Array) =>
         redactions
@@ -101,6 +119,15 @@ export const loadPdfFile: typeof original.loadPdfFile = async (path) => addedFil
 export const insertPdfIn: typeof original.insertPdfIn = insertInto
 export const replacePagesIn: typeof original.replacePagesIn = replaceIn
 
+export const cropPagesIn: typeof original.cropPagesIn = (document, ...areas) => {
+  if (!willBeAppended(document)) leaveSignaturesOut('cropPages', document)
+  original.cropPagesIn(document, ...areas)
+}
+export const setPageSizeIn: typeof original.setPageSizeIn = (document, ...size) => {
+  if (!willBeAppended(document)) leaveSignaturesOut('setPageSize', document)
+  original.setPageSizeIn(document, ...size)
+}
+
 export const editPdfFile: typeof original.editPdfFile = <T>(
   path: string,
   edit: (document: PDFDocument) => T | Promise<T>,
@@ -129,11 +156,12 @@ async function withoutHiddenLayers(file: Uint8Array): Promise<PDFDocument> {
 export const splitPagesBytes: typeof original.splitPagesBytes = (file, perPage) =>
   lockedAsBefore(file, async (unlocked) => {
     await withoutHiddenLayers(unlocked)
-    return original.splitPagesBytes(unlocked, perPage)
+    return original.splitPagesBytes(await withoutSignatures('splitPages', unlocked), perPage)
   })
 
 export const mergePagesBytes: typeof original.mergePagesBytes = (file, options) =>
   lockedAsBefore(file, async (unlocked) => {
     const document = await withoutHiddenLayers(unlocked)
+    leaveSignaturesOut('mergePages', document)
     return original.mergePagesBytes(await withDrawnAnnotations(document), options)
   })
