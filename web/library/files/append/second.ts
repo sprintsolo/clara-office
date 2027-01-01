@@ -1,16 +1,18 @@
 import { EditRefused, refusalOf } from '../editing'
-import { recognise, type OfficeFormat } from '../recognise'
+import type { Format } from '../contract'
+import { recognise } from '../recognise'
 
-const PROGRAM: Readonly<Record<OfficeFormat, string>> = {
+const PROGRAM: Readonly<Record<Format, string>> = {
   docx: 'Word',
   xlsx: 'Excel',
   pptx: 'PowerPoint',
+  pdf: 'PDF',
 }
 
 export async function openSecond<T>(
   given: unknown,
   edit: number,
-  format: OfficeFormat,
+  format: Format,
   open: (source: Uint8Array) => Promise<T>,
 ): Promise<T> {
   const source =

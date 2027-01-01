@@ -8,6 +8,7 @@ import type { Edit, EditAnswer, PdfContent } from '../contract'
 import { addField, changePlace, fill, formOf, textField } from './forms'
 import { answerTo, editingProcesses, edits } from './library'
 import { done, insert, note, read, setMetadata, textsOf } from './pdf-edits'
+import { pdfOf } from './pdfs'
 
 const alice = issue('Alice Example', null, PERSON)
 const allowed = (source: Uint8Array, ...list: Edit[]): Promise<EditAnswer> =>
@@ -15,7 +16,15 @@ const allowed = (source: Uint8Array, ...list: Edit[]): Promise<EditAnswer> =>
 const startsWith = (file: Uint8Array, start: Uint8Array) =>
   Buffer.from(file.subarray(0, start.length)).equals(Buffer.from(start))
 
+const annex = pdfOf([{}])
 const WRITTEN_ANEW: readonly Edit[] = [
+  { op: 'append_document', bytes: annex },
+  { op: 'insert_pages', after: null, bytes: annex },
+  { op: 'replace_pages', pages: [0], bytes: annex },
+  { op: 'insertBlankPage', after: 0, width: 300, height: 200 },
+  { op: 'extract_pages', pages: [0] },
+  { op: 'deletePage', pageIndex: 0 },
+  { op: 'setPageOrder', order: [0] },
   { op: 'mergePages', perSheet: 2 },
   { op: 'splitPages', perPage: 2 },
   { op: 'reduceFileSize' },
@@ -27,6 +36,7 @@ const ADDED: readonly Edit[] = [
   setMetadata({ title: 'New' }),
   { op: 'cropPages', rect: [0, 0, 300, 300] },
   { op: 'setPageSize', size: 'A5' },
+  { op: 'rotatePages', pages: [0], dir: 90 },
 ]
 
 const refused = (canBeAllowed: boolean, reason: string) => ({

@@ -5,6 +5,7 @@ import type { PdfRect } from '../contract'
 import type { EffectOf } from './effect'
 import { pageAsDrawn, type Picture } from './look'
 import { picturesOn, type PictureOnPage } from './pictures-on-page'
+import { turnFor, type Turns } from './read'
 import { distance, rectFrom } from './rects'
 
 type EditedPicture = EffectOf<'picture'>
@@ -153,6 +154,7 @@ export const pagesOfPictures = (
   password: string | undefined,
   effects: ReadonlyMap<number, readonly EditedPicture[]>,
   side: 'before' | 'after',
+  turns?: Turns,
 ): Promise<ReadonlyMap<number, PageOfPictures>> =>
   withPdfium((pdfium) =>
     withPdf(
@@ -163,7 +165,10 @@ export const pagesOfPictures = (
         new Map(
           [...effects].map(([index, ofPage]) => [
             index,
-            withPage(pdfium, pdf, index, (page) => look(pdfium, page, ofPage, side)),
+            withPage(pdfium, pdf, index, (page) => {
+              turnFor(pdfium, page, turns?.get(index))
+              return look(pdfium, page, ofPage, side)
+            }),
           ]),
         ),
     ),

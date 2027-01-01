@@ -47,6 +47,14 @@ export type Effect =
     }
   | { kind: 'bookmarks'; bookmarks: readonly PdfBookmark[] }
   | { kind: 'attachment'; name: string; added?: { size: number; description?: string } }
+  | { kind: 'rotation'; pages: readonly number[]; degrees: number }
+  | { kind: 'removal'; page: number }
+  | { kind: 'order'; pages: readonly number[]; isExtract: boolean }
+  | {
+      kind: 'insertion'
+      after: number | null | 'last'
+      replaces: readonly number[]
+    }
   | { kind: 'crop'; page: number; box: PdfRect }
   | { kind: 'size'; width: number; height: number }
   | { kind: 'sheets'; perSheet: number }
