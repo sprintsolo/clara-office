@@ -3,8 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFInvalidObject, PDFName } from 'pdf-lib'
 import { expect, test } from 'vitest'
-import { openFileBackedDocument } from '../../apps/pdf/src/main/file-backed-document'
+import {
+  openFileBackedDocument,
+  type FileBackedDocument,
+} from '../../apps/pdf/src/main/file-backed-document'
 import { UnsupportedPdfStructure } from '../../apps/pdf/src/main/pdf-file-reader'
+import { withoutSignatures } from '../apps/pdf-pages'
 import { applyAttachments } from '../pdf/attachments'
 import { issue, PERSON } from './certificates'
 import { contract, signedBy } from './signed-pdfs'
@@ -39,25 +43,32 @@ test('a removed file leaves the PDF, and everything else stays', async () => {
   expect(left.filter((each) => !old.includes(each))).toEqual([holding('/Names [')])
 })
 
-test.each([
+const OWNERS = [
   ['the document names it', (pdf: PDFDocument) => pdf.catalog],
   ['a page names it', (pdf: PDFDocument) => pdf.getPage(0).node],
-])('a removed file leaves the PDF also when %s as belonging to it', async (_, ownerIn) => {
-  const invoice = await contract((pdf) => {
+] as const
+type Owner = (typeof OWNERS)[number][1]
+const invoice = (ownerIn: Owner) =>
+  contract((pdf) => {
     applyAttachments(pdf, { add: [QUOTE, PLAN] })
     const specs = pdf.context
       .enumerateIndirectObjects()
       .filter(([, object]) => object instanceof PDFDict && object.has(PDFName.of('EF')))
     ownerIn(pdf).set(PDFName.of('AF'), pdf.context.obj(specs.map(([ref]) => ref)))
   })
-  const after = await withoutQuote(invoice)
-  expect(after.includes('three million won')).toBe(false)
-  const belonging = ownerIn(await load(after)).lookup(PDFName.of('AF'), PDFArray)
-  expect(belonging.size()).toBe(1)
-  expect(belonging.lookup(0, PDFDict).get(PDFName.of('F'))).toEqual(
-    PDFHexString.fromText(PLAN.name),
-  )
-})
+
+test.each(OWNERS)(
+  'a removed file leaves the PDF also when %s as belonging to it',
+  async (_, ownerIn) => {
+    const after = await withoutQuote(await invoice(ownerIn))
+    expect(after.includes('three million won')).toBe(false)
+    const belonging = ownerIn(await load(after)).lookup(PDFName.of('AF'), PDFArray)
+    expect(belonging.size()).toBe(1)
+    expect(belonging.lookup(0, PDFDict).get(PDFName.of('F'))).toEqual(
+      PDFHexString.fromText(PLAN.name),
+    )
+  },
+)
 
 test('what an object that pdf-lib cannot read refers to stays', async () => {
   const before = await contract((pdf) => {
@@ -91,21 +102,53 @@ test('a file is removed from a PDF with a very long list', async () => {
   expect((await withoutQuote(before)).includes('three million won')).toBe(false)
 })
 
-test('a file is not removed by writing behind the bytes that hold it', async () => {
+async function readingObjectByObject(
+  file: Uint8Array,
+  check: (document: FileBackedDocument) => void,
+): Promise<void> {
   const folder = mkdtempSync(join(tmpdir(), 'pdf-attachments-'))
   const path = join(folder, 'contract.pdf')
-  writeFileSync(path, await withBoth())
+  writeFileSync(path, file)
   const document = openFileBackedDocument(path)
   try {
-    const remove = () => applyAttachments(document.doc, { remove: [QUOTE.name] })
-    expect(remove).toThrow(UnsupportedPdfStructure)
+    check(document)
   } finally {
     document.close()
     rmSync(folder, { recursive: true })
   }
+}
+
+test('a file is not removed by writing behind the bytes that hold it', async () => {
+  await readingObjectByObject(await withBoth(), ({ doc }) => {
+    const remove = () => applyAttachments(doc, { remove: [QUOTE.name] })
+    expect(remove).toThrow(UnsupportedPdfStructure)
+  })
 })
 
 test('the objects of a signed PDF stay, because the signature covers them', async () => {
   const signed = await signedBy(issue('Alice', null, PERSON), withBoth())
   expect((await withoutQuote(signed)).includes('three million won')).toBe(true)
 })
+
+test.each(OWNERS)(
+  'a file that was removed from a signed PDF goes later with the signature, also when %s as belonging to it',
+  async (_, ownerIn) => {
+    const signed = await signedBy(issue('Alice', null, PERSON), invoice(ownerIn))
+    const unsigned = await withoutSignatures('save', await withoutQuote(signed))
+    expect(Buffer.from(unsigned).includes('three million won')).toBe(false)
+    expect(Buffer.from(unsigned).includes('from May to June')).toBe(true)
+  },
+)
+
+test.each(OWNERS)(
+  'what is written behind a signed PDF does not name a removed file any more when %s',
+  async (_, ownerIn) => {
+    const signed = await signedBy(issue('Alice', null, PERSON), invoice(ownerIn))
+    await readingObjectByObject(signed, ({ doc, changes }) => {
+      applyAttachments(doc, { remove: [QUOTE.name] })
+      const changed = changes().filter(({ object }) => String(object).includes('/AF ['))
+      expect(changed).toHaveLength(1)
+      expect(ownerIn(doc).lookup(PDFName.of('AF'), PDFArray).size()).toBe(1)
+    })
+  },
+)

@@ -26,7 +26,9 @@ const attached = ({ catalog }: PDFDocument): PDFObject[] =>
     ?.asArray() ?? []
 
 /** ISO 32000-2, 14.13: the document, a page, a picture and others may name files as belonging to them. */
-function dropFromAssociatedFiles({ context }: PDFDocument, removed: PDFObject[]): void {
+function dropFromAssociatedFiles(document: PDFDocument, removed: PDFObject[]): void {
+  const { context } = document
+  if (willBeAppended(document)) document.getPages()
   for (const [, object] of context.enumerateIndirectObjects()) {
     const dict = object instanceof PDFStream ? object.dict : object
     const files = dict instanceof PDFDict && dict.lookup(PDFName.of('AF'))
@@ -39,13 +41,14 @@ function dropFromAssociatedFiles({ context }: PDFDocument, removed: PDFObject[])
 export function applyAttachments(pdf: PDFDocument, changes: PdfAttachmentOps): void {
   const before = attached(pdf)
   changeAttachments(pdf, changes)
-  if (!changes.remove?.length || isSigned(pdf)) return
-  if (willBeAppended(pdf))
+  if (!changes.remove?.length) return
+  const staysUnderSignature = isSigned(pdf)
+  if (!staysUnderSignature && willBeAppended(pdf))
     throw new UnsupportedPdfStructure('a removed file would stay in the part that is kept')
   const after = attached(pdf)
   dropFromAssociatedFiles(
     pdf,
     before.filter((each) => each instanceof PDFRef && !after.includes(each)),
   )
-  dropWhatNothingRefersTo(pdf)
+  if (!staysUnderSignature) dropWhatNothingRefersTo(pdf)
 }
