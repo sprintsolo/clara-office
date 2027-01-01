@@ -2,7 +2,7 @@ import { expect, test, type FrameLocator, type Locator, type Page } from '@playw
 import { degrees, PDFDocument, rgb } from 'pdf-lib'
 import { received } from './application'
 import { sample } from './editor'
-import { goTo, GUIDE, isReady, sheet, textOf } from './pdf'
+import { goTo, GUIDE, isReady, sheet, textOf, tool } from './pdf'
 import { ask, openForAgent, refusal } from './pdf-agent'
 
 type File = { name: string; bytes: Buffer; password?: string }
@@ -63,6 +63,7 @@ async function openAt(page: Page, baseURL: string, file: File, number: number, s
     await page.keyboard.press('Enter')
   }
   await isReady(frame)
+  await tool(frame, 'Fit page')
   await goTo(frame, number)
   return frame
 }
@@ -76,18 +77,13 @@ interface Look {
 }
 const smallPicture = (frame: FrameLocator, number: number): Locator =>
   frame.locator('.pdf-thumb-box').nth(number - 1)
-const lookOf = async (frame: FrameLocator, number: number): Promise<Look> => ({
-  page: await sheet(frame, number).screenshot({ animations: 'disabled' }),
-  small: await smallPicture(frame, number).screenshot({ animations: 'disabled' }),
-})
-
-async function lookWhenStill(frame: FrameLocator, number: number): Promise<Look> {
-  let [look, last] = [await lookOf(frame, number), null as Look | null]
-  await expect(async () => {
-    ;[look, last] = [await lookOf(frame, number), look]
-    expect(look.page.equals(last.page) && look.small.equals(last.small)).toBe(true)
-  }).toPass()
-  return look
+/** Chromium may take a white picture of what is larger than the window. */
+async function lookOf(frame: FrameLocator, number: number): Promise<Look> {
+  await expect(sheet(frame, number)).toBeInViewport({ ratio: 1 })
+  return {
+    page: await sheet(frame, number).screenshot({ animations: 'disabled' }),
+    small: await smallPicture(frame, number).screenshot({ animations: 'disabled' }),
+  }
 }
 
 const INK = 0.4
@@ -130,12 +126,23 @@ const shareOfInkMissingNearby = (page: Page, one: Buffer, other: Buffer) =>
     [one.toString('base64'), other.toString('base64'), INK, TRACE_OF_INK] as const,
   )
 const SAME = 0.001
+async function expectSameInk(page: Page, look: Look, wanted: Look) {
+  expect(await shareOfInkMissingNearby(page, look.page, wanted.page)).toBeLessThan(SAME)
+  expect(await shareOfInkMissingNearby(page, look.small, wanted.small)).toBeLessThan(SAME)
+}
 const looksLike = (page: Page, frame: FrameLocator, number: number, wanted: Look) =>
-  expect(async () => {
-    const look = await lookOf(frame, number)
-    expect(await shareOfInkMissingNearby(page, look.page, wanted.page)).toBeLessThan(SAME)
-    expect(await shareOfInkMissingNearby(page, look.small, wanted.small)).toBeLessThan(SAME)
-  }).toPass({ timeout: 15_000 })
+  expect(async () => expectSameInk(page, await lookOf(frame, number), wanted)).toPass({
+    timeout: 15_000,
+  })
+async function lookWhenDrawn(page: Page, frame: FrameLocator, number: number): Promise<Look> {
+  let [look, last] = [await lookOf(frame, number), null as Look | null]
+  await expect(async () => {
+    ;[look, last] = [await lookOf(frame, number), look]
+    expect(look.page.equals(last.page) && look.small.equals(last.small)).toBe(true)
+    await expectSameInk(page, look, last)
+  }).toPass()
+  return look
+}
 
 test.use({ viewport: { width: 1280, height: 1200 } })
 
@@ -180,10 +187,10 @@ for (const [where, file, number, commands, settings] of CASES)
     await ask(page, 'save_pdf')
     const { bytes } = (await received(page))[0]!
     const again = await openAt(page, baseURL!, { ...given, bytes }, number, settings)
-    const saved = await lookWhenStill(again, number)
+    const saved = await lookWhenDrawn(page, again, number)
 
     const frame = await openAt(page, baseURL!, given, number, settings)
-    const before = await lookWhenStill(frame, number)
+    const before = await lookWhenDrawn(page, frame, number)
     await give(page, commands)
     await looksLike(page, frame, number, saved)
     for (const _ of commands) await ask(page, 'undo_pdf')
