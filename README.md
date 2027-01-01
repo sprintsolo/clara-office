@@ -303,8 +303,8 @@ Chrome and Edge on a computer. The tests run in Chrome on macOS and in Chromium 
 
 Firefox and Safari are not supported. What happened in Firefox 153 and in WebKit 26.5, the engine of Safari:
 
-- Word, in one check on Linux: both opened, changed and saved a document. A new document did not open in WebKit.
-- PDF, in one check on macOS: in Firefox, the comments, drawings, forms, text, pictures, search and saving worked as in Chrome, and so did printing as far as the browser's print dialog. WebKit opened a PDF and showed the edits, but **could not save them**. Signatures, attachments, comparing, and printing several pages on a sheet or as a booklet did not work there either.
+- Word, in one check on Linux: both opened, changed and saved a document. A new document did not open in WebKit there. It did in the WebKit of macOS.
+- PDF, in one check on macOS: in Firefox, the comments, drawings, forms, text, pictures, search and saving worked as in Chrome, and so did printing as far as the browser's print dialog. In WebKit the same worked. The list of attachments shows their size there, but not always their name.
 - Excel and PowerPoint have not been tried there.
 
 ## Speed and memory
