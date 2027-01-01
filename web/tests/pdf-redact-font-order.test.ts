@@ -26,13 +26,20 @@ const inOrderOfUse = (text: string, first = 1) =>
   unique(text).map((sign, index) =>
     letterOf(sign, first + index, `g${index + 1}`, PRIVATE_USE + index),
   )
-const textsOf = (text: string) => (codes: readonly number[], digits: number) =>
-  stream(`/CIDInit /ProcSet findresource begin 12 dict begin begincmap
+const textsOf =
+  (text: string, said = text) =>
+  (codes: readonly number[], digits: number) => {
+    const lines = codes.flatMap((code, index) => {
+      const sign = unique(text)[index]!
+      return said.includes(sign) ? [`<${hex(code, digits)}> <${hex(sign.charCodeAt(0), 4)}>`] : []
+    })
+    return stream(`/CIDInit /ProcSet findresource begin 12 dict begin begincmap
 /CMapName /Letters def /CMapType 2 def
 1 begincodespacerange <${hex(0, digits)}> <${'f'.repeat(digits)}> endcodespacerange
-${codes.length} beginbfchar
-${codes.map((code, index) => `<${hex(code, digits)}> <${hex(unique(text)[index]!.charCodeAt(0), 4)}>`).join('\n')}
+${lines.length} beginbfchar
+${lines.join('\n')}
 endbfchar endcmap end end`)
+  }
 
 type Letters = { kind: Kind; codeIn(sign: string): number }
 const shown = ({ kind, codeIn }: Letters, text: string, y: number) =>
@@ -51,6 +58,7 @@ const lowerHalfOf = (file: Uint8Array) =>
     )
     return page.subarray(page.length / 2)
   })
+const KEEP = { elsewhere: 'keep', unreadableFiles: 'keep' } as const
 const redacted = async (file: Uint8Array) =>
   (await redactForGood(file, [ON_THE_NAME], REFUSE)).bytes
 
@@ -64,11 +72,11 @@ type FontOf = (text: string) => Letters
 const kindNames = Object.keys(kindsOf(inOrderOfUse('ab'), textsOf('ab'))) as (keyof ReturnType<
   typeof kindsOf
 >)[]
-const numbered = (name: (typeof kindNames)[number], first?: number): FontOf => {
+const numbered = (name: (typeof kindNames)[number], first?: number, said?: string): FontOf => {
   return (text) => {
     const letters = inOrderOfUse(text, first)
     const codeIn = (sign: string) => letters[unique(text).indexOf(sign)]!.code
-    return { kind: kindsOf(letters, textsOf(text))[name], codeIn }
+    return { kind: kindsOf(letters, textsOf(text, said))[name], codeIn }
   }
 }
 const SIGNS = new Map([
@@ -200,16 +208,21 @@ describe('a font keeps its numbers', () => {
     const [codes] = drawnCodesOf(finished).values()
     expect(new Set(codes)).toEqual(new Set([...REST].map(font.codeIn)))
   })
+
+  test('when the file does not say what all of its letters are', async () => {
+    const text = [...unique(NAME + REST)].sort().join('')
+    const font = numbered('a TrueType font', 1, NAME)(text)
+    const { bytes } = await redactForGood(letterTo(font, NAME), [ON_THE_NAME], KEEP)
+    const [codes] = drawnCodesOf(await PDFDocument.load(bytes)).values()
+    expect(new Set(codes)).toEqual(new Set([...REST].map(font.codeIn)))
+  })
 })
 
 describe('nothing is given', () => {
-  test('when nobody can say which letters the codes of a font stand for', async () => {
-    const symbols =
-      '<< /Type /Font /Subtype /Type1 /BaseFont /Symbol /Encoding << /Type /Encoding /Differences [1 /alpha /beta /gamma /delta] >> >>'
-    const drawing = `BT /Letters 10 Tf 20 200 Td <0102> Tj ET BT /Letters 10 Tf 20 100 Td <01030461> Tj ET`
-    const refusal = await refusalOf(pdfOf([{ drawing, fonts: '/Letters 100 0 R' }], [symbols]), [
-      ON_THE_NAME,
-    ])
+  test('when letters that the file does not name have numbers in the order of the text', async () => {
+    const font = numbered('a TrueType font', 1, NAME)(NAME + REST)
+    const refusal = await refusalOf(letterTo(font, NAME), [ON_THE_NAME], KEEP)
+    expect(refusal.message).toMatch(/order of the letters/)
     expect(refusal.places).toMatchObject([{ page: 0 }])
   })
 

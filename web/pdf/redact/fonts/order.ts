@@ -1,10 +1,16 @@
-import { PDFDict, PDFStream } from 'pdf-lib'
+import { PDFDict, PDFName, PDFStream } from 'pdf-lib'
 import { arrayAt, at, dictAt } from '../../compose/objects'
 import { LeftoverError } from '../area'
 import { characterMapIn, codesOfFont, textIn } from './character-map'
 import { letterNamed, standardName } from './names'
-import { baseEncodingOf, differencesIn, isDrawnByCodes, isSymbol } from './names-of-codes'
-import { asTheyAre, mayTellOfText, type Numbers } from './numbers'
+import {
+  baseEncodingOf,
+  differencesIn,
+  isDrawnByCodes,
+  isSymbol,
+  wayToGlyphsOf,
+} from './names-of-codes'
+import { asTheyAre, followText, mayTellOfText, type Numbered, type Numbers } from './numbers'
 
 export type DrawnFont = {
   font: PDFDict
@@ -62,12 +68,22 @@ type Reading = DrawnFont & {
   cidOf(code: number): number
   nameOf(code: number): string | undefined
   letterOf(code: number): string
+  /** Whether the file says the letter with another code as well. Programs take the code itself for a letter otherwise. */
+  isSaid(code: number): boolean
 }
 
+const NO_TEXT = new Uint8Array()
 const textOf = (bytes: Uint8Array) =>
   Buffer.from(bytes.subarray(0, bytes.length & ~1))
     .swap16()
     .toString('utf16le')
+    .replace(/[\0\uffff]/g, '')
+
+const isReadByNames = (font: PDFDict): boolean => {
+  const subtype = at(font, 'Subtype')
+  if (subtype === PDFName.of('TrueType')) return wayToGlyphsOf(font).isNamed
+  return subtype !== PDFName.of('Type3')
+}
 
 function readingOf(drawn: DrawnFont, glyphs: Glyphs): Reading | undefined {
   const { font } = drawn
@@ -85,8 +101,10 @@ function readingOf(drawn: DrawnFont, glyphs: Glyphs): Reading | undefined {
     if (glyphs !== WITHOUT_PROGRAM) return glyphs.nameOf(glyphOf(code)) ?? NOTHING
     return isSymbol(font) ? undefined : (standardName(code) ?? NOTHING)
   }
-  const nameOf = (code: number) =>
-    descendant ? undefined : (differences.get(code)?.decodeText() ?? base?.(code) ?? builtIn(code))
+  const saidName = (code: number) => differences.get(code)?.decodeText() ?? base?.(code)
+  const nameOf = (code: number) => (descendant ? undefined : (saidName(code) ?? builtIn(code)))
+  const textFor = (code: number) => textOf((texts && textIn(texts, code)?.text) ?? NO_TEXT)
+  const isNamed = !descendant && isReadByNames(font)
   return {
     ...drawn,
     isComposite: !!descendant,
@@ -96,10 +114,11 @@ function readingOf(drawn: DrawnFont, glyphs: Glyphs): Reading | undefined {
     cidOf: (code) => cidOf?.(code) ?? 0,
     nameOf,
     letterOf: (code) => {
-      const text = texts && textIn(texts, code)?.text
       const named = letterNamed(nameOf(code) ?? '')
-      return text?.length ? textOf(text) : named === undefined ? '' : String.fromCodePoint(named)
+      return textFor(code) || (named === undefined ? '' : String.fromCodePoint(named))
     },
+    isSaid: (code) =>
+      textFor(code) !== '' || (isNamed && letterNamed(saidName(code) ?? '') !== undefined),
   }
 }
 
@@ -108,9 +127,11 @@ const numberAtEndOf = (name = ''): number | undefined => {
   return digits && letterNamed(name) === undefined ? Number(digits) : undefined
 }
 
+type Judgement = (numbered: readonly Numbered[]) => boolean
 /** Asks for the numbers of a code, of which those of no letter at all say nothing. */
-const mayTell = (
+const isTold = (
   fonts: readonly Reading[],
+  tells: Judgement,
   numbersOf: (font: Reading) => (code: number) => number | undefined,
 ): boolean =>
   fonts.some((font) => {
@@ -119,7 +140,7 @@ const mayTell = (
       const number = numberOf(code)
       return number === undefined ? [] : [{ number, letter: font.letterOf(code) }]
     })
-    return mayTellOfText(numbered)
+    return tells(numbered)
   })
 
 /** A code that stands for the letter that it stands for everywhere says nothing of the order. */
@@ -194,8 +215,6 @@ function newCidsOf(font: Reading, glyphs: Glyphs, placeOf: Numbers): Numbers {
   return new Map([[0, 0], ...drawn, ...numbered(without, glyphs.count)])
 }
 
-const mayTellByMap = (font: Reading): boolean => mayTell([font], () => (code) => code)
-
 /** The codes of a map can have other lengths, and each stays as long as it is. */
 function newCodesInMap(font: Reading, glyphs: Glyphs): Numbers {
   const lengthOf = (code: number) => codesOfFont(font.font).bytesOf(code).length
@@ -208,9 +227,41 @@ function newCodesInMap(font: Reading, glyphs: Glyphs): Numbers {
   return new Map(numbers.flatMap((codes) => [...codes]))
 }
 
-function newCompositeCodes(font: Reading, glyphs: Glyphs, cids: Numbers): Numbers {
+function newCompositeCodes(
+  font: Reading,
+  glyphs: Glyphs,
+  cids: Numbers,
+  haveChosenMaps: boolean,
+): Numbers {
   if (!font.hasCodeMap) return new Map(Array.from(font.codes, (code) => [code, cids.get(code)!]))
-  return mayTellByMap(font) ? newCodesInMap(font, glyphs) : asTheyAre(font.codes)
+  return haveChosenMaps ? newCodesInMap(font, glyphs) : asTheyAre(font.codes)
+}
+
+const canHaveOtherCodes = ({ font, codes, isComposite, isSaid, nameOf }: Reading): boolean => {
+  const needsNames = !isComposite && !isDrawnByCodes(font)
+  return [...codes].every((code) => isSaid(code) && !(needsNames && nameOf(code) === undefined))
+}
+
+type Judgements = { inText: Judgement; inProgram: Judgement }
+
+/** Which numbers tell in what order the text uses the letters: those that stand in the text, and those in the program. */
+function chosenIn(fonts: readonly Reading[], glyphs: Glyphs, { inText, inProgram }: Judgements) {
+  const simple = fonts.filter(({ isComposite }) => !isComposite)
+  const composite = fonts.filter(({ isComposite }) => isComposite)
+  const withMaps = composite.filter(({ hasCodeMap }) => hasCodeMap)
+  /** A name that repeats the code says no more than the code, and one without a program is what everybody calls it. */
+  const numberInName = (font: Reading) => (code: number) => {
+    const number = numberAtEndOf(font.nameOf(code))
+    return number === code || glyphs === WITHOUT_PROGRAM ? undefined : number
+  }
+  const glyphDrawn = (font: Reading) => (code: number) => font.glyphOf(code) || undefined
+  return {
+    codes: isTold(simple, inText, (font) => chosenCodeOf(font, glyphs)),
+    names: isTold(simple, inText, numberInName),
+    cids: isTold(composite, inText, ({ cidOf }) => cidOf),
+    glyphs: isTold(fonts, inProgram, glyphDrawn),
+    maps: isTold(withMaps, inText, () => (code) => code),
+  }
 }
 
 /** New numbers for fonts that have them in the order in which their letters were first used. */
@@ -222,45 +273,32 @@ export function newOrderOf(drawn: readonly DrawnFont[], glyphs: Glyphs): NewOrde
   const composite = fonts.filter(({ isComposite }) => isComposite)
   if (composite.length && glyphs === WITHOUT_PROGRAM) return undefined
 
-  const haveChosenCodes = mayTell(simple, (font) => chosenCodeOf(font, glyphs))
-  const canHaveOthers = simple.every(
-    ({ font, codes, nameOf }) =>
-      isDrawnByCodes(font) || [...codes].every((code) => nameOf(code) !== undefined),
-  )
-  if (haveChosenCodes && !canHaveOthers)
+  const areCidsGlyphs = (font: Reading) => !font.hasGlyphMap && !glyphs.haveCids
+  const canMove = fonts.every(canHaveOtherCodes)
+  const inText = canMove ? mayTellOfText : followText
+  const isProgramInText = composite.some(areCidsGlyphs)
+  const inProgram = isProgramInText ? inText : mayTellOfText
+  const chosen = chosenIn(fonts, glyphs, { inText, inProgram })
+  if (!Object.values(chosen).includes(true)) return undefined
+  const isInText = isProgramInText || chosen.codes || chosen.names || chosen.cids || chosen.maps
+  if (isInText && !canMove)
     throw new LeftoverError('The order of the letters in a font tells of the removed text', [])
-  const haveNumbersAsNames = mayTell(
-    simple,
-    ({ nameOf }) =>
-      (code) =>
-        numberAtEndOf(nameOf(code)),
-  )
-  const haveChosenCids = mayTell(composite, ({ cidOf }) => cidOf)
-  const haveChosenGlyphs = mayTell(
-    fonts,
-    ({ glyphOf }) =>
-      (code) =>
-        glyphOf(code) || undefined,
-  )
-  const haveChosenMaps = composite.some((font) => font.hasCodeMap && mayTellByMap(font))
-  const areChosen = [haveChosenCodes, haveNumbersAsNames, haveChosenCids, haveChosenGlyphs]
-  if (!areChosen.includes(true) && !haveChosenMaps) return undefined
 
   const ordered = inOrder(fonts, glyphs, ({ glyphOf }, code) => glyphOf(code)).filter(Boolean)
   const placeOf = numbered(ordered, 1)
-  const codes = haveChosenCodes ? newCodesOf(simple, glyphs) : undefined
-  const areCidsGlyphs = (font: Reading) => !font.hasGlyphMap && !glyphs.haveCids
+  const codes = chosen.codes ? newCodesOf(simple, glyphs) : undefined
   const readingFor = new Map(fonts.map((font) => [font.font, font]))
   const cidsFor = new Map(
     composite.map((font) => [
       font.font,
-      haveChosenCids || areCidsGlyphs(font)
+      chosen.cids || areCidsGlyphs(font)
         ? newCidsOf(font, glyphs, placeOf)
         : asTheyAre(Array.from(font.codes, font.cidOf)),
     ]),
   )
+  const haveNewNames = glyphs !== WITHOUT_PROGRAM && (chosen.names || chosen.codes)
   const nameNow = (old: string) =>
-    haveNumbersAsNames && numberAtEndOf(old) !== undefined ? `g${numberOfName.get(old) ?? 0}` : old
+    haveNewNames && numberAtEndOf(old) !== undefined ? `g${numberOfName.get(old) ?? 0}` : old
   const numberOfName = new Map(
     simple.flatMap(({ codes, nameOf, glyphOf }) =>
       Array.from(codes, (code) => [nameOf(code), placeOf.get(glyphOf(code))] as const),
@@ -269,13 +307,14 @@ export function newOrderOf(drawn: readonly DrawnFont[], glyphs: Glyphs): NewOrde
   return {
     codesOf: (font) => {
       const reading = readingFor.get(font)!
-      if (reading.isComposite) return newCompositeCodes(reading, glyphs, cidsFor.get(font)!)
+      if (reading.isComposite)
+        return newCompositeCodes(reading, glyphs, cidsFor.get(font)!, chosen.maps)
       return new Map(Array.from(reading.codes, (code) => [code, codes?.get(code) ?? code]))
     },
     cidsOf: (font) => cidsFor.get(font)!,
-    haveNewCids: haveChosenCids,
-    haveNewCodes: haveChosenCodes,
-    haveNewNames: haveNumbersAsNames,
+    haveNewCids: chosen.cids,
+    haveNewCodes: chosen.codes,
+    haveNewNames,
     glyphs: ordered,
     nameNow,
     namesOf: (font) => {
