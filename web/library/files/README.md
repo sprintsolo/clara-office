@@ -135,7 +135,7 @@ for (const { text, places } of matches) console.log(text, places[0].page, places
 
 A PDF has no paragraphs or tables. It has letters at places, and `read` puts the ones that follow each other on one line together. The cells of a table and the columns of a page are therefore lines of their own, in the order in which the program that made the file has written them. Cells that stand closer than about a letter are one line. `rect` says how they stand to each other.
 
-A file can give another text in the place of letters that it draws, for a screen reader or a search. `read` gives that text. When it has as many letters as are drawn, each one has the place of its own. Otherwise each has the place of all the letters drawn there.
+A file can give another text in the place of letters that it draws, for a screen reader or a search. `read` gives that text. When it has the letters that are drawn, each one has the place of its own. Otherwise each has the place of all the letters drawn there.
 
 PDFium reads a page that is damaged as far as it can, and does not say so. Text behind the damage is then missing. A PDF that can not be opened, or a page that can not be loaded, is `failed`.
 
@@ -333,7 +333,7 @@ for (const { before, after } of answer.changes) console.log(before, after)
 The second call is for places that `find` did not name, such as a line with only `Mr. Blackwood`. Look at these places before you add them, because all that stands in them goes.
 
 - **`redact` stands alone in its list.** With another edit beside it, the answer is `failed`. Call `edit` once for `redact` and once for the others.
-- **`areas` are places on pages**, as `find` gives them. A letter that reaches into an area goes as a whole, and so does everything under the area: comments with their answers wherever these stand, links, and form fields as a whole. `changes` does not name them. When a letter that you want to keep stands so close that it goes as well, make the area smaller by a point. An area with nothing in it is `failed`, because a wrong place would otherwise look like a redaction.
+- **`areas` are places on pages**, as `find` gives them. A letter that reaches into an area goes as a whole, and so does everything under the area: comments with their answers wherever these stand, links, and form fields as a whole. `changes` does not name them. When a letter that you want to keep stands so close that it goes as well, make the area smaller by a point. An area that only touches the letters of the line above or below stops before them, so the black place can be a little smaller than the area. An area with nothing in it is `failed`, because a wrong place would otherwise look like a redaction.
 - **`elsewhere: 'refuse'`** is the default. When a page still shows removed words outside of the areas, also as the value of a form field or as a comment that is written on the page, the answer is `failed` and `places` has these places. With `elsewhere: 'keep'` they stay, and `stillShown` of the answer has each text with its places. Some files do not say which letters a text is. When the words can be such a text outside of the areas, its place is given in the same way, and its `text` in `stillShown` is `null`.
 - **`unreadableFiles: 'refuse'`** is the default as well. When the words can be in an attached file that the library can not look into, such as a picture, the answer is `failed`, and `places` has its name. `'drop'` takes such files out, and `'keep'` leaves them in the new file.
 - **A signed file is `signed`**, also when you allow changes after signing, because what was signed has to stay in the file.
@@ -356,9 +356,9 @@ These parts of the file are cleaned:
 
 **How words are looked for.** Upper and lower case are the same. These are looked for:
 
-- The whole text that was removed, and each line of it that has three words or more.
-- Of a text of up to four words, each word and number with three letters or digits or more, and each Korean, Chinese or Japanese word of two. A removed `Harriet Blackwood` also finds `Mr. Blackwood`, and `hblackwood` in a mail address, a web address or a login. A removed `severe diabetes` also finds `diabetes`. Small words, such as `the`, `with` and `Ltd`, are not looked for alone. A word that was removed with a capital letter, and that the file also shows without one, such as `Brown`, is found only with its capital letter.
-- Of a longer text, the words that are likely to tell who or what is meant: names, which are words that begin with a capital letter, Korean names with a usual family name, numbers with four digits or more, mail addresses and logins. A word that the file also shows without its capital letter is no name.
+- The whole text that was removed, and each line of it that has three words or more. The last line has to have five.
+- Of a text of up to four words, each word and number with three letters or digits or more, and each Korean, Chinese or Japanese word of two. A removed `Harriet Blackwood` also finds `Mr. Blackwood`, and logins that are made of the name, such as `hblackwood`, `harrietb` or `blackwood_h`. A removed `severe diabetes` also finds `diabetes`. Small words, such as `the`, `with` and `Ltd`, are not looked for alone. A word that was removed with a capital letter, and that the file also shows without one, such as `Brown`, is found only with its capital letter.
+- Of a longer text, the words that are likely to tell who or what is meant: names, which are words that begin with a capital letter, Korean names of three syllables or more with a usual family name, numbers with four digits or more, mail addresses and logins. A word that the file also shows without its capital letter is no name. Of a line that is written in capitals, two such words that stand beside each other are looked for together.
 - In the parts that no page shows, also every other removed word that the pages no longer show anywhere.
 
 The other words of a longer text are not looked for one by one in what the pages show, because nearly every page has some of them. When a long passage has a name or a word that must not stand anywhere, such as an illness, look for it with `find` and pass its places too.
@@ -368,7 +368,9 @@ What it does not find or hide:
 - **Words in pictures.** Nothing reads a picture or a scan. Its part under an area is taken out, but nobody knows which words that were, so they are not looked for in the rest of the file. The same words in a picture that no area covers stay.
 - **Words that the file names wrongly.** The letters are those that the file gives for its text. A file can show other letters than it gives. Compare what `read` gives with a picture of the page when you do not know where a file comes from.
 - **How long the text was.** The black area is as wide as the area that you name. Name a wider one to hide it.
-- **Words of another form**, such as initials, a translation or another spelling.
+- **Words of another form**, such as initials, a translation, another spelling, or a web address that writes letters like `ü` as `xn--`.
+- **A name that begins on one page and ends on the next.** It is looked for by each of its words, and not as a whole.
+- **Which letters of a font came first.** A font in the file can have its letters in the order in which the text first used them. Removed letters that are still used elsewhere stay at their place in it. No page, search or copy shows this order. But who takes the font out of the file can read from it how its text began, also when a removed name stood there.
 
 Some files are `failed`, and nothing is written:
 
@@ -376,7 +378,7 @@ Some files are `failed`, and nothing is written:
 - The file does not say which letters the text in an area is, or a font can not be written without the removed letters.
 - GenOffice writes a page again when something of it is removed, and with some pages it changes a color, a pattern or a transparent part.
 
-Of 82 public test files for PDF programs, many of them made to be difficult, 61 lost the one word that was named, and 21 were refused. Both options were `'keep'` for that.
+Of 76 public test files for PDF programs, many of them made to be difficult, 71 lost the one word that was named, and 5 were refused. Both options were `'keep'` for that. A removed word such as `Page` or `Link` is still in the bytes where the format itself has this name.
 
 ## Change the pages of a PDF
 
