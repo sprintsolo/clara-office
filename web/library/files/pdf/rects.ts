@@ -26,6 +26,9 @@ export function rectFrom(
   })
 }
 
+export const meet = (a: PdfRect, b: PdfRect): boolean =>
+  a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+
 export const around = (rects: readonly PdfRect[]): PdfRect =>
   rects.reduce((all, each) => [
     Math.min(all[0], each[0]),

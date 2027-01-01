@@ -74,6 +74,11 @@ const pdfsInMemory = () => [
     ]),
   ),
   inThePlaceOf(
+    'own-files-for-redaction',
+    /[\\/]web[\\/]pdf[\\/]redact[\\/]/,
+    new Map([['../../../../apps/pdf/src/main/wasm-path', 'pdf/wasm-path.ts']]),
+  ),
+  inThePlaceOf(
     'own-fonts-for-pdfs',
     /[\\/]web[\\/](?:runtime[\\/]stub[\\/]pdf-font-locate|apps[\\/]pdf-font-choice)/,
     new Map([

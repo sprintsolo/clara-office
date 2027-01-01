@@ -322,7 +322,12 @@ test('the list of edits says which are possible, and the others say why not', as
     ...['setProtection', 'removeProtection'],
   ]
   const ofFiles = ['append_document', 'insert_pages', 'replace_pages', 'extract_pages']
-  expect(pdf.map(({ op }) => op)).toEqual([...Object.keys(OP_DOCS), ...inPanels, ...ofFiles])
+  expect(pdf.map(({ op }) => op)).toEqual([
+    ...Object.keys(OP_DOCS),
+    ...inPanels,
+    ...ofFiles,
+    'redact',
+  ])
   expect(pdf.filter(({ supported }) => supported).map(({ op }) => op)).toEqual([
     'addMarkup',
     'deleteSavedAnnot',
@@ -342,6 +347,7 @@ test('the list of edits says which are possible, and the others say why not', as
     'setMetadata',
     ...inPanels,
     ...ofFiles,
+    'redact',
   ])
   expect(await edits(contract, note('x'), { op: 'moveDrawing' })).toEqual({
     status: 'unsupported',

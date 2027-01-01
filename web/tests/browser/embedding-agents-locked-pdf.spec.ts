@@ -1,10 +1,11 @@
 import { expect, test, type FrameLocator, type Page } from '@playwright/test'
 import { PDFDocument } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { fileWithParts, partsOf } from '../pdf-parts'
 import { innerFrame, received } from './application'
 import { sample } from './editor'
 import { isReady, picturesOn, tab, tool } from './pdf'
-import { ask, openForAgent, question, refusal, told, whileAsked } from './pdf-agent'
+import { ask, openForAgent, refusal, told, whileAsked } from './pdf-agent'
 
 const LOCKED_FORMS = [
   'form-locked.pdf',
@@ -170,25 +171,55 @@ test('the owner opens what is forbidden to its readers, and an agent edits it', 
   }
 })
 
-test('what the editor cannot do with a locked PDF is refused before the person is asked', async ({
+test('an agent changes the pages of a locked PDF, keeps the lock and learns what is left out', async ({
   page,
   baseURL,
 }) => {
-  const frame = await openLocked(page, baseURL!, 'form-locked.pdf', FORM.owner)
-  await ask(page, 'apply_pdf_ops', setName('Kim'))
-  for (const [name, input] of [
-    ['set_page_size', { preset: 'A5' }],
-    ['crop_pages', { pages: '1', left: 0, top: 0, right: 1, bottom: 0.5 }],
-    ['replace_pages', { pages: '1' }],
-    ['split_pdf', { pages_per_file: 1 }],
-  ] as const)
-    expect(await refusal(page, name, input), name).toContain('protected with a password')
-  await expect(question(frame)).toHaveCount(0)
-  expect(await told(page, 'list_form_fields')).toContain('current value: Kim')
-  await ask(page, 'undo_pdf')
+  const named = { attached: 'prices', places: [0, 2] } as const
+  const contract = fileWithParts({ title: 'Contract', value: 'Kim', ...named })
+  const annex = fileWithParts({ title: 'Annex', value: 'Lee', ...named })
+  const plain = await PDFDocument.load(contract)
+  const { encryptDocument } = await import('../../../apps/pdf/src/main/pdf-crypt')
+  const permissions = { printing: true, modifying: true, copying: true, annotating: true }
+  encryptDocument(plain, { userPassword: FORM.user, ownerPassword: FORM.owner, permissions })
+  const bytes = Buffer.from(await plain.save({ useObjectStreams: false }))
+  const frame = await openForAgent(page, baseURL!, { name: 'contract.pdf', bytes })
+  await passwordQuestion(frame).locator('input').fill(FORM.user)
+  await page.keyboard.press('Enter')
+  await isReady(frame)
+
+  const LEFT_OUT = 'Could not be kept: links to removed pages.'
+  const split = await whileAsked(frame, 'Confirm', told(page, 'split_pdf', { pages_per_file: 1 }))
+  expect(split).toContain(LEFT_OUT)
+  const parts = await received(page)
+  expect(parts).toHaveLength(3)
+  for (const [index, { bytes: part }] of parts.entries()) {
+    expect(await contentsOf(part)).toBe('PasswordException')
+    for (const password of Object.values(FORM))
+      expect((await partsOf(part, password)).texts[0]).toContain(`Contract ${index + 1}`)
+  }
+
+  const picker = page.waitForEvent('filechooser')
+  const replacing = whileAsked(frame, 'Confirm', told(page, 'replace_pages', { pages: '1' }))
+  await (
+    await picker
+  ).setFiles({ name: 'annex.pdf', mimeType: 'application/pdf', buffer: Buffer.from(annex) })
+  expect(await replacing).not.toContain('Could not be kept')
+  await whileAsked(frame, 'Confirm', ask(page, 'set_page_size', { preset: 'A5' }))
+  const half = { pages: '1', left: 0, top: 0, right: 1, bottom: 0.5 }
+  await whileAsked(frame, 'Confirm', ask(page, 'crop_pages', half))
+  await ask(page, 'apply_pdf_ops', { ops: [{ op: 'deletePage', page: 3 }] })
+  expect(await ask(page, 'save_pdf')).toMatchObject({ ok: true, note: LEFT_OUT })
+  const saved = (await received(page)).at(-1)!.bytes
+  expect(await contentsOf(saved)).toBe('PasswordException')
+  for (const password of Object.values(FORM))
+    expect(await partsOf(saved, password)).toMatchObject({
+      texts: ['Annex 1', 'Annex 2 | Annex draft', 'Contract 2 | Contract draft', 'Contract 3'],
+      fields: ['name = Kim on 3', 'name_2 = Lee on 0'],
+    })
 })
 
-test('a password that the person removes or sets counts for an agent before it is saved', async ({
+test('a password that the person sets is on the files that an agent makes before it is saved', async ({
   page,
   baseURL,
 }) => {
@@ -196,21 +227,10 @@ test('a password that the person removes or sets counts for an agent before it i
   const protection = frame.locator('.pdf-protect-dialog')
   await tab(frame, 'Annotate')
   await tool(frame, 'Protect')
-  await protection.getByRole('button', { name: 'Remove' }).click()
-  await whileAsked(frame, 'Confirm', ask(page, 'set_page_size', { preset: 'A5' }))
-
-  await ask(page, 'apply_pdf_ops', setName('Kim'))
-  await tool(frame, 'Protect')
   for (const field of await protection.locator('input[type=password]').all())
     await field.fill('new')
   await protection.getByRole('button', { name: 'Apply' }).click()
   await expect(protection).toHaveCount(0)
-  expect(await refusal(page, 'split_pdf', { pages_per_file: 1 })).toContain(
-    'protected with a password',
-  )
-  await expect(question(frame)).toHaveCount(0)
-  await ask(page, 'undo_pdf')
-  expect(await told(page, 'list_form_fields')).toContain('current value: 홍길동 Hong')
   await whileAsked(frame, 'Confirm', ask(page, 'merge_pages', { per_sheet: 2 }))
   const [sheets] = await received(page)
   expect(await contentsOf(sheets!.bytes, FORM.user)).toBe('PasswordException')
@@ -263,11 +283,11 @@ test('an agent never learns the password, and waits for the person to enter it',
     ['edit_text', { page: 1, old_text: 'City', new_text: 'Town' }],
     ['undo_pdf', {}],
     ['apply_pdf_ops', setName('Kim')],
-    ['set_page_size', { preset: 'A5' }],
     ['save_pdf', {}],
     ['read_pages', { start: 1 }],
   ] as const)
     await hear(name, input)
+  await whileAsked(frame, 'Confirm', hear('set_page_size', { preset: 'A5' }))
   await page.evaluate(() => {
     window.answer = () => {
       throw new Error('The shelf is full')

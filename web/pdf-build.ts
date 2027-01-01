@@ -18,6 +18,11 @@ export const PDF_REPLACED_MODULES = [
     importer: `apps/pdf/src/main/${name}.ts`,
     stub: 'stub/pdf-wasm-path.ts',
   })),
+  {
+    id: '../../../../apps/pdf/src/main/wasm-path',
+    importer: 'web/pdf/redact/fonts/harfbuzz.ts',
+    stub: 'stub/pdf-wasm-path.ts',
+  },
   ...['atomic-write', 'incremental-save', 'pdf-main'].map((name) => ({
     id: '@genoffice/electron-utils/atomic-write',
     importer: `apps/pdf/src/main/${name}.ts`,

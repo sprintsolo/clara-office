@@ -76,21 +76,24 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - "moves the other cells of a row with a changed text": the comparison stays, because it also shows that an edit did what it was asked for. Remove only the sentence about it in the README of the package.
   - "takes the tags from a changed text": `hasLostTags` and `lost` in `check.ts`. Make a loss of tags `failed` then.
   - The maintainer keeps the tests for `dropWhatIsGone` and `FORMATTED_CONTENTS` in `whole-file.ts`, and runs them against `origin/upstream`.
-- **What GenOffice does not do for the pages of a PDF yet.** `web/tests/pdf-compose-genoffice.test.ts` joins and divides files with GenOffice's code without `composePdf` in `web/pdf/compose.ts`. A test that fails means that GenOffice has solved it, for one of the ways to change pages. When it has for all of them, remove ours, and the test with it. When nothing is left, GenOffice's own functions take the place of `composePdf`:
+- **What GenOffice does not do for the pages of a PDF yet.** `web/tests/pdf-compose-genoffice.test.ts` joins and divides files with GenOffice's code without `composePdf` in `web/pdf/compose.ts`. A test that fails means that GenOffice has solved it, for one of the ways to change pages. When it has for all of them, remove ours, and the test with it. When nothing is left, GenOffice's own functions take the place of `composePdf` in `clara-office-files`, and in the editor `web/apps/pdf-pages.ts` goes with the functions of `web/runtime/stub/pdf-save-pdf.ts` that call it:
   - "without its bookmarks", "without what belongs to them" and "has bookmarks that lead to the wrong place": `outline.ts` in `web/pdf/compose`.
   - "without its fields in the form": `form.ts` there.
   - "without the files that are attached to it": `attachments.ts` there.
   - "with links that lead to pages of the first file" and "with links that lead to the wrong page": `destinations.ts` there. "without the first part of the addresses of its links": `completeAddresses` in it.
   - "without its page labels", "gives the pages behind it the labels of others" and "gives a page that it moves the label of another": `labels.ts` there.
-  - "says nothing about the older form that it leaves out": `dropXfa` in `form.ts` there, once GenOffice names it in its answer.
+  - "says nothing about the older form that it leaves out": `dropXfa` in `form.ts` there, once GenOffice names it in its answer, and `noteXfaFormThatSavingDrops` in `web/apps/pdf-pages.ts`.
+  - "takes pages without the form that makes them, and says nothing": `arePagesMadeByXfa` in `form.ts` there, and `PagesMadeByXfa`.
   - "puts a new field in the wrong place on a page that is turned left": `TURNS` in `web/library/files/pdf/page-edits.ts`, which turns such a page to the right instead.
-  - The maintainer keeps the tests for `layers.ts`, `reduce.ts`, `shown.ts`, `tags.ts` and `fill-records.ts` there, and runs them against `origin/upstream`.
+  - The maintainer keeps the tests for `layers.ts`, `reduce.ts`, `shown.ts`, `tags.ts`, `fill-records.ts` and `dropSignatures` in `form.ts` there, and runs them against `origin/upstream`.
+- **The redaction of a PDF.** `web/pdf/redact.ts` runs after GenOffice's `redactPdf` in `apps/pdf/src/main/redaction.ts`, and needs its fields, its limit of areas in one call (`MAX_REDACTION_REGIONS`) and the wording of its two refusals (`CANNOT_REDACT`). Compare that file with the last version, and also what `savePdfToPath` in `apps/pdf/src/main/save-pdf.ts` does before and after it, because ours calls only `redactPdf`. The maintainer keeps a private test for each protection in `web/pdf/redact`, and runs them with the new version. When a test says that GenOffice does the same by itself, remove ours. Then run `web/tests/pdf-redact*.test.ts`, `web/tests/browser/pdf-redact.spec.ts` and `web/library/files/tests/pdf-redact.test.ts`. In the editor, `web/apps/pdf-redaction.ts` and `savePdfToPath` in `web/runtime/stub/pdf-save-pdf.ts` put it in the place of GenOffice's, with the form fills that `resultingStaticFormFills` in `save-pdf.ts` leaves out for an area.
 - **What GenOffice does not do for a locked PDF in the editor yet.** `web/tests/pdf-lock-genoffice.test.ts` does the same for the PDF editor:
   - "saves no edit of a PDF whose trailer has the lock itself": `emptyPdfWith` in `web/pdf/lock.ts`.
   - "without an ID so that no password opens it": the line about the ID in `encryptDocumentWithOriginalProtection` there.
   - "does not unlock a PDF with an attachment that it has saved" and "cuts the end of a locked stream": `unlockedByPdfium` there, with `sayWhatMetadataSays` and `forgetFormerLock`, which tidy up after PDFium. Only when both fail.
   - "writes compressed metadata without saying that it is compressed": `sayWhatMetadataSays` there.
-  - "makes no new file from the pages of a locked PDF": `lockedAsBefore` in `web/apps/pdf-locked-again.ts`, which `web/runtime/stub/pdf-save-pdf.ts` and `web/apps/pdf-smaller.ts` use.
+  - "makes no new file from the pages of a locked PDF": `web/apps/pdf-locked-again.ts`, which `web/runtime/stub/pdf-save-pdf.ts` and `web/apps/pdf-smaller.ts` use.
+  - "changes no page of a locked PDF at once": `editPdfFile` in `web/runtime/stub/pdf-save-pdf.ts`, as far as it cuts and resizes pages.
   - "cannot compare with a locked PDF": `web/apps/pdf-compare.ts` and its question in `web/runtime/stub/pdf-app.tsx`.
   - `web/tests/pdf-sheets-genoffice.test.ts` does the same for `Merge pages`: `mergePagesBytes` in `web/runtime/stub/pdf-save-pdf.ts` and in `web/library/files/pdf/file-edits.ts`, with `web/pdf/drawn-annotations.ts`.
   - "opens no locked PDF for printing": `openPdfFile` in `web/runtime/stub/pdf-open-document.ts`.
@@ -106,6 +109,7 @@ Then run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md):
   - Words in columns and tables that are saved beside their places: `web/ocr/ocr-bake.ts` and its entry in `web/ocr/build.ts`.
   - A page that is not drawn while the tab is behind another one: `renderPageForOcr` in `web/ocr/ocr-layer.ts`.
   - An engine that breaks at every page and counts as pages without text: `failures` in `web/ocr/ocr-layer.ts`.
+  - Recognized words that a redaction leaves out when they are not saved yet: `web/ocr/recognized-words.ts` and `requestRedactionSaveAs` in `web/runtime/stub/pdf-ribbon.tsx`.
   - Recognized Korean text in a font without Korean letters: the changes to `packages/pdf2docx/src/ocr.ts` in `web/ocr/build.ts`.
   - A tilted table that falls apart when it is converted, also after its words were saved: `'levelled'` in `web/ocr/`, and the change to `packages/pdf2docx/src/extract/index.ts` in `web/ocr/build.ts`.
 

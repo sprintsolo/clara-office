@@ -1,9 +1,15 @@
 import { PDFDocument, PDFNumber, type PDFDict, type PDFRef } from 'pdf-lib'
 import { destinationsOf, dropWaysTo, type Destinations } from './destinations'
+import { hasXfa, arePagesMadeByXfa } from './form'
 import { labelsOf, type Label } from './labels'
-import { itemsAt } from './objects'
+import { cutReferencesToNothing, itemsAt } from './objects'
 import { readOutline, type Bookmark } from './outline'
 import { pagesOutside, separatePagesOf } from './pages'
+
+export class PagesMadeByXfa extends Error {
+  override readonly name = 'PagesMadeByXfa'
+  override readonly message = 'The pages are made by an XFA form.'
+}
 
 export type LostPart =
   | 'links'
@@ -15,6 +21,7 @@ export type LostPart =
   | 'applicationData'
   | 'colorProfile'
   | 'looksOfFields'
+  | 'signatures'
 export type LostPlace = { page: number; rect?: readonly number[] }
 
 export type Source = {
@@ -31,13 +38,29 @@ export type Source = {
 export const rectOf = (annotation: PDFDict): number[] =>
   itemsAt(annotation, 'Rect').flatMap((side) => (side instanceof PDFNumber ? side.asNumber() : []))
 
-export async function openSource(
-  bytes: Uint8Array,
+export type Opened = Pick<Source, 'document' | 'pages'>
+
+const load = (bytes: Uint8Array) =>
+  PDFDocument.load(bytes, { updateMetadata: false, parseSpeed: Infinity })
+
+export async function hasXfaForm(bytes: Uint8Array): Promise<boolean> {
+  const document = await load(bytes)
+  if (arePagesMadeByXfa(document)) throw new PagesMadeByXfa()
+  return hasXfa(document)
+}
+
+export async function openInput(bytes: Uint8Array): Promise<Opened> {
+  const document = await load(bytes)
+  if (arePagesMadeByXfa(document)) throw new PagesMadeByXfa()
+  cutReferencesToNothing(document)
+  return { document, pages: separatePagesOf(document) }
+}
+
+export function sourceOf(
+  { document, pages }: Opened,
   picked: ReadonlySet<number>,
   lose: Source['lose'],
-): Promise<Source> {
-  const document = await PDFDocument.load(bytes, { updateMetadata: false, parseSpeed: Infinity })
-  const pages = separatePagesOf(document)
+): Source {
   const missing = [...picked].find((page) => !pages[page])
   if (missing !== undefined) throw new RangeError(`The file has no page ${missing}.`)
   const chosen = new Set(Array.from(picked, (page) => pages[page]!))

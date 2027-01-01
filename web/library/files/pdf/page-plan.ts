@@ -25,6 +25,7 @@ function pagesThatItNeeds(effect: Effect, other: Effect, file: PdfContent): read
     case 'properties':
     case 'attachment':
     case 'value':
+    case 'redaction':
     case 'stamps':
     case 'protection':
     case 'size':

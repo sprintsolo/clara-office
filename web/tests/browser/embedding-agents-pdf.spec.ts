@@ -24,6 +24,7 @@ import {
   watchDrawnLetters,
   withRoomToShrink,
 } from './pdf'
+import { fileWithParts } from '../pdf-parts'
 import { ask, everythingRead, openForAgent, question, refusal, told, whileAsked } from './pdf-agent'
 
 const toolsFile = readFileSync(new URL('../../dist/agent-tools.js', import.meta.url), 'utf8')
@@ -317,6 +318,20 @@ test('a command that ends the undo history says so when it fails, and names what
   const refused = whileAsked(frame, 'Confirm', refusal(page, 'extract_pages', { pages: '1' }))
   expect(await refused).toMatch(/The shelf is full.*undo_pdf no longer reaches them/)
   expect(await told(page, 'read_pages', { start: 5 })).toContain(BY_AGENT)
+})
+
+test('a command that fails still names what the save before it could not keep', async ({
+  page,
+  baseURL,
+}) => {
+  const parts = { title: 'Contract', value: 'Kim', attached: 'prices', places: [0, 2] } as const
+  const bytes = Buffer.from(fileWithParts(parts))
+  const frame = await openForAgent(page, baseURL!, { name: 'contract.pdf', bytes })
+  await isReady(frame)
+  await ask(page, 'apply_pdf_ops', { ops: [{ op: 'deletePage', page: 2 }] })
+  await refuseWith(page, 'The shelf is full')
+  const refused = whileAsked(frame, 'Confirm', refusal(page, 'extract_pages', { pages: '1' }))
+  expect(await refused).toMatch(/The shelf is full.*Could not be kept: links to removed pages\./)
 })
 
 test('the caret of the person stays in the form while an agent changes another page', async ({

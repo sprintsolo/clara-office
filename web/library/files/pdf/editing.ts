@@ -21,6 +21,7 @@ import {
 import { problemWith } from '../fields'
 import { MADE_BY_XFA_REASON, openAdded } from './added'
 import { compare, type Comparison, type EditedPictures } from './check'
+import { compareRedacted } from './check-redaction'
 import {
   placeOfSameBookmark,
   changesOfPages,
@@ -38,6 +39,7 @@ import { lookAt, type Look } from './look'
 import { assertGoesWith, planOf } from './page-plan'
 import { isOwner, lockedWith, permitsExactly } from './protection'
 import type { Turns } from './read'
+import { assertHoldSomething, redacted, type Redacted } from './redaction'
 import { Unusable, type Request } from './rule'
 import { savedByGenOffice } from './save'
 import { refusedAsSigned, signedFile } from './signed'
@@ -146,6 +148,7 @@ async function open(
   let edited = bytes
   let contentOnly = source
   let comparison: Comparison = { changes: [], lost: [] }
+  let cleaned: Redacted | undefined
   let signatures: readonly PdfSignature[] = []
 
   const protectionAfter = () => ofKind(expected, 'protection')[0]?.effect.protection
@@ -211,6 +214,8 @@ async function open(
         assertGoesWith(each, expected, before.content)
       }
       expected.push(...now)
+      for (const effect of effects)
+        if (effect.kind === 'redaction') assertHoldSomething(before, effect.areas)
       requests.push(rule.requestOf(given, before.content))
       const brought = rule.brings?.(given)
       if (brought) inputs.push({ ...(await openAdded(brought, index)), edit: index })
@@ -218,6 +223,11 @@ async function open(
     async save() {
       const reason = signed?.whyNeverAllowed(expected)
       if (reason) throw new EditRefused(refusedAsSigned(signaturesBefore, reason))
+      const [redaction] = ofKind(expected, 'redaction')
+      if (redaction) {
+        cleaned = await redacted(bytes, redaction)
+        return lockAsBefore(cleaned.bytes)
+      }
       const [, ...added] = inputs
       plan = planOf(
         expected,
@@ -240,6 +250,12 @@ async function open(
           reason: wasLocked ? `${NOT_SMALLER} ${PACKS_LESS}` : NOT_SMALLER,
           places: [],
         }
+      if (cleaned) {
+        const after = await look(saved, new Map())
+        if ('reason' in after) return after
+        comparison = compareRedacted(before, after, cleaned)
+        return comparison.problem
+      }
       const turns = turnsBefore((page) => page)
       const content = contentOnly === source ? before : await look(contentOnly, turns)
       if ('reason' in content) return content
@@ -280,6 +296,7 @@ async function open(
     },
     changes: () => comparison.changes,
     lost: () => comparison.lost,
+    stillShown: () => cleaned?.stillShown,
     renamed: () =>
       (composed?.renamed ?? []).map(({ input, ...name }) => ({
         edit: inputs[input]!.edit!,

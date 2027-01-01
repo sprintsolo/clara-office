@@ -146,9 +146,15 @@ export function freeName(
   return numbered(wanted, number)
 }
 
-export function cutReferencesTo(document: PDFDocument, gone: Refs): void {
+function cutReferences(document: PDFDocument, isCut: (part: PDFObject) => boolean): void {
   for (const container of containersIn(document))
     if (container instanceof PDFArray)
-      container.asArray().forEach((item, index) => gone.has(item) && container.set(index, PDFNull))
-    else for (const [key, value] of container.entries()) if (gone.has(value)) container.delete(key)
+      container.asArray().forEach((item, index) => isCut(item) && container.set(index, PDFNull))
+    else for (const [key, value] of container.entries()) if (isCut(value)) container.delete(key)
 }
+
+export const cutReferencesTo = (document: PDFDocument, gone: Refs): void =>
+  cutReferences(document, (part) => gone.has(part))
+
+export const cutReferencesToNothing = (document: PDFDocument): void =>
+  cutReferences(document, (part) => part instanceof PDFRef && !document.context.lookup(part))

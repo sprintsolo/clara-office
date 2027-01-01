@@ -20,7 +20,7 @@ const FILES = 'EmbeddedFiles'
 const attached = (catalog: PDFDict): Entry[] =>
   entriesOf(dictAt(dictAt(catalog, 'Names'), FILES), 'Names')
 
-const beforeEnding = (wanted: string, number: number) => {
+export const beforeEnding = (wanted: string, number: number) => {
   const [, stem, ending] = /^(.*?)(\.[^.]*)?$/s.exec(wanted)!
   return `${stem} (${number})${ending ?? ''}`
 }
