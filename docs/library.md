@@ -14,17 +14,23 @@ Both are ports of [GenOffice](https://github.com/genspark-ai/genoffice), the ope
 
 This page shows how the two work together, how to run them on a server, and what to do with each answer. The packages describe their own calls: [`clara-office-files`](../web/library/files/README.md) and [`clara-office-render`](../web/library/render/README.md).
 
-## Install a fixed version
+## Install the packages
 
 You need Node.js 26 or later, on macOS or Linux. To make a PDF or pictures of an Office file you also need a Chromium or Chrome on the computer. For pictures of a PDF you need none.
 
-The packages are not on npm. Each version is two files on a [release of this repository](https://github.com/sprintsolo/clara-office/releases), from 0.2.0 on. Download them, put them in your project, and install them from there:
+```bash
+npm install clara-office-files clara-office-render
+```
+
+Install only the one that you need. When you use both, keep them at the same version.
+
+**An update that raises only the last number of the version does not break your program.** Before 1.0.0, npm takes in only such updates by itself: `^0.4.1` in `package.json` allows 0.4.2 and not 0.5.0. A change that breaks programs raises the middle number, and [the changelog](../CHANGELOG.md) then says how to migrate.
+
+The packages are on npm from 0.4.1 on. Each [release of this repository](https://github.com/sprintsolo/clara-office/releases) has the same files, and the releases from 0.2.0 to 0.4.0 are the only place for those versions. To install from a release, download the files, put them in your project, and name the files:
 
 ```bash
 npm install ./vendor/clara-office-files-<version>.tgz ./vendor/clara-office-render-<version>.tgz
 ```
-
-`package.json` then names the files, and the lock file has a checksum of each, so nothing changes until you put in other files.
 
 ## Edit a deck, append another one, and make a PDF and pictures
 

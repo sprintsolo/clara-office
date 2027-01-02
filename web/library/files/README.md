@@ -8,7 +8,11 @@ It reads and edits PowerPoint, Word and Excel files, and appends a second file o
 
 It needs Node.js 26 or later, on macOS or Linux, and refuses to load on an earlier version. Node.js 26 is the first long-term version that can keep a process off the network. Nobody has tried it on Windows, where memory would have to be measured in another way.
 
-[Office files from a Node.js program](https://github.com/sprintsolo/clara-office/blob/main/docs/library.md) shows how to install it, how to use it together with `clara-office-render`, which makes PDFs and pictures, and how to run both on a server.
+[Office files from a Node.js program](https://github.com/sprintsolo/clara-office/blob/main/docs/library.md) shows how to use it together with `clara-office-render`, which makes PDFs and pictures, and how to run both on a server.
+
+```bash
+npm install clara-office-files
+```
 
 ## Read a deck, then change it
 
@@ -1028,4 +1032,4 @@ node --permission --allow-fs-read="$PWD/worker.js" \
 
 ## Licenses
 
-`LICENSE`, `NOTICE`, `MODIFICATIONS.md` and `THIRD-PARTY-NOTICES.txt` are in the package.
+`LICENSE`, `NOTICE`, `MODIFICATIONS.md`, `THIRD-PARTY-NOTICES.txt` and `RUST-STANDARD-LIBRARY.html` are in the package.

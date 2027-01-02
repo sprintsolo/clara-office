@@ -152,7 +152,6 @@ export async function buildFiles(out) {
   const manifest = {
     name: 'clara-office-files',
     version,
-    private: true,
     description:
       'Reads and edits Word, Excel, PowerPoint and PDF files from a Node.js program, in a process that cannot write files or use the network. A port of GenOffice (https://github.com/genspark-ai/genoffice).',
     license,
