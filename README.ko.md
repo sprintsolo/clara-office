@@ -300,7 +300,7 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 npm install clara-office-files clara-office-render
 ```
 
-필요한 것만 설치해도 됩니다. 사용법은 [가이드](docs/library.md)(영어)에 있습니다.
+필요한 것만 설치하세요. 사용법은 [가이드](docs/library.md)(영어)에 있습니다.
 
 ## 지원하는 브라우저
 

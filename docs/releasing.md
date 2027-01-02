@@ -8,7 +8,7 @@ Maintainers make a release from `main`. Every commit there has passed CI.
    node web/scripts/trusted-roots.mjs && git diff web/pdf/trusted-roots.ts
    ```
 
-2. Open a pull request that sets `version` in `web/package.json`, renames `## [Unreleased]` in `CHANGELOG.md` to `## [<version>] - <date>`, and adds a new empty `## [Unreleased]`. Name the GenOffice version below the heading, as `web/upstream.json` has it, and put the new version into the file names in `README.md` and `README.ko.md`, because a test follows their steps. Versions follow [Semantic Versioning](https://semver.org). A change that breaks an application embedding the editors raises the major version and says in the changelog how to migrate.
+2. Open a pull request that sets `version` in `web/package.json`, renames `## [Unreleased]` in `CHANGELOG.md` to `## [<version>] - <date>`, and adds a new empty `## [Unreleased]`. Name the GenOffice version below the heading, as `web/upstream.json` has it, and put the new version into the file names in `README.md` and `README.ko.md`, because a test follows their steps. Versions follow [Semantic Versioning](https://semver.org). A change that breaks an application embedding the editors raises the major version. A change that breaks a program that uses `clara-office-files` or `clara-office-render` raises at least the middle number before 1.0.0, such as 0.4 to 0.5, and the major version from then on. For both, the changelog says how to migrate.
 3. After it is merged, tag the merge commit and push that one tag. Never push GenOffice's tags.
 
    ```bash
@@ -45,7 +45,7 @@ To see the files without a release, run the workflow by hand, or run `npm run pa
 
 ## The packages for Node.js programs
 
-`clara-office-files` and `clara-office-render` belong to the same release as the editors and have the version of `web/package.json`. They are on npm from 0.4.1 on, and [the guide](library.md#install-the-packages) says how to install them. Before 1.0.0, a change that breaks a program that uses them raises the middle number of the version, such as 0.4 to 0.5, and never only the last one. The changelog says how to migrate.
+`clara-office-files` and `clara-office-render` belong to the same release as the editors and have the version of `web/package.json`. They are on npm from 0.4.1 on, and [the guide](library.md#install-the-packages) says how to install them.
 
 Before you publish the draft, install its two files in an empty project outside of this repository, on Node.js 26, and run the examples of the guide there. Read, edit and draw a PDF with a password as well.
 

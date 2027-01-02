@@ -10,7 +10,7 @@ Based on GenOffice v0.15.893 and the commits after it, up to `192c0e55`.
 
 ### Added
 
-- `clara-office-files` and `clara-office-render` are on npm: `npm install clara-office-files clara-office-render`. Before, they were only files on a release, and they still are there, too. [The guide](docs/library.md#install-the-packages) says which updates are safe for your program. The editors, the command line and what the two packages do are the same as in 0.4.0.
+- `clara-office-files` and `clara-office-render` are on npm: `npm install clara-office-files clara-office-render`. Before, they were only files on a release. Each release still has them. [The guide](docs/library.md#install-the-packages) says which updates are safe for your program. The editors, the command line and what the two packages do are the same as in 0.4.0.
 
 ## [0.4.0] - 2027-01-01
 
