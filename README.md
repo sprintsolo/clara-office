@@ -51,7 +51,7 @@ Open `http://localhost:5181` in Chrome. The demo is a folder of static files, `w
 npm run package
 ```
 
-`web/release/clara-office-0.4.0.tgz` then holds the four editors, the function that embeds them, and the command line. It is 62 MB, and 158 MB once installed. Beside it are the editors alone and the demo, each as a `.zip` file. Nothing is published.
+`web/release/clara-office-0.4.1.tgz` then holds the four editors, the function that embeds them, and the command line. It is 62 MB, and 158 MB once installed. Beside it are the editors alone and the demo, each as a `.zip` file. Nothing is published.
 
 ## Put an editor on your page
 
@@ -63,7 +63,7 @@ A page of your application can hold an editor. Your page hands over a document a
    cd ../.. # from clara-office/web
    mkdir -p my-page/public/files && cd my-page
    npm init -y
-   npm install ../clara-office/web/release/clara-office-0.4.0.tgz
+   npm install ../clara-office/web/release/clara-office-0.4.1.tgz
    cp -R node_modules/clara-office/editors public/office
    echo '# My report' > report.md
    npx clara-office create --type docx --from report.md --out public/files/report.docx
@@ -283,7 +283,7 @@ clara-office sheet apply budget.xlsx --cells cells.json --out budget-2.xlsx
 clara-office help
 ```
 
-It is in the npm package: `npm install --global clara-office` puts the command on your path (or, after `npm run package` in `web`, `npm install --global ./release/clara-office-0.4.0.tgz`). [web/cli/README.md](web/cli/README.md) describes it.
+It is in the npm package: `npm install --global clara-office` puts the command on your path (or, after `npm run package` in `web`, `npm install --global ./release/clara-office-0.4.1.tgz`). [web/cli/README.md](web/cli/README.md) describes it.
 
 An agent can use it too. `clara-office mcp` gives Claude Code, or another MCP client, 23 tools that read and change files on your computer:
 
@@ -295,7 +295,13 @@ It reads saved files whole, also what `Hide the selection from AI` hides from an
 
 ## From a Node.js program
 
-Two more packages work on files in a program of your own, without a browser window or a person. `clara-office-files` reads and edits Word, Excel and PowerPoint files and PDFs, and appends one file to another of the same kind. `clara-office-render` makes PDFs and pictures of their pages, and pictures of the pages of a PDF. [The guide](docs/library.md) shows how to install and use them.
+Two more packages work on files in a program of your own, without a browser window or a person. `clara-office-files` reads and edits Word, Excel and PowerPoint files and PDFs, and appends one file to another of the same kind. `clara-office-render` makes PDFs and pictures of their pages, and pictures of the pages of a PDF. Both need Node.js 26 or later, on macOS or Linux.
+
+```bash
+npm install clara-office-files clara-office-render
+```
+
+Install only the one that you need. [The guide](docs/library.md) shows how to use them.
 
 ## Supported browsers
 

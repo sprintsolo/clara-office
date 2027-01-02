@@ -51,7 +51,7 @@ Chrome에서 `http://localhost:5181` 을 여세요. 데모는 견본 문서 네 
 npm run package
 ```
 
-`web/release/clara-office-0.4.0.tgz` 에 네 편집기와 붙이는 함수, 명령줄이 들어 있습니다. 크기는 62MB이고 설치하면 158MB입니다. 그 옆에 편집기만 담은 `.zip` 과 데모를 담은 `.zip` 이 생깁니다. 아무것도 게시하지 않습니다.
+`web/release/clara-office-0.4.1.tgz` 에 네 편집기와 붙이는 함수, 명령줄이 들어 있습니다. 크기는 62MB이고 설치하면 158MB입니다. 그 옆에 편집기만 담은 `.zip` 과 데모를 담은 `.zip` 이 생깁니다. 아무것도 게시하지 않습니다.
 
 ## 내 페이지에 붙이기
 
@@ -63,7 +63,7 @@ npm run package
    cd ../.. # from clara-office/web
    mkdir -p my-page/public/files && cd my-page
    npm init -y
-   npm install ../clara-office/web/release/clara-office-0.4.0.tgz
+   npm install ../clara-office/web/release/clara-office-0.4.1.tgz
    cp -R node_modules/clara-office/editors public/office
    echo '# My report' > report.md
    npx clara-office create --type docx --from report.md --out public/files/report.docx
@@ -282,7 +282,7 @@ clara-office sheet apply budget.xlsx --cells cells.json --out budget-2.xlsx
 clara-office help
 ```
 
-npm 패키지에 들어 있습니다. `npm install --global clara-office` 로 명령을 설치합니다(또는 `web` 에서 `npm run package` 를 한 뒤 `npm install --global ./release/clara-office-0.4.0.tgz`). 자세한 것은 [web/cli/README.md](web/cli/README.md)(영어)에 있습니다.
+npm 패키지에 들어 있습니다. `npm install --global clara-office` 로 명령을 설치합니다(또는 `web` 에서 `npm run package` 를 한 뒤 `npm install --global ./release/clara-office-0.4.1.tgz`). 자세한 것은 [web/cli/README.md](web/cli/README.md)(영어)에 있습니다.
 
 에이전트도 쓸 수 있습니다. `clara-office mcp` 는 Claude Code 같은 MCP 클라이언트에 이 컴퓨터의 파일을 읽고 고치는 도구 23개를 줍니다:
 
@@ -294,7 +294,13 @@ claude mcp add clara-office -e CLARA_OFFICE_ALLOWED_ROOTS="$PWD" -- clara-office
 
 ## Node.js 프로그램에서 쓰기
 
-직접 만든 프로그램에서 파일을 다루는 패키지가 둘 더 있습니다. `clara-office-files` 는 워드 · 엑셀 · PPT · PDF 파일을 읽고 고칩니다. 한 파일 뒤에 같은 종류의 다른 파일을 붙이기도 합니다. `clara-office-render` 는 파일을 PDF로 만들고, 파일과 PDF의 쪽을 그림으로 만듭니다. 사람이나 브라우저 창 없이 돌아갑니다. 설치와 사용법은 [가이드](docs/library.md)(영어)에 있습니다.
+직접 만든 프로그램에서 파일을 다루는 패키지가 둘 더 있습니다. `clara-office-files` 는 워드 · 엑셀 · PPT · PDF 파일을 읽고 고칩니다. 한 파일 뒤에 같은 종류의 다른 파일을 붙이기도 합니다. `clara-office-render` 는 파일을 PDF로 만들고, 파일과 PDF의 쪽을 그림으로 만듭니다. 사람이나 브라우저 창 없이 돌아갑니다. 둘 다 macOS나 Linux에서 Node.js 26 이상이 필요합니다.
+
+```bash
+npm install clara-office-files clara-office-render
+```
+
+필요한 것만 설치해도 됩니다. 사용법은 [가이드](docs/library.md)(영어)에 있습니다.
 
 ## 지원하는 브라우저
 
