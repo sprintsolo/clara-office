@@ -1032,4 +1032,4 @@ node --permission --allow-fs-read="$PWD/worker.js" \
 
 ## Licenses
 
-`LICENSE`, `NOTICE`, `MODIFICATIONS.md` and `THIRD-PARTY-NOTICES.txt` are in the package.
+`LICENSE`, `NOTICE`, `MODIFICATIONS.md`, `THIRD-PARTY-NOTICES.txt` and `RUST-STANDARD-LIBRARY.html` are in the package.
