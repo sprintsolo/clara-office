@@ -968,8 +968,9 @@ test('the packages have the same version, and only this one has pages', async ({
   const editing = mkdtempSync(join(library.folder, 'files-'))
   await buildFiles(editing)
   const own = manifest(library.installed)
-  expect(own).toMatchObject({ name: 'clara-office-render', private: true })
+  expect(own.name).toBe('clara-office-render')
   expect(own.version).toBe(manifest(editing).version)
+  for (const published of [own, manifest(editing)]) expect(published).not.toHaveProperty('private')
   expect(own.description).toContain('A port of GenOffice')
 
   const { file } = pack(editing, editing)

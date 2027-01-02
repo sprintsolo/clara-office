@@ -87,7 +87,6 @@ export async function buildRender(out) {
   const manifest = {
     name: 'clara-office-render',
     version,
-    private: true,
     description:
       'Makes a PDF or pictures of PowerPoint, Word and Excel files from a Node.js program, with a Chromium that is installed on the server, and pictures of PDFs without one. A port of GenOffice (https://github.com/genspark-ai/genoffice).',
     license,

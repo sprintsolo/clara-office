@@ -8,6 +8,10 @@ This is a port of [GenOffice](https://github.com/genspark-ai/genoffice), the ope
 
 It needs Node.js 26 or later, on macOS or Linux, and refuses to load on an earlier version. Node.js 26 is the first long-term version that can keep a process off the network. For Word, Excel and PowerPoint files it also needs a Chromium or Chrome that is installed on the computer. The package does not bring or download one. **A PDF needs no browser.**
 
+```bash
+npm install clara-office-render
+```
+
 ## Make a PDF
 
 ```js
